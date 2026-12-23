@@ -24,15 +24,6 @@ use crate::{
     partitions, rollup,
 };
 
-/// Time for a client to send the headers of its request.
-const HEADER_TIMEOUT: Duration = Duration::from_secs(10);
-
-/// Time for connections and jobs to finish when the server is stopped.
-const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(20);
-
-/// Revocations are announced at once. This is only for the case that an announcement got lost.
-const REVOCATION_CHECK_INTERVAL: Duration = Duration::from_secs(60);
-
 /// What the request handlers need.
 #[derive(Clone)]
 pub(crate) struct AppState {
@@ -50,6 +41,8 @@ pub(crate) struct AppState {
 pub struct Server {
     listener: TcpListener,
     app: AppState,
+    /// Connections to the database for the periodic jobs.
+    jobs: PgPool,
     config: ServerConfig,
 }
 
@@ -58,13 +51,14 @@ impl Server {
     /// answered only once [`run`](Self::run) is called.
     pub async fn bind(config: ServerConfig) -> anyhow::Result<Self> {
         config.retention.validate()?;
-        let pool = db::connect(&config.database_url).await?;
+        let pool = db::connect_with(&config.database_url, config.limits.step_timeout).await?;
         partitions::create_upcoming(&pool, config.clock.now())
             .await
             .context("cannot create partitions")?;
         let listener = TcpListener::bind(config.listen)
             .await
             .with_context(|| format!("cannot listen on {}", config.listen))?;
+        let jobs = db::for_jobs(&pool);
         let app = AppState {
             pool,
             hub: Hub::new(config.live),
@@ -76,6 +70,7 @@ impl Server {
         Ok(Self {
             listener,
             app,
+            jobs,
             config,
         })
     }
@@ -100,13 +95,21 @@ impl Server {
         let Self {
             listener,
             app,
+            jobs,
             config,
         } = self;
         info!(address = %listener.local_addr()?, "listening");
         let tasks = &app.tasks;
-        tasks.spawn(run_rollups(app.clone(), config.rollup_interval));
-        tasks.spawn(run_maintenance(app.clone(), config.clone()));
-        tasks.spawn(watch_revocations(app.clone()));
+        tasks.spawn(run_rollups(
+            app.clone(),
+            jobs.clone(),
+            config.rollup_interval,
+        ));
+        tasks.spawn(run_maintenance(app.clone(), jobs.clone(), config.clone()));
+        tasks.spawn(watch_revocations(
+            app.clone(),
+            config.revocation_check_interval,
+        ));
 
         let router = Router::new()
             .route(COLLECTOR_PATH, any(collector::upgrade))
@@ -120,10 +123,16 @@ impl Server {
         drop(listener);
         app.shutdown.cancel();
         app.tasks.close();
-        if timeout(SHUTDOWN_TIMEOUT, app.tasks.wait()).await.is_err() {
+        // Closing the database has to be within the limit too, since it waits for statements that
+        // nobody is interested in any more. What is cut off here is lost for nobody: PostgreSQL
+        // rolls it back, a collector sends again what was not acked, and a job runs again later.
+        let finish = async {
+            app.tasks.wait().await;
+            tokio::join!(app.pool.close(), jobs.close());
+        };
+        if timeout(config.shutdown_timeout, finish).await.is_err() {
             warn!("some connections or jobs did not finish in time");
         }
-        app.pool.close().await;
         Ok(())
     }
 }
@@ -133,8 +142,12 @@ async fn accept(listener: &TcpListener, router: &Router, app: &AppState) -> Infa
     loop {
         match listener.accept().await {
             Ok((stream, _)) => {
-                app.tasks
-                    .spawn(serve(stream, router.clone(), app.shutdown.clone()));
+                app.tasks.spawn(serve(
+                    stream,
+                    router.clone(),
+                    app.limits.header_timeout,
+                    app.shutdown.clone(),
+                ));
             }
             Err(error) => {
                 // Mostly a lack of file descriptors, which takes a moment to get better.
@@ -145,12 +158,17 @@ async fn accept(listener: &TcpListener, router: &Router, app: &AppState) -> Infa
     }
 }
 
-async fn serve(stream: TcpStream, router: Router, shutdown: CancellationToken) {
+async fn serve(
+    stream: TcpStream,
+    router: Router,
+    header_timeout: Duration,
+    shutdown: CancellationToken,
+) {
     // Acks and live commands are small and should not wait for more data.
     let _ = stream.set_nodelay(true);
     let connection = http1::Builder::new()
         .timer(TokioTimer::new())
-        .header_read_timeout(HEADER_TIMEOUT)
+        .header_read_timeout(header_timeout)
         .serve_connection(TokioIo::new(stream), TowerToHyperService::new(router))
         .with_upgrades();
     tokio::pin!(connection);
@@ -166,9 +184,9 @@ async fn serve(stream: TcpStream, router: Router, shutdown: CancellationToken) {
     }
 }
 
-async fn run_rollups(app: AppState, period: Duration) {
+async fn run_rollups(app: AppState, jobs: PgPool, period: Duration) {
     repeat(&app, period, || async {
-        match rollup::run_pending(&app.pool).await {
+        match rollup::run_pending(&jobs).await {
             Ok(0) => {}
             Ok(buckets) => debug!(buckets, "rollups calculated"),
             Err(error) => error!(%error, "cannot calculate rollups"),
@@ -177,13 +195,13 @@ async fn run_rollups(app: AppState, period: Duration) {
     .await;
 }
 
-async fn run_maintenance(app: AppState, config: ServerConfig) {
+async fn run_maintenance(app: AppState, jobs: PgPool, config: ServerConfig) {
     repeat(&app, config.maintenance_interval, || async {
         let now = app.clock.now();
-        if let Err(error) = partitions::create_upcoming(&app.pool, now).await {
+        if let Err(error) = partitions::create_upcoming(&jobs, now).await {
             error!(%error, "cannot create partitions");
         }
-        if let Err(error) = partitions::drop_expired(&app.pool, now, config.retention).await {
+        if let Err(error) = partitions::drop_expired(&jobs, now, config.retention).await {
             error!(%error, "cannot drop expired partitions");
         }
     })
@@ -205,10 +223,10 @@ async fn repeat<F: Future<Output = ()>>(app: &AppState, period: Duration, job: i
 }
 
 /// Closes the connections of collectors whose tokens have been revoked.
-async fn watch_revocations(app: AppState) {
+async fn watch_revocations(app: AppState, check_interval: Duration) {
     let watch = async {
         loop {
-            if let Err(error) = listen_for_revocations(&app).await {
+            if let Err(error) = listen_for_revocations(&app, check_interval).await {
                 error!(%error, "cannot listen for revoked tokens");
             }
             sleep(Duration::from_secs(1)).await;
@@ -217,7 +235,7 @@ async fn watch_revocations(app: AppState) {
     app.shutdown.run_until_cancelled(watch).await;
 }
 
-async fn listen_for_revocations(app: &AppState) -> sqlx::Result<()> {
+async fn listen_for_revocations(app: &AppState, check_interval: Duration) -> sqlx::Result<()> {
     let mut listener = PgListener::connect_with(&app.pool).await?;
     listener.listen(REVOKED_CHANNEL).await?;
     loop {
@@ -228,7 +246,7 @@ async fn listen_for_revocations(app: &AppState) -> sqlx::Result<()> {
             info!(collector = collector.0, "token revoked");
             app.hub.revoke(collector);
         }
-        if let Ok(result) = timeout(REVOCATION_CHECK_INTERVAL, listener.try_recv()).await {
+        if let Ok(result) = timeout(check_interval, listener.try_recv()).await {
             result?;
         }
     }

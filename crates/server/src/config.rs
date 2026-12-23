@@ -25,6 +25,12 @@ pub struct ServerConfig {
     pub rollup_interval: Duration,
     /// Time between two runs of the job that creates and drops partitions.
     pub maintenance_interval: Duration,
+    /// Time between two checks for revoked tokens. Revocations are announced at once, so this is
+    /// only for the case that an announcement got lost.
+    pub revocation_check_interval: Duration,
+    /// Time for everything that is still to be finished when the server is stopped. Docker kills a
+    /// container 10 seconds after asking it to stop, so it has to be less than that.
+    pub shutdown_timeout: Duration,
 }
 
 impl ServerConfig {
@@ -39,6 +45,8 @@ impl ServerConfig {
             clock: Clock::default(),
             rollup_interval: Duration::from_secs(10),
             maintenance_interval: Duration::from_secs(60 * 60),
+            revocation_check_interval: Duration::from_secs(60),
+            shutdown_timeout: Duration::from_secs(8),
         }
     }
 }
@@ -88,13 +96,16 @@ impl Retention {
 /// Limits for a connection from a collector. The size of a message is limited by the protocol.
 #[derive(Debug, Clone, Copy)]
 pub struct ConnectionLimits {
-    /// Time until `hello` must have arrived and been accepted.
+    /// Time for a client to send the headers of its request.
+    pub header_timeout: Duration,
+    /// Time until `hello` must have arrived.
     pub hello_timeout: Duration,
     /// Time between pings.
     pub ping_interval: Duration,
     /// Time without any sign of life after which the connection is closed.
     pub idle_timeout: Duration,
-    /// Longest time to wait for the network or the database in a single step.
+    /// Longest time to wait for the network or the database in a single step. PostgreSQL is told
+    /// to give up a little earlier.
     pub step_timeout: Duration,
     /// Messages accepted at once after a quiet period. Later ones are read more slowly.
     pub message_burst: u32,
@@ -105,6 +116,7 @@ pub struct ConnectionLimits {
 impl Default for ConnectionLimits {
     fn default() -> Self {
         Self {
+            header_timeout: Duration::from_secs(10),
             hello_timeout: Duration::from_secs(10),
             ping_interval: Duration::from_secs(20),
             idle_timeout: Duration::from_secs(60),

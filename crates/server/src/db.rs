@@ -6,26 +6,66 @@ use anyhow::Context as _;
 use jiff_sqlx::ToSqlx as _;
 use nichikon_decoder::Metrics;
 use sqlx::{
-    PgPool,
+    ConnectOptions as _, Connection as _, PgPool,
     postgres::{PgConnectOptions, PgPoolOptions},
 };
 
-use crate::{Reading, SiteId};
+use crate::{ConnectionLimits, Reading, SiteId};
+
+/// Longest time for one statement of a job. Dropping a partition first reads a month of readings
+/// of all sites. Waiting for a lock is limited as everywhere else.
+const JOB_STATEMENT_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 
 /// Connects to the database and brings its tables up to date.
 pub async fn connect(url: &str) -> anyhow::Result<PgPool> {
+    connect_with(url, ConnectionLimits::default().step_timeout).await
+}
+
+/// Like [`connect`], for connections on which nobody waits longer than `step_timeout`.
+///
+/// Giving up on a statement does not end it: PostgreSQL goes on, and the connection cannot be used
+/// until it is done. PostgreSQL therefore has limits of its own, which are a little shorter. A
+/// lock that is never released then costs one failed attempt after the other, but not one
+/// connection after the other until nobody gets any.
+pub(crate) async fn connect_with(url: &str, step_timeout: Duration) -> anyhow::Result<PgPool> {
     let options: PgConnectOptions = url.parse().context("invalid database URL")?;
-    let pool = PgPoolOptions::new()
-        .max_connections(10)
-        .acquire_timeout(Duration::from_secs(10))
-        .connect_with(options.application_name("nichikon-server"))
+    let options = options.application_name("nichikon-server");
+    // On a connection without these limits: a migration may take long, and a second server that is
+    // started at the same time has to wait for the first one.
+    let mut connection = options
+        .connect()
         .await
         .context("cannot connect to the database")?;
     sqlx::migrate!("../../migrations")
-        .run(&pool)
+        .run(&mut connection)
         .await
         .context("cannot apply the database migrations")?;
-    Ok(pool)
+    connection.close().await?;
+
+    PgPoolOptions::new()
+        .max_connections(10)
+        .acquire_timeout(Duration::from_secs(10))
+        .connect_with(options.options([
+            ("lock_timeout", milliseconds(step_timeout * 2 / 3)),
+            ("statement_timeout", milliseconds(step_timeout * 9 / 10)),
+        ]))
+        .await
+        .context("cannot connect to the database")
+}
+
+/// Connections to the same database for the periodic jobs, which may need more time.
+pub(crate) fn for_jobs(pool: &PgPool) -> PgPool {
+    let options = PgConnectOptions::clone(&pool.connect_options());
+    // One for the rollups and one for the partitions. Of two values for a setting, the later one
+    // counts.
+    PgPoolOptions::new().max_connections(2).connect_lazy_with(
+        options.options([("statement_timeout", milliseconds(JOB_STATEMENT_TIMEOUT))]),
+    )
+}
+
+/// A duration as PostgreSQL reads it. Never 0, which would mean no limit.
+fn milliseconds(duration: Duration) -> String {
+    format!("{}ms", duration.as_millis().max(1))
 }
 
 /// The newest stored reading of a site.
