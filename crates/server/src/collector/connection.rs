@@ -80,10 +80,7 @@ impl Connection {
             biased;
             reason = &mut session.disconnected => return Err(disconnected(reason.ok())),
             () = shutdown.cancelled() => return Err(SHUTTING_DOWN),
-            result = timeout(limits.hello_timeout, self.hello()) => match result {
-                Ok(result) => result?,
-                Err(_) => return Err(End::Closed(close_code::POLICY, "no hello in time")),
-            },
+            result = self.hello() => result?,
         }
         session.accept();
 
@@ -124,12 +121,20 @@ impl Connection {
 
     /// Waits for `hello` and checks it.
     async fn hello(&mut self) -> Result<(), End> {
+        // Only for the message. That the database is slow is not the collector's fault, and has a
+        // limit and an entry in the log of its own.
+        let received = timeout(self.app.limits.hello_timeout, self.receive_hello()).await;
+        let hello = received.map_err(|_| End::Closed(close_code::POLICY, "no hello in time"))??;
+        self.accept(hello).await
+    }
+
+    async fn receive_hello(&mut self) -> Result<Hello, End> {
         loop {
             let Some(text) = text_of(self.receive().await?)? else {
                 continue;
             };
             match CollectorMessage::from_json(&text) {
-                Ok(CollectorMessage::Hello(hello)) => return self.accept(hello).await,
+                Ok(CollectorMessage::Hello(hello)) => return Ok(hello),
                 Err(MessageError::UnknownType(_)) => debug!("skipped a message of unknown type"),
                 Ok(_) => return Err(invalid("the first message must be hello")),
                 Err(_) => return Err(invalid("hello cannot be read")),
