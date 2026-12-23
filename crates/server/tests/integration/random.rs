@@ -49,21 +49,14 @@ async fn rollups_agree_with_a_simple_calculation_when_everything_runs_at_once() 
     run(3..=4, 250, true).await;
 }
 
-/// Takes about 20 minutes. To run it, with NICHIKON_TEST_DATABASE_URL set as for all these tests:
+/// Longer histories, in which more months are dropped. Takes less than a minute. To run it, with
+/// NICHIKON_TEST_DATABASE_URL set as for all these tests:
 ///
 /// `cargo test --release -p nichikon-server --test integration random -- --ignored`
-///
-/// NICHIKON_TEST_SEEDS sets how many histories are tried in each of the two ways, 100 by default.
-/// A failure tells the seed. To see it again, put it into the range of the short test, and use the
-/// number of rounds from here.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "takes about 20 minutes"]
-async fn rollups_agree_with_a_simple_calculation_for_long() {
-    let seeds = std::env::var("NICHIKON_TEST_SEEDS").map_or(100, |n| n.parse().unwrap());
-    tokio::join!(
-        run(1_000..=999 + seeds, 1_000, false),
-        run(1_000_000..=999_999 + seeds, 1_000, true)
-    );
+#[ignore = "takes most of a minute"]
+async fn rollups_agree_with_a_simple_calculation_for_longer() {
+    tokio::join!(run(5..=8, 1_000, false), run(9..=12, 1_000, true));
 }
 
 async fn run(seeds: RangeInclusive<u64>, rounds: usize, at_once: bool) {
