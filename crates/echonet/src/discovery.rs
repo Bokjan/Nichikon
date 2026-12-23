@@ -16,6 +16,9 @@ const NICHICON: [u8; 3] = [0x00, 0x00, 0x6C];
 const ESS_CLASSES: [u16; 3] = [0x0279, 0x027D, 0x02A5];
 const NODE_EPCS: [Epc; 3] = [Epc::INSTANCE_LIST, Epc::MANUFACTURER, Epc::UNIQUE_ID];
 const MULTICAST_ROUNDS: usize = 2;
+/// How much longer than planned the requests to `candidates` may take. A full send buffer holds
+/// them up, which on Linux is expected to cost up to about 20 seconds; the rest is a reserve.
+const SWEEP_SLACK: Duration = Duration::from_secs(30);
 
 /// What to look for and where.
 #[derive(Debug, Clone)]
@@ -33,7 +36,8 @@ pub struct DiscoverOptions {
     pub multicast_wait: Duration,
     /// Pause between the requests to `candidates`, during which answers are read. Going below the
     /// default risks losing requests: most addresses are unused, and the system keeps only about
-    /// a thousand unresolved ones at a time.
+    /// a thousand unresolved ones at a time. Linux may take longer than this pause, because
+    /// requests to unresolved addresses fill the send buffer.
     pub sweep_delay: Duration,
     /// How long to collect answers after the last request to `candidates`.
     pub sweep_wait: Duration,
@@ -251,14 +255,22 @@ impl Client {
         }
 
         let mut swept = false;
-        for addr in options.candidates {
+        let total = options.candidates.len();
+        let planned = options.sweep_delay * total.try_into().unwrap_or(u32::MAX);
+        let limit = Instant::now() + planned + SWEEP_SLACK;
+        for (index, addr) in options.candidates.into_iter().enumerate() {
             if search.is_done() {
                 return Ok(search.finish());
             }
             if search.is_settled(addr) {
                 continue;
             }
-            self.ask(&mut search, addr, Some(addr)).await?;
+            if Instant::now() >= limit {
+                let left = total - index;
+                tracing::warn!(left, total, "asking each address takes too long; giving up");
+                break;
+            }
+            self.ask(&mut search, addr, Some(addr), limit).await?;
             swept = true;
             let deadline = Instant::now() + options.sweep_delay;
             self.collect(&mut search, deadline).await?;
@@ -278,15 +290,16 @@ impl Client {
         group: SocketAddrV4,
         interfaces: &[Ipv4Addr],
     ) -> Result<bool, Error> {
+        let deadline = Instant::now() + self.config.timeout;
         if !group.ip().is_multicast() {
-            self.ask(search, group, None).await?;
+            self.ask(search, group, None, deadline).await?;
             return Ok(true);
         }
         let mut asked = false;
         for ip in interfaces {
             match self.select_interface(*ip) {
                 Ok(()) => {
-                    self.ask(search, group, None).await?;
+                    self.ask(search, group, None, deadline).await?;
                     asked = true;
                 }
                 Err(error) => tracing::warn!(%ip, %error, "cannot use an interface for multicast"),
@@ -307,12 +320,13 @@ impl Client {
         search: &mut Search,
         to: SocketAddrV4,
         asked: Option<SocketAddrV4>,
+        deadline: Instant,
     ) -> Result<(), Error> {
         let tid = self.next_tid();
         let request = GetRequest::new(tid, Eoj::NODE, &NODE_EPCS)?;
         search.pending.insert(tid, asked);
         // One failed address says nothing about the others.
-        if let Err(error) = self.send(&request, to).await {
+        if let Err(error) = self.send(&request, to, deadline).await {
             tracing::debug!(%to, %error, "cannot send discovery request");
         }
         Ok(())
@@ -435,6 +449,40 @@ mod tests {
             assert_eq!(asked.unwrap(), requests > 0);
             assert_eq!(search.pending.len(), requests);
         }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_sweep_that_is_held_up_ends() {
+        let loopback = SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0);
+        let client = Client::bind(ClientConfig {
+            local: loopback,
+            ..ClientConfig::default()
+        });
+        let client = client.await.unwrap();
+        let silent = std::net::UdpSocket::bind(loopback).unwrap();
+        let addr = SocketAddrV4::new(*loopback.ip(), silent.local_addr().unwrap().port());
+        let options = DiscoverOptions {
+            multicast: None,
+            candidates: vec![addr; 1000],
+            ..DiscoverOptions::default()
+        };
+        let planned = options.sweep_delay * 1000 + options.sweep_wait;
+        let start = Instant::now();
+        let hold_up = async {
+            loop {
+                tokio::time::advance(Duration::from_secs(1)).await;
+            }
+        };
+        tokio::select! {
+            result = client.discover(options) => {
+                assert_eq!(result.unwrap().outcome, Outcome::NotFound);
+            }
+            () = hold_up => {}
+        }
+        let elapsed = start.elapsed();
+        assert!(elapsed >= planned, "{elapsed:?}");
+        let latest = planned + SWEEP_SLACK + Duration::from_secs(5);
+        assert!(elapsed <= latest, "{elapsed:?}");
     }
 
     #[test]

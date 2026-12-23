@@ -105,7 +105,8 @@ pub fn subnet_hosts(around: &[Ipv4Addr]) -> Vec<Ipv4Addr> {
     unique(hosts)
 }
 
-/// Upper limit for [`sweep_candidates`]. At the default pace, this many take 10 to 15 seconds.
+/// Upper limit for [`sweep_candidates`]. At the default pace, this many take 10 to 15 seconds. On
+/// Linux it may be up to about 30, estimated from how many requests its send buffer holds.
 const MAX_CANDIDATES: usize = 2048;
 /// Larger subnets are only searched in the block of this size around each given address.
 const WIDEST_PREFIX: u8 = 22;

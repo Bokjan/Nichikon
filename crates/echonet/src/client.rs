@@ -4,6 +4,7 @@ use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::sync::atomic::{AtomicU16, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use socket2::SockRef;
 use tokio::net::UdpSocket;
 use tokio::sync::Mutex;
 use tokio::time::{Instant, sleep, sleep_until, timeout_at};
@@ -13,6 +14,12 @@ use crate::net::home_ips;
 use crate::types::{Eoj, Epc};
 
 const MAX_DATAGRAM: usize = 4096;
+/// Wanted size of the send buffer. On Linux, packets that wait for ARP stay in it, up to three
+/// seconds for an unused address, and a search asks many of those. The default probably holds
+/// fewer than 300 such packets, while a sweep at its default pace has 600 waiting. Linux may grant
+/// less than this, but usually twice its default. Estimated from the kernel's defaults, not
+/// measured.
+const SEND_BUFFER: usize = 512 * 1024;
 /// Pause after a failed send, which returns at once and would make retries pointless.
 const SEND_ERROR_PAUSE: Duration = Duration::from_millis(200);
 
@@ -113,6 +120,10 @@ impl Client {
                 addr: config.local,
                 source,
             })?;
+        // A smaller buffer only makes a search slower.
+        if let Err(error) = SockRef::from(&socket).set_send_buffer_size(SEND_BUFFER) {
+            tracing::debug!(%error, "cannot enlarge the send buffer");
+        }
         // A varying start keeps late answers to a previous process from matching.
         let seed = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -177,7 +188,7 @@ impl Client {
             let tid = self.next_tid();
             let request = GetRequest::new(tid, eoj, epcs)?;
             let mut deadline = Instant::now() + self.config.timeout;
-            match self.send(&request, device).await {
+            match self.send(&request, device, deadline).await {
                 Ok(true) => tids.push(tid),
                 Ok(false) => deadline = deadline.min(Instant::now() + SEND_ERROR_PAUSE),
                 Err(error) => {
@@ -210,9 +221,15 @@ impl Client {
         self.next_tid.fetch_add(1, Ordering::Relaxed)
     }
 
-    /// Returns `false` if the system already knows that the destination is unreachable.
-    pub(crate) async fn send(&self, request: &GetRequest, to: SocketAddrV4) -> io::Result<bool> {
-        sent_or_unreachable(self.socket.send_to(&request.encode(), to).await)
+    /// Returns `false` if the system already knows that the destination is unreachable, or if the
+    /// send buffer has no room until the deadline.
+    pub(crate) async fn send(
+        &self,
+        request: &GetRequest,
+        to: SocketAddrV4,
+        deadline: Instant,
+    ) -> io::Result<bool> {
+        sent(self.socket.send_to(&request.encode(), to), deadline).await
     }
 
     /// Waits for the next well-formed frame from anyone, or returns `None` at the deadline.
@@ -243,11 +260,15 @@ impl Client {
     }
 }
 
-fn sent_or_unreachable(result: io::Result<usize>) -> io::Result<bool> {
-    match result {
-        Ok(_) => Ok(true),
-        Err(error) if is_unreachable(&error) => Ok(false),
-        Err(error) => Err(error),
+async fn sent(
+    sending: impl Future<Output = io::Result<usize>>,
+    deadline: Instant,
+) -> io::Result<bool> {
+    match timeout_at(deadline, sending).await {
+        Ok(Ok(_)) => Ok(true),
+        Ok(Err(error)) if is_unreachable(&error) => Ok(false),
+        Ok(Err(error)) => Err(error),
+        Err(_) => Ok(false),
     }
 }
 
@@ -294,6 +315,26 @@ mod tests {
             );
         }
         assert!(!is_unreachable(&io::ErrorKind::PermissionDenied.into()));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn sending_does_not_wait_forever() {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        assert!(!sent(std::future::pending(), deadline).await.unwrap());
+        assert_eq!(Instant::now(), deadline);
+        assert!(sent(async { Ok(1) }, deadline).await.unwrap());
+        let unreachable = async { Err(io::ErrorKind::HostUnreachable.into()) };
+        assert!(!sent(unreachable, deadline).await.unwrap());
+        let denied = async { Err(io::ErrorKind::PermissionDenied.into()) };
+        assert!(sent(denied, deadline).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn send_buffer_is_enlarged() {
+        let size = |socket: &UdpSocket| SockRef::from(socket).send_buffer_size().unwrap();
+        let usual = size(&UdpSocket::bind(LOOPBACK).await.unwrap());
+        let client = Client::bind(config()).await.unwrap();
+        assert!(size(&client.socket) > usual);
     }
 
     #[tokio::test]
