@@ -1,6 +1,7 @@
 import { QueryClient } from '@tanstack/react-query';
 import { type Account, type Api, createApi } from '../api/client';
 import { ApiError } from '../api/errors';
+import { ServerClock } from '../live/clock';
 
 /**
  * Everything that belongs to one login: the user, the access to the API and all data that has been
@@ -13,13 +14,18 @@ export class Session {
   readonly id = ++Session.#count;
   readonly account: Account;
   readonly api: Api;
+  readonly clock = new ServerClock();
   readonly queries: QueryClient;
   readonly #controller = new AbortController();
 
   /** `onExpired` is called when the server does not know the login any more. */
   constructor(account: Account, onExpired: (session: Session) => void) {
     this.account = account;
-    this.api = createApi({ signal: this.signal, onUnauthenticated: () => onExpired(this) });
+    this.api = createApi({
+      signal: this.signal,
+      onAnswer: (response) => this.clock.hear(response),
+      onUnauthenticated: () => onExpired(this),
+    });
     this.queries = new QueryClient({
       defaultOptions: {
         queries: {

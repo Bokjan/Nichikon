@@ -1,0 +1,96 @@
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
+import { PLOT } from './geometry';
+import { Probe } from './Probe';
+
+function show() {
+  const probe = (last: number) => (
+    <Probe
+      label="時刻"
+      length={1440}
+      stepMinutes={1}
+      first={60}
+      last={last}
+      describe={(index) => `値 ${index}`}
+      readout={(index) => `読み ${index}`}
+    >
+      {(index) => <p>図 {String(index)}</p>}
+    </Probe>
+  );
+  const { rerender } = render(probe(720));
+  const surface = screen.getByRole('slider', { name: '時刻' });
+  vi.spyOn(surface, 'getBoundingClientRect').mockReturnValue({
+    left: 100,
+    // A pixel is a minute.
+    width: 1440 + (PLOT.left + PLOT.right) * 16,
+  } as DOMRect);
+  const at = (minute: number) => ({ clientX: 100 + PLOT.left * 16 + minute });
+  return { surface, at, measure: (last: number) => rerender(probe(last)) };
+}
+
+const shown = () => screen.queryByText(/^読み/)?.textContent ?? null;
+
+it('shows the values where the mouse or the finger is', () => {
+  const { surface, at } = show();
+  expect(shown()).toBeNull();
+  fireEvent.pointerMove(surface, at(300));
+  expect(shown()).toBe('読み 300');
+  expect(screen.getByText('図 300')).toBeDefined();
+  fireEvent.pointerLeave(surface);
+  expect(shown()).toBeNull();
+
+  fireEvent.pointerDown(surface, at(400));
+  expect(shown()).toBe('読み 400');
+  // The browser scrolls the page with this finger from now on.
+  fireEvent.pointerCancel(surface);
+  expect(shown()).toBeNull();
+});
+
+it('stays where something was measured', () => {
+  const { surface, at } = show();
+  fireEvent.pointerMove(surface, at(1300));
+  expect(shown()).toBe('読み 720');
+  fireEvent.pointerMove(surface, at(-20));
+  expect(shown()).toBe('読み 60');
+});
+
+it('is used with the keyboard as well, and says the values', () => {
+  const { surface } = show();
+  expect(surface.getAttribute('aria-valuetext')).toBe('値 720');
+  const press = (key: string) => {
+    const isDefault = fireEvent.keyDown(surface, { key });
+    return [shown(), isDefault];
+  };
+  expect(press('ArrowLeft')).toEqual(['読み 710', false]);
+  expect(press('PageDown')).toEqual(['読み 650', false]);
+  expect(press('Home')).toEqual(['読み 60', false]);
+  expect(press('ArrowLeft')).toEqual(['読み 60', false]);
+  expect(press('End')).toEqual(['読み 720', false]);
+  expect(surface.getAttribute('aria-valuenow')).toBe('720');
+  expect(press('Escape')).toEqual([null, true]);
+  // The way out.
+  expect(press('Tab')).toEqual([null, true]);
+});
+
+it('says nothing new to a screen reader as long as the user does nothing', () => {
+  const { surface, at, measure } = show();
+  const said = () => surface.getAttribute('aria-valuetext');
+  measure(721);
+  expect(said()).toBe('値 721');
+  fireEvent.pointerMove(surface, at(300));
+  fireEvent.pointerLeave(surface);
+  expect(said()).toBe('値 721');
+  act(() => surface.focus());
+  measure(722);
+  expect(said()).toBe('値 721');
+  // It goes on from what was said.
+  fireEvent.keyDown(surface, { key: 'ArrowLeft' });
+  expect(said()).toBe('値 711');
+  fireEvent.keyDown(surface, { key: 'Escape' });
+  fireEvent.pointerMove(surface, at(300));
+  fireEvent.pointerLeave(surface);
+  measure(723);
+  expect(said()).toBe('値 300');
+  act(() => surface.blur());
+  expect(said()).toBe('値 723');
+});

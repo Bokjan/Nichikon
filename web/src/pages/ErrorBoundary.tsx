@@ -4,6 +4,8 @@ import { Message } from './Message';
 interface Props {
   /** The error is over once this changes: another screen may well work. */
   address?: string;
+  /** What to show instead, for a part of a screen that the rest can do without. */
+  fallback?: ReactNode;
   children: ReactNode;
 }
 
@@ -24,6 +26,7 @@ export class ErrorBoundary extends Component<Props, { hasFailed: boolean }> {
 
   override render() {
     if (!this.state.hasFailed) return this.props.children;
+    if (this.props.fallback !== undefined) return this.props.fallback;
     return (
       <Message
         title="表示中に問題が起きました"

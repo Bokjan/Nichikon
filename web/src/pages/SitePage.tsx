@@ -2,14 +2,22 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { useParams } from 'react-router';
 import type { Site } from '../api/client';
+import { formatMoment, formatTime } from '../format';
 import { useSites } from '../layout/Layout';
 import { SharedMark } from '../layout/SiteLinks';
 import { findSite, rememberSite } from '../layout/sites';
 import type { LiveSnapshot } from '../live/connection';
-import { useAge, useLive } from '../live/useLive';
+import { useIsOlder, useLive } from '../live/useLive';
+import { useMinute } from '../live/useMinute';
+import { Curves } from '../present/Curves';
+import { judge, noticeText, OLD_S } from '../present/condition';
+import { Flow } from '../present/Flow';
+import { Notice } from '../present/Notice';
+import { Totals } from '../present/Totals';
+import { useToday } from '../present/useToday';
+import { useSession } from '../session/context';
 import { Heading } from './Heading';
 import { SiteNotFoundPage } from './NotFoundPage';
-import { describeReading, formatTime } from './reading';
 import styles from './SitePage.module.css';
 
 /** A few readings may be late or lost. */
@@ -25,7 +33,6 @@ export function SitePage() {
 function Present({ site }: { site: Site }) {
   const queries = useQueryClient();
   const live = useLive(site.id);
-  const age = useAge(live.reading);
   const isMissing = live.status === 'not_found';
   useEffect(() => {
     if (!isMissing) rememberSite(site);
@@ -34,61 +41,87 @@ function Present({ site }: { site: Site }) {
   }, [isMissing, site, queries]);
 
   if (isMissing) return <SiteNotFoundPage />;
+  return <Screen site={site} live={live} />;
+}
+
+const FAULT = {
+  title: '機器に異常があります',
+  advice: '蓄電システムのリモコンで内容を確認し、続くときは販売店に相談してください。',
+};
+/** Whether it is still there cannot be known without new values. */
+const PAST_FAULT = { ...FAULT, title: '機器に異常がありました' };
+
+function Screen({ site, live }: { site: Site; live: LiveSnapshot }) {
+  const { clock } = useSession();
+  const isWatched = live.status !== 'paused';
+  const { notice, isStale } = judge(live, useIsOlder(live.reading, OLD_S, isWatched));
+  const minute = useMinute(clock, isWatched);
+  // Without the server, there is nothing to ask. When it is back, this asks at once. A home in which
+  // nothing has been installed yet has no data, and only the state tells whether it is one.
+  const hasData = live.state !== null && notice !== 'no_collector';
+  const today = useToday(site, isWatched && !live.isLost && hasData, minute);
+  const reading = live.reading?.value ?? null;
+  const lastReading = reading && formatMoment(reading.ts, site.timezone, minute);
+  const isPast = isStale && notice !== null;
+  const isReason = notice === 'no_collector' || notice === 'no_reading';
   return (
     <>
       <div className={styles.head}>
         <Heading title={site.name} className={styles.title} />
         <SharedMark site={site} />
-        <Status live={live} age={age} />
+        <Status site={site} live={live} isHidden={notice !== null} />
       </div>
-      <Values site={site} live={live} age={age} />
-    </>
-  );
-}
-
-interface LiveProps {
-  live: LiveSnapshot;
-  /** Of the reading, in seconds. */
-  age: number | null;
-}
-
-/** New values come every 2 seconds, unless something between here and the device is broken. */
-function isRealTime({ live: { state }, age }: LiveProps): boolean {
-  const { online, device } = state?.collector ?? {};
-  return online === true && device === 'found' && age !== null && age <= RECENT_S;
-}
-
-function Status({ live, age }: LiveProps) {
-  return (
-    // Always there, because screen readers only notice changes inside of it.
-    <p role="status" className={styles.status}>
-      {live.isLost ? (
-        'サーバーに接続できません。つながると自動で更新を再開します。'
-      ) : live.status === 'connected' ? (
-        isRealTime({ live, age }) && 'リアルタイム'
-      ) : (
-        <span className={styles.connecting}>接続しています…</span>
-      )}
-    </p>
-  );
-}
-
-function Values({ site, live, age }: LiveProps & { site: Site }) {
-  if (!live.reading) return live.state && <p>まだ測定値がありません。</p>;
-  return (
-    <>
-      <dl className={styles.values}>
-        {describeReading(live.reading.value).map(({ name, text }, index) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: always the same rows, whose names change
-          <div key={index}>
-            <dt>{name}</dt>
-            <dd>{text}</dd>
+      <Notice
+        kind={isReason ? 'info' : 'warning'}
+        text={notice && noticeText(notice, site.role)}
+        lastReading={lastReading}
+      />
+      <Notice
+        kind="fault"
+        text={reading?.fault ? (isPast ? PAST_FAULT : FAULT) : null}
+        asOf={isPast ? lastReading : null}
+      />
+      {notice !== 'no_collector' && (
+        <div className={styles.content}>
+          <section aria-labelledby="flow" className={styles.flow}>
+            <h2 id="flow" className={styles.flowTitle}>
+              電力の流れ
+            </h2>
+            <Flow reading={reading} estimate={live.state?.estimate ?? null} isStale={isStale} />
+          </section>
+          <div className={styles.totals}>
+            <Totals energy={today.energy} power={today.power.value} site={site} isStale={isStale} />
           </div>
-        ))}
-      </dl>
-      <p className={styles.time}>
-        最終更新 {formatTime(live.reading.value.ts, site.timezone)}（{age} 秒前）
-      </p>
+          <div className={styles.curves}>
+            <Curves power={today.power} site={site} now={minute} />
+          </div>
+        </div>
+      )}
     </>
+  );
+}
+
+interface StatusProps {
+  site: Site;
+  live: LiveSnapshot;
+  /** A notice says more. */
+  isHidden: boolean;
+}
+
+/** Whether the values are those of this moment, and from when they are. */
+function Status({ site, live, isHidden }: StatusProps) {
+  const { reading, state, status } = live;
+  const isRecent = !useIsOlder(reading, RECENT_S, status !== 'paused') && reading !== null;
+  // New values come every 2 seconds, unless something between here and the device is broken.
+  const { online, device } = state?.collector ?? {};
+  if (isHidden) return null;
+  return (
+    <p className={styles.status}>
+      {online && device === 'found' && isRecent && (
+        <span className={styles.live}>リアルタイム</span>
+      )}
+      {status === 'connecting' && <span className={styles.connecting}>接続しています…</span>}
+      {reading && <span>最終更新 {formatTime(reading.value.ts, site.timezone)}</span>}
+    </p>
   );
 }

@@ -5,7 +5,9 @@ import type { components, paths } from './schema';
 export type Api = Client<paths>;
 export type Account = components['schemas']['Account'];
 export type Current = components['schemas']['Current'];
+export type EnergyItem = components['schemas']['EnergyItem'];
 export type LiveState = components['schemas']['LiveState'];
+export type Power = components['schemas']['Power'];
 export type Reading = components['schemas']['Reading'];
 export type Site = components['schemas']['Site'];
 
@@ -15,6 +17,8 @@ const TIMEOUT_MS = 20_000;
 interface Options {
   /** Ends all requests that are under way, and refuses new ones. */
   signal: AbortSignal;
+  /** Called for each answer, whatever it says. */
+  onAnswer?: (response: Response) => void;
   /** Called for each answer that says that nobody is logged in. */
   onUnauthenticated?: () => void;
 }
@@ -24,11 +28,12 @@ interface Options {
  *
  * Paths, parameters and answers have the types of `crates/server/openapi.json`.
  */
-export function createApi({ signal, onUnauthenticated }: Options): Api {
+export function createApi({ signal, onAnswer, onUnauthenticated }: Options): Api {
   return createClient<paths>({
     baseUrl: window.location.origin,
     fetch: async (request) => {
       const response = await exchange(request, signal);
+      onAnswer?.(response);
       if (response.status === 401) onUnauthenticated?.();
       return response;
     },

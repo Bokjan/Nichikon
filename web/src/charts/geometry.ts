@@ -1,0 +1,20 @@
+/**
+ * Where the plot is inside of a chart. Fixed, so that charts below each other have the same time
+ * axis, and so that what lies on top of them (see `Probe`) knows where the values are. In rem, since
+ * the numbers beside it grow with the text size that the user has chosen.
+ */
+export const PLOT = { left: 2.125, right: 1, top: 0.5 };
+/** Room for the hours below the plot. */
+export const HOURS_HEIGHT = 1.5;
+/** Without them, half of the lowest number of the axis still needs room. */
+export const NO_HOURS_HEIGHT = 0.5;
+
+/** Where a part of the time axis, from 0 to 1, is for the style sheets. */
+export function leftAt(part: number): string {
+  return `calc(${PLOT.left}rem + (100% - ${PLOT.left + PLOT.right}rem) * ${part})`;
+}
+
+/** Pixels in a rem. */
+export function readRem(): number {
+  return Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+}

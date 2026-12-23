@@ -1,0 +1,97 @@
+/** Stands for a value that is not known. */
+export const NONE = '－';
+
+/** In hundredths of a kW, as shown. What is 0 here counts as nothing everywhere on the screen. */
+function hundredths(watts: number): number {
+  return Math.round(Math.abs(watts) / 10);
+}
+
+/** Whether power is shown as something else than 0.00 kW. */
+export function isFlowing(watts: number | null): watts is number {
+  return watts !== null && hundredths(watts) > 0;
+}
+
+/** In kW with two decimals. The direction is said in words, so there is no sign. */
+export function formatPower(watts: number | null): string {
+  return watts === null ? NONE : (hundredths(watts) / 100).toFixed(2);
+}
+
+/** What the house uses is calculated, and can be negative by a few watts. That means nothing. */
+export function usedPower(watts: number | null): number | null {
+  return watts === null ? null : Math.max(watts, 0);
+}
+
+/**
+ * In kWh with one decimal. What the house has used is calculated, and can be negative by a few Wh.
+ */
+export function formatEnergy(wattHours: number | null): string {
+  return wattHours === null ? NONE : (Math.round(Math.max(wattHours, 0) / 100) / 10).toFixed(1);
+}
+
+export function formatPercent(percent: number | null): string {
+  return percent === null ? NONE : String(Math.round(percent));
+}
+
+/** A number with its unit, for text that is read as a whole. */
+export function withUnit(number: string, unit: string): string {
+  return number === NONE ? NONE : `${number} ${unit}`;
+}
+
+/**
+ * Formats moments in the time zone of the home, wherever the user is. In UTC, and marked as such, if
+ * this browser does not know the time zone.
+ */
+function formatIn(
+  timeZone: string,
+  options: Intl.DateTimeFormatOptions,
+): (time: number | string) => string {
+  const { format, isKnown } = zonedFormat('ja-JP', timeZone, options);
+  return (time) => `${format.format(new Date(time))}${isKnown ? '' : ' UTC'}`;
+}
+
+export function zonedFormat(locale: string, timeZone: string, options: Intl.DateTimeFormatOptions) {
+  try {
+    return { format: new Intl.DateTimeFormat(locale, { ...options, timeZone }), isKnown: true };
+  } catch {
+    // The server does the same with one that it does not know.
+    const format = new Intl.DateTimeFormat(locale, { ...options, timeZone: 'UTC' });
+    return { format, isKnown: false };
+  }
+}
+
+/** 12:04:05 */
+export function formatTime(time: number | string, timeZone: string): string {
+  return formatIn(timeZone, { timeStyle: 'medium' })(time);
+}
+
+/** 12:04 */
+export function formatMinute(time: number | string, timeZone: string): string {
+  return formatIn(timeZone, { timeStyle: 'short' })(time);
+}
+
+/** A date as the API writes it: 2026-12-24 */
+export function dateIn(time: number | string, timeZone: string): string {
+  const { format } = zonedFormat('en', timeZone, {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  });
+  const parts = new Map(
+    format.formatToParts(new Date(time)).map(({ type, value }) => [type, value]),
+  );
+  return `${parts.get('year')}-${parts.get('month')}-${parts.get('day')}`;
+}
+
+/** The date that is some days after another one. */
+export function addDays(date: string, days: number): string {
+  const time = new Date(`${date}T00:00:00Z`);
+  time.setUTCDate(time.getUTCDate() + days);
+  return time.toISOString().slice(0, 10);
+}
+
+/** 12:04, or with the date if that is not today: 12月23日 21:04 */
+export function formatMoment(time: number | string, timeZone: string, now: number): string {
+  if (dateIn(time, timeZone) === dateIn(now, timeZone)) return formatMinute(time, timeZone);
+  const day = formatIn(timeZone, { month: 'long', day: 'numeric' })(time).replace(' UTC', '');
+  return `${day} ${formatMinute(time, timeZone)}`;
+}

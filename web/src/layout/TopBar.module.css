@@ -1,6 +1,8 @@
 .bar {
   position: sticky;
   top: 0;
+  /* Above what is moved out of the flow in the content below. */
+  z-index: 1;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -32,7 +34,7 @@
   white-space: nowrap;
 }
 
-@media (min-width: 960px) {
+@media (min-width: 60em) {
   .bar {
     display: none;
   }

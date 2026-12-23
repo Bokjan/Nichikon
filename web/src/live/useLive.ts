@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
 import { take } from '../api/client';
 import { ApiError } from '../api/errors';
 import { useSession } from '../session/context';
@@ -54,13 +54,22 @@ async function askWhy(session: Session, id: number): Promise<Reason> {
   }
 }
 
-/** The present age of a reading in whole seconds, kept up to date. */
-export function useAge(reading: TimedReading | null): number | null {
-  const [, tick] = useState(0);
-  useEffect(() => {
-    if (reading === null) return;
-    const timer = setInterval(() => tick((count) => count + 1), 1000);
-    return () => clearInterval(timer);
-  }, [reading]);
-  return reading === null ? null : Math.floor(ageOf(reading));
+/**
+ * Whether a reading is older than this. Looks once a second, but the component is only drawn again
+ * when the answer changes. While nobody is looking, nothing runs.
+ */
+export function useIsOlder(
+  reading: TimedReading | null,
+  seconds: number,
+  isWatched: boolean,
+): boolean {
+  const subscribe = useCallback(
+    (look: () => void) => {
+      if (!isWatched) return () => {};
+      const timer = setInterval(look, 1000);
+      return () => clearInterval(timer);
+    },
+    [isWatched],
+  );
+  return useSyncExternalStore(subscribe, () => reading !== null && ageOf(reading) > seconds);
 }

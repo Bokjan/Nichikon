@@ -193,15 +193,15 @@ describe('the homes', () => {
     const user = open('/');
     await heading('自宅');
     FakeEventSource.last.send('state', STATE);
-    FakeEventSource.last.send('reading', reading({ soc_percent: 77 }));
-    await screen.findByText('77 %');
+    FakeEventSource.last.send('reading', reading({ pv_power_w: 7770 }));
+    await screen.findByText('7.77');
 
     await user.click(within(sidebar()).getByRole('link', { name: /実家/ }));
     const title = await heading('実家');
     expect(address()).toBe('/sites/2');
     expect(document.activeElement).toBe(title);
     expect(document.title).toBe('実家 - Nichikon');
-    expect(screen.queryByText('77 %')).toBeNull();
+    expect(screen.queryByText('7.77')).toBeNull();
     expect(FakeEventSource.open.map((source) => source.url)).toEqual(['/api/v1/sites/2/live']);
     expect(localStorage.getItem('nichikon.site')).toBe('2');
   });
@@ -347,8 +347,8 @@ describe('the end of a session', () => {
   it('leaves nothing for the next user', async () => {
     const user = open('/sites/2');
     await heading('実家');
-    FakeEventSource.last.send('reading', reading({ soc_percent: 77 }));
-    await screen.findByText('77 %');
+    FakeEventSource.last.send('reading', reading({ pv_power_w: 7770 }));
+    await screen.findByText('7.77');
     await user.click(logoutButton());
 
     // The answer is held back, so that old data would be seen.
@@ -357,7 +357,7 @@ describe('the end of a session', () => {
     await login(user, 'bob', 'hidden');
     await waitFor(() => expect(address()).toBe('/'));
     expect(screen.getAllByText('bob')).not.toHaveLength(0);
-    for (const old of ['alice', '自宅', '実家', '77 %']) expect(screen.queryByText(old)).toBeNull();
+    for (const old of ['alice', '自宅', '実家', '7.77']) expect(screen.queryByText(old)).toBeNull();
     sites.answer(json({ sites: server.users.bob?.sites }));
     await heading('別荘');
   });
@@ -447,34 +447,6 @@ describe('another tab', () => {
 describe('the newest values', () => {
   beforeEach(() => {
     server.user = 'alice';
-  });
-
-  it('are shown as they arrive', async () => {
-    open('/sites/1');
-    await heading('自宅');
-    act(() => {
-      FakeEventSource.last.send('state', STATE);
-      FakeEventSource.last.send('reading', reading());
-    });
-    expect(screen.getByText('リアルタイム')).toBeDefined();
-    const rows = screen
-      .getAllByRole('term')
-      .map((term) => [term.textContent, term.nextElementSibling?.textContent]);
-    expect(rows).toEqual([
-      ['太陽光', '3.21 kW'],
-      ['家庭', '1.23 kW'],
-      ['買電', '0.50 kW'],
-      ['充電', '2.48 kW'],
-      ['残量', '56 %'],
-    ]);
-    expect(screen.getByText(/最終更新 12:00:00（1 秒前）/)).toBeDefined();
-  });
-
-  it('can be missing', async () => {
-    open('/sites/1');
-    await heading('自宅');
-    act(() => FakeEventSource.last.send('state', STATE));
-    expect(screen.getByText('まだ測定値がありません。')).toBeDefined();
   });
 
   it('are called real-time only if they are', async () => {

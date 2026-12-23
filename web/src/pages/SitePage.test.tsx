@@ -1,0 +1,733 @@
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { App } from '../App';
+import type { LiveState, Reading } from '../api/client';
+import type { Lines } from '../charts/option';
+import { SETTLE_MS } from '../live/connection';
+import { SessionStore } from '../session/store';
+import { FakeEventSource, reading, STATE } from '../test/eventSource';
+import { setVisibility } from '../test/page';
+import { energyOf, FakeServer, failure, HOME, json, later, PARENTS } from '../test/server';
+
+// jsdom has no canvas. What a chart gets is all that is looked at here.
+const { drawn, chart } = vi.hoisted(() => ({ drawn: [] as Lines[], chart: { isBroken: false } }));
+vi.mock('../charts/LineChart', async () => {
+  const { memo } = await import('react');
+  return {
+    default: memo((lines: Lines) => {
+      if (chart.isBroken) throw new Error('no chart');
+      drawn.push(lines);
+      return null;
+    }),
+  };
+});
+
+let server: FakeServer;
+/** Noon in Japan. */
+const NOON = Date.parse('2026-12-24T03:00:00Z');
+
+// Loading it takes real time, for which the tests do not wait.
+beforeAll(() => import('../charts/LineChart'));
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: NOON, shouldAdvanceTime: false });
+  drawn.length = 0;
+  chart.isBroken = false;
+  server = new FakeServer();
+  server.user = 'alice';
+});
+
+/** Lets time pass. Answers arrive in several steps, each of which takes a moment. */
+async function pass(ms: number) {
+  await act(() => vi.advanceTimersByTimeAsync(ms));
+  for (let i = 0; i < 10; i++) await act(() => vi.advanceTimersByTimeAsync(1));
+}
+
+async function open(path = '/sites/1') {
+  render(
+    <MemoryRouter initialEntries={[path]}>
+      <App store={new SessionStore()} />
+    </MemoryRouter>,
+  );
+  await pass(0);
+  screen.getByRole('heading', { level: 1 });
+}
+
+const send = (event: 'state' | 'reading' | 'ping', data?: unknown) =>
+  act(() => FakeEventSource.last.send(event, data));
+const sendReading = (change: Partial<Reading> = {}) =>
+  send('reading', reading({ ts: new Date(Date.now() - 1000).toISOString(), ...change }));
+const sendCollector = (change: Partial<LiveState['collector']>) =>
+  send('state', { ...STATE, collector: { ...STATE.collector, ...change } });
+
+/** The first thing that the server says. Only then is anything fetched. */
+async function openConnected(path?: string) {
+  await open(path);
+  send('state', STATE);
+  await pass(0);
+}
+
+/** The server says something, as it does every 15 seconds. */
+async function passConnected(ms: number) {
+  for (let left = ms; left > 0; left -= 9000) {
+    send('ping');
+    await pass(Math.min(left, 9000));
+  }
+}
+
+/** Until it is clear that there is no reading that belongs to the state. */
+const settle = () => pass(SETTLE_MS);
+
+/** Text of the element that belongs to a heading, without its line breaks. */
+const section = (name: string) =>
+  screen.getByRole('region', { name }).textContent?.replace(/\s+/g, ' ') ?? '';
+const flow = () => section('電力の流れ');
+const totals = () => section('今日の合計');
+/** What screen readers are told, without what is empty. */
+const notices = () =>
+  screen
+    .getAllByRole('status')
+    .map((status) => status.textContent)
+    .filter(Boolean);
+/** The band with this title: its colour. */
+const kindOf = (title: RegExp) =>
+  /warning|fault|info/.exec(
+    screen.getByText(title).closest('[role=status]')?.parentElement?.parentElement?.className ?? '',
+  )?.[0];
+const isDimmed = () =>
+  screen.getByRole('region', { name: '電力の流れ' }).querySelector('[data-stale]') !== null;
+const moving = () =>
+  [...document.querySelectorAll('[data-moving]')].map((line) => line.getAttribute('data-arrow'));
+
+describe('the flow', () => {
+  it('shows every value with its name and direction', async () => {
+    await open();
+    send('state', { ...STATE, estimate: { kind: 'full', minutes: 120 } });
+    sendReading({
+      schedule: {
+        charge_start: '01:00',
+        charge_stop: '01:01',
+        discharge_start: '01:02',
+        discharge_stop: '00:50',
+      },
+    });
+    const text = flow();
+    for (const part of [
+      '太陽光 3.21 kW',
+      '買電 0.50 kW',
+      '家庭 1.23 kW',
+      '充電 2.48 kW',
+      '残量 56 %充電中約 2 時間で満充電',
+      'グリーンモード充電 1:00～1:01放電 1:02～0:50',
+    ]) {
+      expect(text).toContain(part);
+    }
+    expect(text).not.toContain('出力抑制中');
+    // The sun and the grid towards the house, and from there to the battery.
+    expect(moving()).toEqual(['down', 'right', 'down']);
+    expect(screen.getByText('リアルタイム')).toBeDefined();
+    expect(screen.getByText('最終更新 11:59:59')).toBeDefined();
+    expect(isDimmed()).toBe(false);
+    expect(notices()).toEqual([]);
+  });
+
+  it('turns the arrows with the direction', async () => {
+    await open();
+    sendReading({ grid_power_w: 800, battery_power_w: -300 });
+    expect(flow()).toContain('売電 0.80 kW');
+    expect(flow()).toContain('放電 0.30 kW');
+    expect(moving()).toEqual(['down', 'left', 'up']);
+  });
+
+  it('stands still when nothing flows', async () => {
+    await open();
+    sendReading({ pv_power_w: 0, house_power_w: 4, grid_power_w: -4, battery_power_w: 0 });
+    expect(flow()).toContain('系統 0.00 kW');
+    expect(flow()).toContain('蓄電池 0.00 kW');
+    expect(flow()).not.toContain('-');
+    expect(moving()).toEqual([]);
+    expect(document.querySelectorAll('[data-arrow="none"]')).toHaveLength(3);
+  });
+
+  it('shows what is not known as such', async () => {
+    await open();
+    sendReading({
+      pv_power_w: null,
+      grid_power_w: null,
+      house_power_w: null,
+      battery_power_w: null,
+      soc_percent: null,
+      operating_state: null,
+      operation_mode: null,
+      output_restrained: null,
+      fault: null,
+    });
+    for (const name of ['太陽光', '系統', '家庭', '蓄電池', '残量']) {
+      expect(flow()).toContain(`${name} －`);
+    }
+    expect(flow()).not.toContain('モード');
+    expect(document.querySelectorAll('[data-unknown]')).toHaveLength(3);
+    expect(notices()).toEqual([]);
+  });
+
+  it('fills the battery as far as it is charged', async () => {
+    await open();
+    const level = () => document.querySelector<HTMLElement>('[style*="scaleY"]')?.style.transform;
+    sendReading({ soc_percent: 56 });
+    expect(level()).toBe('scaleY(0.56)');
+    sendReading({ soc_percent: 100 });
+    expect(level()).toBe('scaleY(1)');
+  });
+
+  it('shows no less than nothing for the house', async () => {
+    await open();
+    sendReading({ house_power_w: -30 });
+    expect(flow()).toContain('家庭 0.00 kW');
+    expect(document.querySelector('[data-place="house"]')?.hasAttribute('data-idle')).toBe(true);
+  });
+
+  it('marks a restrained output', async () => {
+    await open();
+    sendReading({ output_restrained: true });
+    expect(flow()).toContain('出力抑制中');
+  });
+});
+
+describe('values that are not those of the present', () => {
+  const start = async () => {
+    await open();
+    send('state', { ...STATE, estimate: { kind: 'full', minutes: 120 } });
+    sendReading();
+  };
+  const expectStale = (title: string) => {
+    expect(notices()).toHaveLength(1);
+    expect(notices()[0]).toContain(title);
+    expect(kindOf(new RegExp(title.replace(/[()（）]/g, '.')))).toBe('warning');
+    expect(isDimmed()).toBe(true);
+    expect(moving()).toEqual([]);
+    expect(flow()).not.toContain('満充電');
+    // The values themselves are still there, and their time.
+    expect(flow()).toContain('太陽光 3.21 kW');
+    expect(screen.getByText('最後の測定：11:59')).toBeDefined();
+    expect(screen.queryByText('リアルタイム')).toBeNull();
+    expect(screen.getByRole('heading', { level: 1, name: '自宅' })).toBeDefined();
+  };
+
+  it.each([
+    [{ online: false }, '家の収集機器（collector）と通信できません'],
+    [{ device: 'not_found' }, '蓄電システムが応答しません'],
+    [{ device: 'other_device_found' }, '登録とは別の蓄電システムが見つかりました'],
+  ] as const)('say why: %o', async (change, title) => {
+    await start();
+    sendCollector(change);
+    expectStale(title);
+    send('state', STATE);
+    expect(notices()).toEqual([]);
+    expect(isDimmed()).toBe(false);
+  });
+
+  it('are those without the server for 10 seconds', async () => {
+    await start();
+    // What the server said about the collector is not known to be true any more.
+    sendCollector({ online: false });
+    act(() => FakeEventSource.last.break());
+    await pass(9000);
+    expect(notices()[0]).toContain('収集機器');
+    await pass(2000);
+    expectStale('サーバーに接続できません');
+  });
+
+  it('are those that are older than 3 minutes', async () => {
+    await start();
+    for (let i = 0; i < 17; i++) {
+      await pass(10_000);
+      send('ping');
+    }
+    expect(notices()).toEqual([]);
+    await pass(12_000);
+    expectStale('新しい測定値が届いていません');
+  });
+
+  it('have the date if they are not from today', async () => {
+    await open();
+    sendCollector({ online: false });
+    sendReading({ ts: '2026-12-23T12:04:00Z', age_s: 53_760 });
+    expect(screen.getByText('最後の測定：12月23日 21:04')).toBeDefined();
+  });
+
+  it('have the date from midnight on, also without the server', async () => {
+    vi.setSystemTime(Date.parse('2026-12-24T14:58:30Z'));
+    await openConnected();
+    sendReading();
+    server.overrides.set('GET /api/v1/sites/1/current', () => failure(503, 'unavailable'));
+    act(() => FakeEventSource.last.refuse());
+    await pass(15_000);
+    expect(screen.getByText('最後の測定：23:58')).toBeDefined();
+    await pass(90_000);
+    expect(screen.getByText('最後の測定：12月24日 23:58')).toBeDefined();
+  });
+
+  it('have the date by the clock of the server', async () => {
+    // The browser is a day behind.
+    server.now = () => Date.now() + 86_400_000;
+    await openConnected();
+    sendCollector({ online: false });
+    sendReading({ ts: '2026-12-24T03:00:00Z', age_s: 86_400 });
+    expect(screen.getByText('最後の測定：12月24日 12:00')).toBeDefined();
+  });
+
+  it('are announced once, and live numbers are not', async () => {
+    await start();
+    const observer = new MutationObserver(() => {});
+    for (const status of screen.getAllByRole('status')) {
+      observer.observe(status, { childList: true, subtree: true, characterData: true });
+    }
+    sendReading({ pv_power_w: 1000 });
+    expect(observer.takeRecords()).toHaveLength(0);
+    sendCollector({ online: false });
+    expect(observer.takeRecords()).not.toHaveLength(0);
+    // One that was on its way changes the time that is shown, but nobody has to hear that.
+    sendReading({ pv_power_w: 2000, ts: '2026-12-24T02:50:00Z' });
+    expect(screen.getByText('最後の測定：11:50')).toBeDefined();
+    expect(observer.takeRecords()).toHaveLength(0);
+    observer.disconnect();
+  });
+
+  it('are not a reason for alarm when the user has just come back', async () => {
+    await start();
+    act(() => setVisibility('hidden'));
+    await pass(3_600_000);
+    act(() => setVisibility('visible'));
+    expect(notices()).toEqual([]);
+    expect(isDimmed()).toBe(true);
+    expect(moving()).toEqual([]);
+    // The reading comes a moment after the state, and the screen can be drawn in between.
+    send('state', STATE);
+    expect(notices()).toEqual([]);
+    expect(isDimmed()).toBe(true);
+    await pass(1000);
+    expect(notices()).toEqual([]);
+    sendReading();
+    expect(isDimmed()).toBe(false);
+    expect(notices()).toEqual([]);
+  });
+
+  it('are old if nothing newer comes when the user has come back', async () => {
+    await start();
+    act(() => setVisibility('hidden'));
+    await pass(3_600_000);
+    act(() => setVisibility('visible'));
+    send('state', STATE);
+    await settle();
+    expectStale('新しい測定値が届いていません');
+  });
+
+  it.each([{ online: false }, { device: 'not_found' }] as const)(
+    'are not called old when what was missing has just come back: %o',
+    async (change) => {
+      await start();
+      sendCollector(change);
+      for (let i = 0; i < 20; i++) await passConnected(10_000);
+      expect(notices()).toHaveLength(1);
+      send('state', STATE);
+      expect(notices()).toEqual([]);
+      expect(isDimmed()).toBe(true);
+      sendReading();
+      expect(isDimmed()).toBe(false);
+      await settle();
+      expect(notices()).toEqual([]);
+    },
+  );
+});
+
+describe('a fault', () => {
+  it('is shown, and the values are still those of the present', async () => {
+    await open();
+    send('state', STATE);
+    sendReading({ fault: true });
+    expect(notices()).toHaveLength(1);
+    expect(notices()[0]).toContain('機器に異常があります');
+    expect(kindOf(/機器に異常/)).toBe('fault');
+    expect(isDimmed()).toBe(false);
+    expect(moving()).toHaveLength(3);
+  });
+
+  it('is shown beside the reason for old values', async () => {
+    await open();
+    sendReading({ fault: true });
+    sendCollector({ online: false });
+    expect(notices().map((text) => text?.slice(0, 5))).toEqual(['家の収集機', '機器に異常']);
+    // Nobody knows whether it is still there.
+    expect(notices()[1]).toContain('機器に異常がありました（11:59 時点）');
+    expect(kindOf(/機器に異常/)).toBe('fault');
+    send('state', STATE);
+    expect(notices()).toHaveLength(1);
+    expect(notices()[0]).toContain('機器に異常があります');
+  });
+});
+
+describe('before the first reading', () => {
+  it('has everything in its place while it is loading', async () => {
+    await open();
+    expect(notices()).toEqual([]);
+    expect(screen.getByText('接続しています…')).toBeDefined();
+    expect(flow()).toContain('太陽光 －');
+    expect(totals()).toContain('発電－');
+  });
+
+  it('says that there is no collector yet, and what to do', async () => {
+    await open();
+    sendCollector({ online: false, last_seen_at: null });
+    expect(notices()[0]).toContain('まだ測定を始めていません家の収集機器（collector）を動かすと');
+    expect(kindOf(/まだ測定/)).toBe('info');
+    expect(screen.queryByRole('region')).toBeNull();
+    // There is nothing to fetch, now or later.
+    await passConnected(120_000);
+    expect(server.dates).toEqual({ power: [], energy: [] });
+  });
+
+  it('tells those who only look that it is up to the owner', async () => {
+    await open(`/sites/${PARENTS.id}`);
+    sendCollector({ online: false, last_seen_at: null });
+    expect(notices()[0]).toContain('家の所有者が');
+  });
+
+  it('says that it waits for the first one', async () => {
+    await open();
+    send('state', STATE);
+    // On most openings, it is there a moment later.
+    expect(notices()).toEqual([]);
+    await settle();
+    expect(notices()[0]).toContain('最初の測定値を待っています');
+    expect(kindOf(/最初の測定値/)).toBe('info');
+    sendReading();
+    expect(notices()).toEqual([]);
+  });
+});
+
+describe('the totals and curves of today', () => {
+  const requests = () => server.dates.power.length;
+
+  beforeEach(() => {
+    server.energy = { pv_wh: 12_340, house_wh: 10_000, bought_wh: 2_500, sold_wh: 80 };
+    server.power = {
+      pv_power_w: [0, 1500, null, -3],
+      house_power_w: [500, 400, null, 2100],
+      soc_percent: [40, 41, null, 42],
+    };
+  });
+
+  it('are shown', async () => {
+    await openConnected();
+    expect(totals()).toContain('自給率 75 %');
+    expect(totals()).toContain('発電12.3 kWh消費10.0 kWh買電2.5 kWh売電0.1 kWh');
+    expect(totals()).not.toContain('＊');
+    const [power, charge] = drawn;
+    expect(power?.series.map(({ values }) => values)).toEqual([
+      [0, 1.5, null, 0],
+      [0.5, 0.4, null, 2.1],
+    ]);
+    expect(charge?.series[0]?.values).toEqual([40, 41, null, 42]);
+    expect(power?.ticks).toBe(charge?.ticks);
+    expect([power?.stepMinutes, charge?.stepMinutes]).toEqual([1, 1]);
+    expect(section('今日の推移')).toContain('発電は最大 1.50 kW（0:01）。');
+    const slider = screen.getByRole('slider', { name: '時刻ごとの値' });
+    expect(slider.getAttribute('aria-valuetext')).toBe(
+      '0:03、発電 0.00 kW、消費 2.10 kW、残量 42 %',
+    );
+  });
+
+  it('have dots on the lines at the selected time', async () => {
+    server.power = {
+      pv_power_w: [2000, ...new Array(719).fill(0), 1500],
+      house_power_w: [...new Array(720).fill(0), null],
+      soc_percent: [...new Array(720).fill(0), 25],
+    };
+    await openConnected();
+    fireEvent.keyDown(screen.getByRole('slider'), { key: 'End' });
+    const dots = [...document.querySelectorAll<HTMLElement>('[style*="background"]')].map(
+      ({ style }) => [style.background, style.left, style.top],
+    );
+    // Noon, in the middle between margins of 2.125 and 1 rem. The plots are 11 and 5.25 rem high, below 0.5 rem.
+    const noon = 'calc(50% + 0.5625rem)';
+    expect(dots).toEqual([
+      // Of at most 2 kW.
+      ['var(--solar)', noon, `${0.5 + 11 * (1 - 1.5 / 2)}rem`],
+      ['var(--battery)', noon, `${0.5 + 5.25 * 0.75}rem`],
+    ]);
+  });
+
+  it('have a line at the present time, which goes on without new values', async () => {
+    await openConnected();
+    const line = () => screen.getByText('今').style.left;
+    expect(line()).toBe('calc(50% + 0.5625rem)');
+    sendCollector({ online: false });
+    await passConnected(61_000);
+    // A minute is a 1440th of the width between the margins.
+    expect(Number(/([\d.]+)%/.exec(line())?.[1])).toBeCloseTo((721 / 1440) * 100, 3);
+  });
+
+  it('are fetched at once and then 15 seconds after each minute', async () => {
+    await open();
+    // First, it has to be clear that there is a collector.
+    expect(requests()).toBe(0);
+    send('state', STATE);
+    await pass(0);
+    expect(server.dates).toEqual({ power: ['2026-12-24'], energy: ['2026-12-24'] });
+    await passConnected(14_000);
+    expect(requests()).toBe(1);
+    await passConnected(2000);
+    expect(requests()).toBe(2);
+    await passConnected(58_000);
+    expect(requests()).toBe(2);
+    await passConnected(2000);
+    expect(requests()).toBe(3);
+    expect(server.dates.energy).toHaveLength(3);
+  });
+
+  it('are not fetched while nobody is looking, but at once on return', async () => {
+    await openConnected();
+    act(() => setVisibility('hidden'));
+    await pass(600_000);
+    expect(requests()).toBe(1);
+    act(() => setVisibility('visible'));
+    await pass(0);
+    expect(requests()).toBe(2);
+  });
+
+  it('leave nothing running while nobody is looking', async () => {
+    await openConnected();
+    send('state', STATE);
+    sendReading();
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
+    act(() => setVisibility('hidden'));
+    // Each query looks once whether it is still needed, 5 minutes after it was made.
+    await pass(310_000);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('do not take the rest with them if a chart fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    chart.isBroken = true;
+    await openConnected();
+    sendReading();
+    expect(section('今日の推移')).toContain('グラフを表示できません');
+    expect(totals()).toContain('発電12.3 kWh');
+    expect(flow()).toContain('太陽光 3.21 kW');
+  });
+
+  it('are not fetched without the server, but as soon as it is back', async () => {
+    await openConnected();
+    server.overrides.set('GET /api/v1/sites/1/current', () => failure(503, 'unavailable'));
+    act(() => FakeEventSource.last.refuse());
+    await pass(12_000);
+    const before = requests();
+    await pass(180_000);
+    expect(requests()).toBe(before);
+    // Between two attempts, there is nobody to send anything.
+    while (FakeEventSource.open.length === 0) await pass(1000);
+    send('ping');
+    await pass(0);
+    expect(requests()).toBe(before + 1);
+  });
+
+  it('do not draw the charts again with each reading', async () => {
+    await openConnected();
+    expect(drawn).toHaveLength(2);
+    for (let i = 0; i < 5; i++) {
+      sendReading({ pv_power_w: i * 1000 });
+      await pass(2000);
+    }
+    // Nor with an answer that has nothing new for them.
+    server.energy = { ...server.energy, pv_wh: 12_500 };
+    await pass(10_000);
+    expect(totals()).toContain('発電12.5 kWh');
+    expect(requests()).toBe(2);
+    expect(drawn).toHaveLength(2);
+    // Nor when only the line at the present time moves.
+    const line = () => screen.getByText('今').style.left;
+    const before = line();
+    await passConnected(60_000);
+    expect(line()).not.toBe(before);
+    expect(drawn).toHaveLength(2);
+  });
+
+  it('are those of the new day after midnight', async () => {
+    vi.setSystemTime(Date.parse('2026-12-24T14:59:40Z'));
+    await openConnected();
+    expect(server.dates.power).toEqual(['2026-12-24']);
+    server.energy = { pv_wh: 0 };
+    server.power = {};
+    await passConnected(22_000);
+    expect(server.dates.power).toEqual(['2026-12-24', '2026-12-25']);
+    expect(totals()).toContain('発電0.0 kWh');
+    expect(section('今日の推移')).toContain('今日の測定値はまだありません。');
+  });
+
+  it('are not called those of today any more if the new day does not come', async () => {
+    vi.setSystemTime(Date.parse('2026-12-24T14:59:40Z'));
+    await openConnected();
+    expect(totals()).toContain('発電12.3 kWh');
+    server.overrides.set('GET /api/v1/sites/1/energy', () => failure(500, 'internal'));
+    await passConnected(30_000);
+    expect(totals()).toContain('発電－');
+    expect(totals()).toContain('今日の合計を取得できません');
+  });
+
+  it('end at midnight, also without the server', async () => {
+    vi.setSystemTime(Date.parse('2026-12-24T14:58:30Z'));
+    await openConnected();
+    sendReading();
+    server.overrides.set('GET /api/v1/sites/1/current', () => failure(503, 'unavailable'));
+    act(() => FakeEventSource.last.refuse());
+    await pass(60_000);
+    const before = requests();
+    expect(notices()[0]).toContain('サーバーに接続できません');
+    expect(totals()).toContain('発電12.3 kWh');
+    expect(screen.queryByRole('slider')).not.toBeNull();
+    await pass(32_000);
+    expect(totals()).toContain('発電－');
+    expect(screen.queryByRole('slider')).toBeNull();
+    expect(requests()).toBe(before);
+  });
+
+  it('do not call an earlier failure one of the new day', async () => {
+    vi.setSystemTime(Date.parse('2026-12-24T14:57:40Z'));
+    server.overrides.set('GET /api/v1/sites/1/energy', () => failure(500, 'internal'));
+    await openConnected();
+    expect(totals()).toContain('取得できません');
+    server.overrides.clear();
+    await passConnected(60_000);
+    expect(totals()).toContain('発電12.3 kWh');
+    const answer = later();
+    await passConnected(75_000);
+    server.overrides.set('GET /api/v1/sites/1/energy', answer.wait);
+    await passConnected(10_000);
+    expect(server.dates.energy.at(-1)).toBe('2026-12-25');
+    expect(totals()).toContain('発電－');
+    expect(totals()).not.toContain('取得できません');
+  });
+
+  it.each([
+    ['fast', 3_600_000 * 20],
+    ['slow', -3_600_000 * 20],
+  ])('are those of the right day if the clock of the browser is %s', async (_, wrong) => {
+    server.now = () => Date.now() - wrong;
+    vi.setSystemTime(NOON + wrong);
+    await openConnected();
+    expect(server.dates.power).toEqual(['2026-12-24']);
+    expect(totals()).toContain('発電12.3 kWh');
+  });
+
+  it.each([
+    // In UTC, it is still the day before.
+    ['east', 9, '2026-12-23T18:00:00Z', ['2026-12-23', '2026-12-24']],
+    // In UTC, it is already the day after.
+    ['west', -8, '2026-12-25T03:00:00Z', ['2026-12-25', '2026-12-24']],
+  ])(
+    'are found even if the browser does not know the time zone, in the %s',
+    async (_, offset, now, dates) => {
+      vi.setSystemTime(Date.parse(now));
+      server.offset = offset;
+      server.users.alice = {
+        password: 'secret',
+        sites: [{ ...HOME, timezone: 'Mars/Olympus' }],
+      };
+      await openConnected();
+      expect(server.dates).toEqual({ power: dates, energy: dates });
+      expect(totals()).toContain('発電12.3 kWh');
+      expect(section('今日の推移')).toContain('発電は最大');
+    },
+  );
+
+  it('say from when they are if they cannot be renewed for 3 minutes', async () => {
+    await openConnected();
+    server.overrides.set('GET /api/v1/sites/1/energy', () => failure(500, 'internal'));
+    const region = screen.getByRole('region', { name: '今日の合計' });
+    await passConnected(170_000);
+    expect(requests()).toBeGreaterThan(2);
+    expect(totals()).not.toContain('時点');
+    expect(region.hasAttribute('data-stale')).toBe(false);
+    await passConnected(30_000);
+    expect(totals()).toContain('発電12.3 kWh');
+    expect(totals()).toContain('12:00 時点');
+    expect(totals()).not.toContain('取得できません');
+    expect(region.hasAttribute('data-stale')).toBe(true);
+    // The curves are still renewed.
+    expect(section('今日の推移')).not.toContain('時点');
+
+    server.overrides.clear();
+    server.overrides.set('GET /api/v1/sites/1/power', () => failure(500, 'internal'));
+    await passConnected(240_000);
+    expect(totals()).not.toContain('時点');
+    expect(region.hasAttribute('data-stale')).toBe(false);
+    expect(section('今日の推移')).toMatch(/12:0\d 時点/);
+    expect(section('今日の推移')).toContain('発電は最大');
+  });
+
+  it('do not need each other', async () => {
+    const energy = 'GET /api/v1/sites/1/energy';
+    server.overrides.set(energy, () => failure(500, 'internal'));
+    await openConnected();
+    expect(totals()).toContain('今日の合計を取得できません');
+    expect(section('今日の推移')).toContain('発電は最大');
+    // It says so until it has worked, also during the next attempt.
+    const answer = later();
+    server.overrides.set(energy, answer.wait);
+    await passConnected(16_000);
+    expect(server.dates.energy).toHaveLength(2);
+    expect(totals()).toContain('今日の合計を取得できません');
+    server.overrides.clear();
+    answer.answer(json({ items: [energyOf('2026-12-24', server.energy)] }));
+    await pass(0);
+    expect(totals()).toContain('発電12.3 kWh');
+    expect(totals()).not.toContain('取得できません');
+  });
+
+  it('are curves alone that cannot be fetched, too', async () => {
+    server.overrides.set('GET /api/v1/sites/1/power', () => failure(500, 'internal'));
+    await openConnected();
+    expect(totals()).toContain('発電12.3 kWh');
+    expect(section('今日の推移')).toContain('今日の推移を取得できません');
+  });
+
+  it('explain what is special about them', async () => {
+    server.energy = { ...server.energy, gap_from: '2026-12-23T14:10:00Z' };
+    await openConnected();
+    expect(totals()).toContain('今日の合計＊');
+    expect(totals()).toContain('＊測定が途切れていたため、昨日 23:10 から');
+  });
+
+  it('need no explanation if there are none', async () => {
+    server.energy = { gap_from: '2026-12-23T14:10:00Z', resets: 1 };
+    await openConnected();
+    expect(totals()).toContain('発電－');
+    expect(totals()).not.toContain('＊');
+  });
+
+  it('do not show less than nothing', async () => {
+    server.energy = { pv_wh: 0, house_wh: -3, bought_wh: 0, sold_wh: 0 };
+    await openConnected();
+    expect(totals()).toContain('自給率 －');
+    expect(totals()).toContain('消費0.0 kWh');
+  });
+
+  it('are dimmed with the values above', async () => {
+    await openConnected();
+    sendReading();
+    sendCollector({ online: false });
+    expect(screen.getByRole('region', { name: '今日の合計' }).hasAttribute('data-stale')).toBe(
+      true,
+    );
+  });
+});
+
+it('ends with the logout', async () => {
+  await open();
+  const before = server.requests.length;
+  act(() => screen.getAllByRole('button', { name: 'ログアウト' })[0]?.click());
+  await pass(300_000);
+  expect(server.requests.slice(before)).toEqual(['POST /api/v1/auth/logout']);
+  expect(FakeEventSource.open).toHaveLength(0);
+});

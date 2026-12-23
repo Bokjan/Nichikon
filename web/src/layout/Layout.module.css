@@ -3,7 +3,12 @@
 }
 
 .main {
-  max-width: 1100px;
+  /* What lies on top of something in here must not cover the bar. */
+  isolation: isolate;
+  width: 100%;
+  /* Its content is not wider than 1200 px. Longer lines would only be harder to follow. */
+  max-width: calc(75rem + 64px + var(--safe-right));
+  margin: 0 auto;
   padding: 12px calc(var(--gap) + var(--safe-right)) calc(var(--gap) + var(--safe-bottom))
     calc(var(--gap) + var(--safe-left));
 }
@@ -13,7 +18,7 @@
   position: fixed;
   top: calc(8px + var(--safe-top));
   left: calc(8px + var(--safe-left));
-  z-index: 1;
+  z-index: 2;
   padding: 10px 16px;
   border-radius: var(--radius);
   background: var(--button);
@@ -28,10 +33,10 @@
   overflow: hidden;
 }
 
-@media (min-width: 960px) {
+@media (min-width: 60em) {
   .layout {
     display: grid;
-    grid-template-columns: calc(240px + var(--safe-left)) minmax(0, 1fr);
+    grid-template-columns: calc(15rem + var(--safe-left)) minmax(0, 1fr);
   }
 
   .main {

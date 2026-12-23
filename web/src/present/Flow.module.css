@@ -1,0 +1,412 @@
+/*
+ * Three nodes side by side and three below each other, with lines in between. The lines fill the
+ * gaps of the grid, so their ends always meet the nodes.
+ *
+ * Widths are in rem, so that everything has room for its text, however large the user wants that.
+ */
+.flow {
+  /* Grows a little with the width, but is wide enough for "12.34 kW" on the smallest phone. */
+  --node: clamp(5rem, 25cqi, 6.75rem);
+  --gap-y: clamp(36px, 13cqi, 64px);
+
+  display: grid;
+  grid-template-rows: auto var(--gap-y) auto var(--gap-y) auto;
+  grid-template-columns: var(--node) minmax(0, 1fr) var(--node) minmax(0, 1fr) var(--node);
+  width: 100%;
+  max-width: 22.5rem;
+  margin: 0 auto;
+}
+
+@media (min-width: 60em) {
+  .flow {
+    --gap-y: 80px;
+
+    max-width: 27.5rem;
+  }
+}
+
+.node {
+  position: relative;
+  z-index: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: calc(var(--node) * 0.9);
+  border: 2px solid var(--color);
+  border-radius: 12px;
+  background: var(--background);
+}
+
+.node[data-idle] {
+  border-color: var(--border-control);
+}
+
+.node[data-place="solar"] {
+  --color: var(--solar);
+
+  grid-area: 1 / 3;
+}
+
+.node[data-place="grid"] {
+  --color: var(--grid);
+
+  grid-area: 3 / 1;
+}
+
+.node[data-place="house"] {
+  --color: var(--house);
+
+  grid-area: 3 / 3;
+}
+
+.node[data-place="battery"] {
+  --color: var(--battery);
+
+  grid-area: 5 / 3;
+}
+
+.name {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  font-size: clamp(0.75rem, 3.4cqi, 0.9375rem);
+  white-space: nowrap;
+}
+
+.power {
+  font-size: clamp(1.125rem, 5.4cqi, 1.5rem);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+  text-align: center;
+}
+
+/* Never broken. The unit goes below it if there is no room beside it. */
+.number,
+.unit {
+  white-space: nowrap;
+}
+
+.unit {
+  font-size: 0.75rem;
+  font-weight: 400;
+}
+
+/* The charge, as the level in the node. Only this is cut off at the corners. */
+.level {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  border-radius: 10px;
+}
+
+.fill {
+  position: absolute;
+  inset: 0;
+  background: var(--battery);
+  opacity: 0.28;
+  transform-origin: bottom;
+  forced-color-adjust: none;
+}
+
+.line {
+  --head-length: calc(var(--thickness) * 0.5 + 8px);
+  --head-width: calc(var(--thickness) + 10px);
+
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  /* Without the colours, nothing would be left of it. */
+  forced-color-adjust: none;
+}
+
+.line[data-place="solar"] {
+  --color: var(--solar);
+
+  grid-area: 2 / 3;
+}
+
+.line[data-place="grid"] {
+  --color: var(--grid);
+
+  flex-direction: row;
+  grid-area: 3 / 2;
+}
+
+.line[data-place="battery"] {
+  --color: var(--battery);
+
+  grid-area: 4 / 3;
+}
+
+.line[data-arrow="left"] {
+  flex-direction: row-reverse;
+}
+
+.line[data-arrow="up"] {
+  flex-direction: column-reverse;
+}
+
+.shaft {
+  position: relative;
+  flex: 1;
+  width: var(--thickness);
+  overflow: hidden;
+  background: var(--color);
+}
+
+.line[data-place="grid"] .shaft {
+  width: auto;
+  height: var(--thickness);
+}
+
+.head {
+  width: var(--head-width);
+  height: var(--head-length);
+  background: var(--color);
+}
+
+.line[data-place="grid"] .head {
+  width: var(--head-length);
+  height: var(--head-width);
+}
+
+.line[data-arrow="right"] .head {
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+
+.line[data-arrow="left"] .head {
+  clip-path: polygon(100% 0, 0 50%, 100% 100%);
+}
+
+.line[data-arrow="down"] .head {
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+
+.line[data-arrow="up"] .head {
+  clip-path: polygon(0 100%, 100% 100%, 50% 0);
+}
+
+.line[data-arrow="none"] {
+  --color: var(--border-control);
+}
+
+.line[data-arrow="none"] .head {
+  display: none;
+}
+
+.line[data-unknown] {
+  visibility: hidden;
+}
+
+/*
+ * The movement: light stripes, one step longer than the line, that are pushed on by one step again
+ * and again. Only their position changes, which costs almost nothing.
+ */
+@media (prefers-reduced-motion: no-preference) {
+  .line[data-moving] .shaft::after {
+    position: absolute;
+    inset: var(--stripes);
+    background: repeating-linear-gradient(
+      var(--angle),
+      var(--background) 0 5px,
+      transparent 5px 16px
+    );
+    content: "";
+    opacity: 0.5;
+    animation: flow-y 1.2s linear infinite var(--sense);
+  }
+
+  .line[data-moving][data-place="grid"] .shaft::after {
+    animation-name: flow-x;
+  }
+}
+
+.line {
+  --stripes: -16px 0;
+  --angle: 180deg;
+  --sense: normal;
+}
+
+.line[data-place="grid"] {
+  --stripes: 0 -16px;
+  --angle: 90deg;
+}
+
+.line:is([data-arrow="left"], [data-arrow="up"]) {
+  --sense: reverse;
+}
+
+@keyframes flow-x {
+  to {
+    transform: translateX(16px);
+  }
+}
+
+@keyframes flow-y {
+  to {
+    transform: translateY(16px);
+  }
+}
+
+.mode {
+  grid-area: 1 / 1 / 2 / 3;
+  padding-right: 8px;
+  color: var(--text-muted);
+  font-size: clamp(0.6875rem, 3cqi, 0.8125rem);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+}
+
+.modeName {
+  color: var(--text);
+  font-size: clamp(0.8125rem, 3.4cqi, 0.9375rem);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* The times. */
+.mode p > span {
+  white-space: nowrap;
+}
+
+.restraint {
+  grid-area: 1 / 4 / 2 / 6;
+  align-self: center;
+  padding-left: 10px;
+}
+
+.mark {
+  display: inline-block;
+  padding: 2px 8px;
+  border: 1px solid var(--border-control);
+  border-radius: 6px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* High enough for all of its lines, so that nothing moves when the estimate comes or goes. */
+.charge {
+  grid-area: 5 / 4 / 6 / 6;
+  min-height: 7rem;
+  padding-left: 10px;
+  font-size: clamp(0.8125rem, 3.4cqi, 0.9375rem);
+  line-height: 1.4;
+}
+
+.percent {
+  font-size: clamp(1.75rem, 8cqi, 2.25rem);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+
+.percent .unit {
+  font-size: 1rem;
+}
+
+.what {
+  display: block;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  font-weight: 400;
+  line-height: 1.3;
+}
+
+.estimate {
+  color: var(--text-muted);
+}
+
+.node[data-place="battery"] {
+  align-self: start;
+}
+
+.flow[data-stale] :is(.node, .modeName, .mark, .charge) {
+  color: var(--text-muted);
+}
+
+.flow[data-stale] :is(.power, .percent) {
+  font-weight: 400;
+}
+
+.flow[data-stale] :is(.line, .fill) {
+  opacity: 0.4;
+}
+
+.flow[data-stale] .fill {
+  opacity: 0.14;
+}
+
+.flow[data-stale] .node {
+  border-color: var(--border-control);
+  border-style: dashed;
+}
+
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/*
+ * Large text on a small screen. The mode gets a row of its own, and what is otherwise to the right of
+ * the sun and the battery is to their left.
+ */
+@container (max-width: 17.5rem) {
+  .flow {
+    --node: clamp(3.75rem, 41cqi, 6rem);
+
+    grid-template-rows: auto auto var(--gap-y) auto var(--gap-y) auto;
+    grid-template-columns: var(--node) minmax(0, 1fr) var(--node);
+    max-width: 17.5rem;
+  }
+
+  .mode {
+    grid-area: 1 / 1 / 2 / 4;
+    padding: 0 0 8px;
+  }
+
+  .restraint {
+    grid-area: 2 / 1 / 3 / 3;
+    padding: 0 8px 0 0;
+  }
+
+  .charge {
+    grid-area: 6 / 1 / 7 / 3;
+    padding: 0 8px 0 0;
+  }
+
+  .node[data-place="solar"] {
+    grid-area: 2 / 3;
+  }
+
+  .line[data-place="solar"] {
+    grid-area: 3 / 3;
+  }
+
+  .node[data-place="grid"] {
+    grid-area: 4 / 1;
+  }
+
+  .line[data-place="grid"] {
+    grid-area: 4 / 2;
+  }
+
+  .node[data-place="house"] {
+    grid-area: 4 / 3;
+  }
+
+  .line[data-place="battery"] {
+    grid-area: 5 / 3;
+  }
+
+  .node[data-place="battery"] {
+    grid-area: 6 / 3;
+  }
+}

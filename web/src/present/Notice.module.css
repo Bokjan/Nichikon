@@ -1,0 +1,41 @@
+.notice {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px;
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  border: 1px solid;
+  border-radius: var(--radius);
+  font-size: 0.875rem;
+}
+
+.notice > svg {
+  margin-top: 1px;
+}
+
+.info {
+  border-color: var(--border);
+  background: var(--surface);
+}
+
+.warning {
+  border-color: var(--warning-border);
+  background: var(--warning-surface);
+}
+
+.fault {
+  border-color: var(--fault-border);
+  background: var(--fault-surface);
+}
+
+.title {
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.time {
+  margin-top: 4px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}

@@ -6,6 +6,11 @@ import { retryDelay } from './retry';
 export const SILENCE_MS = 35_000;
 /** A connection that comes back within this time is not worth mentioning. */
 export const LOST_MS = 10_000;
+/**
+ * The state comes first, and the reading that belongs to it a moment later. After this time, it is
+ * clear that there is none. Between two readings there are 2 seconds.
+ */
+export const SETTLE_MS = 2500;
 /** A connection that has lasted this long worked, so the next failure is a new one. */
 const STABLE_MS = 10_000;
 /** If the server at least begins to send, the waiting time does not grow beyond 8 seconds. */
@@ -34,6 +39,12 @@ export interface LiveSnapshot {
   readonly state: LiveState | null;
   /** The server has not been reached for more than 10 seconds. */
   readonly isLost: boolean;
+  /**
+   * Nothing more has to be expected that belongs to what the server has said. Before that, a reading
+   * that is missing or old means nothing: somebody has just begun to look, or the server, the
+   * collector or the device has just come back.
+   */
+  readonly isSettled: boolean;
 }
 
 /** Seconds since a reading was taken, whatever the clocks of the collector and this device say. */
@@ -73,7 +84,13 @@ export interface LiveOptions {
 export class LiveConnection {
   readonly #options: LiveOptions;
   readonly #listeners = new Set<() => void>();
-  #snapshot: LiveSnapshot = { status: 'paused', reading: null, state: null, isLost: false };
+  #snapshot: LiveSnapshot = {
+    status: 'paused',
+    reading: null,
+    state: null,
+    isLost: false,
+    isSettled: false,
+  };
 
   /** Listens for what the page does. `null` when stopped. */
   #page: AbortController | null = null;
@@ -87,6 +104,8 @@ export class LiveConnection {
   /** The next attempt: how long after which moment, and the timer for it. */
   #retry: { from: Moment; delay: number; timer: ReturnType<typeof setTimeout> } | null = null;
   #checkTimer: ReturnType<typeof setInterval> | undefined;
+  /** Until everything has arrived. */
+  #settleTimer: ReturnType<typeof setTimeout> | undefined;
   /** Attempts that have failed in a row. */
   #failures = 0;
   /** When the server was last heard on this connection, or when it was opened. */
@@ -162,9 +181,12 @@ export class LiveConnection {
     this.#close();
     clearInterval(this.#checkTimer);
     this.#checkTimer = undefined;
+    this.#unsettle();
     this.#missingSince = null;
     this.#wasOffline = false;
-    if (this.#snapshot.status !== 'not_found') this.#update({ status: 'paused', isLost: false });
+    if (this.#snapshot.status !== 'not_found') {
+      this.#update({ status: 'paused', isLost: false, isSettled: false });
+    }
   }
 
   #open(): void {
@@ -175,7 +197,7 @@ export class LiveConnection {
     this.#source = source;
     source.addEventListener('state', (event) => {
       if (!this.#hear()) return;
-      this.#update({ state: JSON.parse(event.data) as LiveState });
+      this.#takeState(JSON.parse(event.data) as LiveState);
     });
     source.addEventListener('reading', (event) => {
       if (!this.#hear()) return;
@@ -236,6 +258,28 @@ export class LiveConnection {
     this.#retryLater();
   }
 
+  /** Together with a change, so that nobody sees the one without the other. */
+  #takeState(state: LiveState, change: Partial<LiveSnapshot> = {}): void {
+    const { online, device } = this.#snapshot.state?.collector ?? {};
+    const isSame = state.collector.online === online && state.collector.device === device;
+    if (!isSame) this.#unsettle();
+    const isSettled = isSame && this.#snapshot.isSettled;
+    this.#update({ ...change, state, isSettled });
+    if (!isSettled) this.#settle();
+  }
+
+  #settle(): void {
+    this.#settleTimer ??= setTimeout(() => {
+      this.#settleTimer = undefined;
+      this.#update({ isSettled: true });
+    }, SETTLE_MS);
+  }
+
+  #unsettle(): void {
+    clearTimeout(this.#settleTimer);
+    this.#settleTimer = undefined;
+  }
+
   #take(value: Reading): void {
     this.#update({ reading: { value, receivedAt: now() } });
   }
@@ -283,7 +327,7 @@ export class LiveConnection {
   /** Shows at least what an ordinary request says, until the server accepts a stream again. */
   #showCurrent({ collector, estimate, reading }: Current): void {
     this.#missingSince = null;
-    this.#update({ status: 'connecting', state: { collector, estimate }, isLost: false });
+    this.#takeState({ collector, estimate }, { status: 'connecting', isLost: false });
     if (reading && !this.#isOlder(reading)) this.#take(reading);
   }
 
@@ -301,7 +345,8 @@ export class LiveConnection {
     if (this.#source && this.#isSilent()) this.#giveUp();
     if (this.#retry && elapsedSince(this.#retry.from) >= this.#retry.delay) this.#open();
     if (this.#missingSince && elapsedSince(this.#missingSince) >= LOST_MS) {
-      this.#update({ status: 'connecting', isLost: true });
+      this.#unsettle();
+      this.#update({ status: 'connecting', isLost: true, isSettled: false });
     }
   }
 

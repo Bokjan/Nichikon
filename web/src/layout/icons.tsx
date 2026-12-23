@@ -55,3 +55,36 @@ export const LogoutIcon = () => (
     <path d="M14 4H6a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h8M10 12h10m-4-4 4 4-4 4" />
   </Icon>
 );
+
+export const SunIcon = () => (
+  <Icon>
+    <circle cx="12" cy="12" r="4" />
+    <path d="M12 3v2m0 14v2M3 12h2m14 0h2M5.6 5.6 7 7m10 10 1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4" />
+  </Icon>
+);
+
+/** A pylon, for the public grid. */
+export const GridIcon = () => (
+  <Icon>
+    <path d="M8 21 11 3h2l3 18M5 8h14M6 13h12M9.5 13l5.8 4.5M14.5 13l-5.8 4.5" />
+  </Icon>
+);
+
+export const BatteryIcon = () => (
+  <Icon>
+    <path d="M10 3h4M8 6h8a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1zM10 17h4m-4-4h4" />
+  </Icon>
+);
+
+export const WarningIcon = () => (
+  <Icon>
+    <path d="M12 4 2.5 20h19zM12 10v4m0 3v.01" />
+  </Icon>
+);
+
+export const InfoIcon = () => (
+  <Icon>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 11v5m0-8v.01" />
+  </Icon>
+);

@@ -1,0 +1,115 @@
+.totals {
+  container-type: inline-size;
+}
+
+.head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  margin-bottom: 8px;
+}
+
+.title {
+  font-size: 1rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.asOf {
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.share {
+  margin-left: auto;
+  font-size: 0.875rem;
+  white-space: nowrap;
+}
+
+.number {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.share .number {
+  font-size: 1.125rem;
+  line-height: 1;
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@container (min-width: 32.5rem) {
+  .tiles {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.tile {
+  padding: 8px 12px;
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.tile dt {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8125rem;
+}
+
+/* A mark in the colour of what the energy comes from or goes to. */
+.tile dt::before {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--color);
+  forced-color-adjust: none;
+  content: "";
+}
+
+.tile[data-place="solar"] {
+  --color: var(--solar);
+}
+
+.tile[data-place="house"] {
+  --color: var(--house);
+}
+
+.tile[data-place="grid"] {
+  --color: var(--grid);
+}
+
+.tile .number {
+  font-size: 1.375rem;
+  line-height: 1.4;
+}
+
+.unit {
+  font-size: 0.8125rem;
+}
+
+.note {
+  margin-top: 8px;
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+}
+
+.totals[data-stale] :is(.share, .tile) {
+  color: var(--text-muted);
+}
+
+.totals[data-stale] .number {
+  font-weight: 400;
+}
+
+.totals[data-stale] .tile dt::before {
+  opacity: 0.5;
+}

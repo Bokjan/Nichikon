@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Current } from '../api/client';
 import { FakeEventSource, reading, STATE } from '../test/eventSource';
 import { setVisibility } from '../test/page';
-import { ageOf, LiveConnection, type Reason } from './connection';
+import { ageOf, LiveConnection, type Reason, SETTLE_MS } from './connection';
 
 const URL = '/api/v1/sites/1/live';
 const MINUTE = 60_000;
@@ -56,13 +56,78 @@ describe('while somebody is looking', () => {
     expect(snapshot().status).toBe('paused');
     connection.start();
     expect(FakeEventSource.last.url).toBe(URL);
-    expect(snapshot()).toEqual({ status: 'connecting', reading: null, state: null, isLost: false });
+    expect(snapshot()).toEqual({
+      status: 'connecting',
+      reading: null,
+      state: null,
+      isLost: false,
+      isSettled: false,
+    });
 
     FakeEventSource.last.send('state', STATE);
     expect(snapshot()).toMatchObject({ status: 'connected', state: STATE, reading: null });
     FakeEventSource.last.send('reading', reading({ pv_power_w: 1 }));
     FakeEventSource.last.send('reading', reading({ pv_power_w: 2 }));
     expect(snapshot().reading?.value.pv_power_w).toBe(2);
+  });
+
+  it('says when everything that belongs to the state should have arrived', async () => {
+    const settled = () => snapshot().isSettled;
+    connection.start();
+    await wait(5000);
+    FakeEventSource.last.send('state', STATE);
+    await wait(SETTLE_MS - 100);
+    expect(settled()).toBe(false);
+    await wait(100);
+    expect(settled()).toBe(true);
+    // The same again, after the regular end of a connection.
+    FakeEventSource.last.send('state', STATE);
+    expect(settled()).toBe(true);
+
+    setVisibility('hidden');
+    expect(settled()).toBe(false);
+    setVisibility('visible');
+    await wait(5000);
+    expect(snapshot()).toMatchObject({ state: STATE, isSettled: false });
+    FakeEventSource.last.send('state', STATE);
+    await wait(SETTLE_MS);
+    expect(settled()).toBe(true);
+  });
+
+  it.each([{ online: false }, { device: 'not_found' }] as const)(
+    'waits again when something has come back: %o',
+    async (change) => {
+      connect();
+      FakeEventSource.last.send('state', {
+        ...STATE,
+        collector: { ...STATE.collector, ...change },
+      });
+      await wait(SETTLE_MS);
+      expect(snapshot().isSettled).toBe(true);
+      const seen: boolean[] = [];
+      connection.subscribe(() => seen.push(snapshot().isSettled));
+      FakeEventSource.last.send('state', STATE);
+      // Not even for a moment, since the screen could show it.
+      expect(seen).toEqual([false]);
+      await wait(SETTLE_MS);
+      expect(snapshot().isSettled).toBe(true);
+    },
+  );
+
+  it('waits again when the server has come back', async () => {
+    connect();
+    await wait(SETTLE_MS);
+    FakeEventSource.last.break();
+    while (!snapshot().isLost) {
+      await wait(1000);
+      FakeEventSource.last.break();
+    }
+    expect(snapshot().isSettled).toBe(false);
+    while (FakeEventSource.open.length === 0) await wait(1000);
+    FakeEventSource.last.send('state', STATE);
+    expect(snapshot()).toMatchObject({ isLost: false, isSettled: false });
+    await wait(SETTLE_MS);
+    expect(snapshot().isSettled).toBe(true);
   });
 
   it('tells its listeners only of changes', () => {
@@ -408,7 +473,12 @@ describe('when the server refuses', () => {
       await wait(30_000);
     }
     // The server is there, so it is not lost, but this is no live connection either.
-    expect(snapshot()).toMatchObject({ status: 'connecting', isLost: false, state: STATE });
+    expect(snapshot()).toMatchObject({
+      status: 'connecting',
+      isLost: false,
+      state: STATE,
+      isSettled: true,
+    });
     expect(snapshot().reading?.value.pv_power_w).toBe(7);
   });
 

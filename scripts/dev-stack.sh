@@ -11,6 +11,10 @@
 # NICHIKON_DEV_SERVER_PORT  port of the server on 127.0.0.1
 # See also scripts/dev-db.sh.
 #
+# The simulated device takes commands, such as `pv 3000` or `offline`, and answers in its log:
+#
+#   echo help > .dev/stack/simulator.in
+#
 # On first use, it creates a made-up user, home and collector in a database of its own. The
 # credentials are random and only in .dev/stack/, which nobody else can read.
 #
@@ -78,11 +82,14 @@ trap stop_all EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM HUP
 
-# start <name> <command>...: runs it in the background, with its output in .dev/stack/<name>.log.
+# start <name> <command>...: runs it in the background, with its output in .dev/stack/<name>.log and
+# its input from .dev/stack/<name>.in if that exists.
 start() {
     name=$1
     shift
-    "$@" </dev/null >"$stack/$name.log" 2>&1 &
+    input=$stack/$name.in
+    [ -p "$input" ] || input=/dev/null
+    "$@" <"$input" >"$stack/$name.log" 2>&1 &
     pids="$! $pids"
     eval "name_$!=\$name"
 }
@@ -131,6 +138,11 @@ if [ -n "$reset" ] || [ -z "$exists" ] || [ ! -s "$login" ] || [ ! -s "$token" ]
     printf 'ユーザー名: demo\nパスワード: %s\n' "$password" >"$login"
 fi
 
+# Opened here for reading and writing, so that it neither waits for a writer nor ends with the first
+# one.
+rm -f "$stack/simulator.in"
+mkfifo "$stack/simulator.in"
+exec 3<>"$stack/simulator.in"
 start simulator "$target/nichikon-simulator" --bind "127.0.0.1:$device_port"
 # Cookies without Secure, because Safari does not accept those over plain HTTP, not even from
 # localhost.
