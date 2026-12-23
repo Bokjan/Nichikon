@@ -398,6 +398,8 @@ crates/decoder/     プロパティのデコード（server が使用）
 crates/protocol/    collector と server の間のメッセージ定義
 crates/simulator/   ECHONET Lite の模擬機器（開発とテスト用）
 migrations/         データベースのマイグレーション
+scripts/            開発用のスクリプト（開発用データベース、sqlx のキャッシュ）
+tools/              実機を調べるための読み取り専用の Python スクリプト
 web/                クライアント
 deploy/             Dockerfile、compose の例
 docs/               設計書、プロトコル資料
