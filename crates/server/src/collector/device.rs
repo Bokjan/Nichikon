@@ -2,7 +2,7 @@
 
 use jiff::Timestamp;
 use jiff_sqlx::ToSqlx as _;
-use nichikon_protocol::HexBytes;
+use nichikon_protocol::{HexBytes, SerialNumber};
 use sqlx::{PgConnection, PgPool};
 use tracing::warn;
 
@@ -30,21 +30,25 @@ pub async fn bind(
     site: SiteId,
     unique_id: &HexBytes,
     product_code: Option<&str>,
+    serial_number: Option<&SerialNumber>,
 ) -> sqlx::Result<bool> {
+    let serial_number = serial_number.map(SerialNumber::expose);
     let mut tx = pool.begin().await?;
     // No reading may be stored between looking for the last one and binding the device.
     lock_site(&mut tx, site).await?;
     let known = sqlx::query!(
-        "UPDATE devices SET product_code = coalesce($3, product_code)
+        "UPDATE devices SET product_code = coalesce($3, product_code),
+                            serial_number = coalesce($4, serial_number)
          WHERE site_id = $1 AND unique_id = $2 AND released_at IS NULL",
         site.0,
         unique_id.as_bytes(),
-        product_code
+        product_code,
+        serial_number
     )
     .execute(&mut *tx)
     .await?;
-    let bound =
-        known.rows_affected() == 1 || insert(&mut tx, now, site, unique_id, product_code).await?;
+    let bound = known.rows_affected() == 1
+        || insert(&mut tx, now, site, unique_id, product_code, serial_number).await?;
     sqlx::query!(
         "UPDATE sites SET refused_device = $2
          WHERE id = $1 AND refused_device IS DISTINCT FROM $2",
@@ -76,6 +80,7 @@ async fn insert(
     site: SiteId,
     unique_id: &HexBytes,
     product_code: Option<&str>,
+    serial_number: Option<&str>,
 ) -> sqlx::Result<bool> {
     // Devices that were released before they gave a reading. If the one before them comes back,
     // nothing has changed.
@@ -90,8 +95,9 @@ async fn insert(
     // Errors about duplicate keys contain the key, and the identification number must not get into
     // a log. DO NOTHING avoids them.
     let inserted = sqlx::query!(
-        "INSERT INTO devices (site_id, unique_id, product_code, bound_at, previous_until)
-         VALUES ($1, $2, $3, $4, (
+        "INSERT INTO devices (site_id, unique_id, product_code, serial_number, bound_at,
+                              previous_until)
+         VALUES ($1, $2, $3, $4, $5, (
              SELECT CASE WHEN last.unique_id <> $2 THEN latest.ts END
              FROM devices last JOIN site_latest latest USING (site_id)
              WHERE last.site_id = $1 ORDER BY last.id DESC LIMIT 1
@@ -100,6 +106,7 @@ async fn insert(
         site.0,
         unique_id.as_bytes(),
         product_code,
+        serial_number,
         now.to_sqlx()
     )
     .execute(connection)

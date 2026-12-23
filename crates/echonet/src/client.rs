@@ -170,6 +170,17 @@ impl Client {
         self.request(device, eoj, epcs, self.config.retries).await
     }
 
+    /// Like [`get`](Self::get), but with a single attempt, for what is not worth waiting for.
+    pub async fn get_once(
+        &self,
+        device: SocketAddrV4,
+        eoj: Eoj,
+        epcs: &[Epc],
+    ) -> Result<Option<GetReply>, Error> {
+        let _turn = self.turn.lock().await;
+        self.request(device, eoj, epcs, 0).await
+    }
+
     pub(crate) async fn request(
         &self,
         device: SocketAddrV4,

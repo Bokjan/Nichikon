@@ -749,8 +749,8 @@ async fn absurdly_long_values_are_not_taken() {
         for (_, _, samples) in &world.server.state().reports {
             let solar = &samples[0].raw[&properties::SOLAR.instance(1)];
             assert!(!solar.contains_key(&properties::SOLAR_POWER));
-            let others = properties::required_for(properties::SOLAR).count() - 1;
-            assert_eq!(solar.len(), others);
+            let mut others = properties::required_for(properties::SOLAR);
+            assert!(others.all(|e| e == properties::SOLAR_POWER || solar.contains_key(&e)));
         }
         assert_eq!(world.server.received(), world.minutes([1, 2]));
         collector.stop().await;

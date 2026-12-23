@@ -1,20 +1,18 @@
 //! Stores the samples of a report.
 
+use std::borrow::Cow;
+
 use jiff::{SignedDuration, Timestamp};
 use jiff_sqlx::ToSqlx as _;
 use nichikon_decoder::{OUTLIER_WINDOW, Problem, decode};
 use nichikon_protocol::{
-    MAX_BACKFILL, MAX_CLOCK_SKEW, NORMAL_INTERVAL, RawValues, RejectCode, Sample,
+    Epc, MAX_BACKFILL, MAX_CLOCK_SKEW, MAX_RAW_BYTES, NORMAL_INTERVAL, RawValues, RejectCode,
+    Sample, properties::IDENTIFYING, raw_size,
 };
 use sqlx::{PgConnection, PgPool, types::Json};
 use tracing::{debug, warn};
 
 use crate::{CollectorId, Reading, SiteId, db, partitions};
-
-/// Most bytes of JSON that the raw values of one sample may have. A reading of every property of
-/// the known device needs less than a third. The limit keeps a hostile collector from filling the
-/// disk, together with the limits on the age and the spacing of samples.
-const MAX_RAW_BYTES: usize = 32 * 1024;
 
 /// What has become of a report.
 #[derive(Debug, Default)]
@@ -178,16 +176,17 @@ fn signed(duration: std::time::Duration) -> SignedDuration {
     SignedDuration::from_secs(duration.as_secs().cast_signed())
 }
 
-/// Length of the values as JSON, give or take a few bytes.
-fn raw_size(raw: &RawValues) -> usize {
-    raw.values()
-        .map(|values| {
-            let values = values.values();
-            12 + values
-                .map(|value| 8 + 2 * value.as_bytes().len())
-                .sum::<usize>()
-        })
-        .sum()
+/// The values that belong in the time series: all of them, whatever they mean, but not what
+/// identifies the device. A collector does not send that, but this must not depend on it.
+fn storable(raw: &RawValues) -> Cow<'_, RawValues> {
+    let is_identifying = |epc: &Epc| IDENTIFYING.contains(epc);
+    let mut raw = Cow::Borrowed(raw);
+    if raw.values().any(|values| values.keys().any(is_identifying)) {
+        for values in raw.to_mut().values_mut() {
+            values.retain(|epc, _| !is_identifying(epc));
+        }
+    }
+    raw
 }
 
 /// Lets transactions that store samples for the same site run one after the other.
@@ -215,7 +214,7 @@ async fn insert_raw(
         "INSERT INTO samples_raw (site_id, ts, raw) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
         site.0,
         ts.to_sqlx(),
-        Json(raw) as _
+        Json(storable(raw)) as _
     )
     .execute(connection)
     .await?;

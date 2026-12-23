@@ -1,4 +1,4 @@
-//! The properties the server needs, shared so that the collector reads exactly those.
+//! The properties that both sides have to know by name.
 
 use crate::{Epc, ObjectClass};
 
@@ -11,6 +11,16 @@ pub const PCS: ObjectClass = ObjectClass::new(0x02, 0xA5);
 
 /// Fault status; the same in every class.
 pub const FAULT_STATUS: Epc = Epc::literal(0x88);
+
+/// Identification number; the same in every class.
+pub const UNIQUE_ID: Epc = Epc::literal(0x83);
+/// Serial number; the same in every class.
+pub const SERIAL_NUMBER: Epc = Epc::literal(0x8D);
+/// What tells one device from all others. It is reported once, as part of the identity of the
+/// device, and does not belong in the time series.
+pub const IDENTIFYING: [Epc; 2] = [UNIQUE_ID, SERIAL_NUMBER];
+/// Maps of the properties that a device announces, accepts and gives; the same in every class.
+pub const PROPERTY_MAPS: [Epc; 3] = [Epc::literal(0x9D), Epc::literal(0x9E), Epc::literal(0x9F)];
 
 /// Battery: current operating state.
 pub const BATTERY_STATE: Epc = Epc::literal(0xCF);
@@ -57,7 +67,8 @@ pub const PCS_POWER_FLOW: Epc = Epc::literal(0xF5);
 /// PCS, vendor specific: cumulative bought and sold energy in Wh.
 pub const PCS_GRID_ENERGY: Epc = Epc::literal(0xF6);
 
-/// Everything the collector has to read for one sample, grouped by object class.
+/// What the server uses, grouped by object class. The collector reads these first and tries hard to
+/// get them. It then adds whatever else the device gives.
 ///
 /// The collector reads these from each instance of the class that the device lists, and leaves out
 /// what the device does not answer.
@@ -91,6 +102,11 @@ pub const REQUIRED_PROPERTIES: &[(ObjectClass, Epc)] = &[
     (PCS, PCS_POWER_FLOW),
     (PCS, PCS_GRID_ENERGY),
 ];
+
+/// Whether the collector may put a property into a sample.
+pub fn is_reportable(epc: Epc) -> bool {
+    !IDENTIFYING.contains(&epc) && !PROPERTY_MAPS.contains(&epc)
+}
 
 /// The required properties of one class, in the order of [`REQUIRED_PROPERTIES`].
 pub fn required_for(class: ObjectClass) -> impl Iterator<Item = Epc> {

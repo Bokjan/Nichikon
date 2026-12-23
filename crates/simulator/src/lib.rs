@@ -99,6 +99,7 @@ impl Simulator {
         let answers = UdpSocket::bind((*config.bind.ip(), 0)).await?;
         let state = Arc::new(Mutex::new(State {
             overrides: HashMap::new(),
+            added: Vec::new(),
             unique_id: config.unique_id,
             model: EnergyModel::new(),
             speed: config.speed.max(0.0),
@@ -129,6 +130,30 @@ impl Simulator {
         let value = value.into();
         assert!((1..=255).contains(&value.len()), "invalid property length");
         self.state().overrides.insert((eoj, epc), Some(value));
+    }
+
+    /// Adds an object with these properties, as another model might have. It appears in the list of
+    /// the node, and gets a property map.
+    ///
+    /// # Panics
+    ///
+    /// If there are more properties than the short form of a map can hold.
+    pub fn add_object(&self, eoj: Eoj, properties: &[(Epc, &[u8])]) {
+        let mut map = vec![properties.len() as u8 + 1];
+        map.extend(properties.iter().map(|(epc, _)| epc.0));
+        map.push(Epc::GET_MAP.0);
+        assert!(map.len() <= 16, "too many properties");
+        let mut list = self
+            .property(Eoj::NODE, Epc::INSTANCE_LIST)
+            .unwrap_or(vec![0]);
+        list[0] += 1;
+        list.extend(eoj.bytes());
+        self.state().added.push(eoj);
+        self.set_property(Eoj::NODE, Epc::INSTANCE_LIST, list);
+        self.set_property(eoj, Epc::GET_MAP, map);
+        for (epc, value) in properties {
+            self.set_property(eoj, *epc, *value);
+        }
     }
 
     /// Makes the device refuse to read a property.
@@ -269,6 +294,8 @@ async fn serve(requests: UdpSocket, answers: UdpSocket, state: Arc<Mutex<State>>
 struct State {
     /// Values fixed by the user; `None` means refused.
     overrides: HashMap<(Eoj, Epc), Option<Vec<u8>>>,
+    /// Objects that the real device does not have.
+    added: Vec<Eoj>,
     unique_id: UniqueId,
     model: EnergyModel,
     speed: f64,
@@ -293,12 +320,14 @@ impl State {
     }
 
     fn property(&self, eoj: Eoj, epc: Epc) -> Option<Vec<u8>> {
-        let recorded = recorded_properties(eoj)?;
+        let recorded = self.recorded_properties(eoj)?;
         if let Some(value) = self.overrides.get(&(eoj, epc)) {
             return value.clone();
         }
         match epc {
             Epc::UNIQUE_ID => return Some(id_of(&self.unique_id, eoj)),
+            // The battery of the real device has no number of its own.
+            SERIAL_NUMBER if eoj == BATTERY => return Some(b"------------".to_vec()),
             SERIAL_NUMBER if eoj != Eoj::NODE => return Some(b"SIMULATED001".to_vec()),
             _ => {}
         }
@@ -306,6 +335,12 @@ impl State {
             let (_, value) = recorded.iter().find(|(code, _)| *code == epc.0)?;
             hex::decode(value).ok()
         })
+    }
+
+    /// `None` if there is no such object. One that was added has only what the user has set.
+    fn recorded_properties(&self, eoj: Eoj) -> Option<&'static [(u8, &'static str)]> {
+        let is_added = self.added.contains(&eoj);
+        recorded_properties(eoj).or(is_added.then_some(&[]))
     }
 
     fn handle(&mut self, data: &[u8], from: SocketAddr) -> Option<(Vec<u8>, SocketAddr)> {
@@ -328,7 +363,7 @@ impl State {
             return None;
         }
         // The specification tells nodes to discard requests for objects they do not have.
-        recorded_properties(request.deoj)?;
+        self.recorded_properties(request.deoj)?;
         if request.properties.is_empty() {
             return None;
         }

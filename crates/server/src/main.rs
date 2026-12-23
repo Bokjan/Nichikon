@@ -110,7 +110,7 @@ async fn main() -> anyhow::Result<()> {
     // PostgreSQL sends a notice whenever the migrations find that their table exists.
     let filter = EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| EnvFilter::new("info,sqlx::postgres::notice=warn"))
-        // At the trace level it logs whole messages, with the identification number of the device.
+        // At the trace level it logs whole messages, with what identifies the device.
         .add_directive("tungstenite=info".parse()?);
     tracing_subscriber::fmt()
         .with_env_filter(filter)

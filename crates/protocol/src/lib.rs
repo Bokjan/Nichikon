@@ -42,6 +42,7 @@ mod limits;
 mod message;
 pub mod properties;
 mod raw;
+mod serial_number;
 
 pub use limits::*;
 pub use message::{
@@ -49,4 +50,5 @@ pub use message::{
     Report, Sample, ServerMessage, Status, ValidationError, report_seq,
 };
 pub use properties::REQUIRED_PROPERTIES;
-pub use raw::{Epc, HexBytes, HexError, ObjectClass, ObjectCode, RawValues};
+pub use raw::{Epc, HexBytes, HexError, ObjectClass, ObjectCode, RawValues, raw_size};
+pub use serial_number::SerialNumber;

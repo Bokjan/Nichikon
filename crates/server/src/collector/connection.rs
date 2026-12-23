@@ -7,7 +7,7 @@ use nichikon_decoder::decode;
 use nichikon_protocol::{
     Ack, CollectorMessage, Delivery, DeviceState, Hello, HexBytes, Live, MAX_CLOCK_SKEW,
     MessageError, NORMAL_INTERVAL, PROTOCOL_VERSION, REPLACED_REASON, Reject, RejectCode, Report,
-    Sample, ServerMessage, Status, report_seq,
+    Sample, SerialNumber, ServerMessage, Status, report_seq,
 };
 use tokio::time::{Instant, MissedTickBehavior, interval, sleep, timeout};
 use tracing::{debug, error, info, warn};
@@ -161,7 +161,10 @@ impl Connection {
             ));
         }
         match &hello.device_id {
-            Some(id) => self.bind(id, hello.product_code.as_deref()).await?,
+            Some(id) => {
+                let (code, number) = (&hello.product_code, &hello.serial_number);
+                self.bind(id, code.as_deref(), number.as_ref()).await?;
+            }
             None => {
                 let pool = self.app.pool.clone();
                 self.device_bound = self.database(device::is_bound(&pool, self.site)).await?;
@@ -191,11 +194,23 @@ impl Connection {
         Ok(())
     }
 
-    async fn bind(&mut self, id: &HexBytes, product_code: Option<&str>) -> Result<(), End> {
+    async fn bind(
+        &mut self,
+        id: &HexBytes,
+        product_code: Option<&str>,
+        serial_number: Option<&SerialNumber>,
+    ) -> Result<(), End> {
         let pool = self.app.pool.clone();
         let now = self.app.clock.now();
         self.device_bound = self
-            .database(device::bind(&pool, now, self.site, id, product_code))
+            .database(device::bind(
+                &pool,
+                now,
+                self.site,
+                id,
+                product_code,
+                serial_number,
+            ))
             .await?;
         if self.device_bound {
             Ok(())
@@ -231,7 +246,7 @@ impl Connection {
 
     async fn broken_message(&mut self, text: &str, error: &MessageError) -> Result<(), End> {
         // The error is not logged or sent, since serde quotes the input in it, and that may be
-        // the identification number of the device.
+        // the identification or the serial number of the device.
         let detail = match error {
             MessageError::Invalid(_) => "the message breaks a limit",
             _ => "the message is malformed",
@@ -352,7 +367,8 @@ impl Connection {
         if let (DeviceState::Found | DeviceState::IpChanged, Some(id)) =
             (&status.state, &status.device_id)
         {
-            self.bind(id, status.product_code.as_deref()).await?;
+            let (code, number) = (&status.product_code, &status.serial_number);
+            self.bind(id, code.as_deref(), number.as_ref()).await?;
         }
         Ok(())
     }

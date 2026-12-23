@@ -4,10 +4,12 @@ use std::io;
 use std::net::{IpAddr, SocketAddrV4};
 use std::time::Duration;
 
-use nichikon_echonet::{Epc, Node, Outcome};
-use nichikon_protocol::{DeviceState, HexBytes, RawValues, Status};
+use nichikon_echonet::{Eoj, Epc, Node, Outcome};
+use nichikon_protocol::{
+    DeviceState, HexBytes, ObjectCode, RawValues, SerialNumber, Status, properties,
+};
 use tokio::sync::mpsc;
-use tokio::time::Instant;
+use tokio::time::{Instant, timeout};
 
 use crate::clock::Clock;
 use crate::device::Device;
@@ -24,7 +26,11 @@ const LONGEST_PAUSE: Duration = Duration::from_secs(60 * 60);
 /// more likely to be restarting than to have moved.
 const PATIENCE: Duration = Duration::from_secs(150);
 
+/// Time for asking the device what it is called. It must not cost the next full minute.
+const LABEL_LIMIT: Duration = Duration::from_secs(5);
+
 const PRODUCT_CODE: Epc = Epc(0x8C);
+const SERIAL_NUMBER: Epc = Epc(properties::SERIAL_NUMBER.get());
 
 enum Link {
     Up(Plan),
@@ -50,6 +56,7 @@ pub(crate) struct Monitor<'a, C, D> {
     /// What the uplink was told last.
     announced: Option<DeviceInfo>,
     product_code: Option<String>,
+    serial_number: Option<SerialNumber>,
     link: Link,
     status: Option<Status>,
     events: mpsc::Sender<Event>,
@@ -73,6 +80,7 @@ impl<'a, C: Clock, D: Device> Monitor<'a, C, D> {
             known,
             failures: 0,
             product_code: None,
+            serial_number: None,
             link: Link::Down {
                 search_at: Instant::now(),
                 pause: FIRST_PAUSE,
@@ -99,6 +107,7 @@ impl<'a, C: Clock, D: Device> Monitor<'a, C, D> {
         let info = DeviceInfo {
             id,
             product_code: self.product_code.clone(),
+            serial_number: self.serial_number.clone(),
             is_certain: self.is_certain,
         };
         if self.announced.as_ref() != Some(&info) {
@@ -224,9 +233,8 @@ impl<'a, C: Clock, D: Device> Monitor<'a, C, D> {
             tracing::warn!(addr = %node.addr, "the device does not list its objects");
             return false;
         };
-        if self.product_code.is_none() {
-            self.product_code = self.read_product_code(&plan).await;
-        }
+        // What is still missing then is asked for the next time the device is found.
+        let _ = timeout(LABEL_LIMIT, self.read_labels(&plan)).await;
         let device = Remembered {
             id,
             addr: node.addr,
@@ -243,6 +251,7 @@ impl<'a, C: Clock, D: Device> Monitor<'a, C, D> {
         let mut status = self.new_status(state);
         status.device_id = device_id(&device);
         status.product_code.clone_from(&self.product_code);
+        status.serial_number.clone_from(&self.serial_number);
         status.ip = Some(IpAddr::V4(*device.addr.ip()));
         let is_same = self.known.as_ref().is_some_and(|k| k.id == device.id);
         self.is_certain &= is_same;
@@ -277,6 +286,7 @@ impl<'a, C: Clock, D: Device> Monitor<'a, C, D> {
                 );
                 self.known = Some(saved);
                 self.product_code = None;
+                self.serial_number = None;
                 self.link = Link::Down {
                     search_at: Instant::now(),
                     pause: FIRST_PAUSE,
@@ -312,14 +322,30 @@ impl<'a, C: Clock, D: Device> Monitor<'a, C, D> {
         }
     }
 
-    async fn read_product_code(&self, plan: &Plan) -> Option<String> {
-        let reply = self
-            .device
-            .get(plan.addr(), plan.any_object(), &[PRODUCT_CODE])
-            .await?;
-        let text = str::from_utf8(reply.get(PRODUCT_CODE)?).ok()?;
-        let text = text.trim_end_matches(['\0', ' ']);
-        (!text.is_empty() && !text.contains(char::is_control)).then(|| text.to_owned())
+    /// Asks for the product code and the serial number, unless they are known. An object that does
+    /// not answer gets its second chance after the others, which may know them as well.
+    async fn read_labels(&mut self, plan: &Plan) {
+        let objects = in_order_of_labels(plan.objects());
+        let mut silent = Vec::new();
+        for (index, object) in objects.iter().chain(&objects).enumerate() {
+            if self.product_code.is_some() && self.serial_number.is_some() {
+                return;
+            }
+            if index >= objects.len() && !silent.contains(object) {
+                continue;
+            }
+            let epcs = [PRODUCT_CODE, SERIAL_NUMBER];
+            let Some(reply) = self.device.get_once(plan.addr(), *object, &epcs).await else {
+                silent.push(*object);
+                continue;
+            };
+            if self.product_code.is_none() {
+                self.product_code = reply.get(PRODUCT_CODE).and_then(product_code);
+            }
+            if self.serial_number.is_none() {
+                self.serial_number = reply.get(SERIAL_NUMBER).and_then(SerialNumber::new);
+            }
+        }
     }
 
     fn new_status(&self, state: DeviceState) -> Status {
@@ -328,6 +354,7 @@ impl<'a, C: Clock, D: Device> Monitor<'a, C, D> {
             state,
             device_id: None,
             product_code: None,
+            serial_number: None,
             ip: None,
             detail: None,
         }
@@ -344,12 +371,32 @@ impl<'a, C: Clock, D: Device> Monitor<'a, C, D> {
             same_state
                 && (&last.device_id, last.ip, &last.detail)
                     == (&status.device_id, status.ip, &status.detail)
+                // They can become known later than the device.
+                && (&last.product_code, &last.serial_number)
+                    == (&status.product_code, &status.serial_number)
         });
         if !unchanged {
             self.status = Some(status.clone());
             let _ = self.events.send(Event::Status(status)).await;
         }
     }
+}
+
+/// The PCS and the solar object have the serial number of the whole system. The battery has none of
+/// its own, and nothing is known about other objects.
+fn in_order_of_labels(mut objects: Vec<Eoj>) -> Vec<Eoj> {
+    objects.sort_by_key(|eoj| match ObjectCode::from_bytes(eoj.bytes()).class() {
+        properties::PCS => 0,
+        properties::SOLAR => 1,
+        _ => 2,
+    });
+    objects
+}
+
+fn product_code(value: &[u8]) -> Option<String> {
+    let text = str::from_utf8(value).ok()?;
+    let text = text.trim_end_matches(['\0', ' ']);
+    (!text.is_empty() && !text.contains(char::is_control)).then(|| text.to_owned())
 }
 
 pub(crate) fn device_id(device: &Remembered) -> Option<HexBytes> {

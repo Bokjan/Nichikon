@@ -23,6 +23,14 @@ pub trait Device {
         epcs: &[Epc],
     ) -> impl Future<Output = Option<GetReply>>;
 
+    /// Like [`get`](Self::get), but without a second attempt.
+    fn get_once(
+        &self,
+        addr: SocketAddrV4,
+        eoj: Eoj,
+        epcs: &[Epc],
+    ) -> impl Future<Output = Option<GetReply>>;
+
     /// Searches everywhere: the last address, multicast, then each address of the network.
     fn search(
         &self,
@@ -119,6 +127,10 @@ impl Device for EchonetDevice {
         logged(self.client.get(addr, eoj, epcs).await)?
     }
 
+    async fn get_once(&self, addr: SocketAddrV4, eoj: Eoj, epcs: &[Epc]) -> Option<GetReply> {
+        logged(self.client.get_once(addr, eoj, epcs).await)?
+    }
+
     async fn search(&self, known_id: Option<UniqueId>, last_addr: Option<SocketAddrV4>) -> Outcome {
         let options = self.search_options(known_id, last_addr).await;
         logged(self.client.discover(options).await)
@@ -140,6 +152,7 @@ mod tests {
     use std::net::Ipv4Addr;
 
     use nichikon_echonet::{ClientConfig, MULTICAST_ADDR, PORT};
+    use nichikon_simulator::{Simulator, SimulatorConfig};
 
     use super::*;
 
@@ -177,6 +190,27 @@ mod tests {
         let options = device.search_options(None, None).await;
         assert!(!includes(&options, [192, 0, 2, 1]));
         assert!(includes(&options, [127, 0, 0, 200]));
+    }
+
+    #[tokio::test]
+    async fn what_is_asked_for_once_is_not_repeated() {
+        let simulator = Simulator::start(SimulatorConfig::default()).await.unwrap();
+        let config = ClientConfig {
+            local: SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0),
+            timeout: Duration::from_millis(50),
+            ..ClientConfig::default()
+        };
+        let client = Client::bind(config).await.unwrap();
+        let addr = simulator.addr();
+        let device = EchonetDevice::new(client, Reach::Only(vec![addr]));
+        let epcs = [Epc(0x80)];
+        let reply = device.get_once(addr, Eoj::NODE, &epcs).await.unwrap();
+        assert_eq!(reply.get(epcs[0]), Some(&[0x30][..]));
+        simulator.set_online(false);
+        assert_eq!(device.get_once(addr, Eoj::NODE, &epcs).await, None);
+        assert_eq!(simulator.get_count(), 2);
+        assert_eq!(device.get(addr, Eoj::NODE, &epcs).await, None);
+        assert_eq!(simulator.get_count(), 4);
     }
 
     #[tokio::test]

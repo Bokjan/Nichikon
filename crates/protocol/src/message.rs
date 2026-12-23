@@ -5,7 +5,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer, de, de::Deserializ
 
 use crate::{
     HexBytes, LIVE_TTL, MAX_MESSAGE_BYTES, MAX_OBJECTS_PER_SAMPLE, MAX_SAMPLES_PER_REPORT,
-    MAX_TEXT_CHARS, MIN_INTERVAL, NORMAL_INTERVAL, RawValues,
+    MAX_TEXT_CHARS, MIN_INTERVAL, NORMAL_INTERVAL, RawValues, SerialNumber,
 };
 
 /// A message from the collector to the server.
@@ -47,6 +47,13 @@ pub struct Hello {
     /// Product code of the device (property 0x8C) without padding, if it is known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub product_code: Option<String>,
+    /// Serial number of the device, if it has told one.
+    #[serde(
+        default,
+        deserialize_with = "SerialNumber::deserialize_usable",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub serial_number: Option<SerialNumber>,
 }
 
 /// One or more samples.
@@ -98,6 +105,13 @@ pub struct Status {
     /// Product code of the same device.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub product_code: Option<String>,
+    /// Serial number of the same device, if it has told one.
+    #[serde(
+        default,
+        deserialize_with = "SerialNumber::deserialize_usable",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub serial_number: Option<SerialNumber>,
     /// Current address of the same device in the home network.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ip: Option<IpAddr>,

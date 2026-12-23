@@ -1,4 +1,9 @@
-use std::{io::Write as _, net::SocketAddr, sync::Once, time::Duration};
+use std::{
+    io::{self, Write as _},
+    net::SocketAddr,
+    sync::{Arc, Mutex, Once},
+    time::Duration,
+};
 
 use futures_util::{SinkExt as _, StreamExt as _};
 use jiff::{SignedDuration, Timestamp};
@@ -362,6 +367,7 @@ pub fn hello_at(time: Timestamp, device: Option<u8>) -> CollectorMessage {
         time,
         device_id: device.map(device_id),
         product_code: device.map(|_| "TEST".to_owned()),
+        serial_number: None,
     })
 }
 
@@ -536,7 +542,7 @@ impl Storage {
     /// Binds a device as when a collector reports it at the given time. Returns whether it belongs
     /// to the site.
     pub async fn bind(&self, now: Timestamp, device: u8) -> bool {
-        device::bind(&self.pool, now, self.site, &device_id(device), None)
+        device::bind(&self.pool, now, self.site, &device_id(device), None, None)
             .await
             .unwrap()
     }
@@ -654,5 +660,45 @@ impl Bucket {
             implausible,
             gap_from: gap_from.map(jiff_sqlx::Timestamp::to_jiff),
         }
+    }
+}
+
+/// Everything that is logged on this thread, on which a whole test runs, until this is dropped.
+pub struct Log {
+    text: Arc<Mutex<Vec<u8>>>,
+    _guard: tracing::subscriber::DefaultGuard,
+}
+
+impl Log {
+    /// Captures all levels, except of the WebSocket library, as the program does.
+    pub fn capture() -> Self {
+        let text = Arc::default();
+        let writer = LogWriter(Arc::clone(&text));
+        let subscriber = tracing_subscriber::fmt()
+            .with_env_filter("trace,tungstenite=info")
+            .with_ansi(false)
+            .with_writer(move || writer.clone())
+            .finish();
+        Self {
+            text,
+            _guard: tracing::subscriber::set_default(subscriber),
+        }
+    }
+
+    pub fn text(&self) -> String {
+        String::from_utf8(self.text.lock().unwrap().clone()).unwrap()
+    }
+}
+
+#[derive(Clone)]
+struct LogWriter(Arc<Mutex<Vec<u8>>>);
+
+impl io::Write for LogWriter {
+    fn write(&mut self, text: &[u8]) -> io::Result<usize> {
+        self.0.lock().unwrap().write(text)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
     }
 }

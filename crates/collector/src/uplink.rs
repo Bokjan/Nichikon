@@ -27,7 +27,7 @@ use jiff::{SignedDuration, Timestamp};
 use nichikon_protocol::{
     CollectorMessage, Delivery, Hello, HexBytes, MAX_BACKFILL, MAX_CLOCK_SKEW,
     MAX_SAMPLES_PER_REPORT, MessageError, PROTOCOL_VERSION, REPLACED_REASON, Reject, RejectCode,
-    Report, Sample, ServerMessage, Status,
+    Report, Sample, SerialNumber, ServerMessage, Status, raw_size,
 };
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, MissedTickBehavior, interval_at, sleep, timeout, timeout_at};
@@ -51,6 +51,9 @@ const SEND_LIMIT: Duration = Duration::from_secs(7);
 const AGE_MARGIN: Duration = Duration::from_secs(5 * 60);
 /// Samples held in memory at most while the disk cannot be written.
 const MAX_HELD: usize = 24 * 60;
+/// Size of these samples at most. With the known device, a day of them has a third of it, but a
+/// sample may be sixteen times as large. In memory they need several times their size.
+const MAX_HELD_BYTES: usize = 8 * 1024 * 1024;
 /// A connection that lasts this long is not one of a series that ends each time for the same
 /// reason. Longer than any pause, because a competing collector is silent during its own.
 const STABLE: Duration = Duration::from_secs(2 * 60 * 60);
@@ -64,6 +67,8 @@ pub struct DeviceInfo {
     pub id: HexBytes,
     /// Product code, if the device told it.
     pub product_code: Option<String>,
+    /// Serial number, if the device told one.
+    pub serial_number: Option<SerialNumber>,
     /// Whether the file with the device to use names this one. If not, it is only used for want of
     /// a better one, because the file cannot be read or written.
     pub is_certain: bool,
@@ -373,8 +378,7 @@ impl<'a, C: Clock, N: Network> Uplink<'a, C, N> {
             }
             Err(error) => {
                 tracing::error!(%error, "cannot store samples on disk; keeping them in memory");
-                let excess = self.held.len().saturating_sub(MAX_HELD);
-                self.held.drain(..excess);
+                drop_excess(&mut self.held);
             }
         }
     }
@@ -414,7 +418,8 @@ impl<'a, C: Clock, N: Network> Uplink<'a, C, N> {
             version: env!("CARGO_PKG_VERSION").to_owned(),
             time: self.clock.now(),
             device_id: device.as_ref().map(|device| device.id.clone()),
-            product_code: device.and_then(|device| device.product_code),
+            product_code: device.as_ref().and_then(|d| d.product_code.clone()),
+            serial_number: device.and_then(|device| device.serial_number),
         };
         session.send(&CollectorMessage::Hello(hello)).await?;
         if let Some(status) = self.status.clone() {
@@ -731,6 +736,15 @@ impl<'a, C: Clock, N: Network> Uplink<'a, C, N> {
     }
 }
 
+/// Drops the oldest samples until the others may be kept in memory.
+fn drop_excess(held: &mut VecDeque<Stored>) {
+    let size = |stored: &Stored| raw_size(&stored.sample.raw);
+    let mut bytes: usize = held.iter().map(size).sum();
+    while held.len() > MAX_HELD || bytes > MAX_HELD_BYTES {
+        bytes -= held.pop_front().as_ref().map_or(bytes, size);
+    }
+}
+
 /// Samples by what can be done with them.
 #[derive(Default)]
 struct Sorted {
@@ -885,7 +899,40 @@ impl Backoff {
 
 #[cfg(test)]
 mod tests {
+    use nichikon_protocol::{Epc, RawValues, properties};
+
     use super::*;
+
+    #[test]
+    fn samples_in_memory_are_limited_by_number_and_size() {
+        let held = |count: i64, values: u8| -> VecDeque<Stored> {
+            let value = HexBytes::new([1; 255]).unwrap();
+            let values = (0x80..0x80 + values).map(|epc| (Epc::new(epc).unwrap(), value.clone()));
+            let object = properties::SOLAR.instance(1);
+            let raw = RawValues::from([(object, values.collect())]);
+            let sample = |minute| Sample {
+                ts: Timestamp::from_second(minute * 60).unwrap(),
+                raw: raw.clone(),
+            };
+            let stored = |minute| Stored {
+                sample: sample(minute),
+                too_early: false,
+                device: None,
+                clock: None,
+            };
+            (0..count).map(stored).collect()
+        };
+        // About 2 kB each, as with the known device, and as large as they can be.
+        for (values, expected) in [(4, MAX_HELD), (63, MAX_HELD_BYTES / (12 + 63 * 518))] {
+            let mut samples = held(2000, values);
+            drop_excess(&mut samples);
+            assert_eq!(samples.len(), expected);
+            let newest = samples.back().unwrap().sample.ts;
+            assert_eq!(newest.as_second(), 1999 * 60);
+            drop_excess(&mut samples);
+            assert_eq!(samples.len(), expected);
+        }
+    }
 
     #[test]
     fn pauses_grow_up_to_a_limit() {

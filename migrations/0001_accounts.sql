@@ -52,6 +52,8 @@ CREATE TABLE devices (
     site_id        bigint NOT NULL REFERENCES sites ON DELETE CASCADE,
     unique_id      bytea NOT NULL,
     product_code   text,
+    -- For the owner of the site only. Must not get into a log.
+    serial_number  text,
     bound_at       timestamptz NOT NULL,
     released_at    timestamptz,
     -- Set if the site had a different device before: time of the last reading stored until this

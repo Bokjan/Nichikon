@@ -1,7 +1,7 @@
 //! Live mode.
 
 use crate::common::{World, check};
-use nichikon_protocol::{Live, ServerMessage};
+use nichikon_protocol::{Live, REQUIRED_PROPERTIES, ServerMessage};
 use std::time::Duration;
 use tokio::time::{Instant, sleep};
 
@@ -20,6 +20,14 @@ async fn live_mode_starts_at_once_and_stops() {
         world.clock.wait_until(4, 1).await;
         assert_eq!(world.server.state().live.len(), 5);
         assert_eq!(world.server.received(), world.minutes(1..=4));
+        // They have only what the server needs at once.
+        let count = |sample: &nichikon_protocol::Sample| -> usize {
+            sample.raw.values().map(|values| values.len()).sum()
+        };
+        for (_, sample) in &world.server.state().live {
+            assert_eq!(count(sample), REQUIRED_PROPERTIES.len());
+        }
+        assert!(count(&world.server.state().reports[0].2[0]) > REQUIRED_PROPERTIES.len());
         // Live samples carry the time of the reading.
         let first = world.server.state().live[0].1.ts;
         let minute = world.clock.minute(1);

@@ -7,6 +7,18 @@ use crate::MAX_VALUE_BYTES;
 /// The raw values of one sample: object, then property, then value.
 pub type RawValues = BTreeMap<ObjectCode, BTreeMap<Epc, HexBytes>>;
 
+/// Length of the values as JSON, give or take a few bytes. For [`MAX_RAW_BYTES`](crate::MAX_RAW_BYTES).
+pub fn raw_size(raw: &RawValues) -> usize {
+    raw.values()
+        .map(|values| {
+            let values = values.values();
+            12 + values
+                .map(|value| 8 + 2 * value.as_bytes().len())
+                .sum::<usize>()
+        })
+        .sum()
+}
+
 /// Why a hex string or a byte value was refused.
 ///
 /// The text is not repeated here, because it comes from an untrusted peer and ends up in logs.

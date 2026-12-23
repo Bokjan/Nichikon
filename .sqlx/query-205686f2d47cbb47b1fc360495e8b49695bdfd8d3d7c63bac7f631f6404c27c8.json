@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO devices (site_id, unique_id, product_code, serial_number, bound_at,\n                              previous_until)\n         VALUES ($1, $2, $3, $4, $5, (\n             SELECT CASE WHEN last.unique_id <> $2 THEN latest.ts END\n             FROM devices last JOIN site_latest latest USING (site_id)\n             WHERE last.site_id = $1 ORDER BY last.id DESC LIMIT 1\n         ))\n         ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Bytea",
+        "Text",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "205686f2d47cbb47b1fc360495e8b49695bdfd8d3d7c63bac7f631f6404c27c8"
+}

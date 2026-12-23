@@ -4,7 +4,7 @@ use futures_util::{SinkExt as _, StreamExt as _};
 use jiff::{SignedDuration, Timestamp};
 use nichikon_protocol::{
     Ack, CollectorMessage, DeviceState, Epc, Hello, HexBytes, MAX_MESSAGE_BYTES, RawValues,
-    RejectCode, Sample, ServerMessage, Status,
+    RejectCode, Sample, SerialNumber, ServerMessage, Status,
     properties::{BATTERY, SOLAR},
 };
 use nichikon_server::accounts::release_device;
@@ -13,7 +13,7 @@ use tokio::time::{Instant, sleep, timeout};
 use tokio_tungstenite::tungstenite::Message;
 
 use crate::common::{
-    Client, PATIENCE, Values, count, device_id, hello, hello_at, live_report, recent_minute,
+    Client, Log, PATIENCE, Values, count, device_id, hello, hello_at, live_report, recent_minute,
     stored_report, with_server,
 };
 
@@ -23,6 +23,7 @@ fn status(state: DeviceState, device: Option<u8>) -> CollectorMessage {
         state,
         device_id: device.map(device_id),
         product_code: None,
+        serial_number: None,
         ip: None,
         detail: None,
     })
@@ -197,6 +198,78 @@ async fn a_replaced_device_can_be_released() {
             assert_eq!(count(&server.pool, "samples_1m", site.site).await, 2);
             let mut old = server.connect_device(&site.token, 1).await;
             assert_eq!(old.refused().await.code, RejectCode::DeviceMismatch);
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn the_serial_number_is_kept_with_the_device_and_never_logged() {
+    with_server(
+        |_| {},
+        async |server| {
+            let log = Log::capture();
+            let site = server.site().await;
+            let numbers = async || -> Vec<Option<String>> {
+                let query = "SELECT serial_number FROM devices WHERE site_id = $1 ORDER BY id";
+                let query = sqlx::query_scalar(query).bind(site.site.0);
+                query.fetch_all(&server.pool).await.unwrap()
+            };
+            let with_number = |mut message: CollectorMessage, number: &str| {
+                let number = SerialNumber::new(number.as_bytes());
+                match &mut message {
+                    CollectorMessage::Hello(hello) => hello.serial_number = number,
+                    CollectorMessage::Status(status) => status.serial_number = number,
+                    CollectorMessage::Report(_) => unreachable!(),
+                }
+                message
+            };
+            let some = |number: &str| Some(number.to_owned());
+
+            // With the first message about the device.
+            let mut client = server.connect(&site.token).await;
+            let message = with_number(hello(Some(1)), "MADE-UP-0001");
+            client.send(&message).await;
+            client.store(vec![]).await;
+            assert_eq!(numbers().await, [some("MADE-UP-0001")]);
+            // A message without one does not remove it, one with another one replaces it.
+            let mut client = server.connect_device(&site.token, 1).await;
+            client.send(&status(DeviceState::Found, Some(1))).await;
+            client.store(vec![]).await;
+            assert_eq!(numbers().await, [some("MADE-UP-0001")]);
+            let message = with_number(status(DeviceState::Found, Some(1)), "MADE-UP-0002");
+            client.send(&message).await;
+            client
+                .store(vec![Values::default().at(recent_minute(-1))])
+                .await;
+            assert_eq!(numbers().await, [some("MADE-UP-0002")]);
+
+            // It stays in the history when a device that gave readings is replaced.
+            release_device(&server.pool, site.site).await.unwrap();
+            let mut client = server.connect(&site.token).await;
+            client.send(&hello(None)).await;
+            let message = with_number(status(DeviceState::Found, Some(2)), "MADE-UP-0003");
+            client.send(&message).await;
+            client.store(vec![]).await;
+            let expected = [some("MADE-UP-0002"), some("MADE-UP-0003")];
+            assert_eq!(numbers().await, expected);
+
+            // Nothing about the messages is logged that contains it, whatever is wrong with them.
+            let mut client = server.connect(&site.token).await;
+            let message = with_number(hello(Some(9)), "MADE-UP-0009");
+            client.send(&message).await;
+            assert_eq!(client.refused().await.code, RejectCode::DeviceMismatch);
+            let broken = message
+                .to_json()
+                .unwrap()
+                .replace("\"protocol\":1", "\"protocol\":[]");
+            let mut client = server.connect(&site.token).await;
+            client.send_text(broken).await;
+            assert_eq!(client.refused().await.code, RejectCode::InvalidMessage);
+            let log = log.text();
+            assert!(log.contains("UPDATE devices"), "{log}");
+            assert!(!log.contains("MADE-UP"), "{log}");
+            assert_eq!(numbers().await, expected);
         },
     )
     .await;

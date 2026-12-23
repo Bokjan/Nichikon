@@ -58,6 +58,7 @@ async fn it_runs_and_stops_on_a_signal_without_logging_secrets() {
                 panic!("expected a status");
             };
             assert_eq!(status.state, DeviceState::Found);
+            assert_eq!(status.serial_number.unwrap().expose(), "SIMULATED001");
             Command::new("/bin/kill")
                 .args([signal, &child.id().to_string()])
                 .status()
@@ -77,7 +78,9 @@ async fn it_runs_and_stops_on_a_signal_without_logging_secrets() {
         let id = std::fs::read_to_string(dir.path().join("device.json")).unwrap();
         let id = id.split('"').nth(3).unwrap();
         assert_eq!(id.len(), 34);
-        for secret in [TOKEN, id, &id[8..]] {
+        // As the bytes of the property.
+        let serial_number: String = b"SIMULATED001".iter().map(|b| format!("{b:02x}")).collect();
+        for secret in [TOKEN, id, &id[8..], "simulated001", &serial_number] {
             let log = log.to_lowercase();
             assert!(!log.contains(secret), "{log}");
         }

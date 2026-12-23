@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use nichikon_decoder::decode;
-use nichikon_protocol::{Ack, Sample, ServerMessage};
+use nichikon_protocol::{Ack, RawValues, Sample, ServerMessage};
 use nichikon_server::{
     Clock, Server, ServerConfig, accounts::create_collector, ingest, partitions, rollup,
 };
@@ -12,8 +12,8 @@ use tokio::{
 };
 
 use crate::common::{
-    Bucket, PATIENCE, Storage, Values, at, count, hello_at, minutes, recent_minute, with_database,
-    with_server,
+    Bucket, Log, PATIENCE, Storage, Values, at, count, hello_at, minutes, recent_minute,
+    with_database, with_server,
 };
 
 /// Keeps the server from finishing a transaction that stores something new.
@@ -509,6 +509,47 @@ async fn every_metric_survives_storage() {
                 .await
                 .unwrap();
         assert_eq!(stored.0, sample.raw);
+    })
+    .await;
+}
+
+/// What a collector reads is not limited to what this server knows.
+#[tokio::test]
+async fn everything_is_stored_but_what_identifies_the_device() {
+    with_database(async |pool| {
+        let log = Log::capture();
+        let storage = Storage::new(pool, "Asia/Tokyo").await;
+        let parse = |text| serde_json::from_str::<RawValues>(text).unwrap();
+        let sample = Sample {
+            ts: at("2026-12-10T10:00:00Z"),
+            raw: parse(
+                r#"{
+                    "013001": {"80": "30", "83": "FE0102", "8D": "4D414445", "BB": "15"},
+                    "027D01": {"83": "FE0102", "8D": "2D2D2D2D", "E4": "22", "FE": "01"},
+                    "027901": {"8D": "4D414445", "B0": "0102"},
+                    "02A501": {"83": "FE0102"}
+                }"#,
+            ),
+        };
+        storage.store(&[sample]).await;
+        let stored: sqlx::types::Json<RawValues> =
+            sqlx::query_scalar("SELECT raw FROM samples_raw WHERE site_id = $1")
+                .bind(storage.site.0)
+                .fetch_one(&storage.pool)
+                .await
+                .unwrap();
+        let expected = parse(
+            r#"{
+                "013001": {"80": "30", "BB": "15"},
+                "027D01": {"E4": "22", "FE": "01"},
+                "027901": {"B0": "0102"},
+                "02A501": {}
+            }"#,
+        );
+        assert_eq!(stored.0, expected);
+        let log = log.text();
+        assert!(log.contains("incomplete sample"), "{log}");
+        assert!(!log.contains(" WARN "), "{log}");
     })
     .await;
 }

@@ -71,6 +71,8 @@ pub struct Home {
     pub searches: AtomicUsize,
     /// Extra time for each request, in milliseconds of the paused clock.
     pub delay_ms: AtomicI64,
+    /// Number of the next requests without a second attempt that get lost.
+    pub lose_once: AtomicUsize,
 }
 
 impl Home {
@@ -91,6 +93,7 @@ impl Home {
             ),
             searches: AtomicUsize::new(0),
             delay_ms: AtomicI64::new(0),
+            lose_once: AtomicUsize::new(0),
         }
     }
 
@@ -114,6 +117,18 @@ impl Device for Home {
         let inner = Arc::clone(&self.inner);
         let epcs = epcs.to_vec();
         in_real_time(async move { inner.get(addr, eoj, &epcs).await }).await
+    }
+
+    async fn get_once(&self, addr: SocketAddrV4, eoj: Eoj, epcs: &[Epc]) -> Option<GetReply> {
+        self.delay().await;
+        let left = self.lose_once.load(Ordering::Relaxed);
+        if left > 0 {
+            self.lose_once.store(left - 1, Ordering::Relaxed);
+            return None;
+        }
+        let inner = Arc::clone(&self.inner);
+        let epcs = epcs.to_vec();
+        in_real_time(async move { inner.get_once(addr, eoj, &epcs).await }).await
     }
 
     async fn search(&self, id: Option<UniqueId>, last: Option<SocketAddrV4>) -> Outcome {

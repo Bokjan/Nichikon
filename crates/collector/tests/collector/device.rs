@@ -1,13 +1,14 @@
 //! Finding and reading the device.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use crate::common::{Home, World, check, simulator};
-use nichikon_echonet::{Eoj, Epc};
+use nichikon_echonet::{Eoj, Epc, decode_property_map};
 use nichikon_protocol::{
-    DeviceState, REQUIRED_PROPERTIES, Status,
+    DeviceState, ObjectClass, ObjectCode, REQUIRED_PROPERTIES, Sample, SerialNumber, Status,
     properties::{self, required_for},
 };
 use nichikon_simulator::{BATTERY, PCS, SOLAR, made_up_id};
@@ -30,24 +31,16 @@ async fn the_first_device_is_found_read_and_remembered() {
         world.clock.wait_until(3, 1).await;
 
         assert_eq!(world.server.received(), world.minutes(1..=3));
-        let sample = world.server.state().reports[0].2[0].clone();
-        let mut expected: Vec<_> = REQUIRED_PROPERTIES.iter().map(|p| (p.0, p.1)).collect();
-        let mut actual: Vec<_> = sample
-            .raw
-            .iter()
-            .flat_map(|(object, values)| values.keys().map(|epc| (object.class(), *epc)))
-            .collect();
-        expected.sort();
-        actual.sort();
-        assert_eq!(actual, expected);
-        // Search, product code, and three requests for each minute.
-        assert_eq!(world.simulator.get_count(), 1 + 1 + 3 * 3);
+        // Search, product code with serial number, three property maps, and six requests for each
+        // minute.
+        assert_eq!(world.simulator.get_count(), 1 + 1 + 3 + 3 * 6);
 
         assert_eq!(states(&world), [DeviceState::Found]);
         let status = last_status(&world);
         let id = made_up_id(b"DEVICE-A-0001");
         assert_eq!(status.device_id.unwrap().as_bytes(), id.as_bytes());
         assert_eq!(status.product_code.as_deref(), Some("ESS-T6XG1"));
+        assert_eq!(status.serial_number.unwrap().expose(), "SIMULATED001");
         assert!(status.ip.unwrap().is_loopback());
         collector.stop().await;
 
@@ -57,6 +50,154 @@ async fn the_first_device_is_found_read_and_remembered() {
         let hello = world.server.state().hellos.last().unwrap().clone();
         assert_eq!(hello.device_id.unwrap().as_bytes(), id.as_bytes());
         assert_eq!(states(&world), [DeviceState::Found, DeviceState::Found]);
+        collector.stop().await;
+        vec![world.simulator]
+    })
+    .await;
+}
+
+/// Codes of the properties that an object of the simulator announces as readable.
+fn announced(world: &World, eoj: Eoj) -> Vec<u8> {
+    let map = world.simulator.property(eoj, Epc::GET_MAP).unwrap();
+    let epcs = decode_property_map(&map).unwrap();
+    epcs.into_iter().map(|epc| epc.0).collect()
+}
+
+/// Values of one object in the stored sample with the given index.
+fn values_of(world: &World, index: usize, eoj: Eoj) -> BTreeMap<u8, Vec<u8>> {
+    let state = world.server.state();
+    let samples: Vec<_> = state.reports.iter().flat_map(|(_, _, s)| s).collect();
+    let values = samples[index].raw.get(&ObjectCode::from_bytes(eoj.bytes()));
+    let values = values.into_iter().flatten();
+    values
+        .map(|(epc, value)| (epc.get(), value.as_bytes().to_vec()))
+        .collect()
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_sample_has_everything_that_can_be_read_but_what_identifies_the_device() {
+    check(async {
+        let other = Eoj::new(0x0130, 1);
+        let world = World::new().await;
+        let own: &[(Epc, &[u8])] = &[
+            (Epc(0x80), &[0x30]),
+            (Epc(0x83), b"MADE UP"),
+            (Epc(0x8D), b"MADE UP"),
+            (Epc(0xBB), &[21]),
+        ];
+        world.simulator.add_object(other, own);
+        let collector = world.start();
+        world.clock.wait_until(1, 5).await;
+
+        let raw = world.server.state().reports[0].2[0].raw.clone();
+        assert_eq!(raw.len(), 4, "the node profile is not included");
+        let expected = BTreeMap::from([(0x80, vec![0x30]), (0xBB, vec![21])]);
+        assert_eq!(values_of(&world, 0, other), expected);
+        for (eoj, count) in [(BATTERY, 47), (SOLAR, 30), (PCS, 17)] {
+            let mut expected = announced(&world, eoj);
+            for excluded in [0x83, 0x8D, 0x9D, 0x9E, 0x9F] {
+                assert!(expected.contains(&excluded), "{eoj} {excluded:02X}");
+                expected.retain(|epc| *epc != excluded);
+            }
+            assert_eq!(expected.len(), count);
+            expected.sort();
+            let values = values_of(&world, 0, eoj);
+            assert!(values.keys().eq(&expected), "{eoj}: {values:02X?}");
+            for (epc, value) in values {
+                assert_eq!(world.simulator.property(eoj, Epc(epc)), Some(value));
+            }
+        }
+        assert_eq!(values_of(&world, 0, SOLAR)[&0xB0].len(), 100);
+        collector.stop().await;
+        vec![world.simulator]
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_property_maps_are_read_again_after_an_outage() {
+    check(async {
+        let world = World::new().await;
+        let collector = world.start();
+        world.clock.wait_until(1, 5).await;
+        let new_map = [2, 0x80, 0xE0];
+        world.simulator.set_property(SOLAR, Epc::GET_MAP, new_map);
+        world.clock.wait_until(2, 5).await;
+        world.simulator.set_online(false);
+        world.clock.wait_until(3, 5).await;
+        world.simulator.set_online(true);
+        world.clock.wait_until(4, 5).await;
+        assert_eq!(world.server.received(), world.minutes([1, 2, 4]));
+        let counts = [0, 1, 2].map(|index| values_of(&world, index, SOLAR).len());
+        let required = required_for(properties::SOLAR).count();
+        assert_eq!(counts, [30, 30, required + 1]);
+        collector.stop().await;
+        vec![world.simulator]
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_serial_number_is_taken_from_the_first_object_that_has_one() {
+    // The values of the PCS, the solar object and the battery, and what becomes of them.
+    let hyphens: &[u8] = b"------------";
+    let cases: [([Option<&[u8]>; 3], _); 6] = [
+        (
+            [Some(b"MADE-UP-P\0\0 "), Some(b"MADE-UP-S"), Some(hyphens)],
+            Some("MADE-UP-P"),
+        ),
+        (
+            [Some(hyphens), Some(b"MADE-UP-S"), Some(b"MADE-UP-B")],
+            Some("MADE-UP-S"),
+        ),
+        ([Some(b" \0"), None, Some(b"MADE-UP-B")], Some("MADE-UP-B")),
+        (
+            [Some(b"MADE\nUP"), Some(b"MADE UP\xFF"), Some(hyphens)],
+            None,
+        ),
+        ([None, Some(b"\0\0"), Some(hyphens)], None),
+        ([None, None, Some(b" MADE UP")], Some("MADE UP")),
+    ];
+    for (values, expected) in cases {
+        check(async {
+            let world = World::new().await;
+            for (eoj, value) in [PCS, SOLAR, BATTERY].into_iter().zip(values) {
+                match value {
+                    Some(value) => world.simulator.set_property(eoj, Epc(0x8D), value),
+                    None => world.simulator.refuse_property(eoj, Epc(0x8D)),
+                }
+            }
+            let collector = world.start();
+            world.clock.wait_until(1, 5).await;
+            let status = last_status(&world);
+            let number = status.serial_number.as_ref();
+            assert_eq!(number.map(SerialNumber::expose), expected);
+            assert_eq!(status.product_code.as_deref(), Some("ESS-T6XG1"));
+            // It is also in the introduction on the next connection.
+            world.server.cut();
+            world.clock.wait_until(2, 5).await;
+            let hello = world.server.state().hellos.last().unwrap().clone();
+            assert_eq!(world.server.state().hellos.len(), 2);
+            assert_eq!(hello.serial_number, status.serial_number);
+            collector.stop().await;
+            vec![world.simulator]
+        })
+        .await;
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_lost_packet_does_not_cost_the_serial_number() {
+    check(async {
+        let world = World::new().await;
+        // Only the battery is left to answer at first, and it has no number.
+        world.simulator.refuse_property(SOLAR, Epc(0x8D));
+        world.home.lose_once.store(1, Ordering::Relaxed);
+        let collector = world.start();
+        world.clock.wait_until(1, 5).await;
+        assert_eq!(world.home.lose_once.load(Ordering::Relaxed), 0);
+        let status = last_status(&world);
+        assert_eq!(status.serial_number.unwrap().expose(), "SIMULATED001");
         collector.stop().await;
         vec![world.simulator]
     })
@@ -280,18 +421,15 @@ async fn refused_properties_are_left_out() {
         world.clock.wait_until(5, 1).await;
         let values = |index: usize| {
             let state = world.server.state();
-            let raw = &state.reports[index].2[0].raw;
-            raw.values().map(|values| values.len()).collect::<Vec<_>>()
+            required_values(&state.reports[index].2[0])
         };
-        let given = vec![
-            required_for(properties::SOLAR).count() - 1,
-            required_for(properties::PCS).count(),
-        ];
-        assert_eq!((values(0), values(4)), (given.clone(), given));
+        let of_solar = required_for(properties::SOLAR).count() - 1;
+        let given = of_solar + required_for(properties::PCS).count();
+        assert_eq!((values(0), values(4)), (given, given));
         // Once everything is known, there are extra requests only now and then.
         let asked = world.simulator.get_count();
         world.clock.wait_until(15, 1).await;
-        assert!(world.simulator.get_count() - asked <= 3 * 10 + 6);
+        assert!(world.simulator.get_count() - asked <= 6 * 10 + 6);
         collector.stop().await;
         vec![world.simulator]
     })
@@ -307,8 +445,7 @@ async fn lost_packets_do_not_lose_the_sample() {
         // Both attempts of the first request.
         world.simulator.drop_next(2);
         world.clock.wait_until(2, 1).await;
-        let raw = world.server.state().reports[1].2[0].raw.clone();
-        let count: usize = raw.values().map(|values| values.len()).sum();
+        let count = required_values(&world.server.state().reports[1].2[0]);
         assert_eq!(count, REQUIRED_PROPERTIES.len());
         collector.stop().await;
         vec![world.simulator]
@@ -316,13 +453,20 @@ async fn lost_packets_do_not_lose_the_sample() {
     .await;
 }
 
-/// Number of values in each stored sample.
+/// Number of required values in a sample.
+fn required_values(sample: &Sample) -> usize {
+    let is_given = |(class, epc): &&(ObjectClass, nichikon_protocol::Epc)| {
+        let values = sample.raw.get(&class.instance(1));
+        values.is_some_and(|values| values.contains_key(epc))
+    };
+    REQUIRED_PROPERTIES.iter().filter(is_given).count()
+}
+
+/// Number of required values in each stored sample.
 fn sizes(world: &World) -> Vec<usize> {
     let state = world.server.state();
     let samples = state.reports.iter().flat_map(|(_, _, samples)| samples);
-    samples
-        .map(|sample| sample.raw.values().map(|values| values.len()).sum())
-        .collect()
+    samples.map(required_values).collect()
 }
 
 #[tokio::test(start_paused = true)]
@@ -365,12 +509,13 @@ async fn sustained_packet_loss_costs_few_values_and_does_not_change_the_plan() {
         let complete = sizes(&world).iter().filter(|size| **size == all).count();
         assert!(complete >= 290, "{complete}");
 
-        // Once the network is good again, three requests are enough.
+        // Once the network is good again, and the pauses for what is not required are over, six
+        // requests are enough.
         world.simulator.set_drop_percent(0);
-        world.clock.wait_until(303, 5).await;
+        world.clock.wait_until(362, 5).await;
         let asked = world.simulator.get_count();
-        world.clock.wait_until(313, 5).await;
-        assert_eq!(world.simulator.get_count() - asked, 3 * 10);
+        world.clock.wait_until(372, 5).await;
+        assert_eq!(world.simulator.get_count() - asked, 6 * 10);
         collector.stop().await;
         vec![world.simulator]
     })

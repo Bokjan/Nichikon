@@ -28,6 +28,13 @@ pub const MAX_SAMPLES_PER_REPORT: usize = 120;
 /// Most device objects in one sample. The known device has three.
 pub const MAX_OBJECTS_PER_SAMPLE: usize = 16;
 
+/// Largest sample, as calculated by [`raw_size`](crate::raw_size).
+///
+/// A sample with every property of the known device has less than 2 kB. The limit keeps a hostile
+/// collector from filling the disk of the server, together with the limits on the age and the
+/// spacing of samples.
+pub const MAX_RAW_BYTES: usize = 32 * 1024;
+
 /// Longest property value, in bytes. ECHONET Lite gives the length in a single byte.
 pub const MAX_VALUE_BYTES: usize = 255;
 

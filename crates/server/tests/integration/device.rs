@@ -1,17 +1,12 @@
 //! What happens when the device of a site changes.
 
-use std::{
-    io,
-    sync::{Arc, Mutex},
-};
-
 use nichikon_server::{
     Retention,
     accounts::{SiteInfo, list_sites, release_device},
     partitions,
 };
 
-use crate::common::{Bucket, Storage, at, device_id, minutes, with_database};
+use crate::common::{Bucket, Log, Storage, at, device_id, minutes, with_database};
 
 /// The server refuses the new device until the operator releases the old one. The readings that the
 /// collector has kept until then are older than the moment at which the device is bound.
@@ -127,15 +122,7 @@ async fn a_new_device_does_not_count_from_the_baseline_of_the_old_one() {
 #[tokio::test]
 async fn the_operator_can_find_the_site_that_has_a_refused_device() {
     with_database(async |pool| {
-        let logged = Arc::new(Mutex::new(Vec::new()));
-        let writer = logged.clone();
-        let subscriber = tracing_subscriber::fmt()
-            .with_ansi(false)
-            .with_writer(move || Log(writer.clone()))
-            .finish();
-        // Holds for this thread, on which the whole test runs.
-        let _guard = tracing::subscriber::set_default(subscriber);
-
+        let log = Log::capture();
         let test_site = Storage::new(pool.clone(), "Asia/Tokyo").await;
         let real_site = Storage::new(pool.clone(), "Asia/Tokyo").await;
         let refused = async |storage: &Storage| {
@@ -164,7 +151,7 @@ async fn the_operator_can_find_the_site_that_has_a_refused_device() {
         assert!(!real_site.bind(now, 2).await);
         assert_eq!(refused(&real_site).await, (true, true, None));
 
-        let log = String::from_utf8(logged.lock().unwrap().clone()).unwrap();
+        let log = log.text();
         let line = format!(
             "the device belongs to another site site={} owner={}",
             real_site.site.0, test_site.site.0
@@ -176,16 +163,4 @@ async fn the_operator_can_find_the_site_that_has_a_refused_device() {
         }
     })
     .await;
-}
-
-struct Log(Arc<Mutex<Vec<u8>>>);
-
-impl io::Write for Log {
-    fn write(&mut self, text: &[u8]) -> io::Result<usize> {
-        self.0.lock().unwrap().write(text)
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
 }

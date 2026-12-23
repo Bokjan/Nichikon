@@ -22,6 +22,7 @@ pub mod link;
 mod monitor;
 mod plan;
 mod reader;
+mod rest;
 pub mod schedule;
 pub mod spool;
 pub mod state;
@@ -114,6 +115,7 @@ pub async fn run<C: Clock, D: Device, N: Network>(
         Some(DeviceInfo {
             id: monitor::device_id(device)?,
             product_code: None,
+            serial_number: None,
             is_certain: true,
         })
     });

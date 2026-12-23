@@ -79,6 +79,7 @@ fn hello() {
         time: "2026-12-22T15:14:03.5Z".parse().unwrap(),
         device_id: None,
         product_code: None,
+        serial_number: None,
     };
     collector_golden(
         CollectorMessage::Hello(bare.clone()),
@@ -88,11 +89,13 @@ fn hello() {
         CollectorMessage::Hello(Hello {
             device_id: Some(hex("FE00006C00112233445566778899AABBCC")),
             product_code: Some("ESS-T6XG1".into()),
+            serial_number: SerialNumber::new(b"SIMULATED001"),
             ..bare
         }),
         json!({
             "type": "hello", "protocol": 1, "version": "0.1.0", "time": "2026-12-22T15:14:03.5Z",
             "device_id": "FE00006C00112233445566778899AABBCC", "product_code": "ESS-T6XG1",
+            "serial_number": "SIMULATED001",
         }),
     );
 }
@@ -140,6 +143,7 @@ fn status() {
         state,
         device_id: None,
         product_code: None,
+        serial_number: None,
         ip: None,
         detail: None,
     };
@@ -159,14 +163,15 @@ fn status() {
         CollectorMessage::Status(Status {
             device_id: Some(hex("FE00006C00")),
             product_code: Some("ESS-T6XG1".into()),
+            serial_number: SerialNumber::new(b"SIMULATED001"),
             ip: Some("192.0.2.10".parse().unwrap()),
             detail: Some("moved".into()),
             ..status(DeviceState::IpChanged)
         }),
         json!({
             "type": "status", "ts": "2026-12-22T15:14:00Z", "state": "ip_changed",
-            "device_id": "FE00006C00", "product_code": "ESS-T6XG1", "ip": "192.0.2.10",
-            "detail": "moved",
+            "device_id": "FE00006C00", "product_code": "ESS-T6XG1",
+            "serial_number": "SIMULATED001", "ip": "192.0.2.10", "detail": "moved",
         }),
     );
 }
@@ -404,9 +409,74 @@ fn limits_apply_in_both_directions() {
                 time: "2026-12-22T15:14:00Z".parse().unwrap(),
                 device_id: None,
                 product_code: None,
+                serial_number: None,
             }),
             ValidationError::Text("version"),
         );
+    }
+}
+
+#[test]
+fn a_serial_number_is_taken_only_if_it_is_one() {
+    let longest = "9".repeat(MAX_TEXT_CHARS);
+    for (value, expected) in [
+        (&b"MADE-UP-1234"[..], Some("MADE-UP-1234")),
+        (b" MADE UP \0\0", Some("MADE UP")),
+        (longest.as_bytes(), Some(longest.as_str())),
+        (b"", None),
+        (b" \0 ", None),
+        (b"------------", None),
+        (b"MADE\0UP", None),
+        (b"MADE\nUP", None),
+        ("ナンバー".as_bytes(), None),
+        (&[0xFF; 12], None),
+        (&[b'9'; MAX_TEXT_CHARS + 1], None),
+    ] {
+        let number = SerialNumber::new(value);
+        assert_eq!(number.as_ref().map(SerialNumber::expose), expected);
+        let Ok(text) = str::from_utf8(value) else {
+            continue;
+        };
+        // In a message, an unusable one does no harm.
+        let hello = json!({
+            "type": "hello", "protocol": 1, "version": "1", "time": "2026-12-22T15:14:00Z",
+            "serial_number": text,
+        });
+        let Ok(CollectorMessage::Hello(hello)) = CollectorMessage::from_json(&hello.to_string())
+        else {
+            panic!("refused {text:?}");
+        };
+        assert_eq!(hello.serial_number, number);
+    }
+}
+
+#[test]
+fn a_serial_number_is_not_printed() {
+    let status = CollectorMessage::Status(Status {
+        ts: "2026-12-22T15:14:00Z".parse().unwrap(),
+        state: DeviceState::Found,
+        device_id: None,
+        product_code: None,
+        serial_number: SerialNumber::new(b"SIMULATED001"),
+        ip: None,
+        detail: None,
+    });
+    let text = format!("{status:?}");
+    assert!(text.contains("SerialNumber(..)"), "{text}");
+    assert!(!text.contains("SIMULATED"), "{text}");
+}
+
+#[test]
+fn the_size_of_a_sample_is_about_that_of_its_json() {
+    for (objects, values, bytes) in [(1, 1, 1), (3, 47, 4), (16, 13, 64), (1, 63, 255)] {
+        let value = HexBytes::new(vec![1; bytes]).unwrap();
+        let values = (0x80..0x80 + values).map(|epc| (Epc::new(epc).unwrap(), value.clone()));
+        let values: BTreeMap<_, _> = values.collect();
+        let raw: RawValues = (1..=objects)
+            .map(|number| (properties::SOLAR.instance(number), values.clone()))
+            .collect();
+        let json = serde_json::to_string(&raw).unwrap().len();
+        assert!(raw_size(&raw).abs_diff(json) < 20, "{json}");
     }
 }
 

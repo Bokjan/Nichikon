@@ -23,7 +23,9 @@ use serde::{Deserialize, Serialize};
 use crate::clock::ClockStamp;
 use crate::state::sync_dir;
 
-/// Samples kept at most, give or take one file: seven days at one per minute.
+/// Samples kept at most, give or take one file: seven days at one per minute. With everything that
+/// the known device gives, these are about 20 MB, and with the largest samples that the protocol
+/// allows 330 MB.
 ///
 /// This counts samples instead of comparing times, because the clock may be wrong while the
 /// server is out of reach, and a wrong clock must not delete good data.

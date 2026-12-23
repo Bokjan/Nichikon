@@ -16,7 +16,8 @@
 //! after the others and for different properties each time, in case only some have no answer. In
 //! the same way, an object for which the time was too short begins with other properties next time.
 //!
-//! Every reading asks for every property, also for those that the device did not give before.
+//! Every reading asks for every required property, also for those that the device did not give
+//! before. After that, those that are stored add the [rest](crate::rest) of what the device has.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::mem;
@@ -31,14 +32,16 @@ use nichikon_protocol::{
 use tokio::time::Instant;
 
 use crate::device::Device;
+use crate::rest::{self, Rest};
 use crate::schedule::Purpose;
 
 /// Requests that one reading may use in addition to the planned ones.
 const MAX_EXTRA_REQUESTS: usize = 8;
 /// No further request is made for a reading that has taken this long.
 const TIME_LIMIT: Duration = Duration::from_secs(20);
-/// Longest value that is accepted. The longest one that is needed has 32 bytes. Whatever sends more
-/// is not the device, or has a fault, and must not fill the disk and the reports.
+/// Longest required value that is accepted. The longest one that is needed has 32 bytes. Whatever
+/// sends more is not the device, or has a fault. With this limit, the required values never fill a
+/// sample.
 const MAX_VALUE_BYTES: usize = 64;
 /// How many readings in a row must need smaller requests before they are planned. With one packet
 /// in ten lost in each direction, this happens by chance about once in 20,000 readings of an object.
@@ -117,6 +120,11 @@ impl Object {
             rests: false,
             asked: None,
         }
+    }
+
+    /// The most properties that the object answers at once, if it is known to have a limit.
+    fn known_limit(&self) -> Option<usize> {
+        (self.size < self.epcs.len()).then_some(self.size)
     }
 
     /// Properties to ask for in one request, fewer with each reading without an answer.
@@ -199,11 +207,15 @@ impl Object {
 pub(crate) struct Plan {
     addr: SocketAddrV4,
     id: UniqueId,
+    /// Those with required properties.
     objects: Vec<Object>,
+    /// All of them, and those above first.
+    rest: Vec<Rest>,
 }
 
 impl Plan {
-    /// One request for each object that has required properties, or `None` if there is none.
+    /// One request for each object that has required properties, or `None` if there is none. What
+    /// else the device has is found out later, so that this does not delay the first reading.
     pub(crate) fn new(addr: SocketAddrV4, id: UniqueId, instances: &[Eoj]) -> Option<Self> {
         let objects: Vec<_> = instances
             .iter()
@@ -214,16 +226,31 @@ impl Plan {
             })
             .take(MAX_OBJECTS_PER_SAMPLE)
             .collect();
-        (!objects.is_empty()).then_some(Self { addr, id, objects })
+        let has_required = |eoj: &Eoj| objects.iter().any(|object| object.eoj == *eoj);
+        let others = instances
+            .iter()
+            .filter(|eoj| !has_required(eoj) && eoj.class() != Eoj::NODE.class());
+        // The limit leaves no room for others if there are too many that are required.
+        let rest = objects.iter().map(|object| &object.eoj).chain(others);
+        let rest = rest
+            .take(MAX_OBJECTS_PER_SAMPLE)
+            .map(|eoj| Rest::new(*eoj))
+            .collect();
+        (!objects.is_empty()).then_some(Self {
+            addr,
+            id,
+            objects,
+            rest,
+        })
     }
 
     pub(crate) fn addr(&self) -> SocketAddrV4 {
         self.addr
     }
 
-    /// An object that has the properties common to all device objects.
-    pub(crate) fn any_object(&self) -> Eoj {
-        self.objects[0].eoj
+    /// All objects that the samples can have.
+    pub(crate) fn objects(&self) -> Vec<Eoj> {
+        self.rest.iter().map(Rest::eoj).collect()
     }
 
     /// Reads everything. The result is empty if the device does not answer.
@@ -260,7 +287,23 @@ impl Plan {
             reading.make_up(object, &mut found).await;
             object.learn(found, doubted);
         }
-        reading.values
+        let deadline = reading.started + rest::TIME_LIMIT;
+        let mut values = reading.values;
+        if !is_live && !values.is_empty() {
+            self.add_rest(device, deadline, &mut values).await;
+        }
+        values
+    }
+
+    async fn add_rest<D: Device>(&mut self, device: &D, deadline: Instant, values: &mut RawValues) {
+        for rest in &mut self.rest {
+            let object = self.objects.iter().find(|object| object.eoj == rest.eoj());
+            // Asking an object that has just been silent would only take time.
+            if object.is_none_or(|object| object.silent == 0) {
+                let size = object.and_then(Object::known_limit);
+                rest.read(device, self.addr, size, deadline, values).await;
+            }
+        }
     }
 }
 
@@ -500,6 +543,11 @@ mod tests {
                     .collect(),
                 refused: Vec::new(),
             })
+        }
+
+        /// It tells nothing about what else it has. That is tested with [`rest`](crate::rest).
+        async fn get_once(&self, _: SocketAddrV4, _: Eoj, _: &[Epc]) -> Option<GetReply> {
+            Some(GetReply::default())
         }
 
         async fn search(&self, _: Option<UniqueId>, _: Option<SocketAddrV4>) -> Outcome {
