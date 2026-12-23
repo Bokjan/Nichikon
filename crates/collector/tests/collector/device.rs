@@ -7,7 +7,7 @@ use std::time::Duration;
 use crate::common::{Home, World, check, simulator};
 use nichikon_echonet::{Eoj, Epc};
 use nichikon_protocol::{DeviceState, REQUIRED_PROPERTIES, Status};
-use nichikon_simulator::{BATTERY, SOLAR, made_up_id};
+use nichikon_simulator::{BATTERY, PCS, SOLAR, made_up_id};
 use tokio::time::sleep;
 
 fn states(world: &World) -> Vec<DeviceState> {
@@ -232,10 +232,10 @@ async fn refused_properties_are_left_out() {
             raw.values().map(|values| values.len()).collect::<Vec<_>>()
         };
         assert_eq!((values(0), values(4)), (vec![3, 6], vec![3, 6]));
-        // Once everything is known, there are no extra requests.
+        // Once everything is known, there are extra requests only now and then.
         let asked = world.simulator.get_count();
         world.clock.wait_until(15, 1).await;
-        assert!(world.simulator.get_count() - asked <= 3 * 10);
+        assert!(world.simulator.get_count() - asked <= 3 * 10 + 6);
         collector.stop().await;
         vec![world.simulator]
     })
@@ -254,6 +254,69 @@ async fn lost_packets_do_not_lose_the_sample() {
         let raw = world.server.state().reports[1].2[0].raw.clone();
         let count: usize = raw.values().map(|values| values.len()).sum();
         assert_eq!(count, REQUIRED_PROPERTIES.len());
+        collector.stop().await;
+        vec![world.simulator]
+    })
+    .await;
+}
+
+/// Number of values in each stored sample.
+fn sizes(world: &World) -> Vec<usize> {
+    let state = world.server.state();
+    let samples = state.reports.iter().flat_map(|(_, _, samples)| samples);
+    samples
+        .map(|sample| sample.raw.values().map(|values| values.len()).sum())
+        .collect()
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_minute_without_values_costs_only_that_minute() {
+    check(async {
+        let world = World::new().await;
+        let collector = world.start();
+        world.clock.wait_until(2, 5).await;
+        // As while the device restarts: it answers, but has no values yet.
+        let restarting: Vec<_> = [(SOLAR, SOLAR_EPCS), (PCS, PCS_EPCS)]
+            .iter()
+            .flat_map(|(eoj, epcs)| epcs.iter().map(|epc| (*eoj, Epc(*epc))))
+            .collect();
+        for (eoj, epc) in &restarting {
+            world.simulator.refuse_property(*eoj, *epc);
+        }
+        world.clock.wait_until(3, 5).await;
+        for (eoj, epc) in &restarting {
+            world.simulator.restore_property(*eoj, *epc);
+        }
+        world.clock.wait_until(6, 5).await;
+        let all = REQUIRED_PROPERTIES.len();
+        assert_eq!(sizes(&world), [all, all, 8, all, all, all]);
+        collector.stop().await;
+        vec![world.simulator]
+    })
+    .await;
+}
+
+const SOLAR_EPCS: &[u8] = &[0x88, 0xE0, 0xE1, 0xE3];
+const PCS_EPCS: &[u8] = &[0x88, 0xE0, 0xE3, 0xE7, 0xF5, 0xF6];
+
+#[tokio::test(start_paused = true)]
+async fn sustained_packet_loss_costs_few_values_and_does_not_change_the_plan() {
+    check(async {
+        let world = World::new().await;
+        let collector = world.start();
+        world.simulator.set_drop_percent(20);
+        world.clock.wait_until(300, 5).await;
+        // A sample is missing altogether if the device seemed to be gone.
+        let all = REQUIRED_PROPERTIES.len();
+        let complete = sizes(&world).iter().filter(|size| **size == all).count();
+        assert!(complete >= 290, "{complete}");
+
+        // Once the network is good again, three requests are enough.
+        world.simulator.set_drop_percent(0);
+        world.clock.wait_until(303, 5).await;
+        let asked = world.simulator.get_count();
+        world.clock.wait_until(313, 5).await;
+        assert_eq!(world.simulator.get_count() - asked, 3 * 10);
         collector.stop().await;
         vec![world.simulator]
     })

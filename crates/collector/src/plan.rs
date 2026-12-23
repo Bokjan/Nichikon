@@ -1,10 +1,16 @@
 //! Which requests make up one reading.
 //!
-//! The known device answers one request per object with every property. Splitting is a safety net
-//! for devices or firmware with a lower limit, so it is kept simple: when a request is not
-//! answered in full, the rest is asked for in smaller requests, and what worked is used from then
-//! on. Lost packets can cause a split that is not needed, and a property can be unavailable only
-//! for a while. Therefore everything learned is forgotten after an hour.
+//! The known device answers one request per object with every property. Smaller requests are a
+//! safety net for devices or firmware that do not answer, or only in part, when they are asked for
+//! too much at once. A lost packet looks just the same, and so does a device that is restarting.
+//! What tells them apart is that a limit is there every time. Therefore
+//!
+//! * a reading makes up for what is missing with further, smaller requests, whatever the reason;
+//! * only if that was necessary several times in a row, the next readings start with smaller
+//!   requests;
+//! * this is put to the test again soon, and then less and less often if it proves right.
+//!
+//! Every reading asks for every property, also for those that the device did not give before.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::net::SocketAddrV4;
@@ -23,25 +29,118 @@ use crate::device::Device;
 const MAX_EXTRA_REQUESTS: usize = 8;
 /// No further request is made for a reading that has taken this long.
 const TIME_LIMIT: Duration = Duration::from_secs(20);
-/// How long to use what was learned about the device.
-const MEMORY: Duration = Duration::from_secs(60 * 60);
+/// How many readings in a row must need smaller requests before they are planned. With one packet
+/// in ten lost in each direction, this happens by chance about once in 20,000 readings of an object.
+const STRIKES: u32 = 3;
+/// How long to use what was learned about the device before testing it for the first time.
+const FIRST_REVIEW: Duration = Duration::from_secs(60);
+/// The longest time between two tests.
+const LAST_REVIEW: Duration = Duration::from_secs(60 * 60);
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Batch {
-    eoj: Eoj,
-    epcs: Vec<Epc>,
-    /// Properties that the device does not give even when asked for them alone. They stay in the
-    /// request, because this costs nothing and shows when they become available.
-    refused: Vec<Epc>,
+/// When to doubt something that was learned: after a pause that doubles each time it proves right.
+#[derive(Debug)]
+struct Review {
+    at: Option<Instant>,
+    pause: Duration,
 }
 
-impl Batch {
+impl Review {
+    fn new() -> Self {
+        Self {
+            at: None,
+            pause: FIRST_REVIEW,
+        }
+    }
+
+    /// Whether the time has come. If so, it is over until something is learned again.
+    fn is_due(&mut self) -> bool {
+        self.at.take_if(|at| *at <= Instant::now()).is_some()
+    }
+
+    /// Plans the next review if there is something to doubt.
+    fn plan(&mut self, learned: bool) {
+        if !learned {
+            *self = Self::new();
+        } else if self.at.is_none() {
+            self.at = Some(Instant::now() + self.pause);
+            self.pause = (self.pause * 2).min(LAST_REVIEW);
+        }
+    }
+}
+
+/// One object of the device and what was learned about it.
+#[derive(Debug)]
+struct Object {
+    eoj: Eoj,
+    epcs: Vec<Epc>,
+    /// Properties to ask for in one request.
+    size: usize,
+    size_review: Review,
+    /// Readings in a row for which `size` was too much.
+    strikes: u32,
+    /// Properties that the device answers without a value. They are still in every request, because
+    /// this costs nothing and shows when they become available, but not worth a further one.
+    unavailable: Vec<Epc>,
+    unavailable_review: Review,
+}
+
+impl Object {
     fn new(eoj: Eoj, epcs: Vec<Epc>) -> Self {
         Self {
             eoj,
+            size: epcs.len(),
             epcs,
-            refused: Vec::new(),
+            size_review: Review::new(),
+            strikes: 0,
+            unavailable: Vec::new(),
+            unavailable_review: Review::new(),
         }
+    }
+
+    /// Reads the object and learns from it. `false` means that the device is not there.
+    async fn read<D: Device>(&mut self, reading: &mut Reading<'_, D>) -> bool {
+        // The size to go back to if it proves right.
+        let doubted = self.size_review.is_due().then_some(self.size);
+        if doubted.is_some() {
+            self.size = self.epcs.len();
+        }
+        if self.unavailable_review.is_due() {
+            self.unavailable.clear();
+        }
+        let Some(found) = reading.object(self).await else {
+            return false;
+        };
+
+        let is_enough = found.limit.is_none() && !found.unanswered;
+        if let Some(doubted) = doubted.filter(|_| !is_enough) {
+            self.size = doubted;
+        } else if let Some(limit) = found.limit {
+            self.strikes += 1;
+            if self.strikes == STRIKES {
+                self.strikes = 0;
+                self.size = limit;
+                tracing::info!(
+                    object = %self.eoj,
+                    limit,
+                    "the device does not answer larger requests in full; using smaller ones"
+                );
+            }
+        } else if is_enough {
+            self.strikes = 0;
+        }
+        self.size_review.plan(self.size < self.epcs.len());
+
+        if !found.unavailable.is_empty() {
+            tracing::info!(
+                object = %self.eoj,
+                properties = ?found.unavailable,
+                "the device gives no value for some properties"
+            );
+        }
+        self.unavailable.retain(|epc| !found.got.contains(epc));
+        self.unavailable.extend(found.unavailable);
+        self.unavailable_review.plan(!self.unavailable.is_empty());
+        true
     }
 }
 
@@ -50,48 +149,22 @@ impl Batch {
 pub(crate) struct Plan {
     addr: SocketAddrV4,
     id: UniqueId,
-    full: Vec<Batch>,
-    batches: Vec<Batch>,
-    learned: Option<Instant>,
-}
-
-/// State of one reading.
-struct Reading<'a, D> {
-    device: &'a D,
-    addr: SocketAddrV4,
-    started: Instant,
-    extra: usize,
-    values: RawValues,
-}
-
-/// What came of asking for properties in smaller groups.
-#[derive(Default)]
-struct Split {
-    worked: Vec<Vec<Epc>>,
-    failed: Vec<Epc>,
-    /// Not asked for, because the reading reached its limits.
-    open: Vec<Vec<Epc>>,
+    objects: Vec<Object>,
 }
 
 impl Plan {
     /// One request for each object that has required properties, or `None` if there is none.
     pub(crate) fn new(addr: SocketAddrV4, id: UniqueId, instances: &[Eoj]) -> Option<Self> {
-        let full: Vec<Batch> = instances
+        let objects: Vec<_> = instances
             .iter()
             .filter_map(|eoj| {
                 let class = ObjectCode::from_bytes(eoj.bytes()).class();
                 let epcs: Vec<_> = required_for(class).map(|epc| Epc(epc.get())).collect();
-                (!epcs.is_empty()).then(|| Batch::new(*eoj, epcs))
+                (!epcs.is_empty()).then(|| Object::new(*eoj, epcs))
             })
             .take(MAX_OBJECTS_PER_SAMPLE)
             .collect();
-        (!full.is_empty()).then(|| Self {
-            addr,
-            id,
-            batches: full.clone(),
-            full,
-            learned: None,
-        })
+        (!objects.is_empty()).then_some(Self { addr, id, objects })
     }
 
     pub(crate) fn addr(&self) -> SocketAddrV4 {
@@ -100,78 +173,117 @@ impl Plan {
 
     /// An object that has the properties common to all device objects.
     pub(crate) fn any_object(&self) -> Eoj {
-        self.full[0].eoj
-    }
-
-    async fn is_there<D: Device>(&self, device: &D) -> bool {
-        let node = device.identify(self.addr).await;
-        node.is_some_and(|node| node.unique_id.as_ref() == Some(&self.id))
+        self.objects[0].eoj
     }
 
     /// Reads everything. The result is empty if the device does not answer.
     pub(crate) async fn read<D: Device>(&mut self, device: &D) -> RawValues {
-        if self.learned.is_some_and(|since| since.elapsed() >= MEMORY) {
-            self.batches = self.full.clone();
-            self.learned = None;
-        }
         let mut reading = Reading {
             device,
             addr: self.addr,
+            id: &self.id,
             started: Instant::now(),
             extra: MAX_EXTRA_REQUESTS,
             values: RawValues::new(),
         };
-        let mut next = Vec::new();
-        for (index, batch) in self.batches.iter().enumerate() {
+        for object in &mut self.objects {
             if reading.is_late() {
-                next.extend_from_slice(&self.batches[index..]);
                 break;
             }
-            let missing: Vec<_> = match reading.ask(batch.eoj, &batch.epcs).await {
-                Some(got) => {
-                    let known = |epc: &Epc| got.contains(epc) || batch.refused.contains(epc);
-                    batch.epcs.iter().copied().filter(|e| !known(e)).collect()
-                }
-                // Before asking a silent device for more, make sure that it is there at all.
-                None if reading.values.is_empty() && !self.is_there(device).await => {
-                    return RawValues::new();
-                }
-                None => batch.epcs.clone(),
-            };
-            if missing.is_empty() {
-                next.push(batch.clone());
-                continue;
+            if !object.read(&mut reading).await {
+                return RawValues::new();
             }
-            let split = reading.split(batch.eoj, missing, batch.epcs.len()).await;
-            tracing::info!(
-                object = %batch.eoj,
-                requested = batch.epcs.len(),
-                unavailable = ?split.failed,
-                "a request was not answered in full; using smaller ones"
-            );
-            let moved: Vec<_> = split.worked.iter().chain(&split.open).flatten().collect();
-            let mut rest = batch.clone();
-            rest.epcs.retain(|epc| !moved.contains(&epc));
-            rest.refused.extend(split.failed);
-            // A request that gives nothing is useless, and may be the one that is not answered.
-            if rest.epcs.iter().any(|epc| !rest.refused.contains(epc)) {
-                next.push(rest);
-            }
-            for epcs in split.worked.into_iter().chain(split.open) {
-                next.push(Batch::new(batch.eoj, epcs));
-            }
-        }
-        if next != self.batches {
-            self.batches = next;
-            self.learned.get_or_insert_with(Instant::now);
         }
         reading.values
     }
 }
 
+/// State of one reading.
+struct Reading<'a, D> {
+    device: &'a D,
+    addr: SocketAddrV4,
+    id: &'a UniqueId,
+    started: Instant,
+    /// Further requests that may be made.
+    extra: usize,
+    values: RawValues,
+}
+
+/// What one reading says about an object.
+#[derive(Default)]
+struct Findings {
+    got: Vec<Epc>,
+    /// Properties that were asked for twice and answered without a value.
+    unavailable: Vec<Epc>,
+    /// The most properties that came at once, if smaller requests gave what a planned one did not.
+    limit: Option<usize>,
+    /// Whether a planned request was not answered at all.
+    unanswered: bool,
+}
+
 impl<D: Device> Reading<'_, D> {
     fn is_late(&self) -> bool {
         self.started.elapsed() >= TIME_LIMIT
+    }
+
+    async fn is_there(&self) -> bool {
+        let node = self.device.identify(self.addr).await;
+        node.is_some_and(|node| node.unique_id.as_ref() == Some(self.id))
+    }
+
+    /// Reads one object, or returns `None` if the device is not there.
+    async fn object(&mut self, object: &Object) -> Option<Findings> {
+        let mut found = Findings::default();
+        for planned in object.epcs.chunks(object.size) {
+            if self.is_late() {
+                break;
+            }
+            let answer = self.ask(object.eoj, planned).await;
+            // Before asking a silent device for more, make sure that it is there at all.
+            if answer.is_none() && self.values.is_empty() && !self.is_there().await {
+                return None;
+            }
+            let is_answered = answer.is_some();
+            let got = answer.unwrap_or_default();
+            let mut missing = without(planned, &got);
+            missing.retain(|epc| !object.unavailable.contains(epc));
+            let mut queue = VecDeque::new();
+            if !got.is_empty() {
+                queue.push_back(missing);
+            } else if is_answered && missing.len() == 1 {
+                found.unavailable.extend(missing);
+            } else {
+                halve(missing, &mut queue);
+            }
+            found.unanswered |= !is_answered;
+            let mut most = got.len();
+            found.got.extend(got);
+
+            let mut gained = false;
+            while let Some(epcs) = queue.pop_front() {
+                if epcs.is_empty() {
+                    continue;
+                }
+                if self.extra == 0 || self.is_late() {
+                    break;
+                }
+                self.extra -= 1;
+                match self.ask(object.eoj, &epcs).await {
+                    None => halve(epcs, &mut queue),
+                    Some(got) if got.is_empty() => found.unavailable.extend(epcs),
+                    Some(got) => {
+                        gained = true;
+                        most = most.max(got.len());
+                        queue.push_front(without(&epcs, &got));
+                        found.got.extend(got);
+                    }
+                }
+            }
+            if gained {
+                found.limit = Some(found.limit.map_or(most, |limit| limit.min(most)));
+            }
+        }
+        Some(found)
     }
 
     /// Makes one request, keeps the values and returns their codes, or `None` without an answer.
@@ -192,42 +304,17 @@ impl<D: Device> Reading<'_, D> {
         }
         Some(got)
     }
-
-    /// Asks for `missing`, which did not come with a request for `requested` properties.
-    async fn split(&mut self, eoj: Eoj, missing: Vec<Epc>, requested: usize) -> Split {
-        let mut split = Split::default();
-        let mut queue = VecDeque::new();
-        if missing.len() < requested {
-            queue.push_back(missing);
-        } else {
-            halve(missing, &mut queue, &mut split.failed);
-        }
-        while let Some(epcs) = queue.pop_front() {
-            if self.extra == 0 || self.is_late() {
-                split.open.push(epcs);
-                continue;
-            }
-            self.extra -= 1;
-            let got = self.ask(eoj, &epcs).await.unwrap_or_default();
-            if got.is_empty() {
-                halve(epcs, &mut queue, &mut split.failed);
-                continue;
-            }
-            let (got, rest): (Vec<_>, Vec<_>) = epcs.into_iter().partition(|e| got.contains(e));
-            split.worked.push(got);
-            if !rest.is_empty() {
-                queue.push_front(rest);
-            }
-        }
-        split
-    }
 }
 
-/// Queues both halves of a failed request. A single property cannot be split any further.
-fn halve(mut epcs: Vec<Epc>, queue: &mut VecDeque<Vec<Epc>>, failed: &mut Vec<Epc>) {
-    if epcs.len() < 2 {
-        failed.append(&mut epcs);
-    } else {
+fn without(epcs: &[Epc], got: &[Epc]) -> Vec<Epc> {
+    let missing = |epc: &Epc| !got.contains(epc);
+    epcs.iter().copied().filter(missing).collect()
+}
+
+/// Queues both halves of a request without an answer. A single property has to wait for the next
+/// reading.
+fn halve(mut epcs: Vec<Epc>, queue: &mut VecDeque<Vec<Epc>>) {
+    if epcs.len() > 1 {
         let second = epcs.split_off(epcs.len().div_ceil(2));
         queue.push_front(second);
         queue.push_front(epcs);
@@ -253,6 +340,8 @@ mod tests {
         truncate: usize,
         /// Requests with more properties than this are not answered.
         ignore: usize,
+        /// Requests of this reading that are lost, by position.
+        lose: Vec<usize>,
         refused: RefCell<Vec<Epc>>,
         present: bool,
         requests: RefCell<Vec<usize>>,
@@ -263,6 +352,7 @@ mod tests {
             Self {
                 truncate: 255,
                 ignore: 255,
+                lose: Vec::new(),
                 refused: RefCell::default(),
                 present: true,
                 requests: RefCell::default(),
@@ -282,8 +372,10 @@ mod tests {
         }
 
         async fn get(&self, _: SocketAddrV4, _: Eoj, epcs: &[Epc]) -> Option<GetReply> {
+            let position = self.requests.borrow().len();
             self.requests.borrow_mut().push(epcs.len());
-            if !self.present || epcs.len() > self.ignore {
+            let is_lost = self.lose.contains(&position);
+            if !self.present || is_lost || epcs.len() > self.ignore {
                 tokio::time::sleep(Duration::from_secs(1)).await;
                 return None;
             }
@@ -334,32 +426,124 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_truncated_answer_is_completed_and_the_split_remembered() {
+    async fn a_truncated_answer_is_completed_and_the_limit_learned() {
         let device = Picky {
             truncate: 3,
             ..Picky::default()
         };
         let mut plan = plan();
-        let (count, requests) = device.read(&mut plan).await;
-        assert_eq!((count, requests), (ALL, vec![8, 5, 2, 4, 1, 6, 3]));
+        for _ in 0..STRIKES {
+            let (count, requests) = device.read(&mut plan).await;
+            assert_eq!((count, requests), (ALL, vec![8, 5, 2, 4, 1, 6, 3]));
+        }
         let (count, requests) = device.read(&mut plan).await;
         assert_eq!((count, requests), (ALL, vec![3, 3, 2, 3, 1, 3, 3]));
-        // Later, the device gets another chance to answer everything at once.
-        tokio::time::advance(MEMORY).await;
-        assert_eq!(device.read(&mut plan).await.1[0], 8);
     }
 
     #[tokio::test(start_paused = true)]
-    async fn an_ignored_request_is_split_and_the_split_remembered() {
+    async fn an_ignored_request_is_split_and_the_limit_learned() {
         let device = Picky {
             ignore: 4,
             ..Picky::default()
         };
         let mut plan = plan();
-        let (count, requests) = device.read(&mut plan).await;
-        assert_eq!((count, requests), (ALL, vec![8, 0, 4, 4, 4, 6, 3, 3]));
+        for _ in 0..STRIKES {
+            let (count, requests) = device.read(&mut plan).await;
+            assert_eq!((count, requests), (ALL, vec![8, 0, 4, 4, 4, 6, 3, 3]));
+        }
         let (count, requests) = device.read(&mut plan).await;
         assert_eq!((count, requests), (ALL, vec![4, 4, 4, 3, 3]));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_real_limit_is_tested_less_and_less_often() {
+        let device = Picky {
+            ignore: 4,
+            ..Picky::default()
+        };
+        let mut plan = plan();
+        let begin = Instant::now();
+        let mut tests = Vec::new();
+        for _ in 0..60 * 24 {
+            let (count, requests) = device.read(&mut plan).await;
+            assert_eq!(count, ALL);
+            if requests[0] == 8 {
+                tests.push(begin.elapsed().as_secs() / 60);
+            }
+            tokio::time::advance(Duration::from_secs(60)).await;
+        }
+        // The first ones are those that taught it.
+        assert_eq!(tests[..STRIKES as usize], [0, 1, 2]);
+        assert!((20..40).contains(&tests.len()), "{tests:?}");
+        // A new firmware without the limit is noticed.
+        let device = Picky::default();
+        for _ in 0..61 {
+            tokio::time::advance(Duration::from_secs(60)).await;
+            device.read(&mut plan).await;
+        }
+        assert_eq!(device.read(&mut plan).await, (ALL, vec![8, 4, 6]));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_lost_packet_does_not_change_the_plan() {
+        let mut device = Picky::default();
+        let mut plan = plan();
+        for lost in 0..12 {
+            device.lose = vec![lost % 4, lost % 4 + 1];
+            let (count, requests) = device.read(&mut plan).await;
+            assert!((ALL - 1..=ALL).contains(&count), "{lost}: {count}");
+            assert!(requests.len() <= 3 + 1 + 4, "{lost}: {requests:?}");
+            device.lose.clear();
+            let next = device.read(&mut plan).await;
+            assert_eq!(next, (ALL, vec![8, 4, 6]), "{lost}");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_limit_learned_by_accident_is_forgotten_soon() {
+        let mut device = Picky::default();
+        let mut plan = plan();
+        for _ in 0..STRIKES {
+            device.lose = vec![0];
+            device.read(&mut plan).await;
+        }
+        device.lose.clear();
+        let (count, requests) = device.read(&mut plan).await;
+        assert_eq!((count, requests), (ALL, vec![4, 4, 4, 6]));
+        tokio::time::advance(FIRST_REVIEW).await;
+        for _ in 0..2 {
+            assert_eq!(device.read(&mut plan).await, (ALL, vec![8, 4, 6]));
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn nothing_is_given_up_when_the_device_restarts() {
+        let device = Picky::default();
+        let mut plan = plan();
+        let everything: Vec<_> = (0x80..=0xFF).map(Epc).collect();
+        device.refused.borrow_mut().extend(everything);
+        // The answers are there, but empty.
+        let (count, requests) = device.read(&mut plan).await;
+        assert_eq!((count, requests), (0, vec![8, 4, 4, 4, 2, 2, 6, 3, 3]));
+        assert_eq!(device.read(&mut plan).await, (0, vec![8, 4, 6]));
+        device.refused.borrow_mut().clear();
+        assert_eq!(device.read(&mut plan).await, (ALL, vec![8, 4, 6]));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_truncated_property_is_not_taken_for_an_unavailable_one_for_long() {
+        let device = Picky {
+            truncate: 3,
+            ..Picky::default()
+        };
+        let mut plan = plan();
+        // While everything is refused, nothing shows that the device has a limit.
+        let everything: Vec<_> = (0x80..=0xFF).map(Epc).collect();
+        device.refused.borrow_mut().extend(everything);
+        device.read(&mut plan).await;
+        device.refused.borrow_mut().clear();
+        tokio::time::advance(FIRST_REVIEW).await;
+        assert_eq!(device.read(&mut plan).await.0, ALL);
     }
 
     #[tokio::test(start_paused = true)]
@@ -383,13 +567,13 @@ mod tests {
         };
         let mut plan = plan();
         let mut counts = Vec::new();
-        for _ in 0..6 {
+        for _ in 0..3 * STRIKES {
             let (count, requests) = device.read(&mut plan).await;
             assert!(requests.len() <= ALL + 1 + MAX_EXTRA_REQUESTS);
             counts.push(count);
         }
-        assert_eq!(counts.last(), Some(&ALL), "{counts:?}");
-        assert_eq!(device.read(&mut plan).await.1, vec![1; ALL]);
+        assert!(counts.is_sorted(), "{counts:?}");
+        assert_eq!(device.read(&mut plan).await, (ALL, vec![1; ALL]));
     }
 
     #[tokio::test(start_paused = true)]
