@@ -6,6 +6,7 @@
 
 mod access;
 mod common;
+mod device;
 mod live;
 mod protocol;
 mod retention;

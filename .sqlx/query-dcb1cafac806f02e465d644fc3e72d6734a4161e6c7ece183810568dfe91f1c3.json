@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE sites SET refused_device = $2\n         WHERE id = $1 AND refused_device IS DISTINCT FROM $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "dcb1cafac806f02e465d644fc3e72d6734a4161e6c7ece183810568dfe91f1c3"
+}

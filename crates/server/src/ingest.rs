@@ -193,8 +193,8 @@ fn raw_size(raw: &RawValues) -> usize {
 /// Lets transactions that store samples for the same site run one after the other.
 ///
 /// Otherwise two of them could each insert one of two neighbouring readings without seeing the
-/// other one, and `mark_dirty` would miss a bucket.
-async fn lock_site(connection: &mut PgConnection, site: SiteId) -> sqlx::Result<()> {
+/// other one, and `mark_dirty` would miss a bucket. Binding a device to the site waits as well.
+pub(crate) async fn lock_site(connection: &mut PgConnection, site: SiteId) -> sqlx::Result<()> {
     // NO KEY, because inserting rows that refer to the site takes a KEY SHARE lock.
     sqlx::query_scalar!(
         "SELECT id FROM sites WHERE id = $1 FOR NO KEY UPDATE",

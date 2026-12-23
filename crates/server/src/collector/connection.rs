@@ -193,8 +193,9 @@ impl Connection {
 
     async fn bind(&mut self, id: &HexBytes, product_code: Option<&str>) -> Result<(), End> {
         let pool = self.app.pool.clone();
+        let now = self.app.clock.now();
         self.device_bound = self
-            .database(device::bind(&pool, self.site, id, product_code))
+            .database(device::bind(&pool, now, self.site, id, product_code))
             .await?;
         if self.device_bound {
             Ok(())

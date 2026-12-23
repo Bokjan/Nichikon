@@ -23,7 +23,8 @@ use nichikon_protocol::{
 };
 use nichikon_server::{
     CollectorId, Server, ServerConfig, SiteId, Token,
-    accounts::create_collector,
+    accounts::{create_collector, release_device},
+    collector::device,
     db,
     hub::Hub,
     ingest::{self, Stored},
@@ -473,6 +474,20 @@ impl Storage {
     /// Stores one sample with all counters at the same value.
     pub async fn store_counters(&self, ts: Timestamp, wh: u32) {
         self.store(&[Values::counters(wh).at(ts)]).await;
+    }
+
+    /// Binds a device as when a collector reports it at the given time. Returns whether it belongs
+    /// to the site.
+    pub async fn bind(&self, now: Timestamp, device: u8) -> bool {
+        device::bind(&self.pool, now, self.site, &device_id(device), None)
+            .await
+            .unwrap()
+    }
+
+    /// Replaces the device of the site by another one, or by the same one.
+    pub async fn rebind(&self, now: Timestamp, device: u8) {
+        release_device(&self.pool, self.site).await.unwrap();
+        assert!(self.bind(now, device).await);
     }
 
     pub async fn roll_up(&self) -> usize {

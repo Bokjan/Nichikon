@@ -92,7 +92,10 @@ enum AdminCommand {
         /// Number of the collector.
         collector: i64,
     },
-    /// Forget the device of a site after it has been replaced, so that the new one is accepted.
+    /// Take the device away from a site after it has been replaced or has moved.
+    ///
+    /// The site then accepts a new device, and another site can have this one. If a device was
+    /// refused because it belongs to another site, "list" shows which site that is.
     ReleaseDevice {
         /// Number of the site.
         #[arg(long)]
@@ -182,8 +185,15 @@ async fn admin(database_url: &str, command: AdminCommand) -> anyhow::Result<()> 
                 println!("user {}: {}{admin}", user.id, user.username);
             }
             for site in list_sites(&pool).await? {
+                let refused = match (site.refused_device_site, site.has_device) {
+                    (Some(owner), _) => format!(", refused a device that belongs to site {owner}"),
+                    (None, true) if site.device_refused => {
+                        ", refused a different device".to_owned()
+                    }
+                    _ => String::new(),
+                };
                 println!(
-                    "site {}: {:?}, {}, owners {:?}, viewers {:?}, {}",
+                    "site {}: {:?}, {}, owners {:?}, viewers {:?}, {}{refused}",
                     site.id,
                     site.name,
                     site.timezone,

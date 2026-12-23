@@ -9,11 +9,14 @@ CREATE TABLE users (
 );
 
 CREATE TABLE sites (
-    id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    name       text NOT NULL,
+    id             bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    name           text NOT NULL,
     -- IANA name. The hourly and daily rollups are cut by it, so changing it means rebuilding them.
-    timezone   text NOT NULL DEFAULT 'Asia/Tokyo',
-    created_at timestamptz NOT NULL DEFAULT now()
+    timezone       text NOT NULL DEFAULT 'Asia/Tokyo',
+    -- Identification number of the last device that was refused, until one is accepted. Lets the
+    -- operator see which other site has it.
+    refused_device bytea,
+    created_at     timestamptz NOT NULL DEFAULT now()
 );
 
 CREATE TABLE site_members (
@@ -42,11 +45,21 @@ CREATE TABLE collectors (
 
 CREATE INDEX collectors_site_id ON collectors (site_id);
 
+-- The devices that a site has and has had. Those that were released stay, so that a new device can
+-- be told from the same one coming back.
 CREATE TABLE devices (
-    id            bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    -- One device per site, and one site per device.
-    site_id       bigint NOT NULL UNIQUE REFERENCES sites ON DELETE CASCADE,
-    unique_id     bytea NOT NULL UNIQUE,
-    product_code  text,
-    first_seen_at timestamptz NOT NULL DEFAULT now()
+    id             bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    site_id        bigint NOT NULL REFERENCES sites ON DELETE CASCADE,
+    unique_id      bytea NOT NULL,
+    product_code   text,
+    bound_at       timestamptz NOT NULL,
+    released_at    timestamptz,
+    -- Set if the site had a different device before: time of the last reading stored until this
+    -- one was bound. Everything up to there is from the old device.
+    previous_until timestamptz
 );
+
+-- One device per site, and one site per device.
+CREATE UNIQUE INDEX devices_site_id ON devices (site_id) WHERE released_at IS NULL;
+CREATE UNIQUE INDEX devices_unique_id ON devices (unique_id) WHERE released_at IS NULL;
+CREATE INDEX devices_history ON devices (site_id, id);

@@ -3,13 +3,14 @@
 --                Power and charge are taken from the same readings.
 --   *_wh         energy counted by the steps from one reading to the next that end after the
 --                start and up to the end, including the end; NULL if there was none. So with
---                readings at both ends, this is the difference between them.
+--                readings at both ends, this is the difference between them. A step from one
+--                device to the one that replaced it does not count.
 --   resets       number of steps in which a counter went down.
---   implausible  number of readings of single counters left out because those before and after agree
---                with each other but not with it, plus number of steps left out because more
---                energy than possible would have flowed.
---   gap_from     set if the reading at the start is missing or wrong: time of the last one before it. The
---                energy since then is all in this bucket, although part of it belongs to
+--   implausible  number of readings of a counter left out because those before and after agree with
+--                each other but not with it, plus number of steps left out because more energy
+--                than possible would have flowed.
+--   gap_from     set if the reading at the start is missing or wrong: time of the last one before
+--                it. The energy since then is all in this bucket, although part of it belongs to
 --                earlier ones.
 --   house_wh     what the house used, for which the device has no counter: bought - sold +
 --                pcs_out - pcs_in. Balanced on the AC side of the PCS, where nothing is lost in

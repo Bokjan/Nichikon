@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM devices WHERE site_id = $1 AND released_at IS NOT NULL\n             AND coalesce(previous_until, 'epoch')\n                 >= coalesce((SELECT ts FROM site_latest WHERE site_id = $1), 'epoch')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4d0321784dc3541c25db41a6bea63afce8a12ddc6c47f4128e8c92cb3c740f06"
+}

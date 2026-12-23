@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT EXISTS (SELECT FROM devices WHERE site_id = $1) AS \"bound!\"",
+  "query": "SELECT EXISTS (\n               SELECT FROM devices WHERE site_id = $1 AND released_at IS NULL\n           ) AS \"bound!\"",
   "describe": {
     "columns": [
       {
@@ -19,5 +19,5 @@
       null
     ]
   },
-  "hash": "2f6d66df6ea2ddd1357a47eae4e48f2500b3cd4e6e8d0f65f287fc39974e6011"
+  "hash": "474079248c24ded298d221987a7682d134ffa5cbd10f226e9e922d5b588322c0"
 }

@@ -53,7 +53,7 @@
 //! backlog is only held back. See [`ConnectionLimits`](crate::ConnectionLimits).
 
 mod connection;
-mod device;
+pub mod device;
 
 use axum::{
     extract::{State, WebSocketUpgrade, ws::rejection::WebSocketUpgradeRejection},

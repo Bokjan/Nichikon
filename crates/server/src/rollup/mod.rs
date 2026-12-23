@@ -25,7 +25,7 @@ use jiff_sqlx::ToSqlx as _;
 use sqlx::{PgConnection, PgPool};
 use tracing::error;
 
-use bucket::{COUNTERS, Input, SERIES, Summary, context, is_in_series, summarize};
+use bucket::{COUNTERS, DeviceChange, Input, SERIES, Summary, context, is_in_series, summarize};
 
 use crate::SiteId;
 
@@ -185,11 +185,29 @@ async fn calculate_quarter(
     .fetch_all(&mut *connection)
     .await?;
     let before = readings_before(connection, site, span, &readings).await?;
-    match summarize(span, &readings, &before) {
+    let changes = device_changes(connection, site).await?;
+    match summarize(span, &readings, &before, &changes) {
         Some(summary) => write_quarter(connection, site, start, &summary).await,
         // Marked only because the first reading ever lies at its end.
         None => Ok(()),
     }
+}
+
+async fn device_changes(
+    connection: &mut PgConnection,
+    site: SiteId,
+) -> sqlx::Result<Vec<DeviceChange>> {
+    sqlx::query!(
+        r#"SELECT previous_until AS "previous_until!", bound_at FROM devices
+           WHERE site_id = $1 AND previous_until IS NOT NULL"#,
+        site.0
+    )
+    .map(|row| DeviceChange {
+        last_reading: row.previous_until.to_jiff(),
+        bound: row.bound_at.to_jiff(),
+    })
+    .fetch_all(connection)
+    .await
 }
 
 /// Counters are never negative; PostgreSQL just has no unsigned type.

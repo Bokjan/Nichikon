@@ -154,15 +154,19 @@ pub async fn revoke_collector(pool: &PgPool, collector: CollectorId) -> anyhow::
     Ok(())
 }
 
-/// Forgets the device of a site, so that the next one a collector reports is bound to it. For a
-/// device that has been replaced. The readings stay.
+/// Takes the device away from a site, so that the next one a collector reports is bound to it, and
+/// the device can be bound to another site. For a device that has been replaced or has moved. The
+/// readings stay. If the same device is bound again, its energy is counted on without a gap.
 ///
 /// A collector that is connected goes on until it reports a device again. If that is still the old
 /// one, it is bound again.
 pub async fn release_device(pool: &PgPool, site: SiteId) -> anyhow::Result<()> {
-    let result = sqlx::query!("DELETE FROM devices WHERE site_id = $1", site.0)
-        .execute(pool)
-        .await?;
+    let result = sqlx::query!(
+        "UPDATE devices SET released_at = now() WHERE site_id = $1 AND released_at IS NULL",
+        site.0
+    )
+    .execute(pool)
+    .await?;
     ensure!(
         result.rows_affected() == 1,
         "there is no site with this number, or it has no device"
@@ -219,8 +223,12 @@ pub struct SiteInfo {
     pub timezone: String,
     pub owners: Vec<String>,
     pub viewers: Vec<String>,
-    /// Whether a device has been bound to the site.
+    /// Whether a device is bound to the site.
     pub has_device: bool,
+    /// Whether the last device that a collector reported was refused.
+    pub device_refused: bool,
+    /// The site that has the refused device, if any.
+    pub refused_device_site: Option<i64>,
 }
 
 /// A collector, for listing.
@@ -254,7 +262,12 @@ pub async fn list_sites(pool: &PgPool) -> sqlx::Result<Vec<SiteInfo>> {
                            FILTER (WHERE m.role = 'owner'), '{}') AS "owners!",
                   coalesce(array_agg(u.username ORDER BY u.username)
                            FILTER (WHERE m.role = 'viewer'), '{}') AS "viewers!",
-                  EXISTS (SELECT FROM devices d WHERE d.site_id = s.id) AS "has_device!"
+                  EXISTS (SELECT FROM devices d
+                          WHERE d.site_id = s.id AND d.released_at IS NULL) AS "has_device!",
+                  s.refused_device IS NOT NULL AS "device_refused!",
+                  (SELECT d.site_id FROM devices d
+                   WHERE d.unique_id = s.refused_device AND d.released_at IS NULL)
+                      AS refused_device_site
            FROM sites s
            LEFT JOIN site_members m ON m.site_id = s.id
            LEFT JOIN users u ON u.id = m.user_id

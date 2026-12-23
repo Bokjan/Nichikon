@@ -1,0 +1,85 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.id, s.name, s.timezone,\n                  coalesce(array_agg(u.username ORDER BY u.username)\n                           FILTER (WHERE m.role = 'owner'), '{}') AS \"owners!\",\n                  coalesce(array_agg(u.username ORDER BY u.username)\n                           FILTER (WHERE m.role = 'viewer'), '{}') AS \"viewers!\",\n                  EXISTS (SELECT FROM devices d\n                          WHERE d.site_id = s.id AND d.released_at IS NULL) AS \"has_device!\",\n                  s.refused_device IS NOT NULL AS \"device_refused!\",\n                  (SELECT d.site_id FROM devices d\n                   WHERE d.unique_id = s.refused_device AND d.released_at IS NULL)\n                      AS refused_device_site\n           FROM sites s\n           LEFT JOIN site_members m ON m.site_id = s.id\n           LEFT JOIN users u ON u.id = m.user_id\n           GROUP BY s.id ORDER BY s.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "sites",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sites",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "timezone",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sites",
+            "name": "timezone"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "owners!",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "viewers!",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "has_device!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "device_refused!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "refused_device_site",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "245ced141c4f4e38e68ac1b7001bc0d50408cd41ac8b4e75378417d689743f7e"
+}

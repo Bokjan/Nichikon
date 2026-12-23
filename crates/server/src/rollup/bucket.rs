@@ -7,7 +7,7 @@
 
 use std::{array, ops};
 
-use jiff::Timestamp;
+use jiff::{SignedDuration, Timestamp};
 use nichikon_decoder::{EnergyDelta, OUTLIER_WINDOW, energy_delta, is_outlier};
 
 use super::calendar::Span;
@@ -42,6 +42,32 @@ pub fn is_in_series(series: usize, counters: &PerCounter<u32>) -> bool {
     match counters.get(series) {
         Some(counter) => counter.is_some(),
         None => HOUSE_COUNTERS.iter().all(|c| counters[*c].is_some()),
+    }
+}
+
+/// Shortest time in which one device can be replaced by another.
+const REPLACEMENT_TIME: SignedDuration = SignedDuration::from_mins(10);
+
+/// The site got a different device.
+#[derive(Debug, Clone, Copy)]
+pub struct DeviceChange {
+    /// The last reading stored before the new device was known. Everything up to there is from the
+    /// old one, also what arrived later.
+    pub last_reading: Timestamp,
+    /// When the server got to know the new device. Everything from there on is from that one.
+    pub bound: Timestamp,
+}
+
+impl DeviceChange {
+    /// Whether two readings, one after the other, may be from different devices.
+    ///
+    /// In between, readings do not tell which device they are from. Mostly they are from the new
+    /// one, which the server has refused until the old one was released. But if the server could
+    /// not be reached for some time, there can also be some of the old device before them. In such
+    /// a time, only gaps that are too short for a replacement are trusted.
+    fn separates(&self, from: Timestamp, to: Timestamp) -> bool {
+        let in_doubt = from < self.bound && to.duration_since(from) >= REPLACEMENT_TIME;
+        to > self.last_reading && (from <= self.last_reading || in_doubt)
     }
 }
 
@@ -103,11 +129,13 @@ pub struct Summary {
 /// Summarizes a bucket. Returns `None` if the readings say nothing about it.
 ///
 /// `readings` are those of the [`context`], in order of time. `before` has, for each series without
-/// a reading from there up to the start of the bucket, the last one before.
+/// a reading from there up to the start of the bucket, the last one before. Between readings of
+/// different devices, no energy is counted: their counters have nothing to do with each other.
 pub fn summarize(
     bucket: Span,
     readings: &[Input],
     before: &[Option<Input>; SERIES],
+    changes: &[DeviceChange],
 ) -> Option<Summary> {
     let first = readings.partition_point(|reading| reading.ts < bucket.start);
     let end = readings.partition_point(|reading| reading.ts < bucket.end);
@@ -127,13 +155,13 @@ pub fn summarize(
     let (house_before, counters_before) = before.split_last().expect("SERIES is not 0");
     let mut has_steps = false;
     for (counter, before) in counters_before.iter().enumerate() {
-        let series = Series::new(before.as_ref(), readings, [counter]);
+        let series = Series::new(before.as_ref(), readings, [counter], changes);
         for index in series.ending_in(bucket) {
             if series.is_outlier(index) {
                 summary.implausible += 1;
                 continue;
             }
-            summary.counters_last[counter] = Some(series.0[index].wh[0]);
+            summary.counters_last[counter] = Some(series.readings[index].wh[0]);
             if let Some(step) = series.step_to(index) {
                 summary.add_step(counter, &step);
                 summary.note_gap(bucket, step.from);
@@ -141,7 +169,7 @@ pub fn summarize(
             }
         }
     }
-    let series = Series::new(house_before.as_ref(), readings, HOUSE_COUNTERS);
+    let series = Series::new(house_before.as_ref(), readings, HOUSE_COUNTERS, changes);
     for index in series.ending_in(bucket) {
         if let Some(step) = series.step_to(index) {
             summary.add_house_step(&step);
@@ -152,7 +180,10 @@ pub fn summarize(
 }
 
 /// The readings that have all of `N` counters, in order of time.
-struct Series<const N: usize>(Vec<CounterReading<N>>);
+struct Series<'a, const N: usize> {
+    readings: Vec<CounterReading<N>>,
+    changes: &'a [DeviceChange],
+}
 
 struct CounterReading<const N: usize> {
     ts: Timestamp,
@@ -165,8 +196,13 @@ struct Step<const N: usize> {
     deltas: [EnergyDelta; N],
 }
 
-impl<const N: usize> Series<N> {
-    fn new(before: Option<&Input>, readings: &[Input], counters: [usize; N]) -> Self {
+impl<'a, const N: usize> Series<'a, N> {
+    fn new(
+        before: Option<&Input>,
+        readings: &[Input],
+        counters: [usize; N],
+        changes: &'a [DeviceChange],
+    ) -> Self {
         let complete = before.into_iter().chain(readings).filter_map(|reading| {
             let values = counters.map(|counter| reading.counters[counter]);
             values.iter().all(Option::is_some).then(|| CounterReading {
@@ -174,38 +210,47 @@ impl<const N: usize> Series<N> {
                 wh: values.map(Option::unwrap_or_default),
             })
         });
-        Self(complete.collect())
+        Self {
+            readings: complete.collect(),
+            changes,
+        }
+    }
+
+    fn is_same_device(&self, from: Timestamp, to: Timestamp) -> bool {
+        !self.changes.iter().any(|change| change.separates(from, to))
     }
 
     /// The readings at which steps end that belong to the bucket.
     fn ending_in(&self, bucket: Span) -> ops::Range<usize> {
-        let up_to = |ts| self.0.partition_point(|reading| reading.ts <= ts);
+        let up_to = |ts| self.readings.partition_point(|reading| reading.ts <= ts);
         up_to(bucket.start)..up_to(bucket.end)
     }
 
     /// Whether a reading is wrong. If one of its counters is, none is used.
     fn is_outlier(&self, index: usize) -> bool {
-        let before = index.checked_sub(1).map(|before| &self.0[before]);
-        let (Some(before), Some(after)) = (before, self.0.get(index + 1)) else {
+        let before = index.checked_sub(1).map(|before| &self.readings[before]);
+        let (Some(before), Some(after)) = (before, self.readings.get(index + 1)) else {
             return false;
         };
         let elapsed = after.ts.duration_since(before.ts).unsigned_abs();
-        let wh = &self.0[index].wh;
-        (0..N).any(|i| is_outlier(before.wh[i], wh[i], after.wh[i], elapsed))
+        let wh = &self.readings[index].wh;
+        self.is_same_device(before.ts, after.ts)
+            && (0..N).any(|i| is_outlier(before.wh[i], wh[i], after.wh[i], elapsed))
     }
 
-    /// The step to a reading from the last one that is not wrong. `None` if there is none, if the
-    /// reading itself is wrong, or if the two before it are. Then it is not known which readings
-    /// can be trusted, and to go back further would have no limit.
+    /// The step to a reading from the last one that is not wrong. `None` if there is none, if that
+    /// one is from another device, or if the reading itself is wrong. Also if the two before it are
+    /// wrong: it is not known then which readings can be trusted, and to go back further would have
+    /// no limit.
     fn step_to(&self, index: usize) -> Option<Step<N>> {
         if self.is_outlier(index) {
             return None;
         }
         let mut candidates = (index.saturating_sub(2)..index).rev();
-        let from = &self.0[candidates.find(|candidate| !self.is_outlier(*candidate))?];
-        let to = &self.0[index];
+        let from = &self.readings[candidates.find(|candidate| !self.is_outlier(*candidate))?];
+        let to = &self.readings[index];
         let elapsed = to.ts.duration_since(from.ts).unsigned_abs();
-        Some(Step {
+        self.is_same_device(from.ts, to.ts).then(|| Step {
             from: from.ts,
             deltas: array::from_fn(|i| energy_delta(from.wh[i], to.wh[i], elapsed)),
         })
@@ -291,7 +336,7 @@ mod tests {
         // Not if it is also the first of the readings.
         let before = before.filter(|(at, _)| *at < readings[0].0);
         last[0] = before.and_then(|(at, wh)| pv(&[(at, Some(wh))]).pop());
-        summarize(bucket(), &pv(readings), &last).unwrap()
+        summarize(bucket(), &pv(readings), &last, &[]).unwrap()
     }
 
     #[test]
@@ -325,7 +370,7 @@ mod tests {
         assert_eq!((summary.samples, summary.energy[0]), (0, Some(300)));
         assert_eq!(summary.gap_from, Some(minute(-20)));
 
-        let first_ever = summarize(bucket(), &pv(&[(15, Some(400))]), &NOTHING_BEFORE);
+        let first_ever = summarize(bucket(), &pv(&[(15, Some(400))]), &NOTHING_BEFORE, &[]);
         assert_eq!(first_ever, None);
     }
 
@@ -412,6 +457,32 @@ mod tests {
         assert_eq!(summary.gap_from, Some(minute(-1)));
     }
 
+    /// The new device was read from minute 3 on, and refused until minute 8.
+    #[test]
+    fn nothing_is_counted_across_a_change_of_the_device() {
+        let change = DeviceChange {
+            last_reading: minute(2),
+            bound: minute(8),
+        };
+        let energy = |readings: &[(i64, u32)]| {
+            let readings: Vec<_> = readings.iter().map(|(at, wh)| (*at, Some(*wh))).collect();
+            let summary = summarize(bucket(), &pv(&readings), &NOTHING_BEFORE, &[change]).unwrap();
+            assert_eq!((summary.resets, summary.implausible), (0, 0));
+            summary.energy[0]
+        };
+        for new in [50, 999, 1002, 1003, 4000] {
+            let readings = [(1, 1000), (2, 1002), (3, new), (4, new + 5), (9, new + 9)];
+            assert_eq!(energy(&readings), Some(2 + 9), "{new}");
+        }
+        // The old device, late and with a gap. Both readings are from before the change.
+        assert_eq!(energy(&[(-20, 1000), (2, 1002)]), Some(2));
+        // After the last reading that is known to be from the old device and before the new one is
+        // known, a long gap can hide the change. A short one or a later one cannot.
+        assert_eq!(energy(&[(4, 1000), (5, 1001), (15, 1090)]), Some(1));
+        assert_eq!(energy(&[(5, 1000), (14, 1090)]), Some(90));
+        assert_eq!(energy(&[(8, 1000), (15, 1090)]), Some(90));
+    }
+
     /// It cannot be told which of them are wrong, so the step after them is left out.
     #[test]
     fn nothing_is_counted_after_two_outliers() {
@@ -438,11 +509,11 @@ mod tests {
         let mut incomplete = at(5);
         incomplete[3] = None;
         let readings = house(&[(0, at(0)), (4, at(4)), (5, incomplete), (6, at(6))]);
-        let summary = summarize(bucket(), &readings, &NOTHING_BEFORE).unwrap();
+        let summary = summarize(bucket(), &readings, &NOTHING_BEFORE, &[]).unwrap();
         assert_eq!(summary.house, Some(6 * (1 - 10 + 20 - 2)));
 
         // The last reading is incomplete, so the four energies are not for the same time.
-        let summary = summarize(bucket(), &readings[..3], &NOTHING_BEFORE).unwrap();
+        let summary = summarize(bucket(), &readings[..3], &NOTHING_BEFORE, &[]).unwrap();
         assert_eq!(summary.energy[1], Some(5));
         assert_eq!(summary.house, Some(4 * (1 - 10 + 20 - 2)));
 
@@ -455,7 +526,7 @@ mod tests {
         before[1] = house(&[(-1, without_sold)]).pop();
         before[SERIES - 1] = house(&[(-9, at(0))]).pop();
         let readings = house(&[(0, without_bought), (1, at(10))]);
-        let summary = summarize(bucket(), &readings, &before).unwrap();
+        let summary = summarize(bucket(), &readings, &before, &[]).unwrap();
         assert_eq!(summary.house, Some(10 * (1 - 10 + 20 - 2)));
         assert_eq!(summary.gap_from, Some(minute(-9)));
     }
@@ -470,7 +541,7 @@ mod tests {
             after[0] += 3;
             let readings = [(0, normal), (1, changed), (2, after)];
             let readings = house(&readings.map(|(at, wh)| (at, wh.map(Some))));
-            let summary = summarize(bucket(), &readings, &NOTHING_BEFORE).unwrap();
+            let summary = summarize(bucket(), &readings, &NOTHING_BEFORE, &[]).unwrap();
             assert_eq!(summary.house, Some(3), "{counter} {value}");
         }
     }
@@ -482,7 +553,7 @@ mod tests {
             readings[1].1[counter] = 0;
             readings[2].1[0] += 5;
             let readings = house(&readings.map(|(at, wh)| (at, wh.map(Some))));
-            let summary = summarize(bucket(), &readings, &NOTHING_BEFORE).unwrap();
+            let summary = summarize(bucket(), &readings, &NOTHING_BEFORE, &[]).unwrap();
             assert_eq!(summary.house, Some(5), "{counter}");
         }
     }
@@ -501,7 +572,7 @@ mod tests {
             reading(2, Some(100), None),
             reading(15, Some(9000), Some(99)),
         ];
-        let summary = summarize(bucket(), &readings, &NOTHING_BEFORE).unwrap();
+        let summary = summarize(bucket(), &readings, &NOTHING_BEFORE, &[]).unwrap();
         assert_eq!(
             summary.battery_power,
             Range {
