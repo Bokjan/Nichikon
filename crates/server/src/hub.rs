@@ -13,8 +13,11 @@ use std::{
 };
 
 use futures_util::Stream;
-use jiff::Timestamp;
-use tokio::sync::{broadcast, oneshot, watch};
+use jiff::{SignedDuration, Timestamp};
+use tokio::{
+    sync::{broadcast, oneshot, watch},
+    time::Instant,
+};
 use tokio_stream::wrappers::BroadcastStream;
 
 use crate::{CollectorId, LiveTiming, Reading, SiteId};
@@ -32,6 +35,7 @@ pub struct Hub {
 #[derive(Debug)]
 struct Shared {
     timing: LiveTiming,
+    started: Instant,
     state: Mutex<State>,
 }
 
@@ -45,7 +49,8 @@ struct State {
 #[derive(Debug)]
 struct SiteState {
     readings: broadcast::Sender<Arc<Reading>>,
-    last_ts: Option<Timestamp>,
+    /// When the newest reading so far was taken, as time since the start of the hub.
+    last_taken: Option<SignedDuration>,
     viewers: usize,
     /// Grows each time the last viewer leaves, so that a grace period which has been interrupted
     /// by a new viewer can be told from the current one.
@@ -57,7 +62,7 @@ impl Default for SiteState {
     fn default() -> Self {
         Self {
             readings: broadcast::Sender::new(VIEWER_BUFFER),
-            last_ts: None,
+            last_taken: None,
             viewers: 0,
             departures: 0,
             live: watch::Sender::new(false),
@@ -71,6 +76,27 @@ struct Connection {
     site: SiteId,
     accepted: bool,
     disconnect: oneshot::Sender<Disconnect>,
+}
+
+/// What the clock of a collector showed at a moment that the server knows by its own steady clock.
+///
+/// The readings of a connection are put in order by it. Their times alone would not do: clocks may
+/// differ by up to a minute, so once a fast clock has been corrected, or beside a second collector
+/// with a fast clock, every reading would look older than the last one.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ClockReference {
+    shown: Timestamp,
+    at: Instant,
+}
+
+impl ClockReference {
+    /// The clock of the collector shows this now.
+    pub fn new(shown: Timestamp) -> Self {
+        Self {
+            shown,
+            at: Instant::now(),
+        }
+    }
 }
 
 /// Why the server ends a connection that works.
@@ -88,6 +114,7 @@ impl Hub {
         Self {
             shared: Arc::new(Shared {
                 timing,
+                started: Instant::now(),
                 state: Mutex::default(),
             }),
         }
@@ -134,11 +161,16 @@ impl Hub {
     }
 
     /// Passes a reading to the viewers of a site, unless they have been sent a newer one.
-    pub(crate) fn publish(&self, site: SiteId, reading: Reading) {
+    ///
+    /// `clock` is that of the connection from which the reading comes.
+    pub(crate) fn publish(&self, site: SiteId, clock: ClockReference, reading: Reading) {
+        let compared = clock.at.duration_since(self.shared.started);
+        let taken = SignedDuration::from_micros(compared.as_micros() as i64)
+            + reading.ts.duration_since(clock.shown);
         let mut state = self.state();
         let entry = state.sites.entry(site).or_default();
-        if entry.last_ts.is_none_or(|last| last < reading.ts) {
-            entry.last_ts = Some(reading.ts);
+        if entry.last_taken.is_none_or(|last| last < taken) {
+            entry.last_taken = Some(taken);
             // Fails only if nobody is watching.
             let _ = entry.readings.send(Arc::new(reading));
         }
@@ -287,7 +319,7 @@ mod tests {
     use std::time::Duration;
 
     use futures_util::StreamExt as _;
-    use tokio::time::{sleep, timeout};
+    use tokio::time::{advance, sleep, timeout};
 
     use super::*;
 
@@ -307,6 +339,11 @@ mod tests {
             ts: Timestamp::from_second(second).unwrap(),
             metrics: Default::default(),
         }
+    }
+
+    /// A clock that shows this second now.
+    fn clock(second: i64) -> ClockReference {
+        ClockReference::new(Timestamp::from_second(second).unwrap())
     }
 
     #[tokio::test(start_paused = true)]
@@ -354,7 +391,7 @@ mod tests {
         let session = hub.connect(COLLECTOR, B);
         let (mut a, _guard) = hub.subscribe(A);
         assert!(!*session.live.borrow());
-        hub.publish(B, reading(1));
+        hub.publish(B, clock(1), reading(1));
         assert!(timeout(Duration::from_secs(1), a.next()).await.is_err());
     }
 
@@ -362,8 +399,9 @@ mod tests {
     async fn a_slow_viewer_misses_the_oldest_readings() {
         let hub = hub();
         let (mut slow, _guard) = hub.subscribe(A);
+        let clock = clock(0);
         for second in 1..=100 {
-            hub.publish(A, reading(second));
+            hub.publish(A, clock, reading(second));
         }
         let first = slow.next().await.unwrap();
         assert_eq!(first.ts.as_second(), 101 - VIEWER_BUFFER as i64);
@@ -373,11 +411,39 @@ mod tests {
     async fn older_readings_are_not_shown_after_newer_ones() {
         let hub = hub();
         let (mut readings, _guard) = hub.subscribe(A);
+        let clock = clock(10);
         for second in [10, 5, 10, 11] {
-            hub.publish(A, reading(second));
+            hub.publish(A, clock, reading(second));
         }
         assert_eq!(readings.next().await.unwrap().ts.as_second(), 10);
         assert_eq!(readings.next().await.unwrap().ts.as_second(), 11);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_wrong_clock_hides_nothing() {
+        let hub = hub();
+        let (mut readings, _guard) = hub.subscribe(A);
+        let mut shown = async || {
+            let next = timeout(Duration::from_millis(1), readings.next()).await;
+            next.ok().map(|reading| reading.unwrap().ts.as_second())
+        };
+        let fast = clock(1055);
+        hub.publish(A, fast, reading(1055));
+        assert_eq!(shown().await, Some(1055));
+        advance(Duration::from_secs(2)).await;
+
+        // The clock has been corrected, or this is a second collector.
+        let right = clock(1002);
+        hub.publish(A, right, reading(1002));
+        assert_eq!(shown().await, Some(1002));
+        advance(Duration::from_secs(2)).await;
+        hub.publish(A, fast, reading(1059));
+        assert_eq!(shown().await, Some(1059));
+
+        // These are late, whichever clock they have their time from.
+        hub.publish(A, fast, reading(1058));
+        hub.publish(A, right, reading(1003));
+        assert_eq!(shown().await, None);
     }
 
     #[tokio::test]

@@ -15,7 +15,7 @@ use tracing::{debug, error, info, warn};
 use super::device;
 use crate::{
     CollectorId, ConnectionLimits, Reading, SiteId,
-    hub::{Disconnect, Session},
+    hub::{ClockReference, Disconnect, Session},
     ingest::{self, StoreError},
     server::AppState,
 };
@@ -43,6 +43,7 @@ pub async fn run(socket: WebSocket, app: AppState, collector: CollectorId, site:
     let session = app.hub.connect(collector, site);
     let mut connection = Connection {
         throttle: Throttle::new(&app.limits),
+        clock: ClockReference::new(app.clock.now()),
         socket,
         app,
         collector,
@@ -66,6 +67,8 @@ struct Connection {
     collector: CollectorId,
     site: SiteId,
     throttle: Throttle,
+    /// The collector's clock according to `hello`. Until then, the server's own.
+    clock: ClockReference,
     /// Number of the last stored report that was handled.
     last_seq: u64,
     /// Whether the site has a device and nothing says that the collector reads a different one.
@@ -125,6 +128,7 @@ impl Connection {
         // limit and an entry in the log of its own.
         let received = timeout(self.app.limits.hello_timeout, self.receive_hello()).await;
         let hello = received.map_err(|_| End::Closed(close_code::POLICY, "no hello in time"))??;
+        self.clock = ClockReference::new(hello.time);
         self.accept(hello).await
     }
 
@@ -266,7 +270,7 @@ impl Connection {
         };
         for reading in stored.new {
             if is_fresh(reading.ts, now) {
-                self.app.hub.publish(self.site, reading);
+                self.app.hub.publish(self.site, self.clock, reading);
             }
         }
         match stored.refused {
@@ -283,7 +287,7 @@ impl Connection {
                     ts: sample.ts,
                     metrics: decode(&sample.raw).metrics,
                 };
-                self.app.hub.publish(self.site, reading);
+                self.app.hub.publish(self.site, self.clock, reading);
             } else {
                 debug!(site = self.site.0, "ignored a live sample");
             }

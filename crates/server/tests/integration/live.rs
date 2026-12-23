@@ -1,12 +1,12 @@
 use std::time::Duration;
 
 use futures_util::StreamExt as _;
-use jiff::Timestamp;
+use jiff::{SignedDuration, Timestamp};
 use nichikon_protocol::{LIVE_INTERVAL, LIVE_TTL, Live, ServerMessage};
 use nichikon_server::{ServerConfig, hub::Readings};
 use tokio::time::{Instant, sleep, timeout};
 
-use crate::common::{PATIENCE, Values, live_report, minutes, recent_minute, with_server};
+use crate::common::{PATIENCE, Values, hello_at, live_report, minutes, recent_minute, with_server};
 
 const RENEWAL: Duration = Duration::from_millis(400);
 const GRACE: Duration = Duration::from_millis(600);
@@ -115,6 +115,29 @@ async fn viewers_get_live_and_fresh_stored_readings() {
                     .await
                     .is_err()
             );
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn a_corrected_clock_shows_at_once() {
+    with_server(
+        |_| {},
+        async |server| {
+            let site = server.site().await;
+            let (mut readings, _guard) = server.hub.subscribe(site.site);
+            for ahead in [55, 0].map(SignedDuration::from_secs) {
+                let mut client = server.connect(&site.token).await;
+                client
+                    .send(&hello_at(Timestamp::now() + ahead, Some(1)))
+                    .await;
+                let ts = Timestamp::now() + ahead;
+                client
+                    .send(&live_report(vec![Values::default().at(ts)]))
+                    .await;
+                assert_eq!(next_ts(&mut readings).await, ts);
+            }
         },
     )
     .await;
