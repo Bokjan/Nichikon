@@ -12,13 +12,13 @@ use crate::MAX_TEXT_CHARS;
 pub struct SerialNumber(String);
 
 impl SerialNumber {
-    /// Takes the number from the value of the property. `None` if there is none in it: the device
-    /// sends only hyphens for a part without a number of its own.
+    /// Takes the number from the value of the property. `None` if it has no letter or digit: the
+    /// device sends only hyphens for a part without a number of its own.
     pub fn new(value: &[u8]) -> Option<Self> {
         let text = str::from_utf8(value).ok()?.trim_matches(['\0', ' ']);
         let is_printable = text.bytes().all(|byte| matches!(byte, b' '..=b'~'));
-        let is_empty = text.bytes().all(|byte| byte == b'-');
-        (is_printable && !is_empty && text.len() <= MAX_TEXT_CHARS).then(|| Self(text.to_owned()))
+        let is_number = text.bytes().any(|byte| byte.is_ascii_alphanumeric());
+        (is_printable && is_number && text.len() <= MAX_TEXT_CHARS).then(|| Self(text.to_owned()))
     }
 
     /// The number itself.
