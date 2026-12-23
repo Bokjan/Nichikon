@@ -25,8 +25,8 @@ use nichikon_collector::device::{Device, EchonetDevice, Reach};
 use nichikon_collector::link::{Network, Server};
 use nichikon_echonet::{Client, ClientConfig, Eoj, Epc, GetReply, Node, Outcome, UniqueId};
 use nichikon_protocol::{
-    Ack, CollectorMessage, Delivery, Hello, Live, MAX_CLOCK_SKEW, MAX_SAMPLES_PER_REPORT, Reject,
-    RejectCode, Sample, ServerMessage, Status,
+    Ack, CollectorMessage, Delivery, Hello, Live, MAX_CLOCK_SKEW, MAX_SAMPLES_PER_REPORT,
+    REPLACED_REASON, Reject, RejectCode, Sample, ServerMessage, Status,
 };
 use nichikon_simulator::{Simulator, SimulatorConfig, made_up_id};
 use tempfile::TempDir;
@@ -38,6 +38,8 @@ use tokio::time::{Instant, sleep};
 use tokio_tungstenite::accept_hdr_async;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
+use tokio_tungstenite::tungstenite::protocol::CloseFrame;
+use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 
 pub const TOKEN: &str = "token-of-the-test";
 
@@ -215,6 +217,8 @@ pub struct ServerState {
     pub reject_for_clock: bool,
     /// Refuse the collector's clock even if it is right.
     pub reject_clock: bool,
+    /// Close a connection when the next one is opened, as the real server does.
+    pub replace: bool,
     /// Do not even answer pings.
     pub frozen: bool,
 
@@ -229,6 +233,7 @@ pub struct ServerState {
     pub live: Vec<(Instant, Sample)>,
     pub rejects_sent: usize,
     to_collector: Option<mpsc::UnboundedSender<ServerMessage>>,
+    replaced: Option<oneshot::Sender<()>>,
     connection: Option<JoinHandle<()>>,
 }
 
@@ -301,6 +306,7 @@ impl FakeServer {
         self,
         stream: DuplexStream,
         mut outgoing: mpsc::UnboundedReceiver<ServerMessage>,
+        mut replaced: oneshot::Receiver<()>,
     ) {
         let refuse = self.state().refuse;
         let check = |request: &Request, response: Response| -> Result<Response, ErrorResponse> {
@@ -328,6 +334,16 @@ impl FakeServer {
                 sleep(Duration::from_secs(1)).await;
             }
             let answer = tokio::select! {
+                biased;
+                Ok(()) = &mut replaced => {
+                    let frame = CloseFrame {
+                        code: CloseCode::Policy,
+                        reason: REPLACED_REASON.into(),
+                    };
+                    let _ = socket.close(Some(frame)).await;
+                    while let Some(Ok(_)) = socket.next().await {}
+                    return;
+                }
                 message = outgoing.recv() => match message {
                     Some(message) => Some(message),
                     None => return,
@@ -443,7 +459,13 @@ impl Network for FakeServer {
         let (ours, theirs) = tokio::io::duplex(64 * 1024);
         let (sender, receiver) = mpsc::unbounded_channel();
         state.to_collector = Some(sender);
-        state.connection = Some(tokio::spawn(self.clone().serve(theirs, receiver)));
+        let (replace, replaced) = oneshot::channel();
+        if let Some(old) = state.replaced.replace(replace)
+            && state.replace
+        {
+            let _ = old.send(());
+        }
+        state.connection = Some(tokio::spawn(self.clone().serve(theirs, receiver, replaced)));
         Ok(ours)
     }
 }

@@ -26,8 +26,8 @@ use futures_util::{SinkExt, StreamExt};
 use jiff::{SignedDuration, Timestamp};
 use nichikon_protocol::{
     CollectorMessage, Delivery, Hello, HexBytes, MAX_BACKFILL, MAX_CLOCK_SKEW,
-    MAX_SAMPLES_PER_REPORT, MessageError, PROTOCOL_VERSION, Reject, RejectCode, Report, Sample,
-    ServerMessage, Status,
+    MAX_SAMPLES_PER_REPORT, MessageError, PROTOCOL_VERSION, REPLACED_REASON, Reject, RejectCode,
+    Report, Sample, ServerMessage, Status,
 };
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, MissedTickBehavior, interval_at, sleep, timeout, timeout_at};
@@ -51,6 +51,9 @@ const SEND_LIMIT: Duration = Duration::from_secs(7);
 const AGE_MARGIN: Duration = Duration::from_secs(5 * 60);
 /// Samples held in memory at most while the disk cannot be written.
 const MAX_HELD: usize = 24 * 60;
+/// A connection that lasts this long is not one of a series that ends each time for the same
+/// reason. Longer than any pause, because a competing collector is silent during its own.
+const STABLE: Duration = Duration::from_secs(2 * 60 * 60);
 /// Longest sleep while waiting to reconnect, to notice a corrected clock soon.
 const NAP: Duration = Duration::from_secs(10);
 
@@ -82,6 +85,8 @@ enum End {
     /// The program is stopping.
     Shutdown,
     Lost(String),
+    /// Another connection with the same token has taken the place of this one.
+    Replaced,
     Refused(Reject),
     /// The server has compared its clock with a setting of ours that is no longer in use.
     ClockChanged,
@@ -196,8 +201,12 @@ impl<'a, C: Clock, N: Network> Uplink<'a, C, N> {
                 }
                 Ok(socket) => {
                     tracing::info!("connected to the server");
+                    let begin = Instant::now();
                     let (end, confirmed) = self.session(socket).await;
-                    if confirmed {
+                    // A lost connection says nothing about the next one, but after the others the
+                    // same is likely to happen again, even if it went well for a while.
+                    let is_lost = matches!(end, End::Lost(_) | End::ClockChanged);
+                    if confirmed && (is_lost || begin.elapsed() >= STABLE) {
                         backoff = Backoff::default();
                     }
                     match end {
@@ -205,6 +214,17 @@ impl<'a, C: Clock, N: Network> Uplink<'a, C, N> {
                         End::Lost(reason) => {
                             let pause = backoff.next(Trouble::Unreachable);
                             tracing::warn!(reason, ?pause, "lost the connection to the server");
+                            pause
+                        }
+                        End::Replaced => {
+                            // Never our own next connection: this one would be gone by then.
+                            let pause = backoff.next(Trouble::Replaced);
+                            tracing::error!(
+                                ?pause,
+                                "another collector with the same token has connected and taken \
+                                 the place of this one. Stop one of them, or issue a token for \
+                                 each. Data is kept on disk"
+                            );
                             pause
                         }
                         End::Refused(reject) => {
@@ -468,8 +488,13 @@ impl<'a, C: Clock, N: Network> Uplink<'a, C, N> {
     ) -> Result<(), End> {
         let text = match message {
             Message::Text(text) => text,
+            Message::Close(Some(frame)) if frame.reason.as_str() == REPLACED_REASON => {
+                return Err(End::Replaced);
+            }
             Message::Close(frame) => {
-                let reason = frame.map_or_else(String::new, |f| format!(" ({})", f.code));
+                let reason = frame.map_or_else(String::new, |frame| {
+                    format!(" ({}, {:?})", frame.code, frame.reason.as_str())
+                });
                 return Err(End::Lost(format!("closed by the server{reason}")));
             }
             Message::Binary(_) => {
@@ -793,6 +818,8 @@ enum Trouble {
     Unreachable,
     /// The server is there but does not want this collector as it is.
     Refused,
+    /// Two collectors compete for one place, and whoever connects drives the other one away.
+    Replaced,
     /// Somebody has to change the configuration.
     Unauthorized,
 }
@@ -815,6 +842,7 @@ impl Backoff {
         let (first, longest) = match trouble {
             Trouble::Unreachable => (1, 5 * 60),
             Trouble::Refused => (60, 15 * 60),
+            Trouble::Replaced => (10 * 60, 60 * 60),
             Trouble::Unauthorized => (5 * 60, 60 * 60),
         };
         let seconds = (first << self.failures.min(12)).min(longest);

@@ -8,6 +8,10 @@ pub const PROTOCOL_VERSION: u32 = 1;
 /// Path of the WebSocket endpoint on the server.
 pub const COLLECTOR_PATH: &str = "/collector/v1";
 
+/// Reason in the close frame when another connection with the same token has taken the place of this
+/// one. The collector recognises it, so the server has to send exactly this text.
+pub const REPLACED_REASON: &str = "replaced by a newer connection";
+
 /// Largest message either side accepts, in bytes of JSON.
 ///
 /// Also set this as the WebSocket message limit, so that an oversized message is refused before it

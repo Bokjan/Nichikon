@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::common::{World, check};
+use crate::common::{Collector, World, check};
 use nichikon_collector::spool::Stored;
 use nichikon_echonet::Epc;
 use nichikon_protocol::{
@@ -660,6 +660,54 @@ async fn absurdly_long_values_are_not_taken() {
             assert_eq!(solar.len(), 3);
         }
         assert_eq!(world.server.received(), world.minutes([1, 2]));
+        collector.stop().await;
+        vec![world.simulator]
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn two_collectors_with_one_token_do_not_fight() {
+    check(async {
+        let world = World::new().await;
+        world.server.state().replace = true;
+        let first = world.start();
+        let dir = tempfile::tempdir().unwrap();
+        let second = Collector::start(dir.path(), &world.clock, &world.home, &world.server);
+        world.clock.wait_until(12 * 60, 5).await;
+        let dialed = world.server.state().dialed.len();
+        assert!((10..40).contains(&dialed), "{dialed}");
+        // Nothing is lost, and when one is gone, the other goes on in peace.
+        second.stop().await;
+        world.clock.wait_until(13 * 60 + 5, 5).await;
+        let stored = world.server.stored();
+        assert_eq!(stored, world.minutes(1..=13 * 60 + 5));
+        let dialed = world.server.state().dialed.len();
+        world.clock.wait_until(16 * 60, 5).await;
+        assert_eq!(world.server.state().dialed.len(), dialed);
+        first.stop().await;
+        vec![world.simulator]
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_collector_that_replaces_its_own_dead_connection_is_back_at_once() {
+    check(async {
+        let world = World::new().await;
+        world.server.state().replace = true;
+        let collector = world.start();
+        for minute in [2, 4, 6] {
+            world.clock.wait_until(minute, 5).await;
+            // The network fails for both sides, and only the collector notices it.
+            world.server.state().frozen = true;
+            world.clock.wait_until(minute + 1, 15).await;
+            world.server.state().frozen = false;
+        }
+        world.clock.wait_until(9, 5).await;
+        assert_eq!(world.server.stored(), world.minutes(1..=9));
+        assert!(world.server.state().hellos.len() > 1);
+        assert_eq!(world.spool_files(), []);
         collector.stop().await;
         vec![world.simulator]
     })
