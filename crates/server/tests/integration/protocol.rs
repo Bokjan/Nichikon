@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use futures_util::SinkExt as _;
+use futures_util::{SinkExt as _, StreamExt as _};
 use jiff::{SignedDuration, Timestamp};
 use nichikon_protocol::{
     Ack, CollectorMessage, DeviceState, Epc, Hello, HexBytes, MAX_MESSAGE_BYTES, RawValues,
@@ -302,7 +302,7 @@ async fn violations_end_the_connection() {
             let no_number = r#"{"type":"report","samples":[]}"#.to_owned();
             let too_large = " ".repeat(MAX_MESSAGE_BYTES + 1);
             let second_hello = hello(Some(1)).to_json().unwrap();
-            for text in [skipped, no_number, too_large, second_hello] {
+            for text in [skipped, no_number, second_hello] {
                 let mut client = server.connect_device(&site.token, 1).await;
                 client.send_text(text).await;
                 assert_eq!(client.refused().await.code, RejectCode::InvalidMessage);
@@ -316,6 +316,13 @@ async fn violations_end_the_connection() {
             let mut client = server.connect_device(&site.token, 1).await;
             client.socket.send(Message::binary(vec![1])).await.unwrap();
             assert_eq!(client.refused().await.code, RejectCode::InvalidMessage);
+
+            // The server does not wait for the rest of this one, so it may close the connection
+            // while the message is still being sent. The reason can get lost then.
+            let mut client = server.connect_device(&site.token, 1).await;
+            let _ = client.socket.send(Message::text(too_large)).await;
+            let end = async { while let Some(Ok(_)) = client.socket.next().await {} };
+            timeout(PATIENCE, end).await.expect("the connection ends");
         },
     )
     .await;
