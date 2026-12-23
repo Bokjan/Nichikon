@@ -1,8 +1,9 @@
 //! A fake Nichicon ESS-T6XG1 that answers ECHONET Lite read requests.
 //!
 //! It starts from recorded answers of the real device and can lose packets, go offline, change its
-//! identity and advance its energy counters. It never writes: anything that is not a Get is
-//! recorded, so that tests can prove that a client sent nothing else.
+//! identity and advance its energy counters. Like the real device, it answers from another port
+//! than the one it listens on. It never writes: anything that is not a Get is recorded, so that
+//! tests can prove that a client sent nothing else.
 
 mod fixture;
 mod model;
@@ -34,7 +35,8 @@ const SERIAL_NUMBER: Epc = Epc(0x8D);
 pub struct SimulatorConfig {
     /// Address to listen on. Port 0 selects a free port.
     pub bind: SocketAddrV4,
-    /// Identification number reported by every object.
+    /// Identification number of the node profile. The device objects report other ones, as those
+    /// of the real device do.
     pub unique_id: UniqueId,
     /// Send answers to this port instead of the source port of the request, as real devices do
     /// with port 3610.
@@ -91,6 +93,7 @@ impl Simulator {
     pub async fn start(config: SimulatorConfig) -> io::Result<Self> {
         let socket = UdpSocket::bind(config.bind).await?;
         let addr = SocketAddrV4::new(*config.bind.ip(), socket.local_addr()?.port());
+        let answers = UdpSocket::bind((*config.bind.ip(), 0)).await?;
         let state = Arc::new(Mutex::new(State {
             overrides: HashMap::new(),
             unique_id: config.unique_id,
@@ -105,7 +108,7 @@ impl Simulator {
             gets: 0,
             rejected: Vec::new(),
         }));
-        let task = tokio::spawn(serve(socket, Arc::clone(&state)));
+        let task = tokio::spawn(serve(socket, answers, Arc::clone(&state)));
         Ok(Self { addr, state, task })
     }
 
@@ -223,14 +226,14 @@ fn lock(state: &Mutex<State>) -> MutexGuard<'_, State> {
     state
 }
 
-async fn serve(socket: UdpSocket, state: Arc<Mutex<State>>) {
+async fn serve(requests: UdpSocket, answers: UdpSocket, state: Arc<Mutex<State>>) {
     let mut buffer = [0; 4096];
     loop {
-        match socket.recv_from(&mut buffer).await {
+        match requests.recv_from(&mut buffer).await {
             Ok((len, from)) => {
                 let answer = lock(&state).handle(&buffer[..len], from);
                 if let Some((bytes, to)) = answer
-                    && let Err(error) = socket.send_to(&bytes, to).await
+                    && let Err(error) = answers.send_to(&bytes, to).await
                 {
                     tracing::warn!(%to, %error, "cannot send answer");
                 }
@@ -276,7 +279,7 @@ impl State {
             return value.clone();
         }
         match epc {
-            Epc::UNIQUE_ID => return Some(self.unique_id.as_bytes().to_vec()),
+            Epc::UNIQUE_ID => return Some(id_of(&self.unique_id, eoj)),
             SERIAL_NUMBER if eoj != Eoj::NODE => return Some(b"SIMULATED001".to_vec()),
             _ => {}
         }
@@ -333,6 +336,19 @@ impl State {
     }
 }
 
+/// Identification number of one object. How those of the device objects are related is not known;
+/// here they differ in the last byte, from the node profile and from each other.
+fn id_of(node: &UniqueId, eoj: Eoj) -> Vec<u8> {
+    let mut id = node.as_bytes().to_vec();
+    if eoj != Eoj::NODE
+        && let Some(last) = id.last_mut()
+    {
+        let [_, class, _] = eoj.bytes();
+        *last ^= class;
+    }
+    id
+}
+
 fn recorded_properties(eoj: Eoj) -> Option<&'static [(u8, &'static str)]> {
     match eoj {
         Eoj::NODE => Some(fixture::NODE),
@@ -379,6 +395,19 @@ mod tests {
                 assert_eq!(actual, *value, "{eoj} {epc:02X}");
             }
         }
+    }
+
+    #[tokio::test]
+    async fn only_the_node_profile_has_the_id_of_the_device() {
+        let config = SimulatorConfig::default();
+        let simulator = Simulator::start(config.clone()).await.unwrap();
+        let id = |eoj| simulator.property(eoj, Epc::UNIQUE_ID).unwrap();
+        let mut ids = [Eoj::NODE, BATTERY, SOLAR, PCS].map(id).to_vec();
+        assert_eq!(ids[0], config.unique_id.as_bytes());
+        assert!(ids.iter().all(|id| id.len() == 17));
+        ids.sort();
+        ids.dedup();
+        assert_eq!(ids.len(), 4);
     }
 
     #[tokio::test]

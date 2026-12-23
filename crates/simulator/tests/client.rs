@@ -4,7 +4,8 @@ use std::net::{Ipv4Addr, SocketAddrV4, UdpSocket};
 use std::time::{Duration, Instant};
 
 use nichikon_echonet::{
-    Client, ClientConfig, DiscoverOptions, Eoj, Epc, Esv, Outcome, UniqueId, decode_property_map,
+    Client, ClientConfig, DiscoverOptions, Eoj, Epc, Esv, GetRequest, Outcome, UniqueId,
+    decode_property_map,
 };
 use nichikon_simulator::{
     BATTERY, Counters, PCS, Power, SOLAR, Simulator, SimulatorConfig, made_up_id,
@@ -72,6 +73,45 @@ async fn reads_several_properties_at_once() {
     assert!(reply.refused.is_empty());
     assert_eq!(device.get_count(), 1);
     assert!(device.rejected().is_empty());
+}
+
+/// The other tests depend on this too, because the simulator always does it: the real device
+/// answers from another port than the one it listens on.
+#[tokio::test]
+async fn answers_come_from_another_port() {
+    let device = device(b"DEVICE-A-0001").await;
+    let socket = tokio::net::UdpSocket::bind(LOOPBACK).await.unwrap();
+    let request = GetRequest::new(1, BATTERY, &[Epc(0xE4)]).unwrap();
+    socket
+        .send_to(&request.encode(), device.addr())
+        .await
+        .unwrap();
+    let (_, from) = socket.recv_from(&mut [0; 64]).await.unwrap();
+    assert_eq!(from.ip(), *device.addr().ip());
+    assert_ne!(from.port(), device.addr().port());
+
+    let client = client(ClientConfig {
+        device_port: device.addr().port(),
+        ..fast(0)
+    })
+    .await;
+    let reply = client.get(device.addr(), BATTERY, &[Epc(0xE4)]).await;
+    assert!(reply.unwrap().is_some());
+    // Each step of a search on its own.
+    let steps = [
+        search(None, Some(&device), &[]),
+        search(None, None, &[&device]),
+        DiscoverOptions {
+            multicast: Some(device.addr()),
+            ..search(None, None, &[])
+        },
+    ];
+    for options in steps {
+        let nodes = client.discover(options).await.unwrap().nodes;
+        assert_eq!(nodes.len(), 1);
+        // Where to send requests, not where the answer came from.
+        assert_eq!(nodes[0].addr, device.addr());
+    }
 }
 
 #[tokio::test]

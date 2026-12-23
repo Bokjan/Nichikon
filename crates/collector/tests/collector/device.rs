@@ -5,7 +5,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use crate::common::{Home, World, check, simulator};
-use nichikon_echonet::Epc;
+use nichikon_echonet::{Eoj, Epc};
 use nichikon_protocol::{DeviceState, REQUIRED_PROPERTIES, Status};
 use nichikon_simulator::{BATTERY, SOLAR, made_up_id};
 use tokio::time::sleep;
@@ -98,7 +98,7 @@ async fn a_different_device_is_reported_but_not_read() {
         let world = World::new().await;
         let collector = world.start();
         world.clock.wait_until(1, 1).await;
-        let own_id = world.simulator.property(BATTERY, Epc::UNIQUE_ID).unwrap();
+        let own_id = world.simulator.property(Eoj::NODE, Epc::UNIQUE_ID).unwrap();
 
         // Unlike a moved device, this one stays silent in between, as after a replacement.
         world.simulator.set_online(false);
