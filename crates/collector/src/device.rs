@@ -87,11 +87,10 @@ impl EchonetDevice {
                 ..DiscoverOptions::default()
             },
             Reach::Network => {
-                let interface = self.client.interface_ip();
-                if let Err(error) = &interface {
+                let around = self.client.interface_ips().unwrap_or_else(|error| {
                     tracing::warn!(%error, "no usable network interface");
-                }
-                let around: Vec<_> = interface.into_iter().collect();
+                    Vec::new()
+                });
                 let port = self.client.device_addr([0, 0, 0, 0].into()).port();
                 DiscoverOptions {
                     known_id,

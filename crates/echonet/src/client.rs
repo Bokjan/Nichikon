@@ -9,7 +9,7 @@ use tokio::sync::Mutex;
 use tokio::time::{Instant, sleep, sleep_until, timeout_at};
 
 use crate::frame::{Frame, GetRequest, RequestError};
-use crate::net::local_ip_towards;
+use crate::net::home_ips;
 use crate::types::{Eoj, Epc};
 
 const MAX_DATAGRAM: usize = 4096;
@@ -28,8 +28,8 @@ pub struct ClientConfig {
     pub timeout: Duration,
     /// Additional attempts after the first one.
     pub retries: u32,
-    /// Address of the interface to use for multicast. By default this is the address in `local`,
-    /// or the one that the routing table selects for the multicast group if `local` is `0.0.0.0`.
+    /// Own address on the interface to use for multicast. By default this is the address in
+    /// `local`, or if that is `0.0.0.0`, every interface that seems to be in a home network.
     pub interface: Option<Ipv4Addr>,
 }
 
@@ -135,12 +135,18 @@ impl Client {
         SocketAddrV4::new(ip, self.config.device_port)
     }
 
-    /// Address of the interface facing the home network; see [`ClientConfig::interface`].
+    /// The first of [`interface_ips`](Self::interface_ips).
     pub fn interface_ip(&self) -> io::Result<Ipv4Addr> {
+        self.interface_ips().map(|ips| ips[0])
+    }
+
+    /// Own addresses on the interfaces facing the home network, the likeliest first and at least
+    /// one; see [`ClientConfig::interface`]. A device may be behind any of them.
+    pub fn interface_ips(&self) -> io::Result<Vec<Ipv4Addr>> {
         match self.config.interface {
-            Some(ip) => Ok(ip),
-            None if !self.config.local.ip().is_unspecified() => Ok(*self.config.local.ip()),
-            None => local_ip_towards(crate::MULTICAST_ADDR),
+            Some(ip) => Ok(vec![ip]),
+            None if !self.config.local.ip().is_unspecified() => Ok(vec![*self.config.local.ip()]),
+            None => home_ips(),
         }
     }
 
@@ -291,6 +297,26 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn configured_interface_wins() {
+        let ip = Ipv4Addr::new(192, 0, 2, 7);
+        let any = SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 0);
+        for (local, interface, expected) in [
+            (any, Some(ip), ip),
+            (LOOPBACK, Some(ip), ip),
+            (LOOPBACK, None, Ipv4Addr::LOCALHOST),
+        ] {
+            let config = ClientConfig {
+                local,
+                interface,
+                ..config()
+            };
+            let client = Client::bind(config).await.unwrap();
+            assert_eq!(client.interface_ips().unwrap(), [expected]);
+            assert_eq!(client.interface_ip().unwrap(), expected);
+        }
+    }
+
+    #[tokio::test]
     async fn empty_request_is_an_error() {
         let client = Client::bind(config()).await.unwrap();
         let result = client.get(LOOPBACK, Eoj::NODE, &[]).await;
@@ -328,11 +354,13 @@ mod tests {
                 bytes[14] = 0xEE;
                 bytes
             };
-            // Wrong transaction, wrong object, a request instead of an answer, wrong length.
+            // Wrong transaction, wrong object, a request or a notification instead
+            // of an answer, wrong length.
             for bytes in [
                 variant(3, lo.wrapping_sub(1)),
                 variant(5, 0x79),
                 variant(10, 0x62),
+                variant(10, 0x73),
                 variant(13, 9),
                 good,
             ] {

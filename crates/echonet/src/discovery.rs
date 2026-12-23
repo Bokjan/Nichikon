@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
-use std::net::SocketAddrV4;
+use std::io;
+use std::net::{Ipv4Addr, SocketAddrV4};
 use std::time::Duration;
 
 use socket2::SockRef;
@@ -196,16 +197,16 @@ impl Client {
         }
 
         if let Some(group) = options.multicast {
+            let interfaces = self.interface_ips().unwrap_or_else(|error| {
+                tracing::warn!(%error, "no network interface for multicast");
+                Vec::new()
+            });
             for _ in 0..MULTICAST_ROUNDS {
                 if search.known_node().is_some() {
                     return Ok(search.finish());
                 }
-                match self.prepare_multicast(group) {
-                    Ok(()) => self.ask(&mut search, group, None).await?,
-                    Err(error) => {
-                        tracing::warn!(%error, "no usable network interface for multicast");
-                        break;
-                    }
+                if !self.ask_group(&mut search, group, &interfaces).await? {
+                    break;
                 }
                 let deadline = Instant::now() + options.multicast_wait;
                 self.collect(&mut search, deadline).await?;
@@ -232,12 +233,35 @@ impl Client {
         Ok(search.finish())
     }
 
-    fn prepare_multicast(&self, group: SocketAddrV4) -> std::io::Result<()> {
+    /// Asks everyone at once, through each of the interfaces with these own addresses. Returns
+    /// `false` if none of them can be used.
+    async fn ask_group(
+        &self,
+        search: &mut Search,
+        group: SocketAddrV4,
+        interfaces: &[Ipv4Addr],
+    ) -> Result<bool, Error> {
         if !group.ip().is_multicast() {
-            return Ok(());
+            self.ask(search, group, None).await?;
+            return Ok(true);
         }
+        let mut asked = false;
+        for ip in interfaces {
+            match self.select_interface(*ip) {
+                Ok(()) => {
+                    self.ask(search, group, None).await?;
+                    asked = true;
+                }
+                Err(error) => tracing::warn!(%ip, %error, "cannot use an interface for multicast"),
+            }
+        }
+        Ok(asked)
+    }
+
+    /// Lets the following multicast packets leave through one interface and stay in its network.
+    fn select_interface(&self, ip: Ipv4Addr) -> io::Result<()> {
         let socket = SockRef::from(&self.socket);
-        socket.set_multicast_if_v4(&self.interface_ip()?)?;
+        socket.set_multicast_if_v4(&ip)?;
         socket.set_multicast_ttl_v4(1)
     }
 
@@ -278,7 +302,7 @@ impl Client {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::net::Ipv4Addr;
+    use crate::ClientConfig;
 
     fn node(host: u8, id: Option<u8>, manufacturer: [u8; 3], class: u16) -> Node {
         Node {
@@ -321,6 +345,58 @@ mod tests {
             outcome(Some(8), &nodes),
             Outcome::DifferentDevice(vec![nodes[0].clone()])
         );
+    }
+
+    /// The system refuses to send to port 0, so tests can use the real group and everything but the
+    /// packet itself is real.
+    const GROUP: SocketAddrV4 = SocketAddrV4::new(crate::MULTICAST_ADDR, 0);
+
+    async fn client_on(interface: Ipv4Addr) -> Client {
+        let client = Client::bind(ClientConfig {
+            local: SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 0),
+            interface: Some(interface),
+            ..ClientConfig::default()
+        });
+        let client = client.await.unwrap();
+        // The usual default is 1, which would hide that nobody sets it.
+        let socket = SockRef::from(&client.socket);
+        socket.set_multicast_ttl_v4(9).unwrap();
+        client
+    }
+
+    #[tokio::test]
+    async fn multicast_leaves_through_the_configured_interface() {
+        let client = client_on(Ipv4Addr::LOCALHOST).await;
+        let options = DiscoverOptions {
+            multicast: Some(GROUP),
+            multicast_wait: Duration::ZERO,
+            ..DiscoverOptions::default()
+        };
+        let result = client.discover(options).await.unwrap();
+        assert_eq!(result.outcome, Outcome::NotFound);
+        let socket = SockRef::from(&client.socket);
+        assert_eq!(socket.multicast_if_v4().unwrap(), Ipv4Addr::LOCALHOST);
+        assert_eq!(socket.multicast_ttl_v4().unwrap(), 1);
+    }
+
+    #[tokio::test]
+    async fn multicast_goes_to_every_usable_interface() {
+        let client = client_on(Ipv4Addr::LOCALHOST).await;
+        let missing = Ipv4Addr::new(192, 0, 2, 7);
+        for (interfaces, requests) in [
+            (vec![missing, Ipv4Addr::LOCALHOST, Ipv4Addr::LOCALHOST], 2),
+            (vec![missing], 0),
+            (vec![], 0),
+        ] {
+            let mut search = Search {
+                known_id: None,
+                pending: HashMap::new(),
+                nodes: Vec::new(),
+            };
+            let asked = client.ask_group(&mut search, GROUP, &interfaces).await;
+            assert_eq!(asked.unwrap(), requests > 0);
+            assert_eq!(search.pending.len(), requests);
+        }
     }
 
     #[test]

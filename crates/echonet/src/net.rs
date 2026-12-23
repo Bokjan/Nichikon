@@ -2,10 +2,90 @@ use std::collections::HashSet;
 use std::io;
 use std::net::{Ipv4Addr, SocketAddrV4, UdpSocket};
 
+use if_addrs::{IfAddr, Ifv4Addr, Interface};
+
+/// Own addresses that seem to be in a home network, the likeliest first. Never empty.
+///
+/// The routing table alone cannot tell: Linux usually has no route for multicast, so the default
+/// route decides, which may lead into a VPN or not exist at all.
+pub(crate) fn home_ips() -> io::Result<Vec<Ipv4Addr>> {
+    let routed = local_ip_towards(crate::MULTICAST_ADDR).ok();
+    let ips = select_home_ips(&if_addrs::get_if_addrs()?, routed);
+    if ips.is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::AddrNotAvailable,
+            "no network interface looks like a home network",
+        ));
+    }
+    Ok(ips)
+}
+
+/// See [`home_ips`]. `routed` is the address that the routing table selects for multicast; it only
+/// decides which of several candidates comes first.
+fn select_home_ips(interfaces: &[Interface], routed: Option<Ipv4Addr>) -> Vec<Ipv4Addr> {
+    let mut candidates: Vec<_> = interfaces
+        .iter()
+        .filter(|interface| interface.is_oper_up() && !is_virtual(&interface.name))
+        .filter_map(shared_network)
+        .filter(|addr| addr.ip.is_private())
+        .collect();
+    // The broadcast address stands for the ability to broadcast, which some tunnels lack. An
+    // address that was set by hand can be without one too, so it is not a condition.
+    if candidates.iter().any(|addr| addr.broadcast.is_some()) {
+        candidates.retain(|addr| addr.broadcast.is_some());
+    }
+    // Stable, so the order of the system is kept otherwise.
+    candidates.sort_by_key(|addr| Some(addr.ip) != routed);
+    unique(candidates.iter().map(|addr| addr.ip))
+}
+
+/// The IPv4 address of an interface to a network that can have other hosts, which excludes
+/// loopback and point-to-point links such as most VPNs.
+fn shared_network(interface: &Interface) -> Option<&Ifv4Addr> {
+    match &interface.addr {
+        IfAddr::V4(addr) if !addr.is_loopback() && !interface.is_p2p && addr.prefixlen <= 30 => {
+            Some(addr)
+        }
+        _ => None,
+    }
+}
+
+/// Whether the name is one that container, virtual machine or VPN software gives to its interfaces.
+/// They have private addresses and can broadcast, like a home network.
+fn is_virtual(name: &str) -> bool {
+    const PREFIXES: [&str; 19] = [
+        "docker",
+        "podman",
+        "cni",
+        "flannel",
+        "cali",
+        "veth",
+        "virbr",
+        "lxcbr",
+        "lxdbr",
+        "incusbr",
+        "vmnet",
+        "vboxnet",
+        "tun",
+        "tap",
+        "utun",
+        "wg",
+        "tailscale",
+        "zt",
+        "feth",
+    ];
+    // Docker's own networks are `br-` and 12 hexadecimal digits. Other bridges, such as `br0` and
+    // `br-lan`, usually are the home network. macOS counts those for virtual machines from 100.
+    let is_docker_network = |id: &str| id.len() == 12 && id.bytes().all(|b| b.is_ascii_hexdigit());
+    PREFIXES.iter().any(|prefix| name.starts_with(prefix))
+        || name.strip_prefix("br-").is_some_and(is_docker_network)
+        || name.strip_prefix("bridge").is_some_and(|n| n.len() == 3)
+}
+
 /// Local address of the interface that the routing table selects for `target`. Sends nothing.
 ///
-/// Ask for [`MULTICAST_ADDR`](crate::MULTICAST_ADDR), not for a public address: a VPN that takes
-/// over the default route would otherwise be chosen instead of the home network.
+/// A VPN that takes over the default route is selected too, so this does not find the home network;
+/// see [`Client::interface_ips`](crate::Client::interface_ips) for that.
 pub fn local_ip_towards(target: Ipv4Addr) -> io::Result<Ipv4Addr> {
     // Connecting a UDP socket only performs the route lookup.
     let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))?;
@@ -36,10 +116,11 @@ const WIDEST_PREFIX: u8 = 22;
 /// its local subnet. Of a subnet larger than a /22, only the /22 around the address is included.
 /// An address outside every local subnet contributes just its /24.
 pub async fn sweep_candidates(around: &[Ipv4Addr], port: u16) -> Vec<SocketAddrV4> {
-    let subnets = local_subnets().unwrap_or_else(|error| {
+    let interfaces = if_addrs::get_if_addrs().unwrap_or_else(|error| {
         tracing::warn!(%error, "cannot list the network interfaces");
         Vec::new()
     });
+    let subnets = local_subnets(&interfaces);
     select_candidates(&arp_neighbours().await, around, &subnets)
         .into_iter()
         .map(|ip| SocketAddrV4::new(ip, port))
@@ -76,20 +157,13 @@ impl Subnet {
     }
 }
 
-/// Subnets that can have other hosts, which excludes loopback and point-to-point links.
-fn local_subnets() -> io::Result<Vec<Subnet>> {
-    let interfaces = if_addrs::get_if_addrs()?;
-    Ok(interfaces
-        .into_iter()
-        .filter(|interface| !interface.is_loopback())
-        .filter_map(|interface| match interface.addr {
-            if_addrs::IfAddr::V4(addr) if addr.prefixlen <= 30 => Some(Subnet {
-                ip: addr.ip,
-                prefix: addr.prefixlen,
-            }),
-            _ => None,
-        })
-        .collect())
+fn local_subnets(interfaces: &[Interface]) -> Vec<Subnet> {
+    let networks = interfaces.iter().filter_map(shared_network);
+    let subnets = networks.map(|addr| Subnet {
+        ip: addr.ip,
+        prefix: addr.prefixlen,
+    });
+    subnets.collect()
 }
 
 fn select_candidates(
@@ -193,6 +267,139 @@ mod tests {
             garbage\n";
         assert_eq!(parse_proc_arp(text), [Ipv4Addr::new(192, 168, 1, 1)]);
         assert!(parse_proc_arp("").is_empty());
+    }
+
+    fn interface(name: &str, ip: [u8; 4], prefix: u8) -> Interface {
+        let subnet = Subnet {
+            ip: ip.into(),
+            prefix,
+        };
+        Interface {
+            name: name.into(),
+            addr: IfAddr::V4(Ifv4Addr {
+                ip: subnet.ip,
+                netmask: Ipv4Addr::from_bits(!subnet.host_mask()),
+                prefixlen: prefix,
+                broadcast: Some(Ipv4Addr::from_bits(subnet.last())),
+            }),
+            index: None,
+            oper_status: if_addrs::IfOperStatus::Up,
+            is_p2p: false,
+            mac_addr: None,
+        }
+    }
+
+    fn without_broadcast(mut interface: Interface) -> Interface {
+        if let IfAddr::V4(addr) = &mut interface.addr {
+            addr.broadcast = None;
+        }
+        interface
+    }
+
+    fn tunnel(name: &str, ip: [u8; 4], prefix: u8) -> Interface {
+        Interface {
+            is_p2p: true,
+            ..without_broadcast(interface(name, ip, prefix))
+        }
+    }
+
+    fn down(interface: Interface) -> Interface {
+        Interface {
+            // What is reported for an interface that is not running.
+            oper_status: if_addrs::IfOperStatus::Unknown,
+            ..interface
+        }
+    }
+
+    const LAN: [u8; 4] = [192, 168, 1, 20];
+    const VPN: [u8; 4] = [10, 8, 0, 2];
+
+    #[track_caller]
+    fn assert_home(interfaces: &[Interface], routed: Option<[u8; 4]>, expected: &[[u8; 4]]) {
+        let expected: Vec<_> = expected.iter().copied().map(Ipv4Addr::from).collect();
+        let actual = select_home_ips(interfaces, routed.map(Ipv4Addr::from));
+        assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn the_home_network_is_found_whatever_the_routes_say() {
+        let lo = || interface("lo", [127, 0, 0, 1], 8);
+        // Linux with a VPN that has the default route.
+        for vpn in [
+            tunnel("wg0", VPN, 24),
+            tunnel("corporate", VPN, 24),
+            interface("tap0", VPN, 24),
+        ] {
+            let interfaces = [lo(), vpn, interface("eth0", LAN, 24)];
+            assert_home(&interfaces, Some(VPN), &[LAN]);
+        }
+        // Linux without a default route.
+        assert_home(&[lo(), interface("eth0", LAN, 24)], None, &[LAN]);
+        // macOS, where multicast has a route to the LAN.
+        let interfaces = [
+            interface("lo0", [127, 0, 0, 1], 8),
+            interface("bridge100", [192, 168, 64, 1], 24),
+            interface("en0", LAN, 24),
+            tunnel("utun6", VPN, 24),
+        ];
+        assert_home(&interfaces, Some(LAN), &[LAN]);
+        // There may be no home network at all.
+        assert_home(&[lo(), tunnel("wg0", VPN, 24)], Some(VPN), &[]);
+        assert_home(&[], None, &[]);
+    }
+
+    #[test]
+    fn container_bridges_are_not_the_home_network() {
+        let interfaces = [
+            interface("docker0", [172, 17, 0, 1], 16),
+            interface("br-0123456789ab", [172, 18, 0, 1], 16),
+            interface("virbr0", [192, 168, 122, 1], 24),
+            interface("wlan0", LAN, 24),
+        ];
+        assert_home(&interfaces, None, &[LAN]);
+        for bridge in ["br0", "br-lan", "bridge0"] {
+            assert_home(&[interface(bridge, LAN, 24)], None, &[LAN]);
+        }
+    }
+
+    #[test]
+    fn every_interface_in_a_home_network_is_a_candidate() {
+        let wifi = [192, 168, 1, 21];
+        let interfaces = [interface("eth0", LAN, 24), interface("wlan0", wifi, 24)];
+        assert_home(&interfaces, None, &[LAN, wifi]);
+        assert_home(&interfaces, Some(wifi), &[wifi, LAN]);
+        assert_home(&interfaces, Some(VPN), &[LAN, wifi]);
+    }
+
+    #[test]
+    fn unusable_addresses_are_not_candidates() {
+        let interfaces = [
+            down(interface("eth0", [192, 168, 1, 19], 24)),
+            interface("eth1", [169, 254, 7, 7], 16),
+            interface("eth2", [203, 0, 113, 5], 24),
+            without_broadcast(interface("odd0", VPN, 24)),
+            interface("wlan0", LAN, 24),
+        ];
+        assert_home(&interfaces, None, &[LAN]);
+        // An address set by hand may lack a broadcast address.
+        assert_home(
+            &[without_broadcast(interface("eth0", LAN, 24))],
+            None,
+            &[LAN],
+        );
+    }
+
+    #[test]
+    fn tunnels_are_not_local_subnets() {
+        let interfaces = [
+            interface("lo", [127, 0, 0, 1], 8),
+            // Would count as the closest subnet of an address in the home network below.
+            tunnel("wg0", [192, 168, 1, 200], 28),
+            interface("eth0", LAN, 24),
+        ];
+        let subnets = local_subnets(&interfaces);
+        assert_eq!(subnets.len(), 1);
+        assert_eq!((subnets[0].ip, subnets[0].prefix), (LAN.into(), 24));
     }
 
     const ME: Ipv4Addr = Ipv4Addr::new(172, 16, 4, 10);
