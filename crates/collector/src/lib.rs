@@ -34,7 +34,7 @@ use std::pin::pin;
 
 use tokio::sync::{mpsc, watch};
 
-use clock::Clock;
+use clock::{Clock, Evidence};
 use device::Device;
 use link::{Network, Server};
 use monitor::Monitor;
@@ -127,7 +127,8 @@ pub async fn run<C: Clock, D: Device, N: Network>(
     let (events, received) = mpsc::channel(EVENT_QUEUE);
     let (live, live_mode) = watch::channel(None);
     let monitor = Monitor::new(clock, device, file, known, events.clone());
-    let uplink = Uplink::new(clock, server, received, live, spool, info);
+    let evidence = Evidence::load(data_dir);
+    let uplink = Uplink::new(clock, server, received, live, spool, evidence, info);
     let reading = async move {
         tokio::select! {
             () = shutdown => tracing::info!("stopping"),

@@ -304,6 +304,144 @@ async fn a_clock_corrected_while_offline_only_costs_the_wrong_samples() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_restart_of_the_computer_while_offline_loses_nothing() {
+    // The clock is right all the time, whatever the kernel says about it.
+    for synchronized in [Some(true), None, Some(false)] {
+        check(async {
+            let mut world = World::new().await;
+            world.clock.set_synchronized(synchronized);
+            world.server.state().down = true;
+            let collector = world.start();
+            world.clock.wait_until(300, 5).await;
+            collector.kill().await;
+            world.clock = world.clock.rebooted();
+            let collector = world.start();
+            world.clock.wait_until(310, 5).await;
+            world.server.start();
+            world.clock.wait_until(320, 5).await;
+            assert_eq!(world.server.received(), world.minutes(1..=320));
+            assert_eq!(world.spool_files(), []);
+            collector.stop().await;
+            vec![world.simulator]
+        })
+        .await;
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_wrong_clock_is_still_known_after_a_restart() {
+    check(async {
+        let mut world = World::new().await;
+        world.server.state().down = true;
+        // After a power cut, the time is from before it, until NTP is reached.
+        world.clock.set_error(-600);
+        world.clock.set_synchronized(Some(false));
+        let collector = world.start();
+        world.clock.wait_until(12, 20).await;
+        world.clock.set_error(0);
+        world.clock.set_synchronized(Some(true));
+        world.clock.wait_until(15, 5).await;
+        collector.kill().await;
+
+        world.clock = world.clock.rebooted();
+        let collector = world.start();
+        world.clock.wait_until(17, 5).await;
+        world.server.start();
+        world.clock.wait_until(25, 5).await;
+        assert_eq!(world.server.received(), world.minutes(13..=25));
+        assert_eq!(world.spool_files(), []);
+        collector.stop().await;
+        vec![world.simulator]
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_the_server_has_confirmed_is_still_known_after_a_restart() {
+    check(async {
+        let mut world = World::new().await;
+        let collector = world.start();
+        world.clock.wait_until(2, 5).await;
+        world.server.stop();
+        world.clock.wait_until(4, 5).await;
+        // Somebody sets the clock, and the kernel does not tell anything about it.
+        world.clock.set_error(-1800);
+        world.clock.wait_until(9, 20).await;
+        collector.kill().await;
+
+        world.clock = world.clock.rebooted();
+        world.clock.set_error(0);
+        let collector = world.start();
+        world.clock.wait_until(11, 5).await;
+        world.server.start();
+        world.clock.wait_until(20, 5).await;
+        let expected = world.minutes((1..=4).chain(10..=20));
+        assert_eq!(world.server.received(), expected);
+        assert_eq!(world.spool_files(), []);
+        collector.stop().await;
+        vec![world.simulator]
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn samples_from_the_future_wait_or_are_known_to_be_wrong() {
+    // If the kernel was sure of the time, the samples are kept until it has come.
+    for synchronized in [Some(true), None] {
+        check(async {
+            let mut world = World::new().await;
+            world.server.state().down = true;
+            world.clock.set_error(1200);
+            world.clock.set_synchronized(synchronized);
+            let collector = world.start();
+            world.clock.wait_until(10, 20).await;
+            collector.stop().await;
+
+            world.clock = world.clock.rebooted();
+            world.clock.set_error(0);
+            world.server.start();
+            world.clock.wait_until(13, 30).await;
+            let collector = world.start();
+            world.clock.wait_until(16, 5).await;
+            assert_eq!(world.server.received(), world.minutes(14..=16));
+            assert_eq!(world.spooled(), if synchronized.is_some() { 10 } else { 0 });
+            world.clock.wait_until(40, 5).await;
+            // The ten minutes from 21 on were claimed in advance.
+            assert_eq!(world.server.stored(), world.minutes(14..=40));
+            assert_eq!(world.spool_files(), []);
+            collector.stop().await;
+            vec![world.simulator]
+        })
+        .await;
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_report_refused_because_of_the_clocks_is_not_dropped() {
+    check(async {
+        let world = World::new().await;
+        world.server.state().down = true;
+        let collector = world.start();
+        world.clock.wait_until(5, 5).await;
+        // Both a report from the disk and one from memory.
+        world.server.state().reject = HashSet::from([1, 2]);
+        world.server.state().reject_for_clock = true;
+        world.server.start();
+        world.clock.wait_until(20, 5).await;
+        assert!(world.server.state().rejects_sent > 1);
+        assert_eq!(world.server.received(), []);
+        assert_eq!(world.spooled(), 20);
+        world.server.state().reject.clear();
+        world.clock.wait_until(40, 5).await;
+        assert_eq!(world.server.received(), world.minutes(1..=40));
+        assert_eq!(world.spool_files(), []);
+        collector.stop().await;
+        vec![world.simulator]
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_wrong_clock_of_the_server_loses_nothing() {
     check(async {
         let world = World::new().await;

@@ -25,14 +25,15 @@ use std::time::Duration;
 use futures_util::{SinkExt, StreamExt};
 use jiff::{SignedDuration, Timestamp};
 use nichikon_protocol::{
-    CollectorMessage, Delivery, Hello, HexBytes, MAX_BACKFILL, MAX_SAMPLES_PER_REPORT,
-    MessageError, PROTOCOL_VERSION, Reject, RejectCode, Report, Sample, ServerMessage, Status,
+    CollectorMessage, Delivery, Hello, HexBytes, MAX_BACKFILL, MAX_CLOCK_SKEW,
+    MAX_SAMPLES_PER_REPORT, MessageError, PROTOCOL_VERSION, Reject, RejectCode, Report, Sample,
+    ServerMessage, Status,
 };
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, MissedTickBehavior, interval_at, sleep, timeout, timeout_at};
 use tokio_tungstenite::tungstenite::{self, Message};
 
-use crate::clock::{Clock, ClockStamp, random};
+use crate::clock::{Clock, ClockStamp, Evidence, Verdict, random};
 use crate::link::{ConnectError, Network, Server, Socket};
 use crate::schedule::LiveMode;
 use crate::spool::{Spool, Stored};
@@ -124,6 +125,8 @@ struct Session<S> {
     seq: u64,
     in_flight: VecDeque<InFlight>,
     file: Option<Sending>,
+    /// Whether samples were held back that can be sent later.
+    has_early: bool,
     /// Whether nothing in the spool can be sent at the moment.
     spool_done: bool,
 }
@@ -138,8 +141,7 @@ pub(crate) struct Uplink<'a, C, N> {
     disk_failures: u32,
     /// Samples that are neither sent nor on disk.
     held: VecDeque<Stored>,
-    /// The last setting of the clock that the server accepted.
-    confirmed: Option<ClockStamp>,
+    evidence: Evidence,
     device: Option<DeviceInfo>,
     status: Option<Status>,
 }
@@ -151,6 +153,7 @@ impl<'a, C: Clock, N: Network> Uplink<'a, C, N> {
         events: mpsc::Receiver<Event>,
         live: watch::Sender<Option<LiveMode>>,
         spool: Spool,
+        evidence: Evidence,
         device: Option<DeviceInfo>,
     ) -> Self {
         Self {
@@ -161,7 +164,7 @@ impl<'a, C: Clock, N: Network> Uplink<'a, C, N> {
             spool,
             disk_failures: 0,
             held: VecDeque::new(),
-            confirmed: None,
+            evidence,
             device,
             status: None,
         }
@@ -292,7 +295,14 @@ impl<'a, C: Clock, N: Network> Uplink<'a, C, N> {
     /// Takes in an event and returns the live sample if it was one.
     fn note(&mut self, event: Event) -> Option<Sample> {
         match event {
-            Event::Sample(stored) => self.held.push_back(stored),
+            Event::Sample(stored) => {
+                if let Some(clock) = &stored.clock
+                    && clock.synchronized == Some(true)
+                {
+                    self.evidence.add(clock);
+                }
+                self.held.push_back(stored);
+            }
             Event::Status(status) => self.status = Some(status),
             Event::Device(device) => {
                 let previous = self.device.replace(device);
@@ -329,14 +339,15 @@ impl<'a, C: Clock, N: Network> Uplink<'a, C, N> {
         }
         for stored in &mut self.held {
             // A stamp only matters as long as the clock is in doubt.
-            if let (Some(clock), Some(confirmed)) = (&stored.clock, &self.confirmed)
-                && clock.agrees_with(confirmed)
-            {
-                stored.clock = None;
-            }
+            let evidence = &self.evidence;
+            let is_in_doubt = |clock: &ClockStamp| evidence.judge(clock, None) != Verdict::Right;
+            stored.clock = stored.clock.take().filter(is_in_doubt);
         }
         match self.spool.append(&mut self.held) {
-            Ok(()) => tracing::debug!(waiting = self.spool.len(), "stored samples on disk"),
+            Ok(()) => {
+                tracing::debug!(waiting = self.spool.len(), "stored samples on disk");
+                self.evidence.save();
+            }
             Err(error) => {
                 tracing::error!(%error, "cannot store samples on disk; keeping them in memory");
                 let excess = self.held.len().saturating_sub(MAX_HELD);
@@ -354,6 +365,7 @@ impl<'a, C: Clock, N: Network> Uplink<'a, C, N> {
             seq: 0,
             in_flight: VecDeque::new(),
             file: None,
+            has_early: false,
             spool_done: false,
         };
         let Err(end) = self.talk(&mut session).await;
@@ -423,8 +435,14 @@ impl<'a, C: Clock, N: Network> Uplink<'a, C, N> {
             Event::Status(status) => Some(status.clone()),
             _ => None,
         };
-        if matches!(event, Event::Sample(_)) && self.spool.has_failed() {
-            self.check_disk(session);
+        if matches!(event, Event::Sample(_)) {
+            if self.spool.has_failed() {
+                self.check_disk(session);
+            }
+            if session.has_early {
+                session.has_early = false;
+                session.spool_done = false;
+            }
         }
         if let Some(sample) = self.note(event) {
             let report = Report {
@@ -474,7 +492,10 @@ impl<'a, C: Clock, N: Network> Uplink<'a, C, N> {
                 {}
             }
             Ok(ServerMessage::Reject(reject)) => {
-                let Some(seq) = reject.seq else {
+                // If the clocks differ, the one of the server may be wrong, so this never condemns
+                // samples. The server ends the connection then; an older one named the report.
+                let is_about_clocks = reject.code == RejectCode::ClockSkew;
+                let Some(seq) = reject.seq.filter(|_| !is_about_clocks) else {
                     return Err(End::Refused(reject));
                 };
                 self.confirm(session);
@@ -511,7 +532,11 @@ impl<'a, C: Clock, N: Network> Uplink<'a, C, N> {
         if !session.confirmed {
             session.confirmed = true;
             session.spool_done = false;
-            self.confirmed = Some(session.clock.clone());
+            self.evidence.add(&session.clock);
+            if !self.spool.is_empty() {
+                // The samples there may depend on it even after a restart.
+                self.evidence.save();
+            }
         }
     }
 
@@ -521,10 +546,16 @@ impl<'a, C: Clock, N: Network> Uplink<'a, C, N> {
             return Ok(());
         }
         // Only if the disk cannot be written, samples from before a change of the clock can be
-        // among these. There is no place to keep them until it is certain that they are wrong.
+        // among these.
         let held = self.held.drain(..).collect();
-        let (usable, _) = self.sort_out(session, held);
-        let mut usable = usable.into();
+        let sorted = self.sort_out(session, held);
+        let mut usable = sorted.usable.into();
+        self.held.extend(sorted.early);
+        if session.confirmed {
+            sorted.useless.explain("dropping");
+        } else {
+            self.held.extend(sorted.useless.samples);
+        }
         loop {
             match session.report(&mut usable, Source::Memory).await {
                 Ok(true) => {}
@@ -549,6 +580,11 @@ impl<'a, C: Clock, N: Network> Uplink<'a, C, N> {
                     session.file = Some(file);
                     return Ok(());
                 }
+                if !session.confirmed {
+                    // Nothing of it was sent, so it is not certain that the rest is of no use.
+                    session.spool_done = true;
+                    return Ok(());
+                }
                 self.spool.remove(file.number);
                 if self.spool.is_empty() {
                     tracing::info!("all stored samples were delivered");
@@ -563,7 +599,7 @@ impl<'a, C: Clock, N: Network> Uplink<'a, C, N> {
     }
 
     /// Finds the oldest file of the spool with samples that can be sent.
-    fn next_file(&mut self, session: &Session<N::Stream>) -> Option<Sending> {
+    fn next_file(&mut self, session: &mut Session<N::Stream>) -> Option<Sending> {
         for number in self.spool.segments() {
             let stored = match self.spool.read(number) {
                 Ok(stored) => stored,
@@ -572,55 +608,115 @@ impl<'a, C: Clock, N: Network> Uplink<'a, C, N> {
                     continue;
                 }
             };
-            let (usable, unusable) = self.sort_out(session, stored);
-            if usable.is_empty() {
+            let sorted = self.sort_out(session, stored);
+            if !sorted.early.is_empty() {
+                // The file is deleted as a whole, so it has to wait as a whole.
+                session.has_early = true;
+                continue;
+            }
+            if sorted.usable.is_empty() {
                 // Until the server has accepted our clock, the samples may be right and the clock
                 // wrong. After that it is certain that they are of no use.
                 if session.confirmed {
-                    tracing::warn!(samples = unusable, "deleting stored samples");
+                    sorted.useless.explain("deleting");
                     self.spool.remove(number);
                 }
                 continue;
             }
-            tracing::info!(samples = usable.len(), "sending stored samples");
+            // The file is deleted when the server has stored the others, and accepted our clock
+            // by doing so.
+            sorted.useless.explain("not sending");
+            if sorted.uncertain > 0 {
+                tracing::warn!(
+                    samples = sorted.uncertain,
+                    "sending samples although their time may be wrong: the clock was not \
+                     synchronised when they were taken, and the computer was restarted since"
+                );
+            }
+            tracing::info!(samples = sorted.usable.len(), "sending stored samples");
             self.spool.close(number);
-            let rest = usable.into();
+            let rest = sorted.usable.into();
             return Some(Sending { number, rest });
         }
         None
     }
 
-    /// Leaves out samples that must not be sent on this connection, and counts them.
-    fn sort_out(&self, session: &Session<N::Stream>, samples: Vec<Stored>) -> (Vec<Stored>, usize) {
-        let total = samples.len();
-        let limit = SignedDuration::try_from(MAX_BACKFILL - AGE_MARGIN).unwrap_or_default();
-        let oldest = self
-            .clock
-            .now()
-            .checked_sub(limit)
-            .unwrap_or(Timestamp::MIN);
-        let is_timed_right = |stored: &Stored| {
+    /// Decides which samples can be sent on this connection.
+    ///
+    /// Samples of a boot about which nothing is known are sent. Their time may be wrong if the
+    /// computer has no battery-backed clock, but most likely it is right, and up to seven days
+    /// would be lost otherwise. The damage is small if it is wrong: such a clock is slow, so the
+    /// samples end up in the time of the power cut, or in a minute that is delivered before them
+    /// and that the server does not overwrite. The counters in them still add up.
+    fn sort_out(&self, session: &Session<N::Stream>, samples: Vec<Stored>) -> Sorted {
+        let now = self.clock.now();
+        let distance = |limit: Duration| SignedDuration::try_from(limit).unwrap_or_default();
+        let ago = distance(MAX_BACKFILL - AGE_MARGIN);
+        let oldest = now.checked_sub(ago).unwrap_or(Timestamp::MIN);
+        let ahead = distance(MAX_CLOCK_SKEW);
+        let newest = now.checked_add(ahead).unwrap_or(Timestamp::MAX);
+
+        let mut sorted = Sorted::default();
+        for stored in samples {
+            let ts = stored.sample.ts;
             let clock = stored.clock.as_ref();
-            clock.is_none_or(|clock| clock.agrees_with(&session.clock))
-        };
-        let (right, wrong): (Vec<_>, Vec<_>) = samples.into_iter().partition(is_timed_right);
-        if !wrong.is_empty() {
+            let verdict = clock.map_or(Verdict::Right, |clock| {
+                self.evidence.judge(clock, Some(&session.clock))
+            });
+            // A sample was taken in the past. If it claims something else, its clock was wrong.
+            let is_impossible = verdict == Verdict::Unknown && ts > newest;
+            if verdict == Verdict::Wrong || is_impossible {
+                sorted.useless.wrong += 1;
+                sorted.useless.samples.push(stored);
+            } else if ts > now {
+                sorted.early.push(stored);
+            } else if ts <= oldest {
+                sorted.useless.old += 1;
+                sorted.useless.samples.push(stored);
+            } else {
+                let synchronized = clock.and_then(|clock| clock.synchronized);
+                let is_uncertain = verdict == Verdict::Unknown && synchronized == Some(false);
+                sorted.uncertain += usize::from(is_uncertain);
+                sorted.usable.push(stored);
+            }
+        }
+        sorted
+    }
+}
+
+/// Samples by what can be done with them.
+#[derive(Default)]
+struct Sorted {
+    usable: Vec<Stored>,
+    /// How many of the usable ones may have a wrong time.
+    uncertain: usize,
+    /// Their time has not come yet, because the clock was set back. The server would refuse them.
+    early: Vec<Stored>,
+    useless: Useless,
+}
+
+/// Samples that are of no use if our clock is right.
+#[derive(Default)]
+struct Useless {
+    samples: Vec<Stored>,
+    wrong: usize,
+    old: usize,
+}
+
+impl Useless {
+    fn explain(&self, action: &str) {
+        if self.wrong > 0 {
             tracing::warn!(
-                samples = wrong.len(),
-                "not sending samples that were taken before the clock was corrected"
+                samples = self.wrong,
+                "{action} samples that were taken while the clock was wrong"
             );
         }
-        let timed_right = right.len();
-        let mut usable = right;
-        usable.retain(|stored| stored.sample.ts > oldest);
-        if usable.len() < timed_right {
+        if self.old > 0 {
             tracing::warn!(
-                samples = timed_right - usable.len(),
-                "not sending samples that are older than seven days"
+                samples = self.old,
+                "{action} samples that are older than seven days"
             );
         }
-        let unusable = total - usable.len();
-        (usable, unusable)
     }
 }
 

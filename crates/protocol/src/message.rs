@@ -188,12 +188,19 @@ pub struct Reject {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RejectCode {
-    /// The clocks differ by more than [`MAX_CLOCK_SKEW`](crate::MAX_CLOCK_SKEW), or a sample is
-    /// from the future.
+    /// The clocks differ by more than [`MAX_CLOCK_SKEW`](crate::MAX_CLOCK_SKEW), as seen at
+    /// `hello`, or later by a sample that is from the future or older than
+    /// [`MAX_BACKFILL`](crate::MAX_BACKFILL).
+    ///
+    /// Always without `seq`: either clock may be the wrong one, so this ends the connection and the
+    /// collector keeps its samples. Right after `hello`, when the clocks were just found to agree,
+    /// it is the sample that is wrong. Its report is then refused with [`Self::InvalidMessage`] or
+    /// [`Self::SampleTooOld`].
     ClockSkew,
     /// The server does not speak the collector's protocol version.
     UnsupportedProtocol,
-    /// The message could not be read or broke a limit.
+    /// The message could not be read or broke a limit, or a sample is from the future although the
+    /// clocks agree.
     InvalidMessage,
     /// A sample is older than [`MAX_BACKFILL`](crate::MAX_BACKFILL).
     SampleTooOld,

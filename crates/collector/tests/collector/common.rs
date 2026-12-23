@@ -128,6 +128,8 @@ pub struct TestClock {
     /// The true time at the start.
     base: Timestamp,
     error_ms: Arc<AtomicI64>,
+    /// What the kernel says about the clock.
+    synchronized: Arc<Mutex<Option<bool>>>,
     boot: String,
 }
 
@@ -139,6 +141,7 @@ impl TestClock {
             start: Instant::now(),
             base: Timestamp::from_second(day * 86_400 + 5).unwrap(),
             error_ms: Arc::default(),
+            synchronized: Arc::default(),
             boot: "boot-1".into(),
         }
     }
@@ -154,6 +157,11 @@ impl TestClock {
     /// Makes the collector's clock wrong by this many seconds.
     pub fn set_error(&self, seconds: i64) {
         self.error_ms.store(seconds * 1000, Ordering::Relaxed);
+    }
+
+    /// Decides what the kernel says about the clock from now on.
+    pub fn set_synchronized(&self, value: Option<bool>) {
+        *self.synchronized.lock().unwrap() = value;
     }
 
     pub fn truth(&self) -> Timestamp {
@@ -184,6 +192,7 @@ impl Clock for TestClock {
         ClockStamp {
             boot: self.boot.clone(),
             offset_ms: self.now().as_millisecond() - steady,
+            synchronized: *self.synchronized.lock().unwrap(),
         }
     }
 }
@@ -202,6 +211,8 @@ pub struct ServerState {
     pub lose_acks: bool,
     /// Numbers of reports to refuse, on any connection.
     pub reject: HashSet<u64>,
+    /// Give a difference of the clocks as the reason for that.
+    pub reject_for_clock: bool,
     /// Refuse the collector's clock even if it is right.
     pub reject_clock: bool,
     /// Do not even answer pings.
@@ -392,7 +403,11 @@ impl FakeServer {
                 if state.reject.contains(&seq) {
                     state.rejects_sent += 1;
                     return Some(ServerMessage::Reject(Reject {
-                        code: RejectCode::InvalidMessage,
+                        code: if state.reject_for_clock {
+                            RejectCode::ClockSkew
+                        } else {
+                            RejectCode::InvalidMessage
+                        },
                         seq: Some(seq),
                         server_time: None,
                         detail: None,
@@ -406,6 +421,7 @@ impl FakeServer {
                 for sample in &report.samples {
                     assert_eq!(sample.ts.as_second() % 60, 0);
                     assert_eq!(sample.ts.subsec_nanosecond(), 0);
+                    assert!(sample.ts <= now + MAX_CLOCK_SKEW, "from the future");
                     state.stored.entry(sample.ts).or_insert(sample.clone());
                 }
                 state.reports.push((connection, seq, report.samples));

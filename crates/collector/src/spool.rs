@@ -404,6 +404,7 @@ mod tests {
             clock: (minute % 2 == 0).then(|| ClockStamp {
                 boot: "boot".into(),
                 offset_ms: minute,
+                synchronized: (minute % 4 == 0).then_some(minute % 8 == 0),
             }),
         }
     }
@@ -444,6 +445,21 @@ mod tests {
         let spool = open(dir.path());
         assert_eq!(content(&spool), samples(120..300));
         assert_eq!(spool.len(), 180);
+    }
+
+    #[test]
+    fn files_of_earlier_versions_can_be_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let start = r#"{"sample":{"ts":"2027-01-15T08:02:00Z","raw":{"027D01":{"E4":"02"}}}"#;
+        let clock = r#","clock":{"boot":"boot","offset_ms":2}"#;
+        fs::write(
+            segment_path(dir.path(), 1),
+            format!("{start}{clock}}}\n{start}}}\n"),
+        )
+        .unwrap();
+        let stored = open(dir.path()).read(1).unwrap();
+        assert_eq!(stored[0], sample(2));
+        assert_eq!(stored[1].clock, None);
     }
 
     #[test]

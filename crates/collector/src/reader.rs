@@ -67,7 +67,7 @@ async fn read_minute<C: Clock, D: Device>(
         tracing::warn!(time = %ts, "the clock is wrong; not storing anything");
         return None;
     }
-    let stamp = clock.stamp();
+    let before = clock.stamp();
     monitor.reconnect().await;
     let delay = clock.now().duration_since(ts);
     if delay > SignedDuration::try_from(MAX_DELAY).unwrap_or_default() {
@@ -75,7 +75,8 @@ async fn read_minute<C: Clock, D: Device>(
         return None;
     }
     let raw = monitor.read().await?;
-    if !clock.stamp().agrees_with(&stamp) {
+    let stamp = clock.stamp();
+    if !stamp.agrees_with(&before) {
         tracing::warn!(minute = %ts, "dropping a sample, because the clock was changed meanwhile");
         return None;
     }
