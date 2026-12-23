@@ -107,3 +107,34 @@ async fn it_says_why_it_cannot_start() {
     assert!(log(&output).contains("https"), "{}", log(&output));
     assert!(!log(&output).contains(TOKEN));
 }
+
+#[tokio::test]
+async fn an_empty_optional_variable_counts_as_not_set() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().to_str().unwrap();
+    let optional = [
+        "DATA_DIR",
+        "DEVICE_IP",
+        "INTERFACE_IP",
+        "LOG_LEVEL",
+        "ALLOW_INSECURE_SERVER",
+        "DEVICE_PORT",
+        "LOCAL_PORT",
+    ];
+    // The insecure address stops the program after it has read all settings.
+    let output = program(1, 1, 0, path)
+        .envs(optional.map(|name| (name, "")))
+        .env("SERVER_URL", "http://192.0.2.1")
+        .output()
+        .unwrap();
+    assert!(log(&output).contains("https"), "{}", log(&output));
+
+    for (name, expected) in [
+        ("SERVER_URL", "SERVER_URL"),
+        ("COLLECTOR_TOKEN", "COLLECTOR_TOKEN is empty"),
+    ] {
+        let output = program(1, 1, 0, path).env(name, "").output().unwrap();
+        assert!(!output.status.success());
+        assert!(log(&output).contains(expected), "{}", log(&output));
+    }
+}

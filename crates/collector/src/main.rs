@@ -3,7 +3,6 @@
 use std::error::Error;
 use std::process::ExitCode;
 
-use clap::Parser;
 use nichikon_collector::clock::SystemClock;
 use nichikon_collector::config::Args;
 use nichikon_collector::device::EchonetDevice;
@@ -14,7 +13,7 @@ use tokio::signal::unix::{SignalKind, signal};
 // One thread is plenty for a few packets a minute, and keeps memory use small.
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
-    let args = Args::parse();
+    let args = Args::read();
     // Installed without the bridge for the `log` crate: the WebSocket library logs the request
     // with the token at trace level.
     let subscriber = tracing_subscriber::fmt()

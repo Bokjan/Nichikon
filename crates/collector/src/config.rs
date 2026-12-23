@@ -1,12 +1,13 @@
 //! Settings from the command line and the environment.
 
+use std::env;
 use std::fmt;
 use std::net::{IpAddr, Ipv4Addr, SocketAddrV4};
 use std::path::PathBuf;
 use std::str::FromStr;
 
 use clap::builder::BoolishValueParser;
-use clap::{ArgAction, Parser};
+use clap::{Arg, ArgAction, CommandFactory, FromArgMatches, Parser};
 use nichikon_echonet::{ClientConfig, PORT};
 use tokio_tungstenite::tungstenite::http::{HeaderValue, Uri};
 use tracing::Level;
@@ -74,6 +75,14 @@ pub enum ConfigError {
 }
 
 impl Args {
+    /// Reads the command line and the environment. Ends the program if there is a mistake.
+    pub fn read() -> Self {
+        let matches = Self::command()
+            .mut_args(ignore_empty_variable)
+            .get_matches();
+        Self::from_arg_matches(&matches).unwrap_or_else(|error| error.exit())
+    }
+
     /// Checks what concerns more than one setting, and returns the token.
     pub fn check(&self) -> Result<Token, ConfigError> {
         let url = &self.server_url;
@@ -104,6 +113,18 @@ impl Args {
         self.device_ip.map_or(Reach::Network, |ip| {
             Reach::Only(vec![SocketAddrV4::new(ip, self.device_port)])
         })
+    }
+}
+
+/// Makes an optional variable that is set to nothing count as not set. This is what Docker Compose
+/// makes of `${DEVICE_IP:-}`.
+fn ignore_empty_variable(arg: Arg) -> Arg {
+    let value = arg.get_env().and_then(env::var_os);
+    let is_empty = value.is_some_and(|value| value.to_string_lossy().trim().is_empty());
+    if is_empty && !arg.is_required_set() {
+        arg.env(None::<&str>)
+    } else {
+        arg
     }
 }
 
