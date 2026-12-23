@@ -163,7 +163,11 @@ impl<'a, C: Clock, D: Device> Monitor<'a, C, D> {
                 ));
             }
             Outcome::Found(_) | Outcome::NotFound => {
-                tracing::warn!("no storage system found");
+                tracing::warn!(
+                    "no storage system found; if it is switched on and in the same network, a \
+                     firewall on this computer may be blocking its answers: allow inbound UDP \
+                     port 3610"
+                );
                 status.device_id = self.known.as_ref().and_then(device_id);
             }
         }

@@ -1,5 +1,6 @@
 //! The real program with real sockets and signals, on loopback.
 
+use std::io::{BufRead, BufReader};
 use std::net::{Ipv4Addr, UdpSocket};
 use std::process::{Command, Output, Stdio};
 use std::time::Duration;
@@ -107,6 +108,27 @@ async fn it_says_why_it_cannot_start() {
     assert!(!output.status.success());
     assert!(log(&output).contains("https"), "{}", log(&output));
     assert!(!log(&output).contains(TOKEN));
+}
+
+#[tokio::test]
+async fn it_names_the_firewall_if_no_device_answers() {
+    let dir = tempfile::tempdir().unwrap();
+    // A port that is certainly not in use while this socket has it, and that never answers.
+    let silent = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let port = silent.local_addr().unwrap().port();
+    let mut child = program(1, port, 0, dir.path().to_str().unwrap())
+        .env("LOG_LEVEL", "warn")
+        .spawn()
+        .unwrap();
+    let lines = BufReader::new(child.stderr.take().unwrap()).lines();
+    let line = lines
+        .map(Result::unwrap)
+        .find(|line| line.contains("no storage system found"))
+        .unwrap();
+    child.kill().unwrap();
+    child.wait().unwrap();
+    assert!(line.contains("firewall"), "{line}");
+    assert!(line.contains("inbound UDP port 3610"), "{line}");
 }
 
 #[tokio::test]
