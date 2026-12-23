@@ -268,19 +268,47 @@ fn values_next_to_the_limits() {
     );
 
     assert_eq!(with("027901", "E0", "FFFD").0.pv_power_w, Some(65_533));
+}
 
-    let power = |value| with("027D01", "D3", value).0.battery_power_w;
-    assert_eq!(power("3B9AC9FF"), Some(999_999_999));
-    assert_eq!(power("C4653601"), Some(-999_999_999));
-    assert_eq!(power("00000000"), Some(0));
-    assert_eq!(
-        first("027D01", "D3", "3B9ACA00"),
-        Some(ProblemKind::OutOfRange(1_000_000_000))
-    );
-    assert_eq!(
-        first("027D01", "D3", "C4653600"),
-        Some(ProblemKind::OutOfRange(-1_000_000_000))
-    );
+/// 7FFFFFFE is next to the code for "no data", but not a power that a house can have.
+#[test]
+fn power_has_a_limit_in_both_directions() {
+    let list = |first: &str, second: &str| format!("{first}{second}000000007FFFFFFF");
+    let read = |value: &str| {
+        [
+            with("027D01", "D3", value),
+            with("02A501", "E7", value),
+            with("02A501", "F5", &list(value, "00000104")),
+            with("02A501", "F5", &list("FFFFFFE0", value)),
+        ]
+    };
+    let powers = |results: [(Metrics, Vec<ProblemKind>); 4]| {
+        let [(battery, a), (pcs, b), (grid, c), (house, d)] = results;
+        let powers = [
+            battery.battery_power_w,
+            pcs.pcs_power_w,
+            grid.grid_power_w,
+            house.house_power_w,
+        ];
+        (powers, [a, b, c, d])
+    };
+    for (value, power) in [
+        ("00000000", 0),
+        ("000186A0", 100_000),
+        ("FFFE7960", -100_000),
+    ] {
+        let expected = ([Some(power); 4], [const { Vec::new() }; 4]);
+        assert_eq!(powers(read(value)), expected, "{value}");
+    }
+    for (value, power) in [
+        ("000186A1", 100_001),
+        ("FFFE795F", -100_001),
+        ("7FFFFFFE", 2_147_483_646),
+        ("80000001", -2_147_483_647),
+    ] {
+        let problems = [(); 4].map(|()| vec![ProblemKind::OutOfRange(power)]);
+        assert_eq!(powers(read(value)), ([None; 4], problems), "{value}");
+    }
 }
 
 #[test]

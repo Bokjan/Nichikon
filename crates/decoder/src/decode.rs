@@ -10,9 +10,15 @@ use nichikon_protocol::{
 
 use crate::{Decoded, Metric, Metrics, OperatingState, Problem, ProblemKind};
 
-/// Upper limit the standard sets for energy counters and battery power, in Wh and W. A counter
-/// goes on from 0 after it.
-const STANDARD_MAX: u32 = 999_999_999;
+/// Upper limit the standard sets for energy counters, in Wh. A counter goes on from 0 after it.
+const COUNTER_MAX: u32 = 999_999_999;
+
+/// Highest power, in W and in either direction, that is believed.
+///
+/// The standard allows 999,999,999 W for the battery and nothing is known about the
+/// vendor-specific values. This is ten times what this class of device can do, and more than a
+/// house can have from the grid, so a value beyond it is a code or in an unknown format.
+const POWER_MAX: u32 = 100_000;
 
 /// Decodes one sample.
 ///
@@ -33,7 +39,9 @@ pub fn decode(raw: &RawValues) -> Decoded {
     use Metric as M;
     let metrics = Metrics {
         soc_percent: reader.get(M::SocPercent, BATTERY, BATTERY_SOC, percent),
-        battery_power_w: reader.get(M::BatteryPowerW, BATTERY, BATTERY_POWER, battery_power),
+        battery_power_w: reader.get(M::BatteryPowerW, BATTERY, BATTERY_POWER, |v| {
+            power(exact(v)?)
+        }),
         pv_power_w: reader.get(M::PvPowerW, SOLAR, SOLAR_POWER, solar_power),
         grid_power_w: reader.get(M::GridPowerW, PCS, PCS_POWER_FLOW, |v| flow(v, 0)),
         house_power_w: reader.get(M::HousePowerW, PCS, PCS_POWER_FLOW, |v| flow(v, 1)),
@@ -60,7 +68,7 @@ pub fn decode(raw: &RawValues) -> Decoded {
         ),
         pcs_in_total_wh: reader.get(M::PcsInTotalWh, PCS, PCS_ENERGY_IN, counter),
         pcs_out_total_wh: reader.get(M::PcsOutTotalWh, PCS, PCS_ENERGY_OUT, counter),
-        pcs_power_w: reader.get(M::PcsPowerW, PCS, PCS_POWER, |v| signed(exact(v)?)),
+        pcs_power_w: reader.get(M::PcsPowerW, PCS, PCS_POWER, |v| power(exact(v)?)),
         pv_sold_total_wh: reader.get(M::PvSoldTotalWh, SOLAR, SOLAR_SOLD, counter),
     };
     Decoded {
@@ -143,9 +151,10 @@ fn word<const N: usize>(value: &[u8], index: usize) -> Result<[u8; 4], ProblemKi
     }
 }
 
-fn signed(bytes: [u8; 4]) -> Result<i32, ProblemKind> {
+fn power(bytes: [u8; 4]) -> Result<i32, ProblemKind> {
     match i32::from_be_bytes(bytes) {
         i32::MAX | i32::MIN => Err(ProblemKind::NoData(u32::from_be_bytes(bytes))),
+        number if number.unsigned_abs() > POWER_MAX => Err(ProblemKind::OutOfRange(number.into())),
         number => Ok(number),
     }
 }
@@ -157,14 +166,7 @@ fn percent(value: &[u8]) -> Result<u8, ProblemKind> {
     }
 }
 
-fn battery_power(value: &[u8]) -> Result<i32, ProblemKind> {
-    let number = signed(exact(value)?)?;
-    if number.unsigned_abs() > STANDARD_MAX {
-        return Err(ProblemKind::OutOfRange(number.into()));
-    }
-    Ok(number)
-}
-
+/// Two bytes cannot exceed [`POWER_MAX`].
 fn solar_power(value: &[u8]) -> Result<i32, ProblemKind> {
     match u16::from_be_bytes(exact(value)?) {
         code @ 0xFFFE.. => Err(ProblemKind::NoData(code.into())),
@@ -178,14 +180,14 @@ fn counter(value: &[u8]) -> Result<u32, ProblemKind> {
 }
 
 fn in_counter_range(number: u32) -> Result<u32, ProblemKind> {
-    if number > STANDARD_MAX {
+    if number > COUNTER_MAX {
         return Err(ProblemKind::OutOfRange(number.into()));
     }
     Ok(number)
 }
 
 fn flow(value: &[u8], index: usize) -> Result<i32, ProblemKind> {
-    signed(word::<4>(value, index)?)
+    power(word::<4>(value, index)?)
 }
 
 fn grid_counter(value: &[u8], index: usize) -> Result<u32, ProblemKind> {
