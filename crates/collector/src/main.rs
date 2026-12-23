@@ -1,6 +1,7 @@
 //! Command line front end of the collector.
 
 use std::error::Error;
+use std::io::{self, IsTerminal};
 use std::process::ExitCode;
 
 use nichikon_collector::clock::SystemClock;
@@ -16,11 +17,14 @@ async fn main() -> ExitCode {
     let args = Args::read();
     // Installed without the bridge for the `log` crate: the WebSocket library logs the request
     // with the token at trace level.
-    let subscriber = tracing_subscriber::fmt()
+    let mut subscriber = tracing_subscriber::fmt()
         .with_max_level(args.log_level)
-        .with_writer(std::io::stderr)
-        .finish();
-    let _ = tracing::subscriber::set_global_default(subscriber);
+        .with_writer(io::stderr);
+    // Colours would be noise in the log of a container. On a terminal, NO_COLOR decides.
+    if !io::stderr().is_terminal() {
+        subscriber = subscriber.with_ansi(false);
+    }
+    let _ = tracing::subscriber::set_global_default(subscriber.finish());
 
     match run(&args).await {
         Ok(()) => ExitCode::SUCCESS,

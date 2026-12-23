@@ -72,6 +72,7 @@ async fn it_runs_and_stops_on_a_signal_without_logging_secrets() {
         let log = log(&output);
         assert!(output.status.success(), "{log}");
         assert!(log.contains("connected to the server"), "{log}");
+        assert!(!log.contains('\u{1b}'), "colours in a file: {log}");
         let id = std::fs::read_to_string(dir.path().join("device.json")).unwrap();
         let id = id.split('"').nth(3).unwrap();
         assert_eq!(id.len(), 34);
