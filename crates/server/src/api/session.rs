@@ -15,6 +15,7 @@ use sqlx::PgPool;
 use tracing::warn;
 
 use super::{
+    access,
     account::Account,
     error::{ApiError, ErrorCode},
 };
@@ -92,6 +93,8 @@ impl Cookies {
 /// session.
 pub struct CurrentUser {
     pub id: UserId,
+    /// To check later whether the session still exists.
+    pub session: SessionToken,
     pub account: Account,
 }
 
@@ -113,7 +116,11 @@ impl FromRequestParts<AppState> for CurrentUser {
         {
             renewed.put(app.cookies.set(&token));
         }
-        Ok(session.user)
+        Ok(Self {
+            id: session.user,
+            session: token,
+            account: session.account,
+        })
     }
 }
 
@@ -133,7 +140,8 @@ impl RenewedCookie {
 }
 
 struct Session {
-    user: CurrentUser,
+    user: UserId,
+    account: Account,
     last_used_at: Timestamp,
 }
 
@@ -152,15 +160,18 @@ async fn find(
     .fetch_optional(pool)
     .await?;
     Ok(row.map(|row| Session {
-        user: CurrentUser {
-            id: UserId(row.id),
-            account: Account {
-                username: row.username,
-                is_admin: row.is_admin,
-            },
+        user: UserId(row.id),
+        account: Account {
+            username: row.username,
+            is_admin: row.is_admin,
         },
         last_used_at: row.last_used_at.to_jiff(),
     }))
+}
+
+/// Whether a session that has been valid still is. Does not count as using it.
+pub async fn is_valid(pool: &PgPool, token: &SessionToken, now: Timestamp) -> sqlx::Result<bool> {
+    Ok(find(pool, token, now).await?.is_some())
 }
 
 /// Writes down that a session is used now. Returns whether that was necessary: of several requests
@@ -181,16 +192,27 @@ async fn renew(pool: &PgPool, token: &SessionToken, now: Timestamp) -> sqlx::Res
 /// more once its cookie has been replaced. The user may have been deleted since the password was
 /// checked, and then the login fails as for any unknown user.
 pub async fn create(
+    app: &AppState,
+    user: UserId,
+    replaced: Option<SessionToken>,
+) -> Result<SessionToken, ApiError> {
+    let (pool, now) = (app.pool.clone(), app.clock.now());
+    access::change(app, async move { insert(&pool, user, now, replaced).await }).await
+}
+
+/// Returns also whose session has been replaced.
+async fn insert(
     pool: &PgPool,
     user: UserId,
     now: Timestamp,
-    replaced: Option<&SessionToken>,
-) -> Result<SessionToken, ApiError> {
+    replaced: Option<SessionToken>,
+) -> Result<(SessionToken, Option<UserId>), ApiError> {
     let token = SessionToken::generate()?;
     let mut tx = pool.begin().await?;
-    if let Some(replaced) = replaced {
-        delete(&mut *tx, replaced).await?;
-    }
+    let logged_out = match replaced {
+        Some(replaced) => delete_row(&mut *tx, &replaced).await?,
+        None => None,
+    };
     sqlx::query!(
         "INSERT INTO sessions (token_hash, user_id, created_at, last_used_at)
          VALUES ($1, $2, $3, $3)",
@@ -208,18 +230,31 @@ pub async fn create(
         _ => ApiError::from(error),
     })?;
     tx.commit().await?;
-    Ok(token)
+    Ok((token, logged_out))
 }
 
-/// Ends a session. It is no error if there is none.
-pub async fn delete(
+/// Ends a session and whatever is being watched with it. It is no error if there is none.
+pub async fn delete(app: &AppState, token: SessionToken) -> Result<(), ApiError> {
+    let pool = app.pool.clone();
+    access::change(app, async move {
+        let user = delete_row(&pool, &token).await?;
+        Ok(((), user))
+    })
+    .await
+}
+
+/// Returns whose session it was.
+async fn delete_row(
     connection: impl sqlx::PgExecutor<'_>,
     token: &SessionToken,
-) -> sqlx::Result<()> {
-    sqlx::query!("DELETE FROM sessions WHERE token_hash = $1", &token.hash())
-        .execute(connection)
-        .await?;
-    Ok(())
+) -> sqlx::Result<Option<UserId>> {
+    let user = sqlx::query_scalar!(
+        "DELETE FROM sessions WHERE token_hash = $1 RETURNING user_id",
+        &token.hash()
+    )
+    .fetch_optional(connection)
+    .await?;
+    Ok(user.map(UserId))
 }
 
 /// Deletes the sessions that have expired. They are refused even before that.

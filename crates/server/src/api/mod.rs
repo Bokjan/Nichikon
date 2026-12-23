@@ -4,7 +4,8 @@
 //!
 //! A handler with `#[utoipa::path]` is added to [`endpoints`], which both serves and describes it.
 //! Taking a [`CurrentUser`](session::CurrentUser) as an argument is what makes it refuse requests without a login.
-//! A body is read as [`Json`](axum::Json), which refuses every other content type. Handlers without
+//! If it names a site, it takes a [`SiteAccess`](access::SiteAccess) instead, which also refuses
+//! users who may not see that site. A body is read as [`Json`](axum::Json), which refuses every other content type. Handlers without
 //! a body do not look at it.
 //!
 //! # What holds for all requests
@@ -13,16 +14,24 @@
 //!
 //! * Other web sites cannot send requests that change something, see [`origin`].
 //! * Every error is an [`ErrorBody`](error::ErrorBody), also if axum itself refuses the request.
-//! * Nothing may be cached, and nothing takes longer than
+//! * Nothing may be cached, and no answer takes longer to begin than
 //!   [`step_timeout`](crate::ConnectionLimits::step_timeout).
 
+mod access;
 mod account;
 mod attempts;
+mod current;
+mod energy;
 mod error;
+mod estimate;
+mod live;
 mod origin;
 mod passwords;
+mod period;
+mod power;
 mod session;
 mod sites;
+mod streams;
 
 use axum::{
     Router,
@@ -42,6 +51,7 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 pub(crate) use attempts::Attempts;
 pub(crate) use passwords::Passwords;
 pub(crate) use session::{Cookies, delete_expired as delete_expired_sessions};
+pub(crate) use streams::Streams;
 
 use crate::server::AppState;
 use error::ErrorCode;
@@ -60,6 +70,8 @@ const MAX_BODY_BYTES: usize = 16 * 1024;
         version = "1",
         license(name = "MIT")
     ),
+    // Only a parameter has it, and those are not looked through.
+    components(schemas(energy::EnergyUnit)),
     security(("session" = [])),
     modifiers(&SessionCookie)
 )]
@@ -85,7 +97,11 @@ fn endpoints() -> OpenApiRouter<AppState> {
         .routes(routes!(account::login))
         .routes(routes!(account::logout))
         .routes(routes!(account::get_account))
-        .routes(routes!(sites::list_sites));
+        .routes(routes!(sites::list_sites))
+        .routes(routes!(current::get_current))
+        .routes(routes!(live::get_live))
+        .routes(routes!(power::get_power))
+        .routes(routes!(energy::get_energy));
     OpenApiRouter::default().nest("/v1", v1)
 }
 
@@ -157,6 +173,28 @@ mod tests {
             "crates/server/openapi.json is out of date. Update it with:\n\
              cargo run -p nichikon-server -- openapi > crates/server/openapi.json"
         );
+    }
+
+    #[test]
+    fn every_type_that_is_mentioned_is_described() {
+        let document: serde_json::Value = serde_json::from_str(&openapi().unwrap()).unwrap();
+        let mut open = vec![&document];
+        let mut count = 0;
+        while let Some(value) = open.pop() {
+            if let Some(reference) = value.get("$ref").and_then(|reference| reference.as_str()) {
+                let target = reference.strip_prefix('#').unwrap();
+                assert!(document.pointer(target).is_some(), "{reference}");
+                count += 1;
+            }
+            open.extend(value.as_array().into_iter().flatten());
+            open.extend(
+                value
+                    .as_object()
+                    .into_iter()
+                    .flat_map(|object| object.values()),
+            );
+        }
+        assert!(count > 0);
     }
 
     #[test]

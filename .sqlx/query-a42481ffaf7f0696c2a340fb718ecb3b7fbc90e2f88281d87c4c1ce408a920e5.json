@@ -1,0 +1,90 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT bucket_start, pv_power_avg, house_power_avg, grid_power_avg,\n                    battery_power_avg, soc_last\n             FROM rollup_15m WHERE site_id = $1 AND bucket_start >= $2 AND bucket_start < $3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "bucket_start",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "rollup_15m",
+            "name": "bucket_start"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "pv_power_avg",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "rollup_15m",
+            "name": "pv_power_avg"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "house_power_avg",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "rollup_15m",
+            "name": "house_power_avg"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "grid_power_avg",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "rollup_15m",
+            "name": "grid_power_avg"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "battery_power_avg",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "rollup_15m",
+            "name": "battery_power_avg"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "soc_last",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "rollup_15m",
+            "name": "soc_last"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "a42481ffaf7f0696c2a340fb718ecb3b7fbc90e2f88281d87c4c1ce408a920e5"
+}

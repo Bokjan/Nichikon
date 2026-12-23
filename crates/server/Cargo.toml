@@ -21,7 +21,7 @@ hex = "0.4.3"
 hyper = { version = "1.12.0", features = ["http1", "server"] }
 hyper-util = { version = "0.1.21", features = ["service", "tokio"] }
 # The time zone database is built in, because a container image without a distribution has none.
-jiff = { version = "1.1.1", features = ["tzdb-bundle-always"] }
+jiff = { version = "1.1.1", features = ["serde", "tzdb-bundle-always"] }
 jiff-sqlx = { version = "1.0.0", features = ["postgres"] }
 nichikon-decoder = { version = "0.1.0", path = "../decoder" }
 nichikon-protocol = { version = "0.1.0", path = "../protocol" }
@@ -31,7 +31,7 @@ serde_json = "1.0.157"
 sha2 = "0.11.3"
 sqlx = { version = "0.9.1", default-features = false, features = ["json", "macros", "migrate", "postgres", "runtime-tokio", "sqlx-toml"] }
 tokio = { version = "1.55.0", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
-tokio-stream = { version = "0.1.19", features = ["sync"] }
+tokio-stream = "0.1.19"
 tokio-util = { version = "0.7.20", features = ["rt"] }
 tracing = "0.1.45"
 tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }

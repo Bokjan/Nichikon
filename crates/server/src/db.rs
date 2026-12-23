@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use anyhow::Context as _;
+use jiff::Timestamp;
 use jiff_sqlx::ToSqlx as _;
 use nichikon_decoder::{Metrics, ModeSchedule, OperationMode, OutputRestraint};
 use sqlx::{
@@ -100,40 +101,53 @@ pub(crate) mod column {
 }
 
 /// The newest stored reading of a site.
+#[derive(Debug, Clone)]
+pub struct Latest {
+    /// The reading.
+    pub reading: Reading,
+    /// When it was taken by the clock of the server.
+    pub taken_at: Timestamp,
+}
+
+/// Finds the newest stored reading of a site.
 ///
-/// Live readings are not stored, so while live mode is on this can be up to a minute old.
-pub async fn latest(pool: &PgPool, site: SiteId) -> sqlx::Result<Option<Reading>> {
+/// Live readings are not stored, so while live mode is on this can be up to a minute old. The hub
+/// has the newer ones.
+pub async fn latest(pool: &PgPool, site: SiteId) -> sqlx::Result<Option<Latest>> {
     let row = sqlx::query!("SELECT * FROM site_latest WHERE site_id = $1", site.0)
         .fetch_optional(pool)
         .await?;
     // Only decoded values are ever written to these columns, so the conversions lose nothing.
-    Ok(row.map(|row| Reading {
-        ts: row.ts.to_jiff(),
-        metrics: Metrics {
-            soc_percent: row.soc_percent.map(|v| v as u8),
-            battery_power_w: row.battery_power_w,
-            pv_power_w: row.pv_power_w,
-            grid_power_w: row.grid_power_w,
-            house_power_w: row.house_power_w,
-            pv_total_wh: row.pv_total_wh.map(i32::cast_unsigned),
-            charged_total_wh: row.charged_total_wh.map(i32::cast_unsigned),
-            discharged_total_wh: row.discharged_total_wh.map(i32::cast_unsigned),
-            bought_total_wh: row.bought_total_wh.map(i32::cast_unsigned),
-            sold_total_wh: row.sold_total_wh.map(i32::cast_unsigned),
-            operating_state: row.operating_state.map(|v| (v as u8).into()),
-            fault: row.fault,
-            charged_dc_total_wh: row.charged_dc_total_wh.map(i32::cast_unsigned),
-            discharged_dc_total_wh: row.discharged_dc_total_wh.map(i32::cast_unsigned),
-            pcs_in_total_wh: row.pcs_in_total_wh.map(i32::cast_unsigned),
-            pcs_out_total_wh: row.pcs_out_total_wh.map(i32::cast_unsigned),
-            pcs_power_w: row.pcs_power_w,
-            pv_sold_total_wh: row.pv_sold_total_wh.map(i32::cast_unsigned),
-            discharge_capacity_wh: row.discharge_capacity_wh.map(i32::cast_unsigned),
-            chargeable_wh: row.chargeable_wh.map(i32::cast_unsigned),
-            dischargeable_wh: row.dischargeable_wh.map(i32::cast_unsigned),
-            operation_mode: row.operation_mode.map(column::to_mode),
-            mode_schedule: row.mode_schedule.and_then(column::to_schedule),
-            output_restraint: row.output_restraint.and_then(column::to_restraint),
+    Ok(row.map(|row| Latest {
+        taken_at: row.taken_at.to_jiff(),
+        reading: Reading {
+            ts: row.ts.to_jiff(),
+            metrics: Metrics {
+                soc_percent: row.soc_percent.map(|v| v as u8),
+                battery_power_w: row.battery_power_w,
+                pv_power_w: row.pv_power_w,
+                grid_power_w: row.grid_power_w,
+                house_power_w: row.house_power_w,
+                pv_total_wh: row.pv_total_wh.map(i32::cast_unsigned),
+                charged_total_wh: row.charged_total_wh.map(i32::cast_unsigned),
+                discharged_total_wh: row.discharged_total_wh.map(i32::cast_unsigned),
+                bought_total_wh: row.bought_total_wh.map(i32::cast_unsigned),
+                sold_total_wh: row.sold_total_wh.map(i32::cast_unsigned),
+                operating_state: row.operating_state.map(|v| (v as u8).into()),
+                fault: row.fault,
+                charged_dc_total_wh: row.charged_dc_total_wh.map(i32::cast_unsigned),
+                discharged_dc_total_wh: row.discharged_dc_total_wh.map(i32::cast_unsigned),
+                pcs_in_total_wh: row.pcs_in_total_wh.map(i32::cast_unsigned),
+                pcs_out_total_wh: row.pcs_out_total_wh.map(i32::cast_unsigned),
+                pcs_power_w: row.pcs_power_w,
+                pv_sold_total_wh: row.pv_sold_total_wh.map(i32::cast_unsigned),
+                discharge_capacity_wh: row.discharge_capacity_wh.map(i32::cast_unsigned),
+                chargeable_wh: row.chargeable_wh.map(i32::cast_unsigned),
+                dischargeable_wh: row.dischargeable_wh.map(i32::cast_unsigned),
+                operation_mode: row.operation_mode.map(column::to_mode),
+                mode_schedule: row.mode_schedule.and_then(column::to_schedule),
+                output_restraint: row.output_restraint.and_then(column::to_restraint),
+            },
         },
     }))
 }

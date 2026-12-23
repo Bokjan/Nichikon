@@ -87,7 +87,7 @@ pub async fn login(
 
     let replaced = app.cookies.read(&headers);
     let id = UserId(user.id);
-    let token = session::create(&app.pool, id, app.clock.now(), replaced.as_ref()).await?;
+    let token = session::create(&app, id, replaced).await?;
     info!(user = id.0, "logged in");
     let account = Account {
         username: user.username,
@@ -120,7 +120,7 @@ pub async fn logout(
     headers: HeaderMap,
 ) -> Result<(StatusCode, SetCookie), ApiError> {
     if let Some(token) = app.cookies.read(&headers) {
-        session::delete(&app.pool, &token).await?;
+        session::delete(&app, token).await?;
     }
     Ok((
         StatusCode::NO_CONTENT,
@@ -154,7 +154,7 @@ mod tests {
     use super::*;
     use crate::{
         Clock, ConnectionLimits, LiveTiming, LoginLimits,
-        api::{Attempts, Cookies, Passwords},
+        api::{Attempts, Cookies, Passwords, Streams},
         hub::Hub,
     };
 
@@ -176,6 +176,7 @@ mod tests {
             cookies: Cookies { insecure: false },
             attempts: Arc::new(Attempts::new(limits)),
             passwords: Passwords::new(limits),
+            streams: Arc::new(Streams::new(0)),
             shutdown: Default::default(),
             tasks: Default::default(),
         };

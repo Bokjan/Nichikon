@@ -54,11 +54,13 @@ impl From<sqlx::Error> for StoreError {
 /// Stores samples for good. When this returns `Ok`, they are committed and can be acked.
 ///
 /// Samples that the site already has are skipped. The rollups are only marked, not calculated.
+/// `clock_ahead` is how far the clock of the collector is ahead of that of the server.
 pub async fn store(
     pool: &PgPool,
     now: Timestamp,
     site: SiteId,
     collector: CollectorId,
+    clock_ahead: SignedDuration,
     samples: &[Sample],
 ) -> Result<Stored, StoreError> {
     let mut stored = Stored::default();
@@ -120,7 +122,7 @@ pub async fn store(
     }
     if let Some(newest) = stored.new.last() {
         mark_dirty(&mut tx, site, &stored.new).await?;
-        update_latest(&mut tx, site, newest.ts).await?;
+        update_latest(&mut tx, site, newest.ts, newest.ts - clock_ahead).await?;
     }
     tx.commit().await?;
     // Other problems pass, but this one means that a part of the system is never recorded.
@@ -319,6 +321,7 @@ async fn update_latest(
     connection: &mut PgConnection,
     site: SiteId,
     ts: Timestamp,
+    taken_at: Timestamp,
 ) -> sqlx::Result<()> {
     sqlx::query!(
         "DELETE FROM site_latest WHERE site_id = $1 AND ts < $2",
@@ -330,7 +333,7 @@ async fn update_latest(
     // Does nothing if a newer reading is still there.
     sqlx::query!(
         "INSERT INTO site_latest (
-             site_id, ts, soc_percent, battery_power_w, pv_power_w, grid_power_w, house_power_w,
+             site_id, ts, taken_at, soc_percent, battery_power_w, pv_power_w, grid_power_w, house_power_w,
              pv_total_wh, charged_total_wh, discharged_total_wh, bought_total_wh, sold_total_wh,
              operating_state, fault, charged_dc_total_wh,
              discharged_dc_total_wh, pcs_in_total_wh, pcs_out_total_wh,
@@ -338,7 +341,7 @@ async fn update_latest(
              dischargeable_wh, operation_mode, mode_schedule, output_restraint
          )
          SELECT
-             site_id, ts, soc_percent, battery_power_w, pv_power_w, grid_power_w, house_power_w,
+             site_id, ts, $3, soc_percent, battery_power_w, pv_power_w, grid_power_w, house_power_w,
              pv_total_wh, charged_total_wh, discharged_total_wh, bought_total_wh, sold_total_wh,
              operating_state, fault, charged_dc_total_wh,
              discharged_dc_total_wh, pcs_in_total_wh, pcs_out_total_wh,
@@ -347,7 +350,8 @@ async fn update_latest(
          FROM samples_1m WHERE site_id = $1 AND ts = $2
          ON CONFLICT DO NOTHING",
         site.0,
-        ts.to_sqlx()
+        ts.to_sqlx(),
+        taken_at.to_sqlx()
     )
     .execute(connection)
     .await?;

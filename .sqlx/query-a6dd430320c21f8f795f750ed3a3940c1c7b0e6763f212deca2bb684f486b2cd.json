@@ -1,0 +1,147 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT bucket_start AS start, samples::bigint AS \"samples!\", pv_wh, house_wh, bought_wh,\n                  sold_wh, charged_wh, discharged_wh, soc_last, resets::bigint AS \"resets!\",\n                  implausible::bigint AS \"implausible!\", gap_from\n           FROM rollup_1h WHERE site_id = $1 AND bucket_start >= $2 AND bucket_start < $3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "start",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "rollup_1h",
+            "name": "bucket_start"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "samples!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "pv_wh",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "rollup_1h",
+            "name": "pv_wh"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "house_wh",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "rollup_1h",
+            "name": "house_wh"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "bought_wh",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "rollup_1h",
+            "name": "bought_wh"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "sold_wh",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "rollup_1h",
+            "name": "sold_wh"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "charged_wh",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "rollup_1h",
+            "name": "charged_wh"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "discharged_wh",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "rollup_1h",
+            "name": "discharged_wh"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "soc_last",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "rollup_1h",
+            "name": "soc_last"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "resets!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 10,
+        "name": "implausible!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 11,
+        "name": "gap_from",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "rollup_1h",
+            "name": "gap_from"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      null,
+      null,
+      true
+    ]
+  },
+  "hash": "a6dd430320c21f8f795f750ed3a3940c1c7b0e6763f212deca2bb684f486b2cd"
+}

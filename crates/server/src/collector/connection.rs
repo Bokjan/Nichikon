@@ -275,7 +275,9 @@ impl Connection {
         }
         let app = self.app.clone();
         let now = app.clock.now();
-        let store = ingest::store(&app.pool, now, self.site, self.collector, &report.samples);
+        let ahead = self.clock.ahead_of(now);
+        let samples = &report.samples;
+        let store = ingest::store(&app.pool, now, self.site, self.collector, ahead, samples);
         let stored = match timeout(app.limits.step_timeout, store).await {
             Ok(Ok(stored)) => stored,
             Ok(Err(StoreError::Revoked)) => {
@@ -284,10 +286,15 @@ impl Connection {
             Ok(Err(StoreError::Database(error))) => return Err(self.database_failed(&error)),
             Err(_) => return Err(self.database_failed(&"timeout")),
         };
+        let has_new = !stored.new.is_empty();
+        // Of the others, the newest one can still be found in the database.
         for reading in stored.new {
             if is_fresh(reading.ts, now) {
                 self.app.hub.publish(self.site, self.clock, reading);
             }
+        }
+        if has_new {
+            self.app.hub.changed(self.site);
         }
         match stored.refused {
             None => self.send_message(&ServerMessage::Ack(Ack { seq })).await,
@@ -362,6 +369,7 @@ impl Connection {
         )
         .execute(&pool);
         self.database(update).await?;
+        self.app.hub.changed(self.site);
 
         // In the other states the number is that of a device which the collector does not read.
         if let (DeviceState::Found | DeviceState::IpChanged, Some(id)) =

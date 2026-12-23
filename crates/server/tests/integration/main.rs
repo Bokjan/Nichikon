@@ -10,7 +10,9 @@
 
 mod access;
 mod api;
+mod browser;
 mod common;
+mod data;
 mod device;
 mod live;
 mod protocol;
@@ -18,3 +20,4 @@ mod random;
 mod retention;
 mod rollup;
 mod storage;
+mod stream;

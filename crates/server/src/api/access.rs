@@ -1,0 +1,94 @@
+//! Who may see a site.
+
+use anyhow::Context as _;
+use axum::{
+    extract::{FromRequestParts, RawPathParams},
+    http::request::Parts,
+};
+
+use super::{
+    error::{ApiError, ErrorCode},
+    session::{self, CurrentUser},
+};
+use crate::{
+    SiteId, UserId,
+    accounts::{self, Role, Site},
+    server::AppState,
+};
+
+/// A user and the site `{id}` in the path, which that user may see. As an argument of a handler, it
+/// refuses requests without a valid session, and answers `not_found` if the user has no role in the
+/// site.
+///
+/// That answer is the same whether the site belongs to others, does not exist, or cannot exist
+/// because its number is none. Nobody can find out which sites there are.
+pub struct SiteAccess {
+    pub user: CurrentUser,
+    pub site: SiteId,
+    pub role: Role,
+}
+
+impl FromRequestParts<AppState> for SiteAccess {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, app: &AppState) -> Result<Self, ApiError> {
+        let user = CurrentUser::from_request_parts(parts, app).await?;
+        let path = RawPathParams::from_request_parts(parts, app).await;
+        let path = path.map_err(|_| ErrorCode::NotFound)?;
+        let id = path.iter().find(|(name, _)| *name == "id");
+        let site = id.and_then(|(_, id)| parse_site(id));
+        let site = site.ok_or(ErrorCode::NotFound)?;
+        let role = accounts::role(&app.pool, user.id, site).await?;
+        Ok(Self {
+            user,
+            site,
+            role: role.ok_or(ErrorCode::NotFound)?,
+        })
+    }
+}
+
+/// Only as the server itself writes it, so that each site has a single address.
+fn parse_site(text: &str) -> Option<SiteId> {
+    let id: i64 = text.parse().ok()?;
+    (id.to_string() == text).then_some(SiteId(id))
+}
+
+/// Makes a change that takes access away from users, and then ends what they are watching and may
+/// not see any more. Everything that ends a session or a role goes through here.
+///
+/// `change` returns whom it concerns, once it is committed. It runs to its end even if the request is
+/// given up meanwhile, because the browser has closed the connection or it takes too long. Otherwise
+/// the change could be made without anybody hearing of it. The server waits for it when it stops.
+pub async fn change<T: Send + 'static>(
+    app: &AppState,
+    change: impl Future<Output = Result<(T, impl IntoIterator<Item = UserId>), ApiError>>
+    + Send
+    + 'static,
+) -> Result<T, ApiError> {
+    let hub = app.hub.clone();
+    let task = app.tasks.spawn(async move {
+        let (value, users) = change.await?;
+        for user in users {
+            hub.access_changed(user);
+        }
+        Ok(value)
+    });
+    task.await.context("a change of access has failed")?
+}
+
+impl SiteAccess {
+    /// Checks again whether the session is valid and the user may see the site.
+    pub async fn check(&self, app: &AppState) -> Result<(), ApiError> {
+        if !session::is_valid(&app.pool, &self.user.session, app.clock.now()).await? {
+            return Err(ErrorCode::Unauthenticated.into());
+        }
+        let role = accounts::role(&app.pool, self.user.id, self.site).await?;
+        role.map(|_| ()).ok_or(ErrorCode::NotFound.into())
+    }
+
+    /// The site itself.
+    pub async fn details(&self, app: &AppState) -> Result<Site, ApiError> {
+        let site = accounts::site(&app.pool, self.site, self.role).await?;
+        site.ok_or(ErrorCode::NotFound.into())
+    }
+}

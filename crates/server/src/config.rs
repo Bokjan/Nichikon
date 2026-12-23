@@ -123,6 +123,9 @@ pub struct ConnectionLimits {
     pub message_burst: u32,
     /// Time after which one more message is accepted.
     pub message_interval: Duration,
+    /// Streams that one user can have open. More than anybody has windows open, and few enough that
+    /// a browser gone wild leaves file descriptors for the others and for the collectors.
+    pub streams_per_user: usize,
 }
 
 impl Default for ConnectionLimits {
@@ -136,6 +139,7 @@ impl Default for ConnectionLimits {
             step_timeout: Duration::from_secs(15),
             message_burst: 100,
             message_interval: Duration::from_millis(100),
+            streams_per_user: 20,
         }
     }
 }
@@ -151,6 +155,11 @@ pub struct LiveTiming {
     pub renewal: Duration,
     /// Time between the last viewer leaving and the end of live mode.
     pub grace: Duration,
+    /// Longest time for which one connection of a viewer is served. The browser then connects again,
+    /// well within `grace`. A viewer that has vanished without a word is noticed in this way.
+    pub stream_limit: Duration,
+    /// Time between signs of life for a viewer.
+    pub stream_ping: Duration,
 }
 
 impl Default for LiveTiming {
@@ -160,6 +169,8 @@ impl Default for LiveTiming {
             ttl: LIVE_TTL,
             renewal: LIVE_RENEWAL,
             grace: LIVE_GRACE,
+            stream_limit: Duration::from_secs(5 * 60),
+            stream_ping: Duration::from_secs(15),
         }
     }
 }

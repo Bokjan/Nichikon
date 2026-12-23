@@ -2,7 +2,12 @@ use std::{convert::Infallible, net::SocketAddr, sync::Arc, time::Duration};
 
 use anyhow::Context as _;
 use axum::{Router, routing::any};
-use hyper::server::conn::http1;
+use hyper::{
+    Request,
+    body::Incoming,
+    server::conn::http1,
+    service::{Service as _, service_fn},
+};
 use hyper_util::{
     rt::{TokioIo, TokioTimer},
     service::TowerToHyperService,
@@ -19,11 +24,30 @@ use tracing::{debug, error, info, warn};
 use crate::{
     Clock, ConnectionLimits, ServerConfig,
     accounts::{self, REVOKED_CHANNEL},
-    api::{self, Attempts, Cookies, Passwords},
+    api::{self, Attempts, Cookies, Passwords, Streams},
     collector, db,
     hub::Hub,
     partitions, rollup,
 };
+
+/// Time for a client to take the rest of the last answer on its connection.
+const CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// Lets a handler say that its answer is the last one on the connection and has ended. Each request
+/// has one among its extensions.
+///
+/// Without this, a client that has vanished without a word would keep the connection for as long as
+/// the network tries to reach it, which takes many minutes, and hold up the end of the server.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ConnectionEnd(CancellationToken);
+
+impl ConnectionEnd {
+    /// The answer has ended. Has to be said in its headers too, or the client could send another
+    /// request.
+    pub fn announce(&self) {
+        self.0.cancel();
+    }
+}
 
 /// What the request handlers need.
 #[derive(Clone)]
@@ -35,6 +59,7 @@ pub(crate) struct AppState {
     pub cookies: Cookies,
     pub attempts: Arc<Attempts>,
     pub passwords: Passwords,
+    pub streams: Arc<Streams>,
     /// Cancelled when the server is to stop.
     pub shutdown: CancellationToken,
     /// Everything that has to finish before the server ends.
@@ -73,6 +98,7 @@ impl Server {
             },
             attempts: Arc::new(Attempts::new(config.login)),
             passwords: Passwords::new(config.login),
+            streams: Arc::new(Streams::new(config.limits.streams_per_user)),
             shutdown: CancellationToken::new(),
             tasks: TaskTracker::new(),
         };
@@ -179,21 +205,38 @@ async fn serve(
 ) {
     // Acks and live commands are small and should not wait for more data.
     let _ = stream.set_nodelay(true);
+    let end = ConnectionEnd::default();
+    let router = TowerToHyperService::new(router);
+    let service = service_fn(|mut request: Request<Incoming>| {
+        request.extensions_mut().insert(end.clone());
+        router.call(request)
+    });
     let connection = http1::Builder::new()
         .timer(TokioTimer::new())
         .header_read_timeout(header_timeout)
-        .serve_connection(TokioIo::new(stream), TowerToHyperService::new(router))
+        .serve_connection(TokioIo::new(stream), service)
         .with_upgrades();
     tokio::pin!(connection);
-    let result = tokio::select! {
-        result = &mut connection => result,
-        () = shutdown.cancelled() => {
-            connection.as_mut().graceful_shutdown();
-            connection.await
+    let served = async {
+        tokio::select! {
+            result = &mut connection => result,
+            () = shutdown.cancelled() => {
+                connection.as_mut().graceful_shutdown();
+                connection.await
+            }
         }
     };
-    if let Err(error) = result {
-        debug!(%error, "HTTP connection failed");
+    let given_up = async {
+        end.0.cancelled().await;
+        sleep(CLOSE_TIMEOUT).await;
+    };
+    tokio::select! {
+        result = served => {
+            if let Err(error) = result {
+                debug!(%error, "HTTP connection failed");
+            }
+        }
+        () = given_up => debug!("a client did not take the end of its answer"),
     }
 }
 
@@ -265,5 +308,89 @@ async fn listen_for_revocations(app: &AppState, check_interval: Duration) -> sql
         if let Ok(result) = timeout(check_interval, listener.try_recv()).await {
             result?;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::{Extension, body::Body, http::header, routing::get};
+    use tokio::{
+        io::{AsyncReadExt as _, AsyncWriteExt as _},
+        net::TcpSocket,
+        time::Instant,
+    };
+
+    use super::*;
+
+    /// A connection between two sockets that take little before they make the sender wait.
+    async fn narrow_connection() -> (TcpStream, TcpStream) {
+        let socket = || {
+            let socket = TcpSocket::new_v4().unwrap();
+            socket.set_send_buffer_size(4096).unwrap();
+            socket.set_recv_buffer_size(4096).unwrap();
+            socket
+        };
+        let listener = socket();
+        listener.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        let listener = listener.listen(1).unwrap();
+        let address = listener.local_addr().unwrap();
+        let (client, accepted) = tokio::join!(socket().connect(address), listener.accept());
+        (client.unwrap(), accepted.unwrap().0)
+    }
+
+    /// Serves an answer that is far too large for the network and has ended as far as the handler is
+    /// concerned. Returns how long the server took, and what the client got.
+    async fn serve_last_answer(reads: bool, shutdown: CancellationToken) -> (Duration, usize) {
+        const SIZE: usize = 4 * 1024 * 1024;
+        let answer = async |Extension(end): Extension<ConnectionEnd>| {
+            end.announce();
+            (
+                [(header::CONNECTION, "close")],
+                Body::from(vec![b'x'; SIZE]),
+            )
+        };
+        let router = Router::new().route("/", get(answer));
+        let (mut client, accepted) = narrow_connection().await;
+        client
+            .write_all(b"GET / HTTP/1.1\r\nHost: x\r\n\r\n")
+            .await
+            .unwrap();
+        let started = Instant::now();
+        let served = async {
+            serve(accepted, router, Duration::from_secs(10), shutdown).await;
+            started.elapsed()
+        };
+        let received = async {
+            let mut received = Vec::new();
+            if reads {
+                client.read_to_end(&mut received).await.unwrap();
+            }
+            received.len()
+        };
+        let result = timeout(Duration::from_secs(10), async {
+            tokio::join!(served, received)
+        });
+        result.await.expect("the connection is given up")
+    }
+
+    #[tokio::test]
+    async fn a_client_that_does_not_take_the_last_answer_is_given_up() {
+        let shutdown = CancellationToken::new();
+        let (waiting, _) = serve_last_answer(false, shutdown.clone()).await;
+        assert!(waiting >= CLOSE_TIMEOUT, "{waiting:?}");
+        // While the server is stopping as well, or it would take all the time that it has for that.
+        let stop = async {
+            sleep(Duration::from_millis(200)).await;
+            shutdown.cancel();
+        };
+        let ((waiting, _), ()) = tokio::join!(serve_last_answer(false, shutdown.clone()), stop);
+        assert!(waiting >= CLOSE_TIMEOUT, "{waiting:?}");
+    }
+
+    #[tokio::test]
+    async fn a_client_that_reads_gets_all_of_the_last_answer() {
+        let (time, received) = serve_last_answer(true, CancellationToken::new()).await;
+        assert!(received > 4 * 1024 * 1024);
+        assert!(time < CLOSE_TIMEOUT, "{time:?}");
     }
 }

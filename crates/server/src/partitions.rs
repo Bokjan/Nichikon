@@ -8,9 +8,9 @@ use tracing::{info, warn};
 
 use crate::Retention;
 
-const SAMPLES_1M: &str = "samples_1m";
+pub(crate) const SAMPLES_1M: &str = "samples_1m";
 const SAMPLES_RAW: &str = "samples_raw";
-const ROLLUP_15M: &str = "rollup_15m";
+pub(crate) const ROLLUP_15M: &str = "rollup_15m";
 
 /// Start of the UTC month that contains `ts`.
 pub(crate) fn month_start(ts: Timestamp) -> Timestamp {
@@ -141,6 +141,13 @@ async fn drop_partition(
         .await?;
     tx.commit().await?;
     Ok(true)
+}
+
+/// Start of the oldest partition of a table. Partitions are dropped from the oldest one on, so
+/// everything from there on that has ever been stored is still there. `None` if there is none.
+pub(crate) async fn oldest(pool: &PgPool, parent: &str) -> sqlx::Result<Option<Timestamp>> {
+    let months = existing_months(pool, parent).await?;
+    Ok(months.first().copied().map(to_timestamp))
 }
 
 /// First days of the months for which a table has partitions, oldest first.

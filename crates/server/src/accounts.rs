@@ -149,6 +149,19 @@ pub(crate) async fn sites_of(pool: &PgPool, user: UserId) -> sqlx::Result<Vec<Si
         .collect())
 }
 
+/// A site, for a user who has this role in it. `None` if it has just been deleted.
+pub(crate) async fn site(pool: &PgPool, site: SiteId, role: Role) -> sqlx::Result<Option<Site>> {
+    let row = sqlx::query!("SELECT name, timezone FROM sites WHERE id = $1", site.0)
+        .fetch_optional(pool)
+        .await?;
+    Ok(row.map(|row| Site {
+        id: site.0,
+        name: row.name,
+        timezone: row.timezone,
+        role,
+    }))
+}
+
 /// Creates a site that belongs to the given user.
 pub async fn create_site(
     pool: &PgPool,

@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use jiff::SignedDuration;
 use nichikon_decoder::decode;
 use nichikon_protocol::{Ack, RawValues, Sample, ServerMessage};
 use nichikon_server::{
@@ -436,6 +437,7 @@ async fn the_latest_reading_is_replaced_only_by_newer_ones() {
                 .await
                 .unwrap()
                 .unwrap()
+                .reading
         };
         storage.store_counters(ts, 100).await;
         storage.store_counters(ts - minutes(5), 50).await;
@@ -498,7 +500,8 @@ async fn every_metric_survives_storage() {
         let latest = nichikon_server::db::latest(&storage.pool, storage.site)
             .await
             .unwrap()
-            .unwrap();
+            .unwrap()
+            .reading;
         assert_eq!(latest.metrics, decoded.metrics);
         assert!(latest.metrics.mode_schedule.is_some());
 
@@ -585,7 +588,8 @@ async fn unknown_modes_and_missing_values_survive_storage() {
             let latest = nichikon_server::db::latest(&storage.pool, storage.site)
                 .await
                 .unwrap()
-                .unwrap();
+                .unwrap()
+                .reading;
             assert_eq!(latest.ts, sample.ts);
             let m = latest.metrics;
             assert_eq!(m, decode(&sample.raw).metrics);
@@ -631,8 +635,9 @@ async fn nothing_is_stored_for_a_revoked_collector() {
             .unwrap();
         let ts = at("2026-12-10T10:00:00Z");
         let samples = [Values::default().at(ts)];
-        let result =
-            ingest::store(&storage.pool, ts, storage.site, storage.collector, &samples).await;
+        let (site, collector) = (storage.site, storage.collector);
+        let ahead = SignedDuration::ZERO;
+        let result = ingest::store(&storage.pool, ts, site, collector, ahead, &samples).await;
         assert!(matches!(result, Err(ingest::StoreError::Revoked)));
         assert_eq!(count(&storage.pool, "samples_1m", storage.site).await, 0);
     })

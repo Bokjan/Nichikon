@@ -43,6 +43,9 @@ CREATE TABLE samples_raw (
 CREATE TABLE site_latest (
     site_id                           bigint PRIMARY KEY REFERENCES sites ON DELETE CASCADE,
     ts                                timestamptz NOT NULL,
+    -- The same moment by the clock of the server. `ts` is by that of the collector, which can be
+    -- wrong by a minute. Tells how old the reading is, and whether a live one is newer.
+    taken_at                          timestamptz NOT NULL,
     soc_percent                       smallint,
     battery_power_w                   integer,
     pv_power_w                        integer,

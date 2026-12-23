@@ -291,6 +291,373 @@
           }
         }
       }
+    },
+    "/api/v1/sites/{id}/current": {
+      "get": {
+        "summary": "The present state",
+        "description": "The newest reading and how the connection to the home is. To be kept up to date, use `/live`.",
+        "operationId": "get_current",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Number of the site",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Current"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`, also if the user may not see the site",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`unavailable`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sites/{id}/energy": {
+      "get": {
+        "summary": "Energy by hour, day, month or year",
+        "description": "For up to 366 days by hour, 3 years by day, 50 years by month and 100 years by year. Hours and\ndays are those of the time zone of the site, where a day can have 23 or 25 hours.",
+        "operationId": "get_energy",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Number of the site",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "First day, in the time zone of the site",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-12-24"
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "Day after the last one",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-12-25"
+          },
+          {
+            "name": "unit",
+            "in": "query",
+            "description": "Months need dates that are the first of a month, and years those that are the first of a year",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/EnergyUnit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The energy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Energy"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`, also if the period is too long or does not fit the unit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`, also if the user may not see the site",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`unavailable`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sites/{id}/live": {
+      "get": {
+        "summary": "Watch a site",
+        "description": "A stream of Server-Sent Events. While it is open, the device is read every 2 seconds instead of\nevery minute, so keep it open only as long as somebody is looking.\n\nThe schema describes one event: its name as `event` and its content, which is JSON, as `data`.\n\n* `state` comes first, and again whenever something in it changes other than `last_seen_at`.\n* `reading` follows if there is one, and then for each new one. It is never older than the one\n  before. If the client is slow, readings are left out.\n* `ping` comes every 15 seconds. If it stays away, the connection is dead.\n\nThe server ends the stream after 5 minutes, and at once if the session ends or the user may not\nsee the site any more. `EventSource` then connects again by itself after a second, but not if it\ngets an error for an answer. A user can have 20 streams open.",
+        "operationId": "get_live",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Number of the site",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The stream",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveEvent"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`, also if the user may not see the site",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`too_many_streams` of this user are open",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`unavailable`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sites/{id}/power": {
+      "get": {
+        "summary": "Power and charge over time",
+        "description": "For 1 to 31 days. Up to 2 days there is a value for each minute, and otherwise the average of\neach 15 minutes. Of days so long ago that these values have been deleted, there are coarser ones:\naverages of 15 minutes or of an hour. All values of an answer have the same step.\n\nAn average is there only once its time is over. That of an hour is `null` if more than about 3\nminutes of it are missing. The last minute can be `null` because its reading is still on the way.",
+        "operationId": "get_power",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Number of the site",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "First day, in the time zone of the site",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-12-24"
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "Day after the last one",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-12-25"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Power"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`, also if the period is too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`, also if the user may not see the site",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`unavailable`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -311,6 +678,234 @@
             "type": "string"
           }
         }
+      },
+      "BatteryState": {
+        "type": "string",
+        "description": "What the battery is doing.",
+        "enum": [
+          "rapid_charging",
+          "charging",
+          "discharging",
+          "standby",
+          "test",
+          "automatic",
+          "restart",
+          "capacity_recalculation",
+          "other"
+        ]
+      },
+      "Collector": {
+        "type": "object",
+        "description": "The connection to the home. If a site has several collectors, this is about one that is\nconnected, if any is.",
+        "required": [
+          "online",
+          "last_seen_at",
+          "device"
+        ],
+        "properties": {
+          "device": {
+            "$ref": "#/components/schemas/DeviceState"
+          },
+          "last_seen_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When a collector last connected or had a reading stored. `null` if none ever has."
+          },
+          "online": {
+            "type": "boolean",
+            "description": "Whether a collector is connected."
+          }
+        }
+      },
+      "Current": {
+        "type": "object",
+        "description": "The present state of a site.",
+        "required": [
+          "site",
+          "collector",
+          "reading",
+          "estimate"
+        ],
+        "properties": {
+          "collector": {
+            "$ref": "#/components/schemas/Collector"
+          },
+          "estimate": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Estimate",
+                "description": "`null` if nothing sensible can be said."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reading": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Reading",
+                "description": "`null` if there has never been one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "site": {
+            "$ref": "#/components/schemas/Site"
+          }
+        }
+      },
+      "DeviceState": {
+        "type": "string",
+        "description": "What the collector has last said about the device.",
+        "enum": [
+          "found",
+          "not_found",
+          "other_device_found",
+          "unknown"
+        ]
+      },
+      "Energy": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EnergyItem"
+            },
+            "description": "One for each hour, day, month or year of the period, in order of time and without gaps. Those\nthat start in the future are left out."
+          }
+        }
+      },
+      "EnergyItem": {
+        "type": "object",
+        "description": "Energy in one hour, day, month or year. An amount is `null` if nothing is known about it.\n\nIt is the difference between the counters of the device at the start and at the end. If the\ndevice could not be read for some time, all the energy of that time is in the item in which it\ncould be read again.",
+        "required": [
+          "start",
+          "end",
+          "pv_wh",
+          "house_wh",
+          "bought_wh",
+          "sold_wh",
+          "charged_wh",
+          "discharged_wh",
+          "soc_last",
+          "has_data",
+          "samples",
+          "gap_from",
+          "resets",
+          "implausible"
+        ],
+        "properties": {
+          "bought_wh": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "charged_wh": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "discharged_wh": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "end": {
+            "type": "string",
+            "format": "date-time",
+            "description": "If this is in the future, the item has what has been measured so far."
+          },
+          "gap_from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Set if the energy includes some from before the start, because readings were missing there:\nthe time of the last one before."
+          },
+          "has_data": {
+            "type": "boolean",
+            "description": "Whether anything is known about this time. Without readings there can still be energy, if\nthere is a reading exactly at the end."
+          },
+          "house_wh": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Used by the house. Can be negative by a few Wh, because it is calculated from counters that\nare rounded separately. Show 0 then, but add up the values as they are."
+          },
+          "implausible": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many values were left out because they are impossible."
+          },
+          "pv_wh": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Generated by the solar panels."
+          },
+          "resets": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How often a counter of the device started again from a lower value. Some energy may be\nmissing then."
+          },
+          "samples": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Number of readings. There is one every minute if nothing is missing."
+          },
+          "soc_last": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Charge of the battery in percent at the last reading. Only for hours, otherwise `null`.",
+            "maximum": 100,
+            "minimum": 0
+          },
+          "sold_wh": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "start": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "EnergyUnit": {
+        "type": "string",
+        "description": "The time that one item covers.",
+        "enum": [
+          "hour",
+          "day",
+          "month",
+          "year"
+        ]
       },
       "ErrorBody": {
         "type": "object",
@@ -337,9 +932,121 @@
           "request_too_large",
           "unsupported_media_type",
           "too_many_attempts",
+          "too_many_streams",
           "internal",
           "unavailable"
         ]
+      },
+      "Estimate": {
+        "type": "object",
+        "description": "When the battery will be empty or full if it goes on as in the last 15 minutes.",
+        "required": [
+          "kind",
+          "minutes"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/EstimateKind"
+          },
+          "minutes": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Time from now. Rounded to 5 minutes up to an hour, to 30 minutes up to 6 hours, and to hours\nabove.",
+            "maximum": 1440,
+            "minimum": 5
+          }
+        }
+      },
+      "EstimateKind": {
+        "type": "string",
+        "description": "What the battery is on the way to.",
+        "enum": [
+          "empty",
+          "full"
+        ]
+      },
+      "LiveEvent": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "data",
+              "event"
+            ],
+            "properties": {
+              "data": {
+                "$ref": "#/components/schemas/LiveState"
+              },
+              "event": {
+                "type": "string",
+                "enum": [
+                  "state"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "data",
+              "event"
+            ],
+            "properties": {
+              "data": {
+                "$ref": "#/components/schemas/Reading"
+              },
+              "event": {
+                "type": "string",
+                "enum": [
+                  "reading"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "data",
+              "event"
+            ],
+            "properties": {
+              "data": {
+                "$ref": "#/components/schemas/Ping"
+              },
+              "event": {
+                "type": "string",
+                "enum": [
+                  "ping"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "An event of the stream. `event` is its name, and `data` is sent as JSON."
+      },
+      "LiveState": {
+        "type": "object",
+        "description": "The state of a site apart from its readings.",
+        "required": [
+          "collector",
+          "estimate"
+        ],
+        "properties": {
+          "collector": {
+            "$ref": "#/components/schemas/Collector"
+          },
+          "estimate": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Estimate",
+                "description": "`null` if nothing sensible can be said."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
       },
       "Login": {
         "type": "object",
@@ -359,6 +1066,238 @@
           }
         }
       },
+      "Mode": {
+        "type": "string",
+        "description": "The mode that is selected for the battery.",
+        "enum": [
+          "green",
+          "selling",
+          "manual_charging",
+          "other"
+        ]
+      },
+      "Ping": {
+        "type": "object",
+        "description": "Says only that the connection works."
+      },
+      "Power": {
+        "type": "object",
+        "description": "Power and charge at regular steps. The value at index `i` of each array belongs to the time\nfrom `start` + `i` × `step_s` on. It is `null` if nothing was measured.",
+        "required": [
+          "start",
+          "end",
+          "step_s",
+          "pv_power_w",
+          "house_power_w",
+          "grid_power_w",
+          "battery_power_w",
+          "soc_percent"
+        ],
+        "properties": {
+          "battery_power_w": {
+            "type": "array",
+            "items": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int32"
+            },
+            "description": "Positive when charging, negative when discharging."
+          },
+          "end": {
+            "type": "string",
+            "format": "date-time",
+            "description": "End of the period. If that is in the future, the arrays end earlier, at the present."
+          },
+          "grid_power_w": {
+            "type": "array",
+            "items": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int32"
+            },
+            "description": "Negative when buying, positive when selling."
+          },
+          "house_power_w": {
+            "type": "array",
+            "items": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int32"
+            }
+          },
+          "pv_power_w": {
+            "type": "array",
+            "items": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int32"
+            }
+          },
+          "soc_percent": {
+            "type": "array",
+            "items": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int32"
+            },
+            "description": "If a step has several readings, the charge at its last one."
+          },
+          "start": {
+            "type": "string",
+            "format": "date-time",
+            "description": "First moment of the period."
+          },
+          "step_s": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds from one value to the next: 60 for single readings, 900 or 3600 for averages."
+          }
+        }
+      },
+      "Reading": {
+        "type": "object",
+        "description": "One reading. What the device did not say or this server cannot read is `null`.",
+        "required": [
+          "ts",
+          "age_s",
+          "pv_power_w",
+          "house_power_w",
+          "grid_power_w",
+          "battery_power_w",
+          "soc_percent",
+          "fault",
+          "operating_state",
+          "operation_mode",
+          "schedule",
+          "output_restrained",
+          "chargeable_wh",
+          "dischargeable_wh"
+        ],
+        "properties": {
+          "age_s": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds since it was taken, when this was sent. Does not depend on the clock of the collector.\nTo know the age later on, add the time that has passed since this arrived.",
+            "minimum": 0
+          },
+          "battery_power_w": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Positive when charging, negative when discharging."
+          },
+          "chargeable_wh": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "dischargeable_wh": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "fault": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether any part of the device reports a fault."
+          },
+          "grid_power_w": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Negative when buying, positive when selling."
+          },
+          "house_power_w": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "operating_state": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BatteryState"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "operation_mode": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Mode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "output_restrained": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether the output of the solar panels is restrained, for whatever reason."
+          },
+          "pv_power_w": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Generated by the solar panels."
+          },
+          "schedule": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Schedule",
+                "description": "The times of the present mode. `null` also if the device only has those of another mode, to\nwhich it will return."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "soc_percent": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "maximum": 100,
+            "minimum": 0
+          },
+          "ts": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was taken, by the clock of the collector, which can be wrong by a minute."
+          }
+        }
+      },
       "Role": {
         "type": "string",
         "description": "What a user may do with a site.",
@@ -366,6 +1305,34 @@
           "owner",
           "viewer"
         ]
+      },
+      "Schedule": {
+        "type": "object",
+        "description": "When the battery is charged and discharged, by the clock of the device. A time can be earlier\nthan the one before it, and is on the next day then.",
+        "required": [
+          "charge_start",
+          "charge_stop",
+          "discharge_start",
+          "discharge_stop"
+        ],
+        "properties": {
+          "charge_start": {
+            "type": "string",
+            "example": "01:00"
+          },
+          "charge_stop": {
+            "type": "string",
+            "example": "01:01"
+          },
+          "discharge_start": {
+            "type": "string",
+            "example": "00:00"
+          },
+          "discharge_stop": {
+            "type": "string",
+            "example": "23:59"
+          }
+        }
       },
       "Site": {
         "type": "object",

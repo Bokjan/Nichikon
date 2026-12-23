@@ -15,7 +15,7 @@ use std::{
 };
 
 use futures_util::future::join_all;
-use jiff::{Timestamp, tz::TimeZone};
+use jiff::{SignedDuration, Timestamp, tz::TimeZone};
 use nichikon_protocol::{
     HexBytes, RawValues, Sample,
     properties::{
@@ -414,8 +414,9 @@ impl Simulation {
             let (pool, storage) = (&self.pool, &site.storage);
             deliveries.push(async move {
                 for report in reports {
-                    let stored =
-                        ingest::store(pool, now, storage.site, storage.collector, &report).await;
+                    let (site, collector) = (storage.site, storage.collector);
+                    let ahead = SignedDuration::ZERO;
+                    let stored = ingest::store(pool, now, site, collector, ahead, &report).await;
                     assert_eq!(stored.unwrap().refused, None);
                 }
             });

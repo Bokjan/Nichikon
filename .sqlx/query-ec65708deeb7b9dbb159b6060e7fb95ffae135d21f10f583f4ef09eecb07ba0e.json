@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT battery_power_w AS \"power!\" FROM samples_1m\n           WHERE site_id = $1 AND ts > $2 AND battery_power_w IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "power!",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "samples_1m",
+            "name": "battery_power_w"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "ec65708deeb7b9dbb159b6060e7fb95ffae135d21f10f583f4ef09eecb07ba0e"
+}

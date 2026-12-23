@@ -16,7 +16,7 @@
 //! difference between the counters at the midnights around it.
 
 mod bucket;
-mod calendar;
+pub(crate) mod calendar;
 
 use std::collections::HashMap;
 
@@ -24,7 +24,6 @@ use jiff::{Timestamp, tz::TimeZone};
 use jiff_sqlx::ToSqlx as _;
 use nichikon_decoder::OutputRestraint;
 use sqlx::{PgConnection, PgPool};
-use tracing::error;
 
 use bucket::{COUNTERS, DeviceChange, Input, SERIES, Summary, context, is_in_series, summarize};
 
@@ -118,17 +117,10 @@ async fn time_zones(
     let rows = sqlx::query!("SELECT id, timezone FROM sites WHERE id = ANY($1)", sites)
         .fetch_all(connection)
         .await?;
-    let zone = |id, name: &str| {
-        // Names are checked when a site is created. If one is wrong all the same, the rollups of
-        // the other sites have to go on.
-        TimeZone::get(name).unwrap_or_else(|error| {
-            error!(site = id, %error, "unusable time zone, using UTC");
-            TimeZone::UTC
-        })
-    };
+    let zone = |id, name: &str| (id, calendar::zone_of(id, name));
     Ok(rows
         .into_iter()
-        .map(|row| (SiteId(row.id), zone(row.id, &row.timezone)))
+        .map(|row| zone(SiteId(row.id), &row.timezone))
         .collect())
 }
 

@@ -1,6 +1,5 @@
 use std::time::Duration;
 
-use futures_util::StreamExt as _;
 use jiff::{SignedDuration, Timestamp};
 use nichikon_protocol::{LIVE_INTERVAL, LIVE_TTL, Live, ServerMessage};
 use nichikon_server::{ServerConfig, hub::Readings};
@@ -29,7 +28,7 @@ async fn next_ts(readings: &mut Readings) -> Timestamp {
     timeout(PATIENCE, readings.next())
         .await
         .expect("a reading")
-        .unwrap()
+        .reading
         .ts
 }
 

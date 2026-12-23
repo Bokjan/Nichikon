@@ -245,7 +245,7 @@ async fn sites_never_see_each_others_data() {
                     .await
                     .unwrap()
                     .unwrap();
-                assert_eq!(latest.metrics.pv_total_wh, Some(wh));
+                assert_eq!(latest.reading.metrics.pv_total_wh, Some(wh));
             }
             let energy: Vec<(i64, Option<i64>)> = sqlx::query_as(
             "SELECT site_id, sum(pv_wh)::bigint FROM rollup_1d GROUP BY site_id ORDER BY site_id",

@@ -5,7 +5,7 @@ use hyper::{Request, header::HeaderValue, http::request::Builder};
 use jiff::{SignedDuration, Timestamp};
 use jiff_sqlx::ToSqlx as _;
 use nichikon_server::{
-    Clock, UserId,
+    Clock,
     accounts::{create_site, create_user},
 };
 use serde_json::{Value, json};
@@ -16,84 +16,10 @@ use tokio::{
     time::{Instant, sleep, timeout},
 };
 
-use crate::common::{Answer, Log, PATIENCE, TestServer, at, with_server};
-
-const PASSWORD: &str = "made up password";
-const LOGIN: &str = "/api/v1/auth/login";
-const LOGOUT: &str = "/api/v1/auth/logout";
-const ACCOUNT: &str = "/api/v1/account";
-const SITES: &str = "/api/v1/sites";
-
-fn get(path: &str) -> Builder {
-    Request::get(path)
-}
-
-fn post(path: &str) -> Builder {
-    Request::post(path)
-}
-
-fn login_request(username: &str, password: &str) -> Request<String> {
-    post(LOGIN)
-        .header("content-type", "application/json")
-        .body(json!({"username": username, "password": password}).to_string())
-        .unwrap()
-}
-
-impl TestServer {
-    async fn user(&self, name: &str) -> UserId {
-        create_user(&self.pool, name, PASSWORD, false)
-            .await
-            .unwrap()
-    }
-
-    async fn login(&self, username: &str, password: &str) -> Answer {
-        self.request(login_request(username, password)).await
-    }
-
-    /// Logs in and returns what the browser sends as `Cookie` from then on.
-    async fn cookie(&self, username: &str) -> String {
-        let answer = self.login(username, PASSWORD).await;
-        assert_eq!(answer.status, 200);
-        answer.cookie().0
-    }
-
-    async fn get(&self, path: &str, cookie: &str) -> Answer {
-        let request = get(path).header("cookie", cookie).body(String::new());
-        self.request(request.unwrap()).await
-    }
-
-    async fn logout(&self, cookie: &str) -> Answer {
-        let request = post(LOGOUT).header("cookie", cookie).body(String::new());
-        self.request(request.unwrap()).await
-    }
-}
-
-impl Answer {
-    fn header(&self, name: &str) -> Option<&str> {
-        self.headers.get(name).map(|value| value.to_str().unwrap())
-    }
-
-    /// The only cookie that is set, and its attributes.
-    fn cookie(&self) -> (String, String) {
-        assert_eq!(self.headers.get_all("set-cookie").iter().count(), 1);
-        let text = self.header("set-cookie").unwrap();
-        let (cookie, attributes) = text.split_once("; ").unwrap();
-        (cookie.to_owned(), attributes.to_owned())
-    }
-
-    fn assert_error(&self, status: u16, code: &str) {
-        assert_eq!((self.status, &self.body), (status, &json!({"code": code})));
-        assert_eq!(self.header("content-type"), Some("application/json"));
-        self.assert_common_headers();
-    }
-
-    fn assert_common_headers(&self) {
-        assert_eq!(self.header("cache-control"), Some("no-store"));
-        assert_eq!(self.header("x-content-type-options"), Some("nosniff"));
-        let cors = |name: &hyper::header::HeaderName| name.as_str().starts_with("access-control");
-        assert!(!self.headers.keys().any(cors));
-    }
-}
+use crate::{
+    browser::{ACCOUNT, LOGIN, LOGOUT, PASSWORD, SITES, get, login_request, post},
+    common::{Log, PATIENCE, at, with_server},
+};
 
 /// Makes the only session look as if it had not been used for longer.
 async fn age_session(pool: &PgPool, hours: i32) {

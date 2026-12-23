@@ -4,29 +4,29 @@
 //! While a site has viewers, its collectors are asked to read more often. [`Hub::subscribe`]
 //! counts a viewer until the returned guard is dropped; the connections of the site's collectors
 //! see the change and send the commands.
+//!
+//! The hub also tells the viewers of a site when something else than a reading has changed there, and
+//! those of a user when that user may have lost access. It passes on neither what has changed nor
+//! who may see it: whoever is told looks for that in the database.
 
 use std::{
     collections::HashMap,
-    pin::Pin,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
-    task::{Context, Poll, ready},
     time::Duration,
 };
 
-use futures_util::Stream;
 use jiff::{SignedDuration, Timestamp};
 use tokio::{
     sync::{broadcast, oneshot, watch},
     time::Instant,
 };
-use tokio_stream::wrappers::BroadcastStream;
 use tracing::warn;
 
-use crate::{CollectorId, LiveTiming, Reading, SiteId};
+use crate::{CollectorId, LiveTiming, Reading, SiteId, UserId};
 
-/// Readings kept for a viewer that is slow to take them. After that it misses the oldest ones,
-/// which costs nothing, because each reading replaces the one before.
-const VIEWER_BUFFER: usize = 16;
+/// Changes of access kept for a viewer that is busy. One that misses some looks at the database as
+/// if it had been meant.
+const ACCESS_BUFFER: usize = 16;
 
 /// Connections of one collector that may be replaced within [`REPLACEMENT_PERIOD`] before the log
 /// has a warning. A collector that has lost its connection replaces it now and then.
@@ -45,6 +45,8 @@ pub struct Hub {
 struct Shared {
     timing: LiveTiming,
     started: Instant,
+    /// Users who may have lost access to something.
+    access: broadcast::Sender<UserId>,
     state: Mutex<State>,
 }
 
@@ -58,9 +60,11 @@ struct State {
 
 #[derive(Debug)]
 struct SiteState {
-    readings: broadcast::Sender<Arc<Reading>>,
-    /// When the newest reading so far was taken, as time since the start of the hub.
-    last_taken: Option<SignedDuration>,
+    /// The newest reading so far. Older ones are of no use to anybody, so a slow viewer just misses
+    /// them.
+    newest: watch::Sender<Option<Arc<TimedReading>>>,
+    /// Whatever else viewers are shown has changed.
+    changes: watch::Sender<()>,
     viewers: usize,
     /// Grows each time the last viewer leaves, so that a grace period which has been interrupted
     /// by a new viewer can be told from the current one.
@@ -71,12 +75,31 @@ struct SiteState {
 impl Default for SiteState {
     fn default() -> Self {
         Self {
-            readings: broadcast::Sender::new(VIEWER_BUFFER),
-            last_taken: None,
+            newest: watch::Sender::new(None),
+            changes: watch::Sender::new(()),
             viewers: 0,
             departures: 0,
             live: watch::Sender::new(false),
         }
+    }
+}
+
+/// A reading and when it was taken, by the steady clock of the hub.
+#[derive(Debug, Clone)]
+pub struct TimedReading {
+    /// The reading, with the time that the clock of its collector showed.
+    pub reading: Reading,
+    /// Time since the start of the hub, negative before it. Never in the future.
+    taken: SignedDuration,
+    /// Whether it is unknown when the reading was taken. `taken` then says when it was looked at.
+    is_in_doubt: bool,
+}
+
+impl TimedReading {
+    /// Whether this reading was taken after the other one, whatever the clocks of their collectors
+    /// showed. One of which that is not known is older than all others.
+    pub(crate) fn is_newer_than(&self, other: &Self) -> bool {
+        !self.is_in_doubt && (other.is_in_doubt || self.taken > other.taken)
     }
 }
 
@@ -119,6 +142,16 @@ impl ClockReference {
     pub fn age(&self) -> Duration {
         self.at.elapsed()
     }
+
+    /// How far the clock of the collector is ahead of that of the server, which shows `now`.
+    pub fn ahead_of(&self, now: Timestamp) -> SignedDuration {
+        self.shown.duration_since(now) + signed(self.age())
+    }
+}
+
+/// For times that are nowhere near the limits of either type.
+fn signed(duration: Duration) -> SignedDuration {
+    SignedDuration::from_nanos(duration.as_nanos() as i64)
 }
 
 /// Why the server ends a connection that works.
@@ -137,6 +170,7 @@ impl Hub {
             shared: Arc::new(Shared {
                 timing,
                 started: Instant::now(),
+                access: broadcast::Sender::new(ACCESS_BUFFER),
                 state: Mutex::default(),
             }),
         }
@@ -144,7 +178,8 @@ impl Hub {
 
     /// Starts watching a site, which puts it into live mode.
     ///
-    /// The readings are those that arrive from now on; for the present state see
+    /// The readings are those that arrive from now on. To miss nothing, subscribe first and then look
+    /// for the present state, with [`newest`](Self::newest) and
     /// [`db::latest`](crate::db::latest). The viewer counts as gone when the guard is dropped, so
     /// keep it as long as the client is connected. Has to be called in a tokio runtime.
     ///
@@ -156,7 +191,7 @@ impl Hub {
         entry
             .live
             .send_if_modified(|live| !std::mem::replace(live, true));
-        let readings = Readings(BroadcastStream::new(entry.readings.subscribe()));
+        let readings = Readings(entry.newest.subscribe());
         let guard = ViewerGuard {
             hub: self.clone(),
             site,
@@ -164,12 +199,76 @@ impl Hub {
         (readings, guard)
     }
 
+    /// The newest reading that has been published for a site since the server was started.
+    pub fn newest(&self, site: SiteId) -> Option<Arc<TimedReading>> {
+        let state = self.state();
+        state.sites.get(&site)?.newest.borrow().clone()
+    }
+
+    /// A reading from the database that was taken this long ago, to compare it with others.
+    ///
+    /// A negative age means that the clock of the server has been set back since the reading was
+    /// stored. Taken at its word, the reading would hide all new ones until the clock gets there.
+    pub(crate) fn timed(&self, reading: Reading, age: SignedDuration) -> TimedReading {
+        TimedReading {
+            reading,
+            taken: self.elapsed() - age.max(SignedDuration::ZERO),
+            is_in_doubt: age.is_negative(),
+        }
+    }
+
+    fn elapsed(&self) -> SignedDuration {
+        signed(self.shared.started.elapsed())
+    }
+
+    /// How long ago a reading was taken. Never negative.
+    pub(crate) fn age(&self, reading: &TimedReading) -> Duration {
+        let age = self.elapsed() - reading.taken;
+        age.try_into().unwrap_or_default()
+    }
+
+    /// Fires when something about a site has changed that viewers are shown, other than a reading:
+    /// its collectors, its device, or the readings that are stored.
+    pub(crate) fn changes(&self, site: SiteId) -> watch::Receiver<()> {
+        let mut state = self.state();
+        state.sites.entry(site).or_default().changes.subscribe()
+    }
+
+    /// Tells the viewers of a site to look for what has changed. Call it after the change can be
+    /// seen in the database.
+    pub(crate) fn changed(&self, site: SiteId) {
+        self.state().changed(site);
+    }
+
+    /// Has everything that a user is watching check whether that is still allowed. To be called
+    /// whenever a session has been ended or a role has been taken away, once that is committed.
+    pub fn access_changed(&self, user: UserId) {
+        // Fails only if nobody is watching anything.
+        let _ = self.shared.access.send(user);
+    }
+
+    /// Fires when the user may have lost access to something. To miss nothing, call this first and
+    /// then check the access.
+    pub(crate) fn access_changes(&self, user: UserId) -> AccessChanges {
+        AccessChanges {
+            user,
+            changes: self.shared.access.subscribe(),
+        }
+    }
+
+    /// The collectors of the site that are connected.
+    pub(crate) fn online_collectors(&self, site: SiteId) -> Vec<CollectorId> {
+        let state = self.state();
+        let online = state.collectors.iter().filter(|(_, connection)| {
+            // One that has not said hello yet can still be refused.
+            connection.site == site && connection.accepted
+        });
+        online.map(|(collector, _)| *collector).collect()
+    }
+
     /// Whether a collector of the site is connected.
     pub fn is_online(&self, site: SiteId) -> bool {
-        self.state()
-            .collectors
-            .values()
-            .any(|connection| connection.site == site && connection.accepted)
+        !self.online_collectors(site).is_empty()
     }
 
     /// Number of viewers of the site. Those who have left do not count, even in the grace period.
@@ -187,15 +286,22 @@ impl Hub {
     /// `clock` is that of the connection from which the reading comes.
     pub(crate) fn publish(&self, site: SiteId, clock: ClockReference, reading: Reading) {
         let compared = clock.at.duration_since(self.shared.started);
-        let taken = SignedDuration::from_micros(compared.as_micros() as i64)
-            + reading.ts.duration_since(clock.shown);
+        let taken = signed(compared) + reading.ts.duration_since(clock.shown);
+        let reading = Arc::new(TimedReading {
+            reading,
+            // Later than now if the clock of the collector has been set forward since.
+            taken: taken.min(self.elapsed()),
+            is_in_doubt: false,
+        });
         let mut state = self.state();
         let entry = state.sites.entry(site).or_default();
-        if entry.last_taken.is_none_or(|last| last < taken) {
-            entry.last_taken = Some(taken);
-            // Fails only if nobody is watching.
-            let _ = entry.readings.send(Arc::new(reading));
-        }
+        entry.newest.send_if_modified(|newest| {
+            let is_newer = newest.as_ref().is_none_or(|old| reading.is_newer_than(old));
+            if is_newer {
+                *newest = Some(reading);
+            }
+            is_newer
+        });
     }
 
     /// Registers a connection. An older one of the same collector is told to end.
@@ -230,7 +336,9 @@ impl Hub {
 
     /// Ends the connection of a collector whose token has been revoked.
     pub(crate) fn revoke(&self, collector: CollectorId) {
-        if let Some(connection) = self.state().collectors.remove(&collector) {
+        let mut state = self.state();
+        if let Some(connection) = state.collectors.remove(&collector) {
+            state.changed(connection.site);
             let _ = connection.disconnect.send(Disconnect::Revoked);
         }
     }
@@ -271,6 +379,10 @@ impl Hub {
 }
 
 impl State {
+    fn changed(&mut self, site: SiteId) {
+        self.sites.entry(site).or_default().changes.send_replace(());
+    }
+
     /// Warns if a collector's connections are replaced again and again. Two collectors with the
     /// same token do that to each other, and then neither of them works properly.
     fn count_replacement(&mut self, collector: CollectorId, site: SiteId) {
@@ -295,20 +407,41 @@ impl State {
     }
 }
 
-/// The readings of one site as they arrive. Ends only when the hub is gone.
+/// The readings of one site as they arrive.
 #[derive(Debug)]
-pub struct Readings(BroadcastStream<Arc<Reading>>);
+pub struct Readings(watch::Receiver<Option<Arc<TimedReading>>>);
 
-impl Stream for Readings {
-    type Item = Arc<Reading>;
-
-    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+impl Readings {
+    /// Waits for a reading that is newer than the last one. If there have been several meanwhile,
+    /// this is the newest. Can be cancelled without missing one.
+    pub async fn next(&mut self) -> Arc<TimedReading> {
         loop {
-            match ready!(Pin::new(&mut self.0).poll_next(cx)) {
-                Some(Ok(reading)) => return Poll::Ready(Some(reading)),
-                // This viewer was too slow and has missed some.
-                Some(Err(_)) => {}
-                None => return Poll::Ready(None),
+            // The hub keeps the sender for ever, so it can only be gone if the program is ending.
+            if self.0.changed().await.is_err() {
+                std::future::pending::<()>().await;
+            }
+            if let Some(reading) = self.0.borrow_and_update().clone() {
+                return reading;
+            }
+        }
+    }
+}
+
+/// Tells that a user may have lost access.
+#[derive(Debug)]
+pub(crate) struct AccessChanges {
+    user: UserId,
+    changes: broadcast::Receiver<UserId>,
+}
+
+impl AccessChanges {
+    /// Waits until the access has to be checked again.
+    pub async fn next(&mut self) {
+        loop {
+            match self.changes.recv().await {
+                Ok(user) if user != self.user => {}
+                Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => return,
+                Err(broadcast::error::RecvError::Closed) => std::future::pending().await,
             }
         }
     }
@@ -343,10 +476,13 @@ pub(crate) struct Session {
 impl Session {
     /// Lets the collector count as online, once its `hello` has been accepted.
     pub fn accept(&self) {
-        if let Some(connection) = self.hub.state().collectors.get_mut(&self.collector)
+        let mut state = self.hub.state();
+        if let Some(connection) = state.collectors.get_mut(&self.collector)
             && connection.number == self.number
         {
             connection.accepted = true;
+            let site = connection.site;
+            state.changed(site);
         }
     }
 }
@@ -357,7 +493,9 @@ impl Drop for Session {
         if let Some(connection) = state.collectors.get(&self.collector)
             && connection.number == self.number
         {
+            let site = connection.site;
             state.collectors.remove(&self.collector);
+            state.changed(site);
         }
     }
 }
@@ -366,7 +504,6 @@ impl Drop for Session {
 mod tests {
     use std::io::Write;
 
-    use futures_util::StreamExt as _;
     use tokio::time::{advance, sleep, timeout};
     use tracing_subscriber::fmt::MakeWriter;
 
@@ -393,6 +530,12 @@ mod tests {
     /// A clock that shows this second now.
     fn clock(second: i64) -> ClockReference {
         ClockReference::new(Timestamp::from_second(second).unwrap())
+    }
+
+    /// The second of the next reading, or `None` if there is none.
+    async fn next(readings: &mut Readings) -> Option<i64> {
+        let next = timeout(Duration::from_millis(1), readings.next()).await;
+        next.ok().map(|timed| timed.reading.ts.as_second())
     }
 
     #[tokio::test(start_paused = true)]
@@ -441,41 +584,151 @@ mod tests {
         let (mut a, _guard) = hub.subscribe(A);
         assert!(!*session.live.borrow());
         hub.publish(B, clock(1), reading(1));
-        assert!(timeout(Duration::from_secs(1), a.next()).await.is_err());
+        assert_eq!(next(&mut a).await, None);
     }
 
-    #[tokio::test]
-    async fn a_slow_viewer_misses_the_oldest_readings() {
+    #[tokio::test(start_paused = true)]
+    async fn a_slow_viewer_gets_only_the_newest_reading() {
         let hub = hub();
         let (mut slow, _guard) = hub.subscribe(A);
         let clock = clock(0);
+        advance(Duration::from_secs(100)).await;
         for second in 1..=100 {
             hub.publish(A, clock, reading(second));
         }
-        let first = slow.next().await.unwrap();
-        assert_eq!(first.ts.as_second(), 101 - VIEWER_BUFFER as i64);
+        assert_eq!(next(&mut slow).await, Some(100));
+        assert_eq!(next(&mut slow).await, None);
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn older_readings_are_not_shown_after_newer_ones() {
         let hub = hub();
         let (mut readings, _guard) = hub.subscribe(A);
         let clock = clock(10);
-        for second in [10, 5, 10, 11] {
+        advance(Duration::from_secs(1)).await;
+        for (second, shown) in [(10, Some(10)), (5, None), (10, None), (11, Some(11))] {
             hub.publish(A, clock, reading(second));
+            assert_eq!(next(&mut readings).await, shown);
         }
-        assert_eq!(readings.next().await.unwrap().ts.as_second(), 10);
-        assert_eq!(readings.next().await.unwrap().ts.as_second(), 11);
+        assert_eq!(hub.newest(A).unwrap().reading, reading(11));
+        assert!(hub.newest(B).is_none());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn ages_do_not_depend_on_the_clock_of_the_collector() {
+        let hub = hub();
+        advance(Duration::from_secs(100)).await;
+        for shown in [-50, 0, 50] {
+            hub.publish(A, clock(1000 + shown), reading(1000 + shown - 3));
+            advance(Duration::from_millis(2500)).await;
+            let age = hub.age(&hub.newest(A).unwrap());
+            assert_eq!(age, Duration::from_millis(5500), "{shown}");
+        }
+
+        // From before the start of the server.
+        let stored = |age| hub.timed(reading(1), SignedDuration::from_secs(age));
+        assert_eq!(hub.age(&stored(86_400)), Duration::from_secs(86_400));
+        let newest = hub.newest(A).unwrap();
+        assert!(stored(5).is_newer_than(&newest));
+        assert!(!stored(6).is_newer_than(&newest));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_reading_from_the_future_hides_nothing() {
+        let hub = hub();
+        let clock = clock(1000);
+        advance(Duration::from_secs(10)).await;
+        // The clock of the server has been set back since this one was stored.
+        let stored = hub.timed(reading(5000), SignedDuration::from_secs(-4000));
+        assert_eq!(hub.age(&stored), Duration::ZERO);
+        // This one was taken before the stored one was looked at, and is newer all the same.
+        hub.publish(A, clock, reading(1005));
+        let shown = hub.newest(A).unwrap();
+        assert!(shown.is_newer_than(&stored));
+        assert!(!stored.is_newer_than(&shown));
+        advance(Duration::from_secs(3)).await;
+        assert_eq!(hub.age(&stored), Duration::from_secs(3));
+
+        // The clock of the collector has been set forward since it was compared.
+        hub.publish(A, clock, reading(1050));
+        assert_eq!(hub.age(&hub.newest(A).unwrap()), Duration::ZERO);
+        advance(Duration::from_secs(2)).await;
+        assert_eq!(
+            hub.age(&hub.newest(A).unwrap()),
+            Duration::from_secs(2),
+            "it gets older"
+        );
+        // A second collector, with the right time.
+        hub.publish(A, clock, reading(1015));
+        assert_eq!(hub.newest(A).unwrap().reading, reading(1015));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_difference_of_the_clocks_does_not_grow_with_time() {
+        let fast = clock(130);
+        let slow = clock(70);
+        advance(Duration::from_secs(500)).await;
+        let now = Timestamp::from_second(600).unwrap();
+        assert_eq!(fast.ahead_of(now), SignedDuration::from_secs(30));
+        assert_eq!(slow.ahead_of(now), SignedDuration::from_secs(-30));
+    }
+
+    #[tokio::test]
+    async fn viewers_hear_of_collectors_that_come_and_go() {
+        let hub = hub();
+        let mut changes = hub.changes(A);
+        let other = hub.changes(B);
+        let mut has_changed = || {
+            let changed = changes.has_changed().unwrap();
+            changes.mark_unchanged();
+            changed
+        };
+        let session = hub.connect(COLLECTOR, A);
+        assert!(!has_changed(), "it can still be refused");
+        assert_eq!(hub.online_collectors(A), []);
+        session.accept();
+        assert!(has_changed());
+        assert_eq!(hub.online_collectors(A), [COLLECTOR]);
+        assert_eq!(hub.online_collectors(B), []);
+        drop(session);
+        assert!(has_changed());
+        assert_eq!(hub.online_collectors(A), []);
+
+        let session = hub.connect(COLLECTOR, A);
+        session.accept();
+        assert!(has_changed());
+        hub.revoke(COLLECTOR);
+        assert!(has_changed());
+        drop(session);
+        assert!(!has_changed());
+        assert!(!other.has_changed().unwrap());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn users_hear_only_of_changes_of_their_own_access() {
+        let hub = hub();
+        let mut changes = hub.access_changes(UserId(1));
+        let mut hears = async || {
+            let next = timeout(Duration::from_millis(1), changes.next()).await;
+            next.is_ok()
+        };
+        hub.access_changed(UserId(2));
+        assert!(!hears().await);
+        hub.access_changed(UserId(2));
+        hub.access_changed(UserId(1));
+        assert!(hears().await);
+        assert!(!hears().await);
+        for _ in 0..=ACCESS_BUFFER {
+            hub.access_changed(UserId(2));
+        }
+        assert!(hears().await, "one of those that were missed may have been");
     }
 
     #[tokio::test(start_paused = true)]
     async fn a_wrong_clock_hides_nothing() {
         let hub = hub();
         let (mut readings, _guard) = hub.subscribe(A);
-        let mut shown = async || {
-            let next = timeout(Duration::from_millis(1), readings.next()).await;
-            next.ok().map(|reading| reading.unwrap().ts.as_second())
-        };
+        let mut shown = async || next(&mut readings).await;
         let fast = clock(1055);
         hub.publish(A, fast, reading(1055));
         assert_eq!(shown().await, Some(1055));

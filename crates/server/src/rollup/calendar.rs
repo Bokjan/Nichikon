@@ -2,6 +2,9 @@
 //! and each bucket lies in exactly one bucket of the next tier.
 
 use jiff::{SignedDuration, Timestamp, civil::Date, tz::TimeZone};
+use tracing::error;
+
+use crate::SiteId;
 
 const QUARTER_SECONDS: i64 = 15 * 60;
 const HOUR_SECONDS: i64 = 60 * 60;
@@ -45,17 +48,31 @@ pub fn hour(ts: Timestamp, zone: &TimeZone) -> Span {
 /// The local day that contains `ts`. It can have 23 or 25 hours.
 pub fn day(ts: Timestamp, zone: &TimeZone) -> (Date, Span) {
     let date = zone.to_datetime(ts).date();
-    let start_of = |date: Date| {
-        date.to_zoned_datetime(zone.clone())
-            .and_then(|midnight| midnight.start_of_day())
-            .expect("within range")
-            .timestamp()
-    };
+    let start_of = |date: Date| start_of_day(date, zone).expect("within range");
     let span = Span {
         start: start_of(date),
         end: start_of(date.tomorrow().expect("within range")),
     };
     (date, span)
+}
+
+/// The first moment of a local day, which is not midnight if the clocks change then. `None` if it is
+/// out of the range of [`Timestamp`].
+pub fn start_of_day(date: Date, zone: &TimeZone) -> Option<Timestamp> {
+    let midnight = date.to_zoned_datetime(zone.clone());
+    let start = midnight.and_then(|midnight| midnight.start_of_day());
+    start.ok().map(|start| start.timestamp())
+}
+
+/// The time zone of a site.
+///
+/// Names are checked when a site is created. If one is wrong all the same, UTC is used everywhere,
+/// so that the site can still be seen and the rollups of the others go on.
+pub fn zone_of(site: SiteId, name: &str) -> TimeZone {
+    TimeZone::get(name).unwrap_or_else(|error| {
+        error!(site = site.0, %error, "unusable time zone, using UTC");
+        TimeZone::UTC
+    })
 }
 
 #[cfg(test)]

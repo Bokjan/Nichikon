@@ -12,12 +12,13 @@ use hyper_util::rt::TokioIo;
 use jiff::{SignedDuration, Timestamp};
 use jiff_sqlx::ToSqlx as _;
 use nichikon_protocol::{
-    Ack, COLLECTOR_PATH, CollectorMessage, Delivery, Hello, HexBytes, PROTOCOL_VERSION, RawValues,
-    Reject, Report, Sample, ServerMessage,
+    Ack, COLLECTOR_PATH, CollectorMessage, Delivery, DeviceState, Hello, HexBytes,
+    PROTOCOL_VERSION, RawValues, Reject, Report, Sample, ServerMessage, Status,
     properties::{
-        BATTERY, BATTERY_CHARGED_AC, BATTERY_DISCHARGE_CAPACITY, BATTERY_DISCHARGED_AC,
-        BATTERY_POWER, BATTERY_SOC, PCS, PCS_ENERGY_IN, PCS_ENERGY_OUT, PCS_GRID_ENERGY,
-        PCS_POWER_FLOW, SOLAR, SOLAR_GENERATED, SOLAR_POWER, SOLAR_RESTRAINT,
+        BATTERY, BATTERY_CHARGEABLE, BATTERY_CHARGED_AC, BATTERY_DISCHARGE_CAPACITY,
+        BATTERY_DISCHARGEABLE, BATTERY_DISCHARGED_AC, BATTERY_POWER, BATTERY_SOC, PCS,
+        PCS_ENERGY_IN, PCS_ENERGY_OUT, PCS_GRID_ENERGY, PCS_POWER_FLOW, SOLAR, SOLAR_GENERATED,
+        SOLAR_POWER, SOLAR_RESTRAINT,
     },
 };
 use nichikon_server::{
@@ -428,6 +429,32 @@ pub fn live_report(samples: Vec<Sample>) -> CollectorMessage {
     })
 }
 
+pub fn status(state: DeviceState) -> CollectorMessage {
+    CollectorMessage::Status(Status {
+        ts: Timestamp::now(),
+        state,
+        device_id: None,
+        product_code: None,
+        serial_number: None,
+        ip: None,
+        detail: None,
+    })
+}
+
+/// Discharging with 1000 W and 4 kWh left.
+pub fn discharging(ts: Timestamp) -> Sample {
+    let mut sample = Values {
+        battery_power: -1000,
+        ..Values::default()
+    }
+    .at(ts);
+    let battery = sample.raw.get_mut(&BATTERY.instance(1)).unwrap();
+    for epc in [BATTERY_CHARGEABLE, BATTERY_DISCHARGEABLE] {
+        battery.insert(epc, HexBytes::new(4000_u32.to_be_bytes()).unwrap());
+    }
+    sample
+}
+
 /// The values that tests care about. One that is `None` is left out of the sample.
 #[derive(Debug, Clone, Copy)]
 pub struct Values {
@@ -557,6 +584,15 @@ pub struct Storage {
 }
 
 impl Storage {
+    /// The site of a user, to store readings of any time.
+    pub fn of(server: &TestServer, home: &TestSite) -> Self {
+        Self {
+            pool: server.pool.clone(),
+            site: home.site,
+            collector: home.collector,
+        }
+    }
+
     pub async fn new(pool: PgPool, timezone: &str) -> Self {
         let site = create_site(&pool, timezone).await;
         let (collector, _) = create_collector(&pool, site, "test").await.unwrap();
@@ -570,9 +606,17 @@ impl Storage {
     /// Stores samples as if it were a minute after the last one.
     pub async fn store(&self, samples: &[Sample]) -> Stored {
         let now = samples.iter().map(|sample| sample.ts).max().unwrap() + minutes(1);
-        let stored = ingest::store(&self.pool, now, self.site, self.collector, samples)
-            .await
-            .unwrap();
+        let (site, collector) = (self.site, self.collector);
+        let stored = ingest::store(
+            &self.pool,
+            now,
+            site,
+            collector,
+            SignedDuration::ZERO,
+            samples,
+        )
+        .await
+        .unwrap();
         assert_eq!(stored.refused, None);
         stored
     }
