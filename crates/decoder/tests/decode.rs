@@ -1,0 +1,387 @@
+//! Decoding of values read from a real device, and of everything that can be wrong with them.
+
+use std::collections::BTreeSet;
+
+use nichikon_decoder::*;
+use nichikon_protocol::{CollectorMessage, REQUIRED_PROPERTIES, RawValues, properties};
+
+/// Read from an ESS-T6XG1 at night, with the battery discharging. Identification numbers are
+/// left out.
+const DUMP: &[(&str, &str, &str)] = &[
+    ("027D01", "88", "42"),
+    ("027D01", "CF", "43"),
+    ("027D01", "D3", "FFFFFF18"),
+    ("027D01", "E4", "22"),
+    ("027D01", "A8", "00004CE3"),
+    ("027D01", "A9", "000040BB"),
+    ("027D01", "D6", "00004423"),
+    ("027D01", "D8", "0000490A"),
+    ("027901", "88", "42"),
+    ("027901", "E0", "0000"),
+    ("027901", "E1", "0000387B"),
+    ("027901", "E3", "00000004"),
+    ("02A501", "88", "42"),
+    ("02A501", "E0", "000026AC"),
+    ("02A501", "E3", "000050A2"),
+    ("02A501", "E7", "FFFFFF1C"),
+    ("02A501", "F5", PCS_F5),
+    ("02A501", "F6", PCS_F6),
+];
+
+const PCS_F5: &str = "FFFFFFE000000104000000007FFFFFFF";
+const PCS_F6: &str = "0005466200000004FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF";
+
+/// F5 of the battery object, read about a second before that of the PCS.
+const BATTERY_F5: &str = "FFFFFFDF00000109000000007FFFFFFF";
+
+fn set(raw: &mut RawValues, object: &str, epc: &str, value: &str) {
+    raw.entry(object.parse().unwrap())
+        .or_default()
+        .insert(epc.parse().unwrap(), value.parse().unwrap());
+}
+
+fn dump() -> RawValues {
+    let mut raw = RawValues::new();
+    for (object, epc, value) in DUMP {
+        set(&mut raw, object, epc, value);
+    }
+    raw
+}
+
+fn dump_metrics() -> Metrics {
+    Metrics {
+        soc_percent: Some(34),
+        battery_power_w: Some(-232),
+        pv_power_w: Some(0),
+        grid_power_w: Some(-32),
+        house_power_w: Some(260),
+        pv_total_wh: Some(14_459),
+        charged_total_wh: Some(19_683),
+        discharged_total_wh: Some(16_571),
+        bought_total_wh: Some(345_698),
+        sold_total_wh: Some(4),
+        operating_state: Some(OperatingState::Discharging),
+        fault: Some(false),
+        charged_dc_unverified_total_wh: Some(18_698),
+        discharged_dc_unverified_total_wh: Some(17_443),
+        pcs_in_unverified_total_wh: Some(9_900),
+        pcs_out_total_wh: Some(20_642),
+        pcs_power_w: Some(-228),
+        pv_sold_total_wh: Some(4),
+    }
+}
+
+/// Decodes the dump with one value replaced, and returns the metrics and the problem kinds.
+fn with(object: &str, epc: &str, value: &str) -> (Metrics, Vec<ProblemKind>) {
+    let mut raw = dump();
+    set(&mut raw, object, epc, value);
+    let decoded = decode(&raw);
+    let kinds = decoded
+        .problems
+        .iter()
+        .map(|problem| match problem {
+            Problem::Value { kind, .. } => *kind,
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    (decoded.metrics, kinds)
+}
+
+#[test]
+fn real_dump() {
+    let decoded = decode(&dump());
+    assert_eq!(decoded.metrics, dump_metrics());
+    assert_eq!(decoded.problems, []);
+}
+
+#[test]
+fn power_flow_read_with_the_battery() {
+    let (metrics, problems) = with("02A501", "F5", BATTERY_F5);
+    assert_eq!(metrics.grid_power_w, Some(-33));
+    assert_eq!(metrics.house_power_w, Some(265));
+    assert_eq!(problems, []);
+    // Solar, battery and grid add up to what the house uses.
+    assert_eq!(
+        metrics.pv_power_w.unwrap() - metrics.battery_power_w.unwrap() + 33,
+        265
+    );
+}
+
+#[test]
+fn design_example() {
+    let text = r#"{"type":"report","seq":1024,"live":false,"samples":[{
+        "ts":"2026-12-22T15:14:00Z","raw":{
+        "027D01":{"E4":"22","D3":"FFFFFF14"},"027901":{"E0":"0000"},
+        "02A501":{"F5":"FFFFFFE10000010B000000007FFFFFFF"}}}]}"#;
+    let CollectorMessage::Report(report) = CollectorMessage::from_json(text).unwrap() else {
+        panic!("not a report");
+    };
+    let metrics = decode(&report.samples[0].raw).metrics;
+    assert_eq!(
+        metrics,
+        Metrics {
+            soc_percent: Some(34),
+            battery_power_w: Some(-236),
+            pv_power_w: Some(0),
+            grid_power_w: Some(-31),
+            house_power_w: Some(267),
+            ..Metrics::default()
+        }
+    );
+}
+
+#[test]
+fn an_empty_sample_asks_for_exactly_the_required_properties() {
+    let decoded = decode(&RawValues::new());
+    assert_eq!(decoded.metrics, Metrics::default());
+    let asked: BTreeSet<_> = decoded
+        .problems
+        .iter()
+        .map(|problem| match problem {
+            Problem::Value {
+                class,
+                epc,
+                kind: ProblemKind::Missing,
+                ..
+            } => (*class, *epc),
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(asked, REQUIRED_PROPERTIES.iter().copied().collect());
+}
+
+#[test]
+fn a_missing_value_affects_only_its_metrics() {
+    for (object, epc, _) in DUMP {
+        let mut expected = dump_metrics();
+        match (*object, *epc) {
+            (_, "88") => expected.fault = None,
+            ("027D01", "CF") => expected.operating_state = None,
+            ("027D01", "D3") => expected.battery_power_w = None,
+            ("027D01", "E4") => expected.soc_percent = None,
+            ("027D01", "A8") => expected.charged_total_wh = None,
+            ("027D01", "A9") => expected.discharged_total_wh = None,
+            ("027D01", "D6") => expected.discharged_dc_unverified_total_wh = None,
+            ("027D01", "D8") => expected.charged_dc_unverified_total_wh = None,
+            ("027901", "E0") => expected.pv_power_w = None,
+            ("027901", "E1") => expected.pv_total_wh = None,
+            ("027901", "E3") => expected.pv_sold_total_wh = None,
+            ("02A501", "E0") => expected.pcs_in_unverified_total_wh = None,
+            ("02A501", "E3") => expected.pcs_out_total_wh = None,
+            ("02A501", "E7") => expected.pcs_power_w = None,
+            ("02A501", "F5") => (expected.grid_power_w, expected.house_power_w) = (None, None),
+            ("02A501", "F6") => (expected.bought_total_wh, expected.sold_total_wh) = (None, None),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(without(object, epc), expected, "{object} {epc}");
+    }
+}
+
+/// The metrics of the dump without one property.
+fn without(object: &str, epc: &str) -> Metrics {
+    let mut raw = dump();
+    raw.get_mut(&object.parse().unwrap())
+        .unwrap()
+        .remove(&epc.parse().unwrap());
+    decode(&raw).metrics
+}
+
+#[test]
+fn no_data_codes() {
+    for (object, epc, values) in [
+        ("027D01", "D3", ["7FFFFFFF", "80000000"]),
+        ("02A501", "E7", ["7FFFFFFF", "80000000"]),
+        ("027901", "E0", ["FFFF", "FFFE"]),
+    ] {
+        for value in values {
+            let (metrics, problems) = with(object, epc, value);
+            let code = u32::from_str_radix(value, 16).unwrap();
+            assert_eq!(problems, [ProblemKind::NoData(code)], "{object} {epc}");
+            assert_eq!(metrics, without(object, epc), "{object} {epc}");
+        }
+    }
+}
+
+#[test]
+fn counters_have_a_limit_but_no_code_for_no_data() {
+    for (object, epc) in [
+        ("027D01", "A8"),
+        ("027D01", "A9"),
+        ("027D01", "D6"),
+        ("027D01", "D8"),
+        ("027901", "E1"),
+        ("027901", "E3"),
+        ("02A501", "E0"),
+        ("02A501", "E3"),
+    ] {
+        assert_eq!(with(object, epc, "3B9AC9FF").1, [], "{object} {epc}");
+        for value in ["3B9ACA00", "FFFFFFFE", "FFFFFFFF"] {
+            let (metrics, problems) = with(object, epc, value);
+            let number = i64::from_str_radix(value, 16).unwrap();
+            assert_eq!(problems, [ProblemKind::OutOfRange(number)]);
+            assert_eq!(metrics, without(object, epc), "{object} {epc}");
+        }
+    }
+}
+
+#[test]
+fn one_unusable_number_in_a_list_affects_one_metric() {
+    let power = |first: &str, second: &str| {
+        let (metrics, problems) = with("02A501", "F5", &format!("{first}{second}000000007FFFFFFF"));
+        ((metrics.grid_power_w, metrics.house_power_w), problems)
+    };
+    for code in ["7FFFFFFF", "80000000"] {
+        let problem = vec![ProblemKind::NoData(u32::from_str_radix(code, 16).unwrap())];
+        assert_eq!(
+            power(code, "00000104"),
+            ((None, Some(260)), problem.clone())
+        );
+        assert_eq!(power("FFFFFFE0", code), ((Some(-32), None), problem));
+    }
+
+    let energy = |first: &str, second: &str| {
+        let rest = "F".repeat(48);
+        let (metrics, problems) = with("02A501", "F6", &format!("{first}{second}{rest}"));
+        ((metrics.bought_total_wh, metrics.sold_total_wh), problems)
+    };
+    for (value, problem) in [
+        ("FFFFFFFF", ProblemKind::NoData(u32::MAX)),
+        ("FFFFFFFE", ProblemKind::OutOfRange(0xFFFF_FFFE)),
+        ("3B9ACA00", ProblemKind::OutOfRange(1_000_000_000)),
+    ] {
+        assert_eq!(energy(value, "00000004"), ((None, Some(4)), vec![problem]));
+        assert_eq!(
+            energy("00054662", value),
+            ((Some(345_698), None), vec![problem])
+        );
+    }
+}
+
+#[test]
+fn values_next_to_the_limits() {
+    let first = |object, epc, value| with(object, epc, value).1.first().copied();
+
+    assert_eq!(with("027D01", "E4", "64").0.soc_percent, Some(100));
+    assert_eq!(
+        first("027D01", "E4", "65"),
+        Some(ProblemKind::OutOfRange(101))
+    );
+
+    assert_eq!(with("027901", "E0", "FFFD").0.pv_power_w, Some(65_533));
+
+    let power = |value| with("027D01", "D3", value).0.battery_power_w;
+    assert_eq!(power("3B9AC9FF"), Some(999_999_999));
+    assert_eq!(power("C4653601"), Some(-999_999_999));
+    assert_eq!(power("00000000"), Some(0));
+    assert_eq!(
+        first("027D01", "D3", "3B9ACA00"),
+        Some(ProblemKind::OutOfRange(1_000_000_000))
+    );
+    assert_eq!(
+        first("027D01", "D3", "C4653600"),
+        Some(ProblemKind::OutOfRange(-1_000_000_000))
+    );
+}
+
+#[test]
+fn wrong_lengths() {
+    for (object, epc, value) in DUMP {
+        let bytes = value.len() / 2;
+        let long = format!("{value}00");
+        let lengths = (1..bytes)
+            .map(|shorter| &value[..shorter * 2])
+            .chain([long.as_str()]);
+        // The lists carry two metrics each.
+        let count = if matches!(*epc, "F5" | "F6") { 2 } else { 1 };
+        for wrong in lengths {
+            let (metrics, problems) = with(object, epc, wrong);
+            let expected = vec![ProblemKind::Length(wrong.len() / 2); count];
+            assert_eq!(problems, expected, "{object} {epc} {wrong}");
+            assert_eq!(metrics, without(object, epc), "{object} {epc} {wrong}");
+        }
+    }
+}
+
+#[test]
+fn any_fault_counts() {
+    for object in ["027D01", "027901", "02A501"] {
+        let (metrics, problems) = with(object, "88", "41");
+        assert_eq!(metrics.fault, Some(true), "{object}");
+        assert_eq!(problems, []);
+
+        let (metrics, problems) = with(object, "88", "00");
+        assert_eq!(metrics.fault, None, "{object}");
+        assert_eq!(problems, [ProblemKind::OutOfRange(0)]);
+    }
+    // A known fault is not hidden by an object that does not answer.
+    let mut raw = dump();
+    set(&mut raw, "02A501", "88", "41");
+    raw.remove(&"027901".parse().unwrap());
+    assert_eq!(decode(&raw).metrics.fault, Some(true));
+}
+
+#[test]
+fn operating_states_keep_their_code() {
+    for code in 0..=0xFF {
+        assert_eq!(OperatingState::from(code).code(), code);
+    }
+    let state = |value| with("027D01", "CF", value).0.operating_state;
+    assert_eq!(state("44"), Some(OperatingState::Standby));
+    assert_eq!(state("40"), Some(OperatingState::Other(0x40)));
+    assert_eq!(state("47"), Some(OperatingState::Other(0x47)));
+}
+
+#[test]
+fn any_instance_number_works() {
+    let raw = dump()
+        .into_iter()
+        .map(|(object, values)| (object.class().instance(0x1F), values))
+        .collect();
+    let decoded = decode(&raw);
+    assert_eq!(decoded.metrics, dump_metrics());
+    assert_eq!(decoded.problems, []);
+}
+
+#[test]
+fn the_lowest_of_several_instances_is_used() {
+    let mut raw = dump();
+    set(&mut raw, "027D02", "E4", "50");
+    set(&mut raw, "027D02", "D3", "00000064");
+    let decoded = decode(&raw);
+    assert_eq!(decoded.metrics, dump_metrics());
+    let expected = [Problem::SeveralInstances {
+        used: properties::BATTERY.instance(1),
+        count: 2,
+    }];
+    assert_eq!(decoded.problems, expected);
+    assert_eq!(
+        decoded.problems[0].to_string(),
+        "2 objects of class 027D, only 027D01 is used"
+    );
+
+    // A gap in the first one is not filled from the second.
+    raw.get_mut(&"027D01".parse().unwrap())
+        .unwrap()
+        .remove(&properties::BATTERY_SOC);
+    assert_eq!(decode(&raw).metrics.soc_percent, None);
+}
+
+#[test]
+fn other_objects_are_ignored() {
+    let mut raw = dump();
+    set(&mut raw, "0EF001", "88", "41");
+    set(&mut raw, "027E01", "E4", "10");
+    let decoded = decode(&raw);
+    assert_eq!(decoded.metrics, dump_metrics());
+    assert_eq!(decoded.problems, []);
+}
+
+#[test]
+fn problems_are_readable() {
+    let mut raw = dump();
+    set(&mut raw, "027901", "E0", "FFFF");
+    assert_eq!(
+        decode(&raw).problems[0].to_string(),
+        "pv_power_w (0279 E0): no data (code FFFF)"
+    );
+}

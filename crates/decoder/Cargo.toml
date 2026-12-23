@@ -1,0 +1,15 @@
+[package]
+name = "nichikon-decoder"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+nichikon-protocol = { version = "0.1.0", path = "../protocol" }
+thiserror = "2.0.21"
