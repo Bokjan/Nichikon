@@ -381,6 +381,71 @@ async fn what_the_server_has_confirmed_is_still_known_after_a_restart() {
     .await;
 }
 
+/// The server would have accepted this clock, so nothing may be deleted because of it.
+#[tokio::test(start_paused = true)]
+async fn a_small_correction_of_the_clock_costs_no_samples() {
+    check(async {
+        let mut simulators = Vec::new();
+        for error in [-50, -8, 7] {
+            let world = World::new().await;
+            world.server.state().down = true;
+            world.clock.set_error(error);
+            let collector = world.start();
+            world.clock.wait_until(200, 55).await;
+            world.clock.set_error(0);
+            world.clock.wait_until(203, 5).await;
+            world.server.start();
+            world.clock.wait_until(215, 5).await;
+            let received = world.server.received();
+            let expected = world.minutes(2..=215);
+            let lost = expected.iter().filter(|ts| !received.contains(ts)).count();
+            assert_eq!(lost, 0, "{error}");
+            assert_eq!(world.spool_files(), []);
+            collector.stop().await;
+            simulators.push(world.simulator);
+        }
+        simulators
+    })
+    .await;
+}
+
+/// They would fall into a gap among older samples, and make the counters jump up and down.
+#[tokio::test(start_paused = true)]
+async fn samples_older_than_a_confirmed_time_are_known_to_be_wrong() {
+    check(async {
+        let mut world = World::new().await;
+        let collector = world.start();
+        world.clock.wait_until(3, 5).await;
+        collector.stop().await;
+        world.clock.wait_until(10, 30).await;
+        let collector = world.start();
+        world.clock.wait_until(20, 5).await;
+        collector.kill().await;
+
+        // After a power cut, the clock resumes in the gap. The computer restarts once more
+        // before the server is reached.
+        world.server.state().down = true;
+        world.clock = world.clock.rebooted();
+        world.clock.wait_until(30, 20).await;
+        world.clock.set_error(-26 * 60);
+        let collector = world.start();
+        world.clock.wait_until(33, 20).await;
+        collector.kill().await;
+        world.clock = world.clock.rebooted();
+        world.clock.set_error(0);
+        let collector = world.start();
+        world.clock.wait_until(35, 5).await;
+        world.server.start();
+        world.clock.wait_until(45, 5).await;
+        let expected = world.minutes((1..=3).chain(11..=20).chain(34..=45));
+        assert_eq!(world.server.received(), expected);
+        assert_eq!(world.spool_files(), []);
+        collector.stop().await;
+        vec![world.simulator]
+    })
+    .await;
+}
+
 #[tokio::test(start_paused = true)]
 async fn samples_from_the_future_are_known_to_be_wrong() {
     check(async {
@@ -571,6 +636,7 @@ fn write_spool(world: &World, raws: impl IntoIterator<Item = nichikon_protocol::
         let sample = Sample { ts, raw };
         serde_json::to_string(&Stored {
             sample,
+            too_early: false,
             clock: None,
         })
         .unwrap()

@@ -157,8 +157,8 @@ async fn an_unreadable_identity_is_neither_overwritten_nor_ignored() {
         other.set_online(true);
         world.server.state().down = true;
         let collector = world.start();
-        block_spool(&world);
         world.clock.wait_until(4, 5).await;
+        assert_ne!(world.spool_files(), []);
         allow(0o600);
         assert_eq!(fs::read(&file).unwrap(), content);
 

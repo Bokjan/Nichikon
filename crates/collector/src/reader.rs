@@ -82,6 +82,7 @@ async fn read_minute<C: Clock, D: Device>(
     }
     Some(Stored {
         sample: Sample { ts, raw },
+        too_early: false,
         clock: Some(stamp),
     })
 }

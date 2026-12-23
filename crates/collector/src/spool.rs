@@ -30,6 +30,9 @@ pub const MAX_SAMPLES: usize = (MAX_BACKFILL.as_secs() / NORMAL_INTERVAL.as_secs
 
 const EXTENSION: &str = "jsonl";
 
+/// Enough to need a block of its own on any file system.
+const PROBE_BYTES: usize = 4096;
+
 /// A sample waiting for delivery.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Stored {
@@ -38,6 +41,10 @@ pub struct Stored {
     /// The setting of the clock that gave the sample its time, unless that is known to be right.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clock: Option<ClockStamp>,
+    /// Whether a later time had been confirmed before the sample was taken. Its own time is wrong
+    /// then, unless the server confirms the setting of the clock after all.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub too_early: bool,
 }
 
 #[derive(Debug)]
@@ -67,6 +74,9 @@ pub struct Spool {
     /// Number of the next file. None is used twice, so that a file that could not be deleted is
     /// never taken for a new one.
     next: u64,
+    /// The first number of this run. Older files are not added to, so that it stays known which
+    /// samples are new.
+    first_new: u64,
     /// Makes every write stop half-way.
     #[cfg(test)]
     broken: bool,
@@ -82,6 +92,7 @@ impl Spool {
             segments: VecDeque::new(),
             garbage: Vec::new(),
             next: 1,
+            first_new: 1,
             #[cfg(test)]
             broken: false,
         }
@@ -92,8 +103,12 @@ impl Spool {
     pub fn check(&mut self) -> io::Result<()> {
         let result = self.load().and_then(|()| {
             let probe = self.dir.join("probe");
-            fs::write(&probe, "")?;
-            fs::remove_file(&probe)
+            // Not empty, because that works even if the disk is full.
+            let written = File::create(&probe).and_then(|mut file| {
+                file.write_all(&[0; PROBE_BYTES])?;
+                file.sync_data()
+            });
+            written.and(fs::remove_file(&probe))
         });
         self.failed = result.is_err();
         result
@@ -129,7 +144,7 @@ impl Spool {
                     Segment {
                         number,
                         lines: lines + usize::from(torn),
-                        open: !torn,
+                        open: false,
                         damaged: torn,
                     }
                 }
@@ -152,6 +167,7 @@ impl Spool {
         }
         segments.sort_by_key(|segment| segment.number);
         self.next = segments.last().map_or(1, |last| last.number + 1);
+        self.first_new = self.next;
         self.segments = segments.into();
         self.loaded = true;
         Ok(())
@@ -314,8 +330,19 @@ impl Spool {
     /// be sent again in any case.
     pub fn reopen(&mut self) {
         if let Some(newest) = self.segments.back_mut() {
-            newest.open = !newest.damaged;
+            newest.open = !newest.damaged && newest.number >= self.first_new;
         }
+    }
+
+    /// Deletes everything that was stored since the program started. Returns how many samples.
+    pub fn remove_new(&mut self) -> usize {
+        let is_new = |number: &u64| *number >= self.first_new;
+        let numbers: Vec<_> = self.segments().into_iter().filter(is_new).collect();
+        let before = self.len();
+        for number in numbers {
+            self.remove(number);
+        }
+        before - self.len()
     }
 
     /// Deletes a file whose samples were delivered or refused.
@@ -405,6 +432,7 @@ mod tests {
                 boot: "boot".into(),
                 offset_ms: minute,
             }),
+            too_early: minute % 3 == 0,
         }
     }
 
@@ -437,13 +465,26 @@ mod tests {
         }
         let mut spool = open(dir.path());
         append(&mut spool, samples(5..300)).unwrap();
-        assert_eq!(spool.segments(), [1, 2, 3]);
+        assert_eq!(spool.segments(), [1, 2, 3, 4]);
         assert_eq!(content(&spool), samples(0..300));
 
         spool.remove(1);
         let spool = open(dir.path());
-        assert_eq!(content(&spool), samples(120..300));
-        assert_eq!(spool.len(), 180);
+        assert_eq!(content(&spool), samples(5..300));
+        assert_eq!(spool.len(), 295);
+    }
+
+    #[test]
+    fn samples_of_this_run_can_be_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        append(&mut open(dir.path()), samples(0..5)).unwrap();
+        let mut spool = open(dir.path());
+        assert_eq!(spool.remove_new(), 0);
+        spool.reopen();
+        append(&mut spool, samples(5..200)).unwrap();
+        assert_eq!(spool.remove_new(), 195);
+        assert_eq!(content(&spool), samples(0..5));
+        assert_eq!(content(&open(dir.path())), samples(0..5));
     }
 
     #[test]

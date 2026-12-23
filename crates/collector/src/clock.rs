@@ -13,9 +13,11 @@
 //! synchronised, but no widely used crate gives safe access to that.
 //!
 //! What is known is kept on disk as [`Evidence`], so that it outlasts a restart. It leads to a
-//! [`Verdict`] about each sample. Only a stamp that disagrees with a right one **of the same boot**
+//! [`Verdict`] about each sample. Only a stamp that is far from every right one **of the same boot**
 //! is certain to be wrong. Stamps of different boots cannot be compared at all, so if nothing is
-//! known about a boot, its samples get the benefit of the doubt.
+//! known about a boot, its samples get the benefit of the doubt. The exception is a sample that
+//! claims to be older than a time which had been confirmed before it was taken; see
+//! [`Evidence::contradicts`].
 
 use std::fs;
 use std::hash::{BuildHasher, Hasher, RandomState};
@@ -23,7 +25,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use jiff::Timestamp;
+use jiff::{SignedDuration, Timestamp};
+use nichikon_protocol::MAX_CLOCK_SKEW;
 use serde::{Deserialize, Serialize};
 use tokio::time::sleep;
 
@@ -32,6 +35,13 @@ use crate::state::replace_file;
 /// Differences below this are not counted as a change of the clock. NTP makes small corrections
 /// all the time, and they do not put a sample in the wrong minute.
 const TOLERANCE_MS: u64 = 5_000;
+
+/// How far a clock may be from a right one before its samples are given up. The server accepts
+/// clocks that are off by this much, so a smaller difference is no reason to delete anything.
+const HARMLESS_MS: u64 = MAX_CLOCK_SKEW.as_millis() as u64;
+
+/// How often the confirmed time is written to the disk. Rarely, to spare SD cards.
+const SAVE_INTERVAL: SignedDuration = SignedDuration::from_hours(1);
 
 /// Identifies one setting of the wall clock.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -45,7 +55,11 @@ pub struct ClockStamp {
 impl ClockStamp {
     /// Whether the wall clock was not changed between the two stamps.
     pub fn agrees_with(&self, other: &Self) -> bool {
-        self.boot == other.boot && self.offset_ms.abs_diff(other.offset_ms) <= TOLERANCE_MS
+        self.differs_at_most(other, TOLERANCE_MS)
+    }
+
+    fn differs_at_most(&self, other: &Self, limit_ms: u64) -> bool {
+        self.boot == other.boot && self.offset_ms.abs_diff(other.offset_ms) <= limit_ms
     }
 }
 
@@ -57,12 +71,22 @@ pub(crate) enum Verdict {
     Unknown,
 }
 
-/// Settings of the clock that are known to be right.
+/// What is known about the clock.
 #[derive(Debug)]
 pub(crate) struct Evidence {
     path: PathBuf,
-    right: Vec<ClockStamp>,
+    known: Known,
     is_saved: bool,
+    /// The confirmed time when it was last written, or could not be.
+    saved_time: Option<Timestamp>,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct Known {
+    /// Settings that are known to be right.
+    right: Vec<ClockStamp>,
+    /// The time when the server last confirmed the clock.
+    time: Option<Timestamp>,
 }
 
 /// Right settings that are remembered. One for each boot is usual.
@@ -73,38 +97,66 @@ impl Evidence {
     /// sent which could be known to be wrong.
     pub(crate) fn load(data_dir: &Path) -> Self {
         let path = data_dir.join("clock.json");
-        let right = match fs::read(&path) {
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+        let known = match fs::read(&path) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Known::default()),
             result => result.and_then(|text| Ok(serde_json::from_slice(&text)?)),
         };
-        let right = right.unwrap_or_else(|error| {
+        let known = known.unwrap_or_else(|error| {
             tracing::warn!(%error, file = %path.display(), "cannot read what is known of the clock");
-            Vec::new()
+            Known::default()
         });
         Self {
             path,
-            right,
+            known,
             is_saved: true,
+            // Written again soon, so that the time before this start is covered.
+            saved_time: None,
         }
     }
 
     /// Notes that a setting is right.
     pub(crate) fn add(&mut self, stamp: &ClockStamp) {
-        if self.right.iter().any(|right| right.agrees_with(stamp)) {
+        let right = &mut self.known.right;
+        if right.iter().any(|right| right.agrees_with(stamp)) {
             return;
         }
-        if self.right.len() >= MAX_EVIDENCE {
+        if right.len() >= MAX_EVIDENCE {
             // All about one boot or nothing: a part of it could make a right stamp look wrong.
-            let oldest = self.right[0].boot.clone();
-            self.right.retain(|right| right.boot != oldest);
+            let oldest = right[0].boot.clone();
+            right.retain(|right| right.boot != oldest);
         }
-        self.right.push(stamp.clone());
+        right.push(stamp.clone());
         self.is_saved = false;
+    }
+
+    /// Notes that the clock is right now, and writes that to the disk once in a while.
+    pub(crate) fn confirm_time(&mut self, now: Timestamp) {
+        // The last word counts, even if it is an earlier time: the one before was wrong then.
+        self.known.time = Some(now);
+        let is_recent = |saved: Timestamp| now.duration_since(saved).abs() < SAVE_INTERVAL;
+        if !self.saved_time.is_some_and(is_recent) {
+            self.is_saved = false;
+            self.save();
+            self.saved_time = Some(now);
+        }
+    }
+
+    /// Whether the time of a sample that has just been taken is certainly too early, because a
+    /// later time had already been confirmed.
+    ///
+    /// A clock without a battery resumes at a time before the power cut. If its samples fell into
+    /// a gap between older ones, the counters would seem to jump up and down again, and energy
+    /// would be counted that never flowed.
+    pub(crate) fn contradicts(&self, time: Timestamp) -> bool {
+        let skew = SignedDuration::from_millis(HARMLESS_MS as i64);
+        let confirmed = self.known.time;
+        confirmed.is_some_and(|confirmed| confirmed.duration_since(time) > skew)
     }
 
     /// Judges a stamp. `assumed` counts as right in addition to what is known.
     pub(crate) fn judge(&self, stamp: &ClockStamp, assumed: Option<&ClockStamp>) -> Verdict {
         let mut same_boot = self
+            .known
             .right
             .iter()
             .chain(assumed)
@@ -112,7 +164,7 @@ impl Evidence {
             .peekable();
         if same_boot.peek().is_none() {
             Verdict::Unknown
-        } else if same_boot.any(|right| right.agrees_with(stamp)) {
+        } else if same_boot.any(|right| right.differs_at_most(stamp, HARMLESS_MS)) {
             Verdict::Right
         } else {
             Verdict::Wrong
@@ -124,7 +176,7 @@ impl Evidence {
         if self.is_saved {
             return;
         }
-        let result = serde_json::to_vec(&self.right)
+        let result = serde_json::to_vec(&self.known)
             .map_err(io::Error::from)
             .and_then(|text| replace_file(&self.path, &text));
         match result {
@@ -320,12 +372,15 @@ mod tests {
         let judge = |stamp: &ClockStamp| evidence.judge(stamp, None);
         assert_eq!(judge(&stamp("a", 1_000)), Verdict::Right);
         assert_eq!(judge(&stamp("a", 61_000)), Verdict::Right);
-        assert_eq!(judge(&stamp("a", 30_000)), Verdict::Wrong);
+        // The server accepts a clock that is a minute off, so its samples are kept too.
+        assert_eq!(judge(&stamp("a", -59_000)), Verdict::Right);
+        assert_eq!(judge(&stamp("a", -61_000)), Verdict::Wrong);
+        assert_eq!(judge(&stamp("a", 121_000)), Verdict::Wrong);
         assert_eq!(judge(&stamp("b", 30_000)), Verdict::Unknown);
 
         let assumed = stamp("b", 0);
         let assuming = |stamp: &ClockStamp| evidence.judge(stamp, Some(&assumed));
-        assert_eq!(assuming(&stamp("b", 30_000)), Verdict::Wrong);
+        assert_eq!(assuming(&stamp("b", 61_000)), Verdict::Wrong);
         assert_eq!(assuming(&stamp("b", 1_000)), Verdict::Right);
     }
 
@@ -338,13 +393,32 @@ mod tests {
         for number in 0..MAX_EVIDENCE {
             evidence.add(&stamp(&number.to_string(), 0));
         }
-        assert!(evidence.right.len() <= MAX_EVIDENCE);
+        assert!(evidence.known.right.len() <= MAX_EVIDENCE);
         assert_eq!(evidence.judge(&stamp("first", 0), None), Verdict::Unknown);
         assert_eq!(
             evidence.judge(&stamp("first", 60_000), None),
             Verdict::Unknown
         );
         fs::write(dir.path().join("clock.json"), "{").unwrap();
-        assert!(Evidence::load(dir.path()).right.is_empty());
+        assert!(Evidence::load(dir.path()).known.right.is_empty());
+    }
+
+    #[test]
+    fn a_confirmed_time_outlasts_the_program_and_is_rarely_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let time = |minute: i64| Timestamp::from_second(1_800_000_000 + minute * 60).unwrap();
+        let mut evidence = Evidence::load(dir.path());
+        assert!(!evidence.contradicts(time(0)));
+        evidence.confirm_time(time(100));
+        evidence.confirm_time(time(159));
+        assert!(evidence.contradicts(time(150)));
+        let on_disk = || Evidence::load(dir.path());
+        assert!(on_disk().contradicts(time(98)));
+        assert!(!on_disk().contradicts(time(99)));
+        evidence.confirm_time(time(160));
+        assert!(on_disk().contradicts(time(158)));
+        // The time before turned out to be wrong.
+        evidence.confirm_time(time(20));
+        assert!(!on_disk().contradicts(time(19)));
     }
 }

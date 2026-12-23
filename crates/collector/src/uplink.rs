@@ -315,19 +315,25 @@ impl<'a, C: Clock, N: Network> Uplink<'a, C, N> {
     /// Takes in an event and returns the live sample if it was one.
     fn note(&mut self, event: Event) -> Option<Sample> {
         match event {
-            Event::Sample(stored) => self.held.push_back(stored),
+            Event::Sample(mut stored) => {
+                stored.too_early = self.evidence.contradicts(stored.sample.ts);
+                self.held.push_back(stored);
+            }
             Event::Status(status) => self.status = Some(status),
             Event::Device(device) => {
                 let previous = self.device.replace(device);
                 let id = |device: &Option<DeviceInfo>| device.as_ref().map(|d| d.id.clone());
-                if previous.is_some() && id(&previous) != id(&self.device) && !self.held.is_empty()
-                {
-                    // Only happens if the file with the device to use was unreadable at first.
-                    tracing::error!(
-                        samples = self.held.len(),
-                        "dropping samples of the device that should not have been used"
-                    );
+                if previous.is_some() && id(&previous) != id(&self.device) {
+                    // Only happens if the file with the device to use was unreadable at first, so
+                    // everything since the start is from the other one.
+                    let samples = self.held.len() + self.spool.remove_new();
                     self.held.clear();
+                    if samples > 0 {
+                        tracing::error!(
+                            samples,
+                            "dropped samples of the device that should not have been used"
+                        );
+                    }
                 }
             }
             Event::Live(sample) => return Some(sample),
@@ -355,6 +361,7 @@ impl<'a, C: Clock, N: Network> Uplink<'a, C, N> {
             let evidence = &self.evidence;
             let is_in_doubt = |clock: &ClockStamp| evidence.judge(clock, None) != Verdict::Right;
             stored.clock = stored.clock.take().filter(is_in_doubt);
+            stored.too_early &= stored.clock.is_some();
         }
         match self.spool.append(&mut self.held) {
             Ok(()) => {
@@ -556,6 +563,9 @@ impl<'a, C: Clock, N: Network> Uplink<'a, C, N> {
                 self.evidence.save();
             }
         }
+        if self.clock.stamp().agrees_with(&session.clock) {
+            self.evidence.confirm_time(self.clock.now());
+        }
     }
 
     /// Sends what is in memory: the current sample, or more if the disk could not be written.
@@ -664,8 +674,9 @@ impl<'a, C: Clock, N: Network> Uplink<'a, C, N> {
     /// Samples of a boot about which nothing is known are sent. Their time may be wrong if the
     /// computer has no battery-backed clock, but most likely it is right, and up to seven days
     /// would be lost otherwise. The damage is small if it is wrong: such a clock is slow, so the
-    /// samples end up in the time of the power cut, or in a minute that is delivered before them
-    /// and that the server does not overwrite. The counters in them still add up.
+    /// samples end up in the time of the power cut, where the counters in them still add up. Among
+    /// older samples they would not, but those are recognised, except in the last hour before the
+    /// power cut: see [`Evidence::contradicts`].
     fn sort_out(&self, session: &Session<N::Stream>, samples: Vec<Stored>) -> Sorted {
         let now = self.clock.now();
         let distance = |limit: Duration| SignedDuration::try_from(limit).unwrap_or_default();
@@ -681,8 +692,9 @@ impl<'a, C: Clock, N: Network> Uplink<'a, C, N> {
             let verdict = clock.map_or(Verdict::Right, |clock| {
                 self.evidence.judge(clock, Some(&session.clock))
             });
-            // A sample was taken in the past. If it claims something else, its clock was wrong.
-            let is_impossible = verdict == Verdict::Unknown && ts > newest;
+            // A sample was taken in the past, but after everything that was known at that time. If
+            // it claims something else, its clock was wrong.
+            let is_impossible = verdict == Verdict::Unknown && (ts > newest || stored.too_early);
             if verdict == Verdict::Wrong || is_impossible {
                 sorted.useless.wrong += 1;
                 sorted.useless.samples.push(stored);
