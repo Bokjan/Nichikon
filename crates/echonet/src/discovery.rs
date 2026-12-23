@@ -17,7 +17,7 @@ const ESS_CLASSES: [u16; 3] = [0x0279, 0x027D, 0x02A5];
 const NODE_EPCS: [Epc; 3] = [Epc::INSTANCE_LIST, Epc::MANUFACTURER, Epc::UNIQUE_ID];
 const MULTICAST_ROUNDS: usize = 2;
 /// How much longer than planned the requests to `candidates` may take. A full send buffer holds
-/// them up, which on Linux is expected to cost up to about 20 seconds; the rest is a reserve.
+/// them up. On a Raspberry Pi 5 this cost two seconds with 2046 addresses; the rest is a reserve.
 const SWEEP_SLACK: Duration = Duration::from_secs(30);
 
 /// What to look for and where.
