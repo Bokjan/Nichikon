@@ -18,7 +18,7 @@ use futures_util::StreamExt as _;
 use serde::Serialize;
 use tokio::{
     sync::{mpsc, watch},
-    time::{Instant, Interval, MissedTickBehavior, interval_at, sleep},
+    time::{Instant, Interval, MissedTickBehavior, interval_at, sleep, sleep_until},
 };
 use tokio_stream::wrappers::ReceiverStream;
 use tokio_util::sync::CancellationToken;
@@ -75,8 +75,10 @@ impl LiveState {
     /// reason: it changes every minute, and matters only once the collector is gone.
     fn differs_from(&self, other: &Self) -> bool {
         let key = |state: &Self| {
-            let Collector { online, device, .. } = state.collector;
-            (online, device, state.estimate)
+            let Collector {
+                connection, device, ..
+            } = state.collector;
+            (connection, device, state.estimate)
         };
         key(self) != key(other)
     }
@@ -189,7 +191,7 @@ impl Watched {
 /// Where a stream looks for what the hub only says has changed.
 trait Source: Sync {
     /// The present state. `None` if it cannot be found out right now.
-    fn state(&self) -> impl Future<Output = Option<LiveState>> + Send;
+    fn state(&self) -> impl Future<Output = Option<Snapshot>> + Send;
     /// Whether the user may still see the site.
     fn is_allowed(&self) -> impl Future<Output = bool> + Send;
 }
@@ -200,9 +202,9 @@ struct Database {
 }
 
 impl Source for Database {
-    async fn state(&self) -> Option<LiveState> {
+    async fn state(&self) -> Option<Snapshot> {
         match snapshot(&self.app, self.access.site).await {
-            Ok(snapshot) => Some(LiveState::new(&snapshot)),
+            Ok(snapshot) => Some(snapshot),
             Err(error) => {
                 error!(%error, "database failure while serving a viewer");
                 None
@@ -223,6 +225,14 @@ async fn access_lost(changes: &mut AccessChanges, source: &impl Source) {
         if !source.is_allowed().await {
             return;
         }
+    }
+}
+
+/// Waits for this moment, or for ever if there is none.
+async fn reached(moment: Option<Instant>) {
+    match moment {
+        Some(moment) => sleep_until(moment).await,
+        None => std::future::pending().await,
     }
 }
 
@@ -275,7 +285,7 @@ impl Feed {
         // Side by side, so that readings do not wait for the database.
         tokio::select! {
             gone = self.pass_readings(first.newest.as_deref(), readings) => gone,
-            gone = self.watch_state(state, changes, source) => gone,
+            gone = self.watch_state(state, first.expires_at, changes, source) => gone,
         }
     }
 
@@ -305,6 +315,7 @@ impl Feed {
     async fn watch_state(
         &self,
         mut last: LiveState,
+        mut expires_at: Option<Instant>,
         changes: &mut watch::Receiver<()>,
         source: &impl Source,
     ) -> Result<Infallible, Gone> {
@@ -315,10 +326,16 @@ impl Feed {
             tokio::select! {
                 Ok(()) = changes.changed() => {}
                 _ = check.tick() => {}
+                () = reached(expires_at) => {}
             }
-            if let Some(state) = source.state().await
-                && state.differs_from(&last)
-            {
+            // If the database fails now, the regular check is the next attempt.
+            expires_at = None;
+            let Some(snapshot) = source.state().await else {
+                continue;
+            };
+            expires_at = snapshot.expires_at;
+            let state = LiveState::new(&snapshot);
+            if state.differs_from(&last) {
                 self.send(|| LiveEvent::State(state.clone())).await?;
                 last = state;
             }
@@ -363,11 +380,13 @@ mod tests {
     use crate::{
         LiveTiming,
         api::{
-            current::DeviceState,
+            current::{ConnectionState, DeviceState},
             estimate::{Estimate, EstimateKind},
         },
         hub::ClockReference,
     };
+
+    use ConnectionState::{Connecting, Offline, Online};
 
     const SITE: SiteId = SiteId(1);
     const USER: UserId = UserId(1);
@@ -377,13 +396,13 @@ mod tests {
     /// What the database would say.
     struct Fake {
         /// `None` if the database fails.
-        state: Mutex<Option<LiveState>>,
+        state: Mutex<Option<Snapshot>>,
         is_stuck: AtomicBool,
         is_allowed: AtomicBool,
     }
 
     impl Source for Arc<Fake> {
-        async fn state(&self) -> Option<LiveState> {
+        async fn state(&self) -> Option<Snapshot> {
             if self.is_stuck.load(Ordering::Relaxed) {
                 std::future::pending::<()>().await;
             }
@@ -395,10 +414,10 @@ mod tests {
         }
     }
 
-    fn state(online: bool, seen: i64, minutes: Option<u32>) -> LiveState {
-        LiveState {
+    fn state(connection: ConnectionState, seen: i64, minutes: Option<u32>) -> Snapshot {
+        Snapshot {
             collector: Collector {
-                online,
+                connection,
                 last_seen_at: Some(second(seen)),
                 device: DeviceState::Found,
             },
@@ -406,6 +425,8 @@ mod tests {
                 kind: EstimateKind::Empty,
                 minutes,
             }),
+            newest: None,
+            expires_at: None,
         }
     }
 
@@ -427,9 +448,12 @@ mod tests {
     impl World {
         /// The newest reading at the start is this one, if any.
         fn new(newest: Option<i64>) -> Self {
+            Self::starting_with(state(Online, 0, None), newest)
+        }
+
+        fn starting_with(first: Snapshot, newest: Option<i64>) -> Self {
             let hub = Hub::new(LiveTiming::default());
             let clock = ClockReference::new(second(1000));
-            let first = state(true, 0, None);
             let source = Arc::new(Fake {
                 state: Mutex::new(Some(first.clone())),
                 is_stuck: AtomicBool::new(false),
@@ -440,11 +464,7 @@ mod tests {
                 let age = second(1000).duration_since(second(at));
                 Arc::new(hub.timed(reading(at), age))
             });
-            let first = Snapshot {
-                collector: first.collector,
-                newest,
-                estimate: None,
-            };
+            let first = Snapshot { newest, ..first };
             let (sender, events) = mpsc::channel(1);
             let shutdown = CancellationToken::new();
             let feed = Feed {
@@ -470,7 +490,7 @@ mod tests {
             self.hub.publish(SITE, self.clock, reading(at));
         }
 
-        fn set_state(&self, state: Option<LiveState>) {
+        fn set_state(&self, state: Option<Snapshot>) {
             *self.source.state.lock().unwrap() = state;
         }
 
@@ -562,28 +582,72 @@ mod tests {
     async fn the_state_is_sent_again_when_it_has_changed() {
         let mut world = World::new(None);
         world.received().await;
-        let mut after = async |state: Option<LiveState>| {
+        let mut after = async |state: Option<Snapshot>| {
             world.set_state(state);
             world.hub.changed(SITE);
             world.received().await
         };
         let nothing = [""; 0];
-        assert_eq!(after(Some(state(true, 0, None))).await, nothing);
-        assert_eq!(after(Some(state(true, 60, None))).await, nothing);
-        assert_eq!(after(Some(state(true, 60, Some(30)))).await, ["S"]);
-        assert_eq!(after(Some(state(true, 60, Some(30)))).await, nothing);
-        assert_eq!(after(Some(state(false, 60, Some(30)))).await, ["S"]);
+        assert_eq!(after(Some(state(Online, 0, None))).await, nothing);
+        assert_eq!(after(Some(state(Online, 60, None))).await, nothing);
+        assert_eq!(after(Some(state(Online, 60, Some(30)))).await, ["S"]);
+        assert_eq!(after(Some(state(Online, 60, Some(30)))).await, nothing);
+        assert_eq!(after(Some(state(Offline, 60, Some(30)))).await, ["S"]);
         // The database fails, and then there is the same as before.
         assert_eq!(after(None).await, nothing);
-        assert_eq!(after(Some(state(false, 60, Some(30)))).await, nothing);
-        assert_eq!(after(Some(state(true, 60, Some(30)))).await, ["S"]);
+        assert_eq!(after(Some(state(Offline, 60, Some(30)))).await, nothing);
+        assert_eq!(after(Some(state(Online, 60, Some(30)))).await, ["S"]);
+        assert_eq!(after(Some(state(Connecting, 60, None))).await, ["S"]);
+        assert_eq!(after(Some(state(Offline, 60, None))).await, ["S"]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_state_that_runs_out_is_followed_by_the_next_one_at_once() {
+        const SOON: Duration = Duration::from_secs(4);
+        let connecting = || Snapshot {
+            expires_at: Some(Instant::now() + SOON),
+            ..state(Connecting, 0, None)
+        };
+        let nothing = [""; 0];
+        // From the beginning.
+        let mut world = World::starting_with(connecting(), None);
+        assert_eq!(world.received().await, ["S"]);
+        world.set_state(Some(state(Offline, 0, None)));
+        advance(SOON - Duration::from_millis(100)).await;
+        assert_eq!(world.received().await, nothing);
+        advance(Duration::from_millis(100)).await;
+        assert_eq!(world.received().await, ["S"]);
+
+        // Later on.
+        world.set_state(Some(connecting()));
+        world.hub.changed(SITE);
+        assert_eq!(world.received().await, ["S"]);
+        world.set_state(Some(state(Offline, 0, None)));
+        advance(SOON).await;
+        assert_eq!(world.received().await, ["S"]);
+
+        // Again, and the database fails just then.
+        world.set_state(Some(connecting()));
+        world.hub.changed(SITE);
+        assert_eq!(world.received().await, ["S"]);
+        world.set_state(None);
+        advance(SOON).await;
+        assert_eq!(world.received().await, nothing);
+        world.set_state(Some(state(Offline, 0, None)));
+        assert_eq!(
+            world.received().await,
+            nothing,
+            "it does not ask all the time"
+        );
+        advance(PING - SOON * 2).await;
+        assert!(world.received().await.contains(&"S".to_owned()));
     }
 
     #[tokio::test(start_paused = true)]
     async fn the_state_is_also_checked_when_nothing_happens() {
         let mut world = World::new(None);
         world.received().await;
-        world.set_state(Some(state(true, 0, Some(30))));
+        world.set_state(Some(state(Online, 0, Some(30))));
         assert_eq!(world.received().await, [""; 0]);
         advance(PING).await;
         let mut received = world.received().await;

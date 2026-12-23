@@ -94,25 +94,26 @@ describe('while somebody is looking', () => {
     expect(settled()).toBe(true);
   });
 
-  it.each([{ online: false }, { device: 'not_found' }] as const)(
-    'waits again when something has come back: %o',
-    async (change) => {
-      connect();
-      FakeEventSource.last.send('state', {
-        ...STATE,
-        collector: { ...STATE.collector, ...change },
-      });
-      await wait(SETTLE_MS);
-      expect(snapshot().isSettled).toBe(true);
-      const seen: boolean[] = [];
-      connection.subscribe(() => seen.push(snapshot().isSettled));
-      FakeEventSource.last.send('state', STATE);
-      // Not even for a moment, since the screen could show it.
-      expect(seen).toEqual([false]);
-      await wait(SETTLE_MS);
-      expect(snapshot().isSettled).toBe(true);
-    },
-  );
+  it.each([
+    { connection: 'offline' },
+    { connection: 'connecting' },
+    { device: 'not_found' },
+  ] as const)('waits again when something has come back: %o', async (change) => {
+    connect();
+    FakeEventSource.last.send('state', {
+      ...STATE,
+      collector: { ...STATE.collector, ...change },
+    });
+    await wait(SETTLE_MS);
+    expect(snapshot().isSettled).toBe(true);
+    const seen: boolean[] = [];
+    connection.subscribe(() => seen.push(snapshot().isSettled));
+    FakeEventSource.last.send('state', STATE);
+    // Not even for a moment, since the screen could show it.
+    expect(seen).toEqual([false]);
+    await wait(SETTLE_MS);
+    expect(snapshot().isSettled).toBe(true);
+  });
 
   it('waits again when the server has come back', async () => {
     connect();
@@ -399,7 +400,7 @@ describe('after the device has slept', () => {
     connect();
     FakeEventSource.last.send('reading', reading({ pv_power_w: 1, age_s: 1 }));
     sleep(10 * MINUTE);
-    const old = { ...STATE, collector: { ...STATE.collector, online: false } };
+    const old = { ...STATE, collector: { ...STATE.collector, connection: 'offline' } };
     // It was waiting in the browser, and comes before any timer.
     FakeEventSource.last.send(event, event === 'reading' ? reading({ pv_power_w: 2 }) : old);
     expect(snapshot().state).toEqual(STATE);

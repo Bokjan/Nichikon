@@ -698,11 +698,14 @@
         "type": "object",
         "description": "The connection to the home. If a site has several collectors, this is about one that is\nconnected, if any is.",
         "required": [
-          "online",
+          "connection",
           "last_seen_at",
           "device"
         ],
         "properties": {
+          "connection": {
+            "$ref": "#/components/schemas/ConnectionState"
+          },
           "device": {
             "$ref": "#/components/schemas/DeviceState"
           },
@@ -713,12 +716,17 @@
             ],
             "format": "date-time",
             "description": "When a collector last connected or had a reading stored. `null` if none ever has."
-          },
-          "online": {
-            "type": "boolean",
-            "description": "Whether a collector is connected."
           }
         }
+      },
+      "ConnectionState": {
+        "type": "string",
+        "description": "Whether a collector is connected. `connecting` means that none is, but that one is expected back\nat any moment: it has lost its connection within the last 10 seconds, or the server has been\nstarted within the last minute. That is no reason to worry. After that, it is `offline`.",
+        "enum": [
+          "online",
+          "connecting",
+          "offline"
+        ]
       },
       "Current": {
         "type": "object",

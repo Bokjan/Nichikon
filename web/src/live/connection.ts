@@ -260,8 +260,8 @@ export class LiveConnection {
 
   /** Together with a change, so that nobody sees the one without the other. */
   #takeState(state: LiveState, change: Partial<LiveSnapshot> = {}): void {
-    const { online, device } = this.#snapshot.state?.collector ?? {};
-    const isSame = state.collector.online === online && state.collector.device === device;
+    const { connection, device } = this.#snapshot.state?.collector ?? {};
+    const isSame = state.collector.connection === connection && state.collector.device === device;
     if (!isSame) this.#unsettle();
     const isSettled = isSame && this.#snapshot.isSettled;
     this.#update({ ...change, state, isSettled });

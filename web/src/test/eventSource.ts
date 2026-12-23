@@ -54,7 +54,7 @@ export class FakeEventSource extends EventTarget {
 }
 
 export const STATE: LiveState = {
-  collector: { online: true, device: 'found', last_seen_at: '2026-12-24T03:00:00Z' },
+  collector: { connection: 'online', device: 'found', last_seen_at: '2026-12-24T03:00:00Z' },
   estimate: null,
 };
 

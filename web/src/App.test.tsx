@@ -462,8 +462,10 @@ describe('the newest values', () => {
     expect(isRealTime(), 'without a reading').toBe(false);
     act(() => FakeEventSource.last.send('reading', reading({ age_s: 0 })));
     expect(isRealTime()).toBe(true);
-    collector({ online: false });
+    collector({ connection: 'offline' });
     expect(isRealTime(), 'without the collector').toBe(false);
+    collector({ connection: 'connecting' });
+    expect(isRealTime(), 'while the collector is expected back').toBe(false);
     collector({ device: 'not_found' });
     expect(isRealTime(), 'without the device').toBe(false);
     collector({});

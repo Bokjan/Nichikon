@@ -2,7 +2,9 @@ use std::{net::SocketAddr, time::Duration};
 
 use anyhow::ensure;
 use jiff::{SignedDuration, Timestamp};
-use nichikon_protocol::{LIVE_GRACE, LIVE_INTERVAL, LIVE_RENEWAL, LIVE_TTL, MAX_BACKFILL};
+use nichikon_protocol::{
+    LIVE_GRACE, LIVE_INTERVAL, LIVE_RENEWAL, LIVE_TTL, MAX_BACKFILL, MAX_RECONNECT_PAUSE,
+};
 
 /// Everything that can be set when starting a [`Server`](crate::Server).
 ///
@@ -144,7 +146,7 @@ impl Default for ConnectionLimits {
     }
 }
 
-/// Timing of live mode.
+/// Timing of live mode and of what viewers are told.
 #[derive(Debug, Clone, Copy)]
 pub struct LiveTiming {
     /// Time between readings that the collector is asked for.
@@ -160,6 +162,13 @@ pub struct LiveTiming {
     pub stream_limit: Duration,
     /// Time between signs of life for a viewer.
     pub stream_ping: Duration,
+    /// Time after the loss of its connection for which a collector is expected back. It tries again
+    /// after 1, 2, 4 and 8 seconds at most, and a page waits just as long before it mentions that
+    /// its own connection is lost.
+    pub lost_grace: Duration,
+    /// Time after the start of the server for which every collector that has ever been connected is
+    /// expected back. That is its longest pause and some time to connect.
+    pub start_grace: Duration,
 }
 
 impl Default for LiveTiming {
@@ -171,6 +180,8 @@ impl Default for LiveTiming {
             grace: LIVE_GRACE,
             stream_limit: Duration::from_secs(5 * 60),
             stream_ping: Duration::from_secs(15),
+            lost_grace: Duration::from_secs(10),
+            start_grace: MAX_RECONNECT_PAUSE + Duration::from_secs(15),
         }
     }
 }

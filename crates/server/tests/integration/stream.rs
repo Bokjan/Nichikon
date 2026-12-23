@@ -93,7 +93,7 @@ async fn a_viewer_gets_the_present_at_once_and_then_every_reading() {
         assert!(first.lines().any(|line| line == "event: state"), "{first}");
         let data = first.lines().find_map(|line| line.strip_prefix("data: "));
         let state: Value = serde_json::from_str(data.unwrap()).unwrap();
-        assert_eq!(state["collector"]["online"], json!(true));
+        assert_eq!(state["collector"]["connection"], json!("online"));
         assert_eq!(state["collector"]["device"], json!("found"));
         assert_eq!(state["estimate"], Value::Null);
         let reading = events.expect("reading").await;
@@ -143,17 +143,20 @@ async fn the_first_reading_is_the_newest_one_even_if_it_was_only_shown() {
 #[tokio::test]
 async fn the_state_follows_the_collector_and_the_device() {
     with_server(
-        |_| {},
+        |config| {
+            config.live.lost_grace = SHORT;
+            config.live.start_grace = Duration::ZERO;
+        },
         async |server| {
             let (home, cookie) = server.home("alice", "Asia/Tokyo").await;
             let mut events = server.watch(home.site, &cookie).await;
             let mut collector = async || {
                 let state = events.wait_for("state").await["collector"].clone();
-                (state["online"].as_bool().unwrap(), state["device"].clone())
+                (state["connection"].clone(), state["device"].clone())
             };
-            assert_eq!(collector().await, (false, json!("unknown")));
+            assert_eq!(collector().await, (json!("offline"), json!("unknown")));
             let mut client = server.connect_device(&home.token, 1).await;
-            assert_eq!(collector().await, (true, json!("unknown")));
+            assert_eq!(collector().await, (json!("online"), json!("unknown")));
             for (state, shown) in [
                 (DeviceState::Found, "found"),
                 (DeviceState::NotFound, "not_found"),
@@ -161,21 +164,78 @@ async fn the_state_follows_the_collector_and_the_device() {
                 (DeviceState::OtherDeviceFound, "other_device_found"),
             ] {
                 client.send(&status(state)).await;
-                assert_eq!(collector().await, (true, json!(shown)));
+                assert_eq!(collector().await, (json!("online"), json!(shown)));
             }
+            // It could come back in a moment. If it does not, viewers hear of that by themselves.
+            let device = || json!("other_device_found");
             drop(client);
-            assert_eq!(collector().await, (false, json!("other_device_found")));
+            assert_eq!(collector().await, (json!("connecting"), device()));
+            let lost = Instant::now();
+            assert_eq!(collector().await, (json!("offline"), device()));
+            assert!(lost.elapsed() < Duration::from_secs(2));
+            let mut client = server.connect_device(&home.token, 1).await;
+            assert_eq!(collector().await, (json!("online"), device()));
+            drop(client);
+            assert_eq!(collector().await, (json!("connecting"), device()));
+            client = server.connect_device(&home.token, 1).await;
+            assert_eq!(collector().await, (json!("online"), device()));
+            drop(client);
+            assert_eq!(collector().await, (json!("connecting"), device()));
+            assert_eq!(collector().await, (json!("offline"), device()));
 
             // A second collector, and then its token is revoked, which another process could do.
             let (second, token) = create_collector(&server.pool, home.site, "second")
                 .await
                 .unwrap();
             let mut client = server.connect_device(&token, 1).await;
-            assert_eq!(collector().await, (true, json!("unknown")));
+            assert_eq!(collector().await, (json!("online"), json!("unknown")));
             client.send(&status(DeviceState::Found)).await;
-            assert_eq!(collector().await, (true, json!("found")));
+            assert_eq!(collector().await, (json!("online"), json!("found")));
             revoke_collector(&server.pool, second).await.unwrap();
-            assert_eq!(collector().await, (false, json!("other_device_found")));
+            assert_eq!(
+                collector().await,
+                (json!("offline"), json!("other_device_found"))
+            );
+        },
+    )
+    .await;
+}
+
+/// After a restart, the server does not know the collectors yet, but the database does.
+#[tokio::test]
+async fn after_the_start_of_the_server_known_collectors_are_expected() {
+    const START_GRACE: Duration = Duration::from_secs(3);
+    let started = Instant::now();
+    with_server(
+        |config| config.live.start_grace = START_GRACE,
+        async |server| {
+            let seen = "UPDATE collectors SET last_seen_at = now() WHERE site_id = $1";
+            let revoked = "UPDATE collectors SET last_seen_at = now(), revoked_at = now()
+                 WHERE site_id = $1";
+            let cases = [
+                ("alice", Some(seen), "connecting"),
+                ("bob", Some(revoked), "offline"),
+                ("carol", None, "offline"),
+            ];
+            let mut streams = Vec::new();
+            for (user, change, expected) in cases {
+                let (home, cookie) = server.home(user, "Asia/Tokyo").await;
+                if let Some(change) = change {
+                    let change = sqlx::query(change).bind(home.site.0);
+                    change.execute(&server.pool).await.unwrap();
+                }
+                let mut events = server.watch(home.site, &cookie).await;
+                let state = events.expect("state").await;
+                assert_eq!(state["collector"]["connection"], json!(expected), "{user}");
+                assert_eq!(state["estimate"], Value::Null);
+                let current = server.get(&site_path(home.site, "current"), &cookie).await;
+                assert_eq!(current.body["collector"], state["collector"], "{user}");
+                streams.push(events);
+            }
+            let state = streams[0].expect("state").await;
+            assert_eq!(state["collector"]["connection"], json!("offline"));
+            assert!(started.elapsed() >= START_GRACE);
+            streams[1].expect_nothing(SHORT).await;
         },
     )
     .await;

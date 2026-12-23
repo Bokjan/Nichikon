@@ -62,14 +62,20 @@ function Screen({ site, live }: { site: Site; live: LiveSnapshot }) {
   const today = useToday(site, isWatched && !live.isLost && hasData, minute);
   const reading = live.reading?.value ?? null;
   const lastReading = reading && formatMoment(reading.ts, site.timezone, minute);
-  const isPast = isStale && notice !== null;
+  // When the collector has just come back, new values are only a moment away.
+  const isPast = isStale && (notice !== null || live.state?.collector.connection === 'connecting');
   const isReason = notice === 'no_collector' || notice === 'no_reading';
   return (
     <>
       <div className={styles.head}>
         <Heading title={site.name} className={styles.title} />
         <SharedMark site={site} />
-        <Status site={site} live={live} isHidden={notice !== null} />
+        <Status
+          site={site}
+          live={live}
+          lastReading={isStale ? lastReading : null}
+          isHidden={notice !== null}
+        />
       </div>
       <Notice
         kind={isReason ? 'info' : 'warning'}
@@ -104,24 +110,32 @@ function Screen({ site, live }: { site: Site; live: LiveSnapshot }) {
 interface StatusProps {
   site: Site;
   live: LiveSnapshot;
+  /** When old values are from, with the date if necessary. */
+  lastReading: string | null;
   /** A notice says more. */
   isHidden: boolean;
 }
 
 /** Whether the values are those of this moment, and from when they are. */
-function Status({ site, live, isHidden }: StatusProps) {
+function Status({ site, live, lastReading, isHidden }: StatusProps) {
   const { reading, state, status } = live;
   const isRecent = !useIsOlder(reading, RECENT_S, status !== 'paused') && reading !== null;
   // New values come every 2 seconds, unless something between here and the device is broken.
-  const { online, device } = state?.collector ?? {};
+  const { connection, device } = state?.collector ?? {};
   if (isHidden) return null;
   return (
     <p className={styles.status}>
-      {online && device === 'found' && isRecent && (
+      {connection === 'online' && device === 'found' && isRecent && (
         <span className={styles.live}>リアルタイム</span>
       )}
       {status === 'connecting' && <span className={styles.connecting}>接続しています…</span>}
-      {reading && <span>最終更新 {formatTime(reading.value.ts, site.timezone)}</span>}
+      {/* Without the server, nobody knows. */}
+      {status === 'connected' && connection === 'connecting' && (
+        <span className={styles.connecting}>収集機器の接続を待っています</span>
+      )}
+      {reading && (
+        <span>最終更新 {lastReading ?? formatTime(reading.value.ts, site.timezone)}</span>
+      )}
     </p>
   );
 }

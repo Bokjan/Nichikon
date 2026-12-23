@@ -65,6 +65,14 @@ pub const LIVE_RENEWAL: Duration = Duration::from_secs(30);
 /// How long the server waits after the last viewer has left before it stops live mode.
 pub const LIVE_GRACE: Duration = Duration::from_secs(15);
 
+/// Longest pause of a collector between two attempts to reach a server that does not answer.
+///
+/// It bounds how long a collector stays away after the server has come back, so the server can tell
+/// one that is still pausing from one that is gone. The pauses are random within their upper half,
+/// so even a thousand collectors make only about 30 attempts a second, each of which is a handshake
+/// and a look at the token.
+pub const MAX_RECONNECT_PAUSE: Duration = Duration::from_secs(45);
+
 /// Oldest sample the collector keeps for resending and the server accepts.
 pub const MAX_BACKFILL: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 

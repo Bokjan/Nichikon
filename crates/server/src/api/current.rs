@@ -8,6 +8,7 @@ use jiff_sqlx::ToSqlx as _;
 use nichikon_decoder::{ModeSchedule, OperatingState, OperationMode, OutputRestraint, TimeOfDay};
 use serde::Serialize;
 use sqlx::PgPool;
+use tokio::time::Instant;
 use utoipa::ToSchema;
 
 use super::{
@@ -19,7 +20,7 @@ use crate::{
     CollectorId, SiteId,
     accounts::Site,
     db,
-    hub::{Hub, TimedReading},
+    hub::{Hub, Presence, TimedReading},
     server::AppState,
 };
 
@@ -40,12 +41,33 @@ pub struct Current {
 /// connected, if any is.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct Collector {
-    /// Whether a collector is connected.
-    pub online: bool,
+    pub connection: ConnectionState,
     /// When a collector last connected or had a reading stored. `null` if none ever has.
     #[schema(required, value_type = Option<String>, format = DateTime)]
     pub last_seen_at: Option<Timestamp>,
     pub device: DeviceState,
+}
+
+/// Whether a collector is connected. `connecting` means that none is, but that one is expected back
+/// at any moment: it has lost its connection within the last 10 seconds, or the server has been
+/// started within the last minute. That is no reason to worry. After that, it is `offline`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectionState {
+    Online,
+    Connecting,
+    /// Also if there has never been one.
+    Offline,
+}
+
+impl From<Presence> for ConnectionState {
+    fn from(presence: Presence) -> Self {
+        match presence {
+            Presence::Online => Self::Online,
+            Presence::Connecting { .. } => Self::Connecting,
+            Presence::Offline => Self::Offline,
+        }
+    }
 }
 
 /// What the collector has last said about the device.
@@ -257,17 +279,20 @@ pub struct Snapshot {
     pub collector: Collector,
     pub newest: Option<Arc<TimedReading>>,
     pub estimate: Option<Estimate>,
+    /// When this has to be looked for again although nothing happens: a collector that is
+    /// connecting becomes one that is offline.
+    pub expires_at: Option<Instant>,
 }
 
 pub async fn snapshot(app: &AppState, site: SiteId) -> sqlx::Result<Snapshot> {
-    let collector = collector(app, site).await?;
+    let (collector, expires_at) = collector(app, site).await?;
     let newest = newest(app, site).await?;
     let mut now = None;
     if let Some(newest) = &newest {
         let age = app.hub.age(newest);
         let powers = recent_powers(&app.pool, site, newest, age).await?;
         now = estimate(Situation {
-            online: collector.online,
+            online: collector.connection == ConnectionState::Online,
             device: collector.device,
             newest: &newest.reading.metrics,
             age,
@@ -278,6 +303,7 @@ pub async fn snapshot(app: &AppState, site: SiteId) -> sqlx::Result<Snapshot> {
         collector,
         newest,
         estimate: now,
+        expires_at,
     })
 }
 
@@ -325,42 +351,57 @@ async fn recent_powers(
 
 /// What the database knows about a collector.
 struct Row {
-    id: CollectorId,
     last_seen_at: Option<Timestamp>,
     device_state: Option<String>,
     device_state_at: Option<Timestamp>,
 }
 
-async fn collector(app: &AppState, site: SiteId) -> sqlx::Result<Collector> {
+/// The collector as viewers see it, and until when that holds if nothing happens.
+async fn collector(app: &AppState, site: SiteId) -> sqlx::Result<(Collector, Option<Instant>)> {
     let rows = sqlx::query!(
         "SELECT id, last_seen_at, device_state, device_state_at FROM collectors
          WHERE site_id = $1 AND revoked_at IS NULL",
         site.0
     )
-    .map(|row| Row {
-        id: CollectorId(row.id),
-        last_seen_at: row.last_seen_at.map(Into::into),
-        device_state: row.device_state,
-        device_state_at: row.device_state_at.map(Into::into),
+    .map(|row| {
+        let id = CollectorId(row.id);
+        let row = Row {
+            last_seen_at: row.last_seen_at.map(Into::into),
+            device_state: row.device_state,
+            device_state_at: row.device_state_at.map(Into::into),
+        };
+        (id, row)
     })
     .fetch_all(&app.pool)
     .await?;
-    Ok(combine(&rows, &app.hub.online_collectors(site)))
+    // Asked for last, so that a change in between is not missed.
+    let rows = rows.into_iter().map(|(id, row)| {
+        let presence = app.hub.presence(id, row.last_seen_at.is_some());
+        (presence, row)
+    });
+    Ok(combine(&rows.collect::<Vec<_>>()))
 }
 
 /// Describes all collectors of a site as if they were one.
-fn combine(rows: &[Row], online: &[CollectorId]) -> Collector {
-    let is_online = |row: &Row| online.contains(&row.id);
+fn combine(rows: &[(Presence, Row)]) -> (Collector, Option<Instant>) {
+    let presence = rows.iter().map(|(presence, _)| *presence).max();
+    let presence = presence.unwrap_or(Presence::Offline);
+    let expires_at = match presence {
+        Presence::Connecting { until } => Some(until),
+        Presence::Online | Presence::Offline => None,
+    };
     // One that is connected knows better than one that is not, even if the other one had said
     // something later. `None` is less than any time.
     let telling = rows
         .iter()
-        .max_by_key(|row| (is_online(row), row.device_state_at));
-    Collector {
-        online: rows.iter().any(is_online),
-        last_seen_at: rows.iter().filter_map(|row| row.last_seen_at).max(),
-        device: DeviceState::from_column(telling.and_then(|row| row.device_state.as_deref())),
-    }
+        .max_by_key(|(presence, row)| (*presence == Presence::Online, row.device_state_at));
+    let device_state = telling.and_then(|(_, row)| row.device_state.as_deref());
+    let collector = Collector {
+        connection: presence.into(),
+        last_seen_at: rows.iter().filter_map(|(_, row)| row.last_seen_at).max(),
+        device: DeviceState::from_column(device_state),
+    };
+    (collector, expires_at)
 }
 
 #[cfg(test)]
@@ -376,22 +417,29 @@ mod tests {
 
     #[test]
     fn a_collector_that_is_connected_tells_about_the_device() {
-        let row = |id, seen: Option<i64>, state: Option<(&str, i64)>| Row {
-            id: CollectorId(id),
+        let row = |seen: Option<i64>, state: Option<(&str, i64)>| Row {
             last_seen_at: seen.map(second),
             device_state: state.map(|(state, _)| state.to_owned()),
             device_state_at: state.map(|(_, at)| second(at)),
         };
-        let rows = [
-            row(1, None, None),
-            row(2, Some(50), Some(("found", 10))),
-            row(3, Some(40), Some(("not_found", 30))),
-            row(4, Some(60), Some(("other_device_found", 20))),
-        ];
+        // The numbers are those of the ones that are connected.
         let device = |online: &[i64]| {
-            let online: Vec<_> = online.iter().copied().map(CollectorId).collect();
-            let collector = combine(&rows, &online);
-            assert_eq!(collector.online, !online.is_empty());
+            let rows = [
+                (1, row(None, None)),
+                (2, row(Some(50), Some(("found", 10)))),
+                (3, row(Some(40), Some(("not_found", 30)))),
+                (4, row(Some(60), Some(("other_device_found", 20)))),
+            ];
+            let rows = rows.map(|(number, row)| match online.contains(&number) {
+                true => (Presence::Online, row),
+                false => (Presence::Offline, row),
+            });
+            let (collector, _) = combine(&rows);
+            let expected = match online {
+                [] => ConnectionState::Offline,
+                _ => ConnectionState::Online,
+            };
+            assert_eq!(collector.connection, expected);
             assert_eq!(collector.last_seen_at, Some(second(60)));
             collector.device
         };
@@ -401,11 +449,42 @@ mod tests {
         assert_eq!(device(&[2, 4]), DeviceState::OtherDeviceFound);
         assert_eq!(device(&[1]), DeviceState::Unknown);
 
-        // A connection whose token has just been revoked.
-        let collector = combine(&rows[..1], &[CollectorId(9)]);
-        assert!(!collector.online);
-        assert_eq!(collector.last_seen_at, None);
-        assert_eq!(combine(&[], &[]).device, DeviceState::Unknown);
+        let (nobody, _) = combine(&[]);
+        assert_eq!(nobody.connection, ConnectionState::Offline);
+        assert_eq!(nobody.last_seen_at, None);
+        assert_eq!(nobody.device, DeviceState::Unknown);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn one_collector_that_is_expected_back_is_enough() {
+        let connecting = |seconds| Presence::Connecting {
+            until: Instant::now() + Duration::from_secs(seconds),
+        };
+        let combined = |presences: &[Presence]| {
+            let row = || Row {
+                last_seen_at: None,
+                device_state: None,
+                device_state_at: None,
+            };
+            let rows: Vec<_> = presences.iter().map(|one| (*one, row())).collect();
+            let (collector, expires_at) = combine(&rows);
+            let left = expires_at.map(|at| (at - Instant::now()).as_secs());
+            (collector.connection, left)
+        };
+        use {ConnectionState as State, Presence::*};
+        assert_eq!(combined(&[Offline]), (State::Offline, None));
+        assert_eq!(
+            combined(&[connecting(5), Offline]),
+            (State::Connecting, Some(5))
+        );
+        assert_eq!(
+            combined(&[connecting(5), connecting(8), connecting(7)]),
+            (State::Connecting, Some(8))
+        );
+        assert_eq!(
+            combined(&[connecting(5), Online, Offline]),
+            (State::Online, None)
+        );
     }
 
     #[test]

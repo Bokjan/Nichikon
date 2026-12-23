@@ -54,6 +54,8 @@ struct Shared {
 struct State {
     sites: HashMap<SiteId, SiteState>,
     collectors: HashMap<CollectorId, Connection>,
+    /// When collectors that are not connected have lost their last connection.
+    lost: HashMap<CollectorId, Instant>,
     replacements: HashMap<CollectorId, Replacements>,
     last_connection: u64,
 }
@@ -109,6 +111,17 @@ struct Connection {
     site: SiteId,
     accepted: bool,
     disconnect: oneshot::Sender<Disconnect>,
+}
+
+/// Whether a collector is connected. What is more comes later in the order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Presence {
+    Offline,
+    /// Not connected, but that is no reason to worry before this moment.
+    Connecting {
+        until: Instant,
+    },
+    Online,
 }
 
 /// How often connections of one collector have been replaced lately.
@@ -256,19 +269,31 @@ impl Hub {
         }
     }
 
-    /// The collectors of the site that are connected.
-    pub(crate) fn online_collectors(&self, site: SiteId) -> Vec<CollectorId> {
+    /// Whether a collector is connected. `was_seen` says whether it ever has been, also before the
+    /// start of the server.
+    ///
+    /// Viewers are not told when `Connecting` runs out, so whoever shows it has to look again then.
+    pub(crate) fn presence(&self, collector: CollectorId, was_seen: bool) -> Presence {
         let state = self.state();
-        let online = state.collectors.iter().filter(|(_, connection)| {
-            // One that has not said hello yet can still be refused.
-            connection.site == site && connection.accepted
-        });
-        online.map(|(collector, _)| *collector).collect()
+        let connection = state.collectors.get(&collector);
+        // One that has not said hello yet can still be refused.
+        if connection.is_some_and(|connection| connection.accepted) {
+            return Presence::Online;
+        }
+        let timing = self.shared.timing;
+        let after_loss = state.lost.get(&collector).map(|at| *at + timing.lost_grace);
+        let after_start = was_seen.then(|| self.shared.started + timing.start_grace);
+        match after_loss.max(after_start) {
+            Some(until) if Instant::now() < until => Presence::Connecting { until },
+            _ => Presence::Offline,
+        }
     }
 
     /// Whether a collector of the site is connected.
     pub fn is_online(&self, site: SiteId) -> bool {
-        !self.online_collectors(site).is_empty()
+        let state = self.state();
+        let mut connections = state.collectors.values();
+        connections.any(|connection| connection.site == site && connection.accepted)
     }
 
     /// Number of viewers of the site. Those who have left do not count, even in the grace period.
@@ -318,6 +343,9 @@ impl Hub {
             disconnect,
         };
         if let Some(old) = state.collectors.insert(collector, connection) {
+            if old.accepted {
+                state.lost.insert(collector, Instant::now());
+            }
             let _ = old.disconnect.send(Disconnect::Replaced);
             state.count_replacement(collector, site);
         }
@@ -482,6 +510,7 @@ impl Session {
         {
             connection.accepted = true;
             let site = connection.site;
+            state.lost.remove(&self.collector);
             state.changed(site);
         }
     }
@@ -493,8 +522,11 @@ impl Drop for Session {
         if let Some(connection) = state.collectors.get(&self.collector)
             && connection.number == self.number
         {
-            let site = connection.site;
+            let (site, accepted) = (connection.site, connection.accepted);
             state.collectors.remove(&self.collector);
+            if accepted {
+                state.lost.insert(self.collector, Instant::now());
+            }
             state.changed(site);
         }
     }
@@ -504,6 +536,7 @@ impl Drop for Session {
 mod tests {
     use std::io::Write;
 
+    use nichikon_protocol::MAX_RECONNECT_PAUSE;
     use tokio::time::{advance, sleep, timeout};
     use tracing_subscriber::fmt::MakeWriter;
 
@@ -685,14 +718,14 @@ mod tests {
         };
         let session = hub.connect(COLLECTOR, A);
         assert!(!has_changed(), "it can still be refused");
-        assert_eq!(hub.online_collectors(A), []);
+        assert!(!hub.is_online(A));
         session.accept();
         assert!(has_changed());
-        assert_eq!(hub.online_collectors(A), [COLLECTOR]);
-        assert_eq!(hub.online_collectors(B), []);
+        assert!(hub.is_online(A));
+        assert!(!hub.is_online(B));
         drop(session);
         assert!(has_changed());
-        assert_eq!(hub.online_collectors(A), []);
+        assert!(!hub.is_online(A));
 
         let session = hub.connect(COLLECTOR, A);
         session.accept();
@@ -702,6 +735,68 @@ mod tests {
         drop(session);
         assert!(!has_changed());
         assert!(!other.has_changed().unwrap());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_collector_is_expected_back_for_a_while() {
+        let second = Duration::from_secs(1);
+        let LiveTiming {
+            lost_grace,
+            start_grace,
+            ..
+        } = LiveTiming::default();
+        let hub = hub();
+        let start = Instant::now();
+        let connecting = |until| Presence::Connecting { until };
+        let presence = || hub.presence(COLLECTOR, true);
+
+        // After the start of the server, if there is one to expect.
+        assert_eq!(presence(), connecting(start + start_grace));
+        assert_eq!(hub.presence(COLLECTOR, false), Presence::Offline);
+        advance(start_grace - second).await;
+        let session = hub.connect(COLLECTOR, A);
+        assert_eq!(presence(), connecting(start + start_grace));
+        advance(second).await;
+        assert_eq!(presence(), Presence::Offline, "it can still be refused");
+        session.accept();
+        assert_eq!(presence(), Presence::Online);
+        advance(start_grace).await;
+        assert_eq!(presence(), Presence::Online);
+
+        // After a loss.
+        drop(session);
+        let lost = Instant::now();
+        assert_eq!(presence(), connecting(lost + lost_grace));
+        assert_eq!(hub.presence(CollectorId(2), true), Presence::Offline);
+        advance(lost_grace - second).await;
+        assert_eq!(presence(), connecting(lost + lost_grace));
+        // An attempt that fails is no new loss.
+        drop(hub.connect(COLLECTOR, A));
+        advance(second).await;
+        assert_eq!(presence(), Presence::Offline);
+
+        // A connection that has been replaced is lost until the new one is accepted.
+        let old = hub.connect(COLLECTOR, A);
+        old.accept();
+        let new = hub.connect(COLLECTOR, A);
+        let lost = Instant::now();
+        assert_eq!(presence(), connecting(lost + lost_grace));
+        advance(second).await;
+        drop(old);
+        assert_eq!(presence(), connecting(lost + lost_grace));
+        new.accept();
+        assert_eq!(presence(), Presence::Online);
+
+        // Nobody expects one back that has been sent away.
+        hub.revoke(COLLECTOR);
+        drop(new);
+        assert_eq!(presence(), Presence::Offline);
+    }
+
+    #[test]
+    fn the_time_after_the_start_is_enough_for_the_longest_pause() {
+        let timing = LiveTiming::default();
+        assert!(timing.start_grace >= MAX_RECONNECT_PAUSE + Duration::from_secs(10));
     }
 
     #[tokio::test(start_paused = true)]

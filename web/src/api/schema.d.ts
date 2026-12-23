@@ -199,15 +199,21 @@ export interface components {
          *     connected, if any is.
          */
         Collector: {
+            connection: components["schemas"]["ConnectionState"];
             device: components["schemas"]["DeviceState"];
             /**
              * Format: date-time
              * @description When a collector last connected or had a reading stored. `null` if none ever has.
              */
             last_seen_at: string | null;
-            /** @description Whether a collector is connected. */
-            online: boolean;
         };
+        /**
+         * @description Whether a collector is connected. `connecting` means that none is, but that one is expected back
+         *     at any moment: it has lost its connection within the last 10 seconds, or the server has been
+         *     started within the last minute. That is no reason to worry. After that, it is `offline`.
+         * @enum {string}
+         */
+        ConnectionState: "online" | "connecting" | "offline";
         /** @description The present state of a site. */
         Current: {
             collector: components["schemas"]["Collector"];

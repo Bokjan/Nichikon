@@ -24,6 +24,9 @@ export interface Condition {
  * server, nobody knows whether the collector is connected, and without the collector, what it last
  * said about the device is old. The age comes last. It is a consequence of all the others, and only
  * tells something if none of them is known.
+ *
+ * A collector that is expected back is none of them. Until it is there, the values are shown as old
+ * once they are, but there is nothing that the user could do.
  */
 export function judge(
   { reading, state, isLost, isSettled }: LiveSnapshot,
@@ -32,8 +35,9 @@ export function judge(
   const notice = (notice: Cause) => ({ notice, isStale: reading !== null });
   if (isLost) return notice('server');
   if (state) {
-    const { online, device, last_seen_at } = state.collector;
-    if (!online) {
+    const { connection, device, last_seen_at } = state.collector;
+    if (connection === 'connecting') return { notice: null, isStale: reading !== null && isOld };
+    if (connection === 'offline') {
       return !reading && last_seen_at === null
         ? { notice: 'no_collector', isStale: false }
         : notice('collector');

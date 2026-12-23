@@ -31,7 +31,7 @@ describe('with values', () => {
   it('names the cause', () => {
     const cases = [
       [{ ...FINE, isLost: true }, false, 'server'],
-      [withCollector({ online: false }), false, 'collector'],
+      [withCollector({ connection: 'offline' }), false, 'collector'],
       [withCollector({ device: 'not_found' }), false, 'device'],
       [withCollector({ device: 'other_device_found' }), false, 'other_device'],
       [FINE, true, 'old'],
@@ -44,7 +44,7 @@ describe('with values', () => {
   it('names only the cause that is closest to the user', () => {
     const device = withCollector({ device: 'not_found' });
     expect(judge(device, true).notice).toBe('device');
-    const collector = withCollector({ online: false, device: 'not_found' });
+    const collector = withCollector({ connection: 'offline', device: 'not_found' });
     expect(judge(collector, true).notice).toBe('collector');
     expect(judge({ ...collector, isLost: true }, true).notice).toBe('server');
   });
@@ -54,9 +54,31 @@ describe('with values', () => {
     expect(judge(returned, true)).toEqual({ notice: null, isStale: true });
     expect(judge(returned, false)).toEqual({ notice: null, isStale: false });
     // What is known does not need any values.
-    expect(judge(withCollector({ online: false }, { isSettled: false }), true).notice).toBe(
+    expect(judge(withCollector({ connection: 'offline' }, { isSettled: false }), true).notice).toBe(
       'collector',
     );
+  });
+});
+
+describe('while the collector is expected back', () => {
+  const connecting = withCollector({ connection: 'connecting' });
+
+  it('gives no alarm, and the values become old as always', () => {
+    expect(judge(connecting, false)).toEqual({ notice: null, isStale: false });
+    expect(judge(connecting, true)).toEqual({ notice: null, isStale: true });
+    expect(judge({ ...connecting, reading: null }, false)).toEqual({
+      notice: null,
+      isStale: false,
+    });
+  });
+
+  it('does not repeat what the collector has said about the device', () => {
+    const device = withCollector({ connection: 'connecting', device: 'not_found' });
+    expect(judge(device, false).notice).toBeNull();
+  });
+
+  it('still says that the server is missing', () => {
+    expect(judge({ ...connecting, isLost: true }, false).notice).toBe('server');
   });
 });
 
@@ -66,8 +88,8 @@ describe('without values', () => {
   it('says why', () => {
     const cases = [
       [{ ...FINE, ...nothing, state: null, isLost: true }, 'server'],
-      [withCollector({ online: false, last_seen_at: null }, nothing), 'no_collector'],
-      [withCollector({ online: false }, nothing), 'collector'],
+      [withCollector({ connection: 'offline', last_seen_at: null }, nothing), 'no_collector'],
+      [withCollector({ connection: 'offline' }, nothing), 'collector'],
       [withCollector({ device: 'not_found' }, nothing), 'device'],
       [withCollector({ device: 'unknown' }, nothing), 'no_reading'],
       [withCollector({}, nothing), 'no_reading'],

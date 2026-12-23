@@ -215,7 +215,7 @@ describe('values that are not those of the present', () => {
   };
 
   it.each([
-    [{ online: false }, '家の収集機器（collector）と通信できません'],
+    [{ connection: 'offline' }, '家の収集機器（collector）と通信できません'],
     [{ device: 'not_found' }, '蓄電システムが応答しません'],
     [{ device: 'other_device_found' }, '登録とは別の蓄電システムが見つかりました'],
   ] as const)('say why: %o', async (change, title) => {
@@ -230,7 +230,7 @@ describe('values that are not those of the present', () => {
   it('are those without the server for 10 seconds', async () => {
     await start();
     // What the server said about the collector is not known to be true any more.
-    sendCollector({ online: false });
+    sendCollector({ connection: 'offline' });
     act(() => FakeEventSource.last.break());
     await pass(9000);
     expect(notices()[0]).toContain('収集機器');
@@ -251,7 +251,7 @@ describe('values that are not those of the present', () => {
 
   it('have the date if they are not from today', async () => {
     await open();
-    sendCollector({ online: false });
+    sendCollector({ connection: 'offline' });
     sendReading({ ts: '2026-12-23T12:04:00Z', age_s: 53_760 });
     expect(screen.getByText('最後の測定：12月23日 21:04')).toBeDefined();
   });
@@ -272,7 +272,7 @@ describe('values that are not those of the present', () => {
     // The browser is a day behind.
     server.now = () => Date.now() + 86_400_000;
     await openConnected();
-    sendCollector({ online: false });
+    sendCollector({ connection: 'offline' });
     sendReading({ ts: '2026-12-24T03:00:00Z', age_s: 86_400 });
     expect(screen.getByText('最後の測定：12月24日 12:00')).toBeDefined();
   });
@@ -285,7 +285,7 @@ describe('values that are not those of the present', () => {
     }
     sendReading({ pv_power_w: 1000 });
     expect(observer.takeRecords()).toHaveLength(0);
-    sendCollector({ online: false });
+    sendCollector({ connection: 'offline' });
     expect(observer.takeRecords()).not.toHaveLength(0);
     // One that was on its way changes the time that is shown, but nobody has to hear that.
     sendReading({ pv_power_w: 2000, ts: '2026-12-24T02:50:00Z' });
@@ -323,7 +323,7 @@ describe('values that are not those of the present', () => {
     expectStale('新しい測定値が届いていません');
   });
 
-  it.each([{ online: false }, { device: 'not_found' }] as const)(
+  it.each([{ connection: 'offline' }, { device: 'not_found' }] as const)(
     'are not called old when what was missing has just come back: %o',
     async (change) => {
       await start();
@@ -341,6 +341,84 @@ describe('values that are not those of the present', () => {
   );
 });
 
+describe('while the collector is expected back', () => {
+  const WAITING = '収集機器の接続を待っています';
+  const waiting = () => screen.queryByText(WAITING);
+
+  it('says so instead of 「リアルタイム」, without a band or an announcement', async () => {
+    await openConnected();
+    sendReading();
+    expect(screen.getByText('リアルタイム')).toBeDefined();
+    expect(waiting()).toBeNull();
+    const observer = new MutationObserver(() => {});
+    for (const status of screen.getAllByRole('status')) {
+      observer.observe(status, { childList: true, subtree: true, characterData: true });
+    }
+    for (let i = 0; i < 3; i++) {
+      sendCollector({ connection: 'connecting' });
+      expect(waiting()?.closest('[role=status], [role=alert], [aria-live]')).toBeNull();
+      expect(screen.queryByText('リアルタイム')).toBeNull();
+      expect(isDimmed()).toBe(false);
+      expect(flow()).toContain('太陽光 3.21 kW');
+      send('state', STATE);
+      expect(waiting()).toBeNull();
+      expect(screen.getByText('リアルタイム')).toBeDefined();
+    }
+    expect(observer.takeRecords()).toHaveLength(0);
+    observer.disconnect();
+    expect(notices()).toEqual([]);
+  });
+
+  it('dims old values, says from when they are, and gives the alarm once it is not', async () => {
+    await open();
+    sendCollector({ connection: 'connecting' });
+    sendReading({ ts: '2026-12-23T12:04:00Z', age_s: 53_760 });
+    await settle();
+    expect(notices()).toEqual([]);
+    expect(waiting()).not.toBeNull();
+    expect(isDimmed()).toBe(true);
+    expect(moving()).toEqual([]);
+    expect(screen.getByText('最終更新 12月23日 21:04')).toBeDefined();
+    sendCollector({ connection: 'offline' });
+    expect(notices()[0]).toContain('家の収集機器（collector）と通信できません');
+    expect(waiting()).toBeNull();
+  });
+
+  it('does not know whether a fault is still there once the values are old', async () => {
+    await open();
+    sendCollector({ connection: 'connecting' });
+    sendReading({ fault: true });
+    expect(notices()[0]).toContain('機器に異常があります');
+    sendReading({ fault: true, ts: '2026-12-24T02:50:00Z', age_s: 600 });
+    expect(notices()).toHaveLength(1);
+    expect(notices()[0]).toContain('機器に異常がありました（11:50 時点）');
+  });
+
+  it('waits without any values, too', async () => {
+    await open();
+    sendCollector({ connection: 'connecting' });
+    await settle();
+    expect(notices()).toEqual([]);
+    expect(waiting()).not.toBeNull();
+    // It is not a home without a collector.
+    expect(server.dates.energy).toHaveLength(1);
+  });
+
+  it('speaks only of the server while that is missing itself', async () => {
+    await openConnected();
+    sendCollector({ connection: 'connecting' });
+    server.overrides.set('GET /api/v1/sites/1/current', () => failure(503, 'unavailable'));
+    act(() => FakeEventSource.last.refuse());
+    await pass(12_000);
+    expect(notices()[0]).toContain('サーバーに接続できません');
+    while (FakeEventSource.open.length === 0) await pass(1000);
+    act(() => setVisibility('hidden'));
+    act(() => setVisibility('visible'));
+    expect(screen.getByText('接続しています…')).toBeDefined();
+    expect(waiting()).toBeNull();
+  });
+});
+
 describe('a fault', () => {
   it('is shown, and the values are still those of the present', async () => {
     await open();
@@ -356,7 +434,7 @@ describe('a fault', () => {
   it('is shown beside the reason for old values', async () => {
     await open();
     sendReading({ fault: true });
-    sendCollector({ online: false });
+    sendCollector({ connection: 'offline' });
     expect(notices().map((text) => text?.slice(0, 5))).toEqual(['家の収集機', '機器に異常']);
     // Nobody knows whether it is still there.
     expect(notices()[1]).toContain('機器に異常がありました（11:59 時点）');
@@ -378,7 +456,7 @@ describe('before the first reading', () => {
 
   it('says that there is no collector yet, and what to do', async () => {
     await open();
-    sendCollector({ online: false, last_seen_at: null });
+    sendCollector({ connection: 'offline', last_seen_at: null });
     expect(notices()[0]).toContain('まだ測定を始めていません家の収集機器（collector）を動かすと');
     expect(kindOf(/まだ測定/)).toBe('info');
     expect(screen.queryByRole('region')).toBeNull();
@@ -389,7 +467,7 @@ describe('before the first reading', () => {
 
   it('tells those who only look that it is up to the owner', async () => {
     await open(`/sites/${PARENTS.id}`);
-    sendCollector({ online: false, last_seen_at: null });
+    sendCollector({ connection: 'offline', last_seen_at: null });
     expect(notices()[0]).toContain('家の所有者が');
   });
 
@@ -462,7 +540,7 @@ describe('the totals and curves of today', () => {
     await openConnected();
     const line = () => screen.getByText('今').style.left;
     expect(line()).toBe('calc(50% + 0.5625rem)');
-    sendCollector({ online: false });
+    sendCollector({ connection: 'offline' });
     await passConnected(61_000);
     // A minute is a 1440th of the width between the margins.
     expect(Number(/([\d.]+)%/.exec(line())?.[1])).toBeCloseTo((721 / 1440) * 100, 3);
@@ -716,7 +794,7 @@ describe('the totals and curves of today', () => {
   it('are dimmed with the values above', async () => {
     await openConnected();
     sendReading();
-    sendCollector({ online: false });
+    sendCollector({ connection: 'offline' });
     expect(screen.getByRole('region', { name: '今日の合計' }).hasAttribute('data-stale')).toBe(
       true,
     );

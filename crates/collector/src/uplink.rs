@@ -25,7 +25,7 @@ use std::time::Duration;
 use futures_util::{SinkExt, StreamExt};
 use jiff::{SignedDuration, Timestamp};
 use nichikon_protocol::{
-    CollectorMessage, Delivery, Hello, HexBytes, MAX_BACKFILL, MAX_CLOCK_SKEW,
+    CollectorMessage, Delivery, Hello, HexBytes, MAX_BACKFILL, MAX_CLOCK_SKEW, MAX_RECONNECT_PAUSE,
     MAX_SAMPLES_PER_REPORT, MessageError, PROTOCOL_VERSION, REPLACED_REASON, Reject, RejectCode,
     Report, Sample, SerialNumber, ServerMessage, Status, raw_size,
 };
@@ -884,7 +884,7 @@ impl Backoff {
             };
         }
         let (first, longest) = match trouble {
-            Trouble::Unreachable => (1, 5 * 60),
+            Trouble::Unreachable => (1, MAX_RECONNECT_PAUSE.as_secs()),
             Trouble::Refused => (60, 15 * 60),
             Trouble::Replaced => (10 * 60, 60 * 60),
             Trouble::Unauthorized => (5 * 60, 60 * 60),
@@ -942,10 +942,15 @@ mod tests {
                 .map(|_| backoff.next(trouble).as_secs_f64())
                 .collect()
         };
-        for (index, pause) in pauses(Trouble::Unreachable, 40).into_iter().enumerate() {
-            let full = f64::from(1 << index.min(12)).min(300.0);
-            assert!((full / 2.0..=full).contains(&pause), "{index}: {pause}");
+        let unreachable = pauses(Trouble::Unreachable, 40);
+        for (index, pause) in unreachable.iter().enumerate() {
+            let full = f64::from(1 << index.min(12)).min(45.0);
+            assert!((full / 2.0..=full).contains(pause), "{index}: {pause}");
         }
+        // Many collectors that wait for the same server do not come all at once.
+        let longest = &unreachable[10..];
+        assert!(longest.iter().any(|pause| *pause < 33.0), "{longest:?}");
+        assert!(longest.iter().any(|pause| *pause > 34.0), "{longest:?}");
         assert!((150.0..=300.0).contains(&pauses(Trouble::Unauthorized, 1)[0]));
         assert!((1800.0..=3600.0).contains(&pauses(Trouble::Unauthorized, 9)[8]));
         assert!((0.5..=1.0).contains(&pauses(Trouble::Unreachable, 1)[0]));

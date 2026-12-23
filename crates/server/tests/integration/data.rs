@@ -133,7 +133,8 @@ async fn a_new_site_has_nothing_to_show() {
         "Asia/Tokyo",
         async |server, _, cookie, home| {
             let current = ask(server, home.site, cookie, "current").await;
-            let nobody = json!({"online": false, "last_seen_at": null, "device": "unknown"});
+            let nobody =
+                json!({"connection": "offline", "last_seen_at": null, "device": "unknown"});
             assert_eq!(current["collector"], nobody);
             assert_eq!(
                 (&current["reading"], &current["estimate"]),
@@ -321,7 +322,7 @@ async fn an_estimate_needs_enough_readings_of_the_present() {
                 let samples = at.iter().map(|at| discharging(minute + minutes(*at)));
                 client.store(samples.collect()).await;
                 let current = ask(server, home.site, &cookie, "current").await;
-                assert_eq!(current["collector"]["online"], json!(true));
+                assert_eq!(current["collector"]["connection"], json!("online"));
                 assert_eq!(current["estimate"].is_object(), is_known, "{user}");
             }
         },
@@ -701,10 +702,11 @@ async fn name_and_collector_of_another_site_are_not_shown() {
                 .unwrap();
             let current = ask(server, home.site, &cookie, "current").await;
             assert_eq!(current["site"]["name"], json!("Here"));
-            let nobody = json!({"online": false, "last_seen_at": null, "device": "unknown"});
+            let nobody =
+                json!({"connection": "offline", "last_seen_at": null, "device": "unknown"});
             assert_eq!(current["collector"], nobody);
             let current = ask(server, other.site, &others, "current").await;
-            assert_eq!(current["collector"]["online"], json!(true));
+            assert_eq!(current["collector"]["connection"], json!("online"));
             assert_eq!(current["collector"]["device"], json!("found"));
         },
     )

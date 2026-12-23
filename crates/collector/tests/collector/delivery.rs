@@ -8,7 +8,8 @@ use crate::common::{Collector, World, check};
 use nichikon_collector::spool::Stored;
 use nichikon_echonet::Epc;
 use nichikon_protocol::{
-    DeviceState, HexBytes, MAX_OBJECTS_PER_SAMPLE, REQUIRED_PROPERTIES, Sample, properties,
+    DeviceState, HexBytes, MAX_OBJECTS_PER_SAMPLE, MAX_RECONNECT_PAUSE, REQUIRED_PROPERTIES,
+    Sample, properties,
 };
 use nichikon_simulator::SOLAR;
 use tokio::time::{Instant, sleep};
@@ -47,6 +48,9 @@ async fn an_hour_without_server_leaves_no_gap() {
         world.clock.wait_until(65, 10).await;
         assert_eq!(world.spooled(), 60);
         world.server.start();
+        // Until then, the server expects it back and does not alarm anybody.
+        sleep(MAX_RECONNECT_PAUSE).await;
+        assert_eq!(world.server.state().hellos.len(), 2);
         world.clock.wait_until(75, 5).await;
 
         // In order, complete and without repetition.
@@ -55,9 +59,9 @@ async fn an_hour_without_server_leaves_no_gap() {
         // The state of the device is told again after connecting.
         let states = world.server.state().statuses.len();
         assert_eq!(states, 2);
-        // Attempts to connect became rare.
+        // The pauses became longer: 45 seconds at most, and half of that at least.
         let dialed = world.server.state().dialed.len();
-        assert!((15..40).contains(&dialed), "{dialed}");
+        assert!((80..170).contains(&dialed), "{dialed}");
         collector.stop().await;
         vec![world.simulator]
     })
