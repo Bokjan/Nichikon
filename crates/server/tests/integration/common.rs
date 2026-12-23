@@ -23,13 +23,13 @@ use nichikon_server::{
 };
 use sqlx::{AssertSqlSafe, Connection as _, PgConnection, PgPool};
 use tokio::{
-    net::TcpStream,
+    net::{TcpSocket, TcpStream},
     sync::{Semaphore, oneshot},
     task::JoinHandle,
     time::{sleep, timeout},
 };
 use tokio_tungstenite::{
-    MaybeTlsStream, WebSocketStream, connect_async,
+    MaybeTlsStream, WebSocketStream, client_async,
     tungstenite::{Error, Message, client::IntoClientRequest as _, http::StatusCode},
 };
 
@@ -213,7 +213,12 @@ impl TestServer {
                 .headers_mut()
                 .insert("authorization", authorization.parse().unwrap());
         }
-        match connect_async(request).await {
+        // A small buffer, set before connecting, so that a client that does not read is noticed
+        // soon. Linux would let it grow by many megabytes otherwise.
+        let socket = TcpSocket::new_v4().unwrap();
+        socket.set_recv_buffer_size(16 * 1024).unwrap();
+        let stream = MaybeTlsStream::Plain(socket.connect(self.addr).await.unwrap());
+        match client_async(request, stream).await {
             Ok((socket, _)) => Ok(Client {
                 socket,
                 last_seq: 0,

@@ -531,7 +531,9 @@ impl Throttle {
 
     async fn ready(&self) {
         let ahead = self.paid_until.duration_since(Instant::now());
-        if let Some(wait) = ahead.checked_sub(self.burst) {
+        let wait = ahead.saturating_sub(self.burst);
+        // Even sleeping for no time at all takes up to a millisecond.
+        if !wait.is_zero() {
             sleep(wait).await;
         }
     }

@@ -120,8 +120,9 @@ async fn a_slow_database_is_not_a_late_hello() {
     .await;
 }
 
-/// The answers fill the buffers of the system, and then the server cannot send any more.
-#[tokio::test]
+/// The answers fill the buffers of the system, and then the server cannot send any more. On Linux
+/// these are some megabytes, so the server gets a thread of its own to be quick enough.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_collector_that_reads_no_answers_is_dropped() {
     let configure = |config: &mut nichikon_server::ServerConfig| {
         config.limits.step_timeout = Duration::from_secs(1);
@@ -133,7 +134,7 @@ async fn a_collector_that_reads_no_answers_is_dropped() {
         client.store(vec![]).await;
         assert!(server.hub.is_online(site.site));
 
-        let end = Instant::now() + PATIENCE;
+        let end = Instant::now() + 3 * PATIENCE;
         let mut seq = 1;
         while server.hub.is_online(site.site) {
             assert!(Instant::now() < end, "still connected after {seq} reports");
