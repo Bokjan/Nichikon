@@ -26,7 +26,7 @@ use nichikon_collector::link::{Network, Server};
 use nichikon_echonet::{Client, ClientConfig, Eoj, Epc, GetReply, Node, Outcome, UniqueId};
 use nichikon_protocol::{
     Ack, CollectorMessage, Delivery, Hello, Live, MAX_CLOCK_SKEW, MAX_SAMPLES_PER_REPORT,
-    REPLACED_REASON, Reject, RejectCode, Sample, ServerMessage, Status,
+    ObjectCode, REPLACED_REASON, Reject, RejectCode, Sample, ServerMessage, Status,
 };
 use nichikon_simulator::{Simulator, SimulatorConfig, made_up_id};
 use tempfile::TempDir;
@@ -73,6 +73,8 @@ pub struct Home {
     pub delay_ms: AtomicI64,
     /// Number of the next requests without a second attempt that get lost.
     pub lose_once: AtomicUsize,
+    /// Objects that do not answer these requests at all.
+    pub silent_once: Mutex<Vec<Eoj>>,
 }
 
 impl Home {
@@ -94,6 +96,7 @@ impl Home {
             searches: AtomicUsize::new(0),
             delay_ms: AtomicI64::new(0),
             lose_once: AtomicUsize::new(0),
+            silent_once: Mutex::default(),
         }
     }
 
@@ -122,8 +125,11 @@ impl Device for Home {
     async fn get_once(&self, addr: SocketAddrV4, eoj: Eoj, epcs: &[Epc]) -> Option<GetReply> {
         self.delay().await;
         let left = self.lose_once.load(Ordering::Relaxed);
-        if left > 0 {
-            self.lose_once.store(left - 1, Ordering::Relaxed);
+        self.lose_once
+            .store(left.saturating_sub(1), Ordering::Relaxed);
+        if left > 0 || self.silent_once.lock().unwrap().contains(&eoj) {
+            // As long as the real client waits.
+            sleep(ClientConfig::default().timeout).await;
             return None;
         }
         let inner = Arc::clone(&self.inner);
@@ -581,4 +587,15 @@ pub async fn check<F: Future<Output = Vec<Arc<Simulator>>>>(test: F) {
         assert!(simulator.get_count() > 0);
         assert_eq!(simulator.rejected(), []);
     }
+}
+
+/// Values of one object in the stored sample with the given index.
+pub fn values_of(world: &World, index: usize, eoj: Eoj) -> BTreeMap<u8, Vec<u8>> {
+    let state = world.server.state();
+    let samples: Vec<_> = state.reports.iter().flat_map(|(_, _, s)| s).collect();
+    let values = samples[index].raw.get(&ObjectCode::from_bytes(eoj.bytes()));
+    let values = values.into_iter().flatten();
+    values
+        .map(|(epc, value)| (epc.get(), value.as_bytes().to_vec()))
+        .collect()
 }

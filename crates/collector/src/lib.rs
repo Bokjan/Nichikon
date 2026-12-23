@@ -41,7 +41,7 @@ use link::{Network, Server};
 use monitor::Monitor;
 use spool::Spool;
 use state::StateFile;
-use uplink::{DeviceInfo, Uplink};
+use uplink::{DeviceInfo, Event, Uplink};
 
 /// Events that may wait for the uplink. It never blocks for more than half a minute.
 const EVENT_QUEUE: usize = 64;
@@ -133,9 +133,14 @@ pub async fn run<C: Clock, D: Device, N: Network>(
     let evidence = Evidence::load(data_dir);
     let uplink = Uplink::new(clock, server, received, live, spool, evidence, info);
     let reading = async move {
+        let mut pending = None;
         tokio::select! {
             () = shutdown => tracing::info!("stopping"),
-            () = reader::run(clock, monitor, live_mode, events) => {}
+            () = reader::run(clock, monitor, live_mode, events.clone(), &mut pending) => {}
+        }
+        if let Some(stored) = pending {
+            // The uplink is there until all senders are gone.
+            let _ = events.send(Event::Sample(stored)).await;
         }
         // Dropping the reader closes the channel, which stops the uplink.
     };

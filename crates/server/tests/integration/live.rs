@@ -6,7 +6,9 @@ use nichikon_protocol::{LIVE_INTERVAL, LIVE_TTL, Live, ServerMessage};
 use nichikon_server::{ServerConfig, hub::Readings};
 use tokio::time::{Instant, sleep, timeout};
 
-use crate::common::{PATIENCE, Values, hello_at, live_report, minutes, recent_minute, with_server};
+use crate::common::{
+    PATIENCE, Values, count, hello_at, live_report, minutes, recent_minute, with_server,
+};
 
 const RENEWAL: Duration = Duration::from_millis(400);
 const GRACE: Duration = Duration::from_millis(600);
@@ -115,6 +117,33 @@ async fn viewers_get_live_and_fresh_stored_readings() {
                     .await
                     .is_err()
             );
+        },
+    )
+    .await;
+}
+
+/// The collector sends the reading of a full minute at once as a live one, and stores it when it is
+/// complete. By then there may be a newer one.
+#[tokio::test]
+async fn a_reading_that_was_shown_live_is_not_shown_again_when_it_is_stored() {
+    with_server(
+        |_| {},
+        async |server| {
+            let site = server.site().await;
+            let (mut readings, _guard) = server.hub.subscribe(site.site);
+            let mut client = server.connect_device(&site.token, 1).await;
+            assert_eq!(client.receive().await, start());
+            let values = Values::default();
+            for minute in [-1, 0] {
+                let minute = recent_minute(minute);
+                let shown = minute + SignedDuration::from_millis(1);
+                client.send(&live_report(vec![values.at(shown)])).await;
+                assert_eq!(next_ts(&mut readings).await, shown);
+                client.store(vec![values.at(minute)]).await;
+                let next = timeout(Duration::from_millis(100), readings.next()).await;
+                assert!(next.is_err());
+            }
+            assert_eq!(count(&server.pool, "samples_1m", site.site).await, 2);
         },
     )
     .await;

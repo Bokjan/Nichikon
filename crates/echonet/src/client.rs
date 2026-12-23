@@ -13,7 +13,7 @@ use crate::frame::{Frame, GetRequest, RequestError};
 use crate::net::home_ips;
 use crate::types::{Eoj, Epc};
 
-const MAX_DATAGRAM: usize = 4096;
+const MAX_DATAGRAM: usize = 65_535;
 /// Wanted size of the send buffer. On Linux, packets that wait for ARP stay in it, up to three
 /// seconds for an unused address, and a search asks many of those. The default probably holds
 /// fewer than 300 such packets, while a sweep at its default pace has 600 waiting. Linux may grant
@@ -243,7 +243,8 @@ impl Client {
         &self,
         deadline: Instant,
     ) -> io::Result<Option<(Frame, SocketAddrV4)>> {
-        let mut buffer = [0; MAX_DATAGRAM];
+        // Not a part of the future, because it is large.
+        let mut buffer = vec![0; MAX_DATAGRAM];
         // A steady stream of datagrams would keep `timeout_at` from ever firing.
         while Instant::now() < deadline {
             let (len, from) = match timeout_at(deadline, self.socket.recv_from(&mut buffer)).await {

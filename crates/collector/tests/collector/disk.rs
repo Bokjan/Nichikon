@@ -7,8 +7,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::common::{Home, World, check, simulator};
+use nichikon_echonet::Epc;
 use nichikon_protocol::DeviceState;
-use nichikon_simulator::{Simulator, made_up_id};
+use nichikon_simulator::{BATTERY, PCS, SOLAR, Simulator, made_up_id};
 
 fn spool_dir(world: &World) -> PathBuf {
     world.dir.path().join("spool")
@@ -151,6 +152,12 @@ async fn use_the_wrong_device_for_a_while(restarts: bool) -> Vec<Arc<Simulator>>
     let file = device_file(&world);
     let content = fs::read(&file).unwrap();
     set_mode(&file, 0o000);
+    for eoj in [PCS, SOLAR] {
+        other.set_property(eoj, Epc(0x8D), b"MADE-UP-0002");
+    }
+    for eoj in [PCS, SOLAR, BATTERY] {
+        other.set_property(eoj, Epc(0x8C), b"OTHER");
+    }
     world.simulator.set_online(false);
     other.set_online(true);
     let mut collector = world.start();
@@ -186,6 +193,10 @@ async fn use_the_wrong_device_for_a_while(restarts: bool) -> Vec<Arc<Simulator>>
     assert_eq!(status.state, DeviceState::Found);
     let id = made_up_id(b"DEVICE-A-0001");
     assert_eq!(status.device_id.unwrap().as_bytes(), id.as_bytes());
+    // Nor does what the other device is called.
+    let number = status.serial_number.unwrap();
+    assert_eq!(number.expose(), "SIMULATED001");
+    assert_eq!(status.product_code.as_deref(), Some("ESS-T6XG1"));
     let first = if restarts { 9 } else { 6 };
     let expected = world.minutes([1, 2].into_iter().chain(first..=25));
     assert_eq!(world.server.stored(), expected);

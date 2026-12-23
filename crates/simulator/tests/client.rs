@@ -75,6 +75,21 @@ async fn reads_several_properties_at_once() {
     assert!(device.rejected().is_empty());
 }
 
+#[tokio::test]
+async fn large_answers_are_complete() {
+    let device = device(b"DEVICE-A-0001").await;
+    let client = client(fast(0)).await;
+    // Close to the largest datagram that macOS sends.
+    let epcs: Vec<_> = (0xA0..0xC0).map(Epc).collect();
+    for epc in &epcs {
+        device.set_property(BATTERY, *epc, [epc.0; 255]);
+    }
+    let reply = client.get(device.addr(), BATTERY, &epcs).await.unwrap();
+    let values = reply.unwrap().values;
+    assert_eq!(values.len(), epcs.len());
+    assert!(values.iter().all(|(epc, value)| *value == [epc.0; 255]));
+}
+
 /// The other tests depend on this too, because the simulator always does it: the real device
 /// answers from another port than the one it listens on.
 #[tokio::test]

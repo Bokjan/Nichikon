@@ -9,11 +9,12 @@ use nichikon_protocol::{
     DeviceState, HexBytes, ObjectCode, RawValues, SerialNumber, Status, properties,
 };
 use tokio::sync::mpsc;
-use tokio::time::{Instant, timeout};
+use tokio::time::{Instant, timeout, timeout_at};
 
 use crate::clock::Clock;
 use crate::device::Device;
 use crate::plan::Plan;
+use crate::rest;
 use crate::schedule::Purpose;
 use crate::state::{Remembered, StateFile};
 use crate::uplink::{DeviceInfo, Event};
@@ -28,6 +29,8 @@ const PATIENCE: Duration = Duration::from_secs(150);
 
 /// Time for asking the device what it is called. It must not cost the next full minute.
 const LABEL_LIMIT: Duration = Duration::from_secs(5);
+/// Time after which the device is asked again for what it did not tell.
+const LABEL_PAUSE: Duration = Duration::from_secs(60 * 60);
 
 const PRODUCT_CODE: Epc = Epc(0x8C);
 const SERIAL_NUMBER: Epc = Epc(properties::SERIAL_NUMBER.get());
@@ -57,6 +60,8 @@ pub(crate) struct Monitor<'a, C, D> {
     announced: Option<DeviceInfo>,
     product_code: Option<String>,
     serial_number: Option<SerialNumber>,
+    /// When to ask for them again if one is missing.
+    labels_at: Instant,
     link: Link,
     status: Option<Status>,
     events: mpsc::Sender<Event>,
@@ -81,6 +86,7 @@ impl<'a, C: Clock, D: Device> Monitor<'a, C, D> {
             failures: 0,
             product_code: None,
             serial_number: None,
+            labels_at: Instant::now(),
             link: Link::Down {
                 search_at: Instant::now(),
                 pause: FIRST_PAUSE,
@@ -137,7 +143,7 @@ impl<'a, C: Clock, D: Device> Monitor<'a, C, D> {
         }
     }
 
-    /// Reads all values. `None` means that the device is not up, perhaps only since now.
+    /// Reads the required values. `None` means that the device is not up, perhaps only since now.
     pub(crate) async fn read(&mut self, purpose: Purpose) -> Option<RawValues> {
         let Link::Up(plan) = &mut self.link else {
             return None;
@@ -152,6 +158,37 @@ impl<'a, C: Clock, D: Device> Monitor<'a, C, D> {
             return None;
         }
         Some(values)
+    }
+
+    /// Adds what else the device tells about itself to the values of a reading that began at the
+    /// given time. This can be cancelled at any moment, and what was read until then has been added.
+    pub(crate) async fn read_rest(&mut self, started: Instant, values: &mut RawValues) {
+        let deadline = started + rest::TIME_LIMIT;
+        let Link::Up(plan) = &mut self.link else {
+            return;
+        };
+        plan.add_rest(self.device, deadline, values).await;
+        let (addr, objects) = (plan.addr(), plan.objects());
+        if self.has_labels() || Instant::now() < self.labels_at || Instant::now() >= deadline {
+            return;
+        }
+        // Set before asking, so that this also holds if there is no time for an answer.
+        self.labels_at = Instant::now() + LABEL_PAUSE;
+        let _ = timeout_at(deadline, self.read_labels(addr, objects)).await;
+    }
+
+    /// Tells the server if the product code or the serial number has become known since the device
+    /// was found. The state itself is still the same, and so is its time.
+    pub(crate) async fn report_labels(&mut self) {
+        let Some(mut status) = self.status.clone().filter(|_| self.is_up()) else {
+            return;
+        };
+        status.product_code.clone_from(&self.product_code);
+        status.serial_number.clone_from(&self.serial_number);
+        if self.status.as_ref() != Some(&status) {
+            self.announce().await;
+            self.report(status).await;
+        }
     }
 
     async fn search(&mut self, pause: Duration) {
@@ -233,8 +270,9 @@ impl<'a, C: Clock, D: Device> Monitor<'a, C, D> {
             tracing::warn!(addr = %node.addr, "the device does not list its objects");
             return false;
         };
-        // What is still missing then is asked for the next time the device is found.
-        let _ = timeout(LABEL_LIMIT, self.read_labels(&plan)).await;
+        // What is still missing then is asked for again later.
+        let _ = timeout(LABEL_LIMIT, self.read_labels(plan.addr(), plan.objects())).await;
+        self.labels_at = Instant::now() + LABEL_PAUSE;
         let device = Remembered {
             id,
             addr: node.addr,
@@ -324,18 +362,19 @@ impl<'a, C: Clock, D: Device> Monitor<'a, C, D> {
 
     /// Asks for the product code and the serial number, unless they are known. An object that does
     /// not answer gets its second chance after the others, which may know them as well.
-    async fn read_labels(&mut self, plan: &Plan) {
-        let objects = in_order_of_labels(plan.objects());
+    async fn read_labels(&mut self, addr: SocketAddrV4, objects: Vec<Eoj>) {
+        let objects = in_order_of_labels(objects);
         let mut silent = Vec::new();
         for (index, object) in objects.iter().chain(&objects).enumerate() {
-            if self.product_code.is_some() && self.serial_number.is_some() {
+            if self.has_labels() {
                 return;
             }
             if index >= objects.len() && !silent.contains(object) {
                 continue;
             }
             let epcs = [PRODUCT_CODE, SERIAL_NUMBER];
-            let Some(reply) = self.device.get_once(plan.addr(), *object, &epcs).await else {
+            let request = self.device.get_once(addr, *object, &epcs);
+            let Some(reply) = timeout(rest::REQUEST_LIMIT, request).await.ok().flatten() else {
                 silent.push(*object);
                 continue;
             };
@@ -346,6 +385,10 @@ impl<'a, C: Clock, D: Device> Monitor<'a, C, D> {
                 self.serial_number = reply.get(SERIAL_NUMBER).and_then(SerialNumber::new);
             }
         }
+    }
+
+    fn has_labels(&self) -> bool {
+        self.product_code.is_some() && self.serial_number.is_some()
     }
 
     fn new_status(&self, state: DeviceState) -> Status {

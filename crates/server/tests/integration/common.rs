@@ -672,6 +672,8 @@ pub struct Log {
 impl Log {
     /// Captures all levels, except of the WebSocket library, as the program does.
     pub fn capture() -> Self {
+        // While there is only one subscriber, other threads can switch messages off for it.
+        let _ = tracing::subscriber::set_global_default(tracing_subscriber::registry());
         let text = Arc::default();
         let writer = LogWriter(Arc::clone(&text));
         let subscriber = tracing_subscriber::fmt()

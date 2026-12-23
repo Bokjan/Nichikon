@@ -18,6 +18,7 @@
 //!
 //! Every reading asks for every required property, also for those that the device did not give
 //! before. After that, those that are stored add the [rest](crate::rest) of what the device has.
+//! This is a separate step, so that the required values do not have to wait for it.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::mem;
@@ -32,7 +33,7 @@ use nichikon_protocol::{
 use tokio::time::Instant;
 
 use crate::device::Device;
-use crate::rest::{self, Rest};
+use crate::rest::Rest;
 use crate::schedule::Purpose;
 
 /// Requests that one reading may use in addition to the planned ones.
@@ -122,9 +123,13 @@ impl Object {
         }
     }
 
-    /// The most properties that the object answers at once, if it is known to have a limit.
-    fn known_limit(&self) -> Option<usize> {
-        (self.size < self.epcs.len()).then_some(self.size)
+    /// The most properties that the object answers at once, as far as this is known.
+    fn known_limit(&self) -> usize {
+        if self.size < self.epcs.len() {
+            self.size
+        } else {
+            usize::MAX
+        }
     }
 
     /// Properties to ask for in one request, fewer with each reading without an answer.
@@ -209,7 +214,7 @@ pub(crate) struct Plan {
     id: UniqueId,
     /// Those with required properties.
     objects: Vec<Object>,
-    /// All of them, and those above first.
+    /// All of them, in the order in which they are asked.
     rest: Vec<Rest>,
 }
 
@@ -253,7 +258,7 @@ impl Plan {
         self.rest.iter().map(Rest::eoj).collect()
     }
 
-    /// Reads everything. The result is empty if the device does not answer.
+    /// Reads what is required. The result is empty if the device does not answer.
     pub(crate) async fn read<D: Device>(&mut self, device: &D, purpose: Purpose) -> RawValues {
         let mut reading = Reading {
             device,
@@ -287,21 +292,39 @@ impl Plan {
             reading.make_up(object, &mut found).await;
             object.learn(found, doubted);
         }
-        let deadline = reading.started + rest::TIME_LIMIT;
-        let mut values = reading.values;
-        if !is_live && !values.is_empty() {
-            self.add_rest(device, deadline, &mut values).await;
-        }
-        values
+        reading.values
     }
 
-    async fn add_rest<D: Device>(&mut self, device: &D, deadline: Instant, values: &mut RawValues) {
-        for rest in &mut self.rest {
+    /// Adds what else the device has. This can be cancelled at any moment, and what was read until
+    /// then has been added.
+    pub(crate) async fn add_rest<D: Device>(
+        &mut self,
+        device: &D,
+        deadline: Instant,
+        values: &mut RawValues,
+    ) {
+        // If the first one takes all the time there is, the next reading begins with the others. If
+        // a later one is cut off, the next reading begins with that one.
+        for turn in 0..self.rest.len() {
+            // An object that gets no time at all is not to blame.
+            if Instant::now() >= deadline {
+                return;
+            }
+            let index = if turn == 0 {
+                self.rest.rotate_left(1);
+                self.rest.len() - 1
+            } else {
+                0
+            };
+            let rest = &mut self.rest[index];
             let object = self.objects.iter().find(|object| object.eoj == rest.eoj());
             // Asking an object that has just been silent would only take time.
             if object.is_none_or(|object| object.silent == 0) {
-                let size = object.and_then(Object::known_limit);
-                rest.read(device, self.addr, size, deadline, values).await;
+                let limit = object.map_or(usize::MAX, Object::known_limit);
+                rest.read(device, self.addr, limit, deadline, values).await;
+            }
+            if turn > 0 && Instant::now() < deadline {
+                self.rest.rotate_left(1);
             }
         }
     }
