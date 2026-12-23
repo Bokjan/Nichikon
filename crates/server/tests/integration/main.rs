@@ -9,6 +9,7 @@
 //! tests.
 
 mod access;
+mod api;
 mod common;
 mod device;
 mod live;

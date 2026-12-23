@@ -1,0 +1,215 @@
+use std::time::Duration;
+
+use axum::{
+    Json,
+    http::{HeaderValue, StatusCode, header},
+    response::{IntoResponse, Response},
+};
+use serde::Serialize;
+use tracing::error;
+use utoipa::ToSchema;
+
+/// What went wrong, for programs. The codes stay the same, so clients can rely on them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ErrorCode {
+    /// The request cannot be read.
+    InvalidRequest,
+    /// Nobody is logged in, or the session has expired.
+    Unauthenticated,
+    /// There is no user with this name and password.
+    InvalidCredentials,
+    /// The request comes from a different web site.
+    ForbiddenOrigin,
+    NotFound,
+    MethodNotAllowed,
+    RequestTooLarge,
+    /// The body is not `application/json`.
+    UnsupportedMediaType,
+    /// Too many failed logins with this user name.
+    TooManyAttempts,
+    /// A mistake in the server.
+    Internal,
+    /// The server is busy or has no database. Trying again later can help.
+    Unavailable,
+}
+
+/// The body of every error.
+#[derive(Serialize, ToSchema)]
+pub struct ErrorBody {
+    pub code: ErrorCode,
+}
+
+impl ErrorCode {
+    fn status(self) -> StatusCode {
+        match self {
+            Self::InvalidRequest => StatusCode::BAD_REQUEST,
+            Self::Unauthenticated | Self::InvalidCredentials => StatusCode::UNAUTHORIZED,
+            Self::ForbiddenOrigin => StatusCode::FORBIDDEN,
+            Self::NotFound => StatusCode::NOT_FOUND,
+            Self::MethodNotAllowed => StatusCode::METHOD_NOT_ALLOWED,
+            Self::RequestTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
+            Self::UnsupportedMediaType => StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            Self::TooManyAttempts => StatusCode::TOO_MANY_REQUESTS,
+            Self::Internal => StatusCode::INTERNAL_SERVER_ERROR,
+            Self::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
+        }
+    }
+
+    /// The code for an error of axum, which only has a status.
+    fn from_status(status: StatusCode) -> Self {
+        match status {
+            StatusCode::NOT_FOUND => Self::NotFound,
+            StatusCode::METHOD_NOT_ALLOWED => Self::MethodNotAllowed,
+            StatusCode::PAYLOAD_TOO_LARGE => Self::RequestTooLarge,
+            StatusCode::UNSUPPORTED_MEDIA_TYPE => Self::UnsupportedMediaType,
+            status if status.is_client_error() => Self::InvalidRequest,
+            _ => Self::Internal,
+        }
+    }
+}
+
+impl IntoResponse for ErrorCode {
+    fn into_response(self) -> Response {
+        (self.status(), Json(ErrorBody { code: self })).into_response()
+    }
+}
+
+/// Gives an error that axum has created the same form as all others. Its text is dropped, which can
+/// quote the request, and with it a password.
+pub fn with_code(response: Response) -> Response {
+    let status = response.status();
+    let json = HeaderValue::from_static("application/json");
+    let is_error = status.is_client_error() || status.is_server_error();
+    if !is_error || response.headers().get(header::CONTENT_TYPE) == Some(&json) {
+        return response;
+    }
+    let mut replaced = ErrorCode::from_status(status).into_response();
+    // Status 405 has to say which methods are allowed.
+    if let Some(allow) = response.headers().get(header::ALLOW) {
+        replaced.headers_mut().insert(header::ALLOW, allow.clone());
+    }
+    replaced
+}
+
+/// Why a handler does not give the answer that was asked for.
+#[derive(Debug)]
+pub struct ApiError {
+    code: ErrorCode,
+    retry_after: Option<Duration>,
+}
+
+impl ApiError {
+    pub fn too_many_attempts(retry_after: Duration) -> Self {
+        Self {
+            code: ErrorCode::TooManyAttempts,
+            retry_after: Some(retry_after),
+        }
+    }
+}
+
+impl From<ErrorCode> for ApiError {
+    fn from(code: ErrorCode) -> Self {
+        Self {
+            code,
+            retry_after: None,
+        }
+    }
+}
+
+impl From<sqlx::Error> for ApiError {
+    fn from(error: sqlx::Error) -> Self {
+        error!(%error, "database failure while answering a request");
+        if is_temporary(&error) {
+            ErrorCode::Unavailable.into()
+        } else {
+            ErrorCode::Internal.into()
+        }
+    }
+}
+
+/// Whether the same request can succeed later. Everything else is a mistake in the server.
+fn is_temporary(error: &sqlx::Error) -> bool {
+    match error {
+        sqlx::Error::Io(_)
+        | sqlx::Error::Tls(_)
+        | sqlx::Error::PoolTimedOut
+        | sqlx::Error::PoolClosed => true,
+        sqlx::Error::Database(error) => error.code().is_some_and(|code| {
+            // By class: connection failed, transaction rolled back because of another one, out of
+            // resources, and stopped from outside, which includes the limit for a statement and a
+            // server that is starting or stopping. Then: lock not available, and a database that
+            // accepts no connections.
+            ["08", "40", "53", "57"]
+                .iter()
+                .any(|class| code.starts_with(class))
+                || code == "55P03"
+                || code == "55000"
+        }),
+        _ => false,
+    }
+}
+
+impl From<anyhow::Error> for ApiError {
+    fn from(error: anyhow::Error) -> Self {
+        error!("cannot answer a request: {error:#}");
+        ErrorCode::Internal.into()
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        let mut response = self.code.into_response();
+        if let Some(time) = self.retry_after {
+            // Rounded up, so that a client that waits for exactly this long is not too early.
+            let seconds = time.as_secs() + u64::from(time.subsec_nanos() > 0);
+            response
+                .headers_mut()
+                .insert(header::RETRY_AFTER, seconds.into());
+        }
+        response
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_wait_is_rounded_up() {
+        for (milliseconds, seconds) in [(1, "1"), (1000, "1"), (1001, "2")] {
+            let error = ApiError::too_many_attempts(Duration::from_millis(milliseconds));
+            assert_eq!(
+                error.into_response().headers()[header::RETRY_AFTER],
+                seconds
+            );
+        }
+    }
+
+    #[test]
+    fn errors_of_axum_get_a_code() {
+        for (status, code) in [
+            (400, ErrorCode::InvalidRequest),
+            (404, ErrorCode::NotFound),
+            (405, ErrorCode::MethodNotAllowed),
+            (413, ErrorCode::RequestTooLarge),
+            (415, ErrorCode::UnsupportedMediaType),
+            (418, ErrorCode::InvalidRequest),
+            (422, ErrorCode::InvalidRequest),
+            (500, ErrorCode::Internal),
+        ] {
+            let status = StatusCode::from_u16(status).unwrap();
+            assert_eq!(ErrorCode::from_status(status), code);
+        }
+    }
+
+    #[test]
+    fn answers_without_an_error_are_left_alone() {
+        let response = with_code((StatusCode::OK, "text").into_response());
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response.headers()[header::CONTENT_TYPE],
+            "text/plain; charset=utf-8"
+        );
+    }
+}

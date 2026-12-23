@@ -10,7 +10,7 @@ use clap::{Args, Parser, Subcommand};
 use nichikon_server::{
     CollectorId, Retention, Server, ServerConfig, SiteId, accounts,
     accounts::{list_collectors, list_sites, list_users},
-    db,
+    db, openapi,
 };
 use tokio::signal::unix::{SignalKind, signal};
 use tracing_subscriber::EnvFilter;
@@ -51,6 +51,10 @@ struct ServeArgs {
     /// Days to keep 15-minute rollups.
     #[arg(long, env = "RETENTION_15M_DAYS", default_value_t = Retention::default().rollup_15m_days)]
     retention_15m_days: u32,
+
+    /// Let browsers send the session cookie over plain HTTP. For development only.
+    #[arg(long, env = "INSECURE_COOKIES", value_parser = parse_switch)]
+    insecure_cookies: bool,
 }
 
 #[derive(Subcommand)]
@@ -58,6 +62,8 @@ enum Command {
     /// Manage users, sites and collectors.
     #[command(subcommand)]
     Admin(AdminCommand),
+    /// Print the description of the API for browsers. Needs no database.
+    Openapi,
 }
 
 #[derive(Subcommand)]
@@ -105,6 +111,16 @@ enum AdminCommand {
     List,
 }
 
+/// Reads a variable that switches something on. An empty one counts as not set, because compose
+/// files pass those that are missing in this way.
+fn parse_switch(value: &str) -> Result<bool, &'static str> {
+    match value.to_ascii_lowercase().as_str() {
+        "1" | "true" | "yes" | "on" => Ok(true),
+        "" | "0" | "false" | "no" | "off" => Ok(false),
+        _ => Err("expected true or false"),
+    }
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     // PostgreSQL sends a notice whenever the migrations find that their table exists.
@@ -121,10 +137,14 @@ async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
     let database_url = cli
         .database_url
-        .context("set DATABASE_URL or --database-url")?;
+        .context("set DATABASE_URL or --database-url");
     match cli.command {
-        None => serve(database_url, cli.serve).await,
-        Some(Command::Admin(command)) => admin(&database_url, command).await,
+        None => serve(database_url?, cli.serve).await,
+        Some(Command::Admin(command)) => admin(&database_url?, command).await,
+        Some(Command::Openapi) => {
+            print!("{}", openapi()?);
+            Ok(())
+        }
     }
 }
 
@@ -135,6 +155,7 @@ async fn serve(database_url: String, args: ServeArgs) -> anyhow::Result<()> {
         samples_raw_days: args.retention_raw_days,
         rollup_15m_days: args.retention_15m_days,
     };
+    config.insecure_cookies = args.insecure_cookies;
     // Installed first, so that a signal during a long migration is not lost.
     let mut interrupt = signal(SignalKind::interrupt())?;
     let mut terminate = signal(SignalKind::terminate())?;
@@ -237,4 +258,30 @@ fn read_password() -> anyhow::Result<String> {
     let mut line = String::new();
     std::io::stdin().lock().read_line(&mut line)?;
     Ok(line.trim_end_matches(['\r', '\n']).to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_switch_is_off_if_it_is_empty() {
+        for on in ["1", "true", "TRUE", "yes", "on"] {
+            assert_eq!(parse_switch(on), Ok(true), "{on}");
+        }
+        for off in ["", "0", "false", "no", "off"] {
+            assert_eq!(parse_switch(off), Ok(false), "{off}");
+        }
+        assert!(parse_switch("maybe").is_err());
+    }
+
+    #[test]
+    fn insecure_cookies_need_the_flag() {
+        let insecure = |arguments: &[&str]| {
+            let program = ["nichikon-server"].iter().chain(arguments);
+            Cli::try_parse_from(program).unwrap().serve.insecure_cookies
+        };
+        assert!(insecure(&["--insecure-cookies"]));
+        assert!(!insecure(&[]));
+    }
 }

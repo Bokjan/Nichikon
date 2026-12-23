@@ -1,4 +1,4 @@
-use std::{convert::Infallible, net::SocketAddr, time::Duration};
+use std::{convert::Infallible, net::SocketAddr, sync::Arc, time::Duration};
 
 use anyhow::Context as _;
 use axum::{Router, routing::any};
@@ -19,6 +19,7 @@ use tracing::{debug, error, info, warn};
 use crate::{
     Clock, ConnectionLimits, ServerConfig,
     accounts::{self, REVOKED_CHANNEL},
+    api::{self, Attempts, Cookies, Passwords},
     collector, db,
     hub::Hub,
     partitions, rollup,
@@ -31,6 +32,9 @@ pub(crate) struct AppState {
     pub hub: Hub,
     pub clock: Clock,
     pub limits: ConnectionLimits,
+    pub cookies: Cookies,
+    pub attempts: Arc<Attempts>,
+    pub passwords: Passwords,
     /// Cancelled when the server is to stop.
     pub shutdown: CancellationToken,
     /// Everything that has to finish before the server ends.
@@ -64,6 +68,11 @@ impl Server {
             hub: Hub::new(config.live),
             clock: config.clock,
             limits: config.limits,
+            cookies: Cookies {
+                insecure: config.insecure_cookies,
+            },
+            attempts: Arc::new(Attempts::new(config.login)),
+            passwords: Passwords::new(config.login),
             shutdown: CancellationToken::new(),
             tasks: TaskTracker::new(),
         };
@@ -99,6 +108,9 @@ impl Server {
             config,
         } = self;
         info!(address = %listener.local_addr()?, "listening");
+        if config.insecure_cookies {
+            warn!("session cookies are also sent over plain HTTP, which is for development only");
+        }
         let tasks = &app.tasks;
         tasks.spawn(run_rollups(
             app.clone(),
@@ -113,6 +125,7 @@ impl Server {
 
         let router = Router::new()
             .route(COLLECTOR_PATH, any(collector::upgrade))
+            .nest_service("/api", api::router(&app))
             .with_state(app.clone());
         tokio::select! {
             () = shutdown => {}
@@ -203,6 +216,9 @@ async fn run_maintenance(app: AppState, jobs: PgPool, config: ServerConfig) {
         }
         if let Err(error) = partitions::drop_expired(&jobs, now, config.retention).await {
             error!(%error, "cannot drop expired partitions");
+        }
+        if let Err(error) = api::delete_expired_sessions(&jobs, now).await {
+            error!(%error, "cannot delete expired sessions");
         }
     })
     .await;

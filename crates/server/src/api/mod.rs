@@ -1,0 +1,177 @@
+//! The API for browsers, below `/api`. What it offers is described by [`openapi`].
+//!
+//! # Adding an endpoint
+//!
+//! A handler with `#[utoipa::path]` is added to [`endpoints`], which both serves and describes it.
+//! Taking a [`CurrentUser`](session::CurrentUser) as an argument is what makes it refuse requests without a login.
+//! A body is read as [`Json`](axum::Json), which refuses every other content type. Handlers without
+//! a body do not look at it.
+//!
+//! # What holds for all requests
+//!
+//! [`common_rules`] wraps every handler, and also the answers for unknown paths:
+//!
+//! * Other web sites cannot send requests that change something, see [`origin`].
+//! * Every error is an [`ErrorBody`](error::ErrorBody), also if axum itself refuses the request.
+//! * Nothing may be cached, and nothing takes longer than
+//!   [`step_timeout`](crate::ConnectionLimits::step_timeout).
+
+mod account;
+mod attempts;
+mod error;
+mod origin;
+mod passwords;
+mod session;
+mod sites;
+
+use axum::{
+    Router,
+    extract::{DefaultBodyLimit, Request, State},
+    http::{HeaderValue, header},
+    middleware::{Next, from_fn_with_state},
+    response::{IntoResponse as _, Response},
+};
+use tokio::time::timeout;
+use tracing::error;
+use utoipa::{
+    Modify, OpenApi,
+    openapi::security::{ApiKey, ApiKeyValue, SecurityScheme},
+};
+use utoipa_axum::{router::OpenApiRouter, routes};
+
+pub(crate) use attempts::Attempts;
+pub(crate) use passwords::Passwords;
+pub(crate) use session::{Cookies, delete_expired as delete_expired_sessions};
+
+use crate::server::AppState;
+use error::ErrorCode;
+use session::RenewedCookie;
+
+/// Largest body of a request. The longest user name and password fit even if JSON writes each byte
+/// as `\u0000`.
+const MAX_BODY_BYTES: usize = 16 * 1024;
+
+#[derive(OpenApi)]
+#[openapi(
+    info(
+        title = "Nichikon",
+        description = "Data of home battery systems. Every error has a body with a code, also those that are not listed for an endpoint.",
+        // Of the API, not of the program: a release alone must not change the document.
+        version = "1",
+        license(name = "MIT")
+    ),
+    security(("session" = [])),
+    modifiers(&SessionCookie)
+)]
+struct Description;
+
+struct SessionCookie;
+
+impl Modify for SessionCookie {
+    fn modify(&self, openapi: &mut utoipa::openapi::OpenApi) {
+        let cookie = ApiKeyValue::with_description(
+            session::COOKIE,
+            "Set by the login. Browsers send it by themselves, and scripts cannot read it.",
+        );
+        openapi
+            .components
+            .get_or_insert_default()
+            .add_security_scheme("session", SecurityScheme::ApiKey(ApiKey::Cookie(cookie)));
+    }
+}
+
+fn endpoints() -> OpenApiRouter<AppState> {
+    let v1 = OpenApiRouter::default()
+        .routes(routes!(account::login))
+        .routes(routes!(account::logout))
+        .routes(routes!(account::get_account))
+        .routes(routes!(sites::list_sites));
+    OpenApiRouter::default().nest("/v1", v1)
+}
+
+/// Everything below `/api`. To be added as a service, because [`Router::nest`] would leave `/api/` to
+/// the outer router.
+pub(crate) fn router(app: &AppState) -> Router {
+    let (router, _) = endpoints().split_for_parts();
+    router
+        .fallback(async || ErrorCode::NotFound)
+        .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
+        .layer(from_fn_with_state(app.clone(), common_rules))
+        .with_state(app.clone())
+}
+
+/// The OpenAPI document of the API, as in `crates/server/openapi.json`.
+pub fn openapi() -> anyhow::Result<String> {
+    let document = OpenApiRouter::with_openapi(Description::openapi())
+        .nest("/api", endpoints())
+        .into_openapi();
+    Ok(document.to_pretty_json()? + "\n")
+}
+
+async fn common_rules(State(app): State<AppState>, mut request: Request, next: Next) -> Response {
+    let renewed = RenewedCookie::default();
+    request.extensions_mut().insert(renewed.clone());
+    let answer = async {
+        if !origin::is_allowed(request.method(), request.headers()) {
+            return ErrorCode::ForbiddenOrigin.into_response();
+        }
+        // Includes reading the body, which a client could otherwise send for ever.
+        match timeout(app.limits.step_timeout, next.run(request)).await {
+            Ok(response) => error::with_code(response),
+            Err(_) => {
+                error!("a request took too long");
+                ErrorCode::Unavailable.into_response()
+            }
+        }
+    };
+    let mut response = answer.await;
+    add_headers(&mut response, renewed.take());
+    response
+}
+
+fn add_headers(response: &mut Response, renewed: Option<HeaderValue>) {
+    let headers = response.headers_mut();
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    // A handler that sets the cookie itself has replaced or ended the session.
+    if let Some(cookie) = renewed
+        && !headers.contains_key(header::SET_COOKIE)
+    {
+        headers.insert(header::SET_COOKIE, cookie);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_committed_description_is_up_to_date() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/openapi.json");
+        let committed = std::fs::read_to_string(path).unwrap_or_default();
+        assert!(
+            committed == openapi().unwrap(),
+            "crates/server/openapi.json is out of date. Update it with:\n\
+             cargo run -p nichikon-server -- openapi > crates/server/openapi.json"
+        );
+    }
+
+    #[test]
+    fn a_cookie_of_the_handler_wins_over_the_renewed_one() {
+        let cookies = |own: Option<&'static str>| {
+            let mut response = Response::default();
+            if let Some(own) = own {
+                let own = HeaderValue::from_static(own);
+                response.headers_mut().insert(header::SET_COOKIE, own);
+            }
+            add_headers(&mut response, Some(HeaderValue::from_static("renewed")));
+            let cookies = response.headers().get_all(header::SET_COOKIE);
+            cookies.iter().cloned().collect::<Vec<_>>()
+        };
+        assert_eq!(cookies(None), ["renewed"]);
+        assert_eq!(cookies(Some("own")), ["own"]);
+    }
+}

@@ -4,7 +4,9 @@ use anyhow::{Context as _, bail, ensure};
 use argon2::{Argon2, PasswordHasher as _};
 use jiff::{Timestamp, tz::TimeZone};
 use nichikon_protocol::MAX_TEXT_CHARS;
+use serde::Serialize;
 use sqlx::PgPool;
+use utoipa::ToSchema;
 
 use crate::{CollectorId, SiteId, Token, UserId};
 
@@ -12,15 +14,25 @@ use crate::{CollectorId, SiteId, Token, UserId};
 pub(crate) const REVOKED_CHANNEL: &str = "nichikon_collector_revoked";
 
 const MIN_PASSWORD_CHARS: usize = 10;
-const MAX_PASSWORD_BYTES: usize = 1024;
+pub(crate) const MAX_PASSWORD_BYTES: usize = 1024;
 
 /// What a user may do with a site.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
 pub enum Role {
     /// May see the site and manage it.
     Owner,
     /// May see the site.
     Viewer,
+}
+
+impl Role {
+    fn from_column(role: &str) -> Self {
+        match role {
+            "owner" => Self::Owner,
+            _ => Self::Viewer,
+        }
+    }
 }
 
 /// The role of a user in a site, or `None` if the user may not even see it.
@@ -35,10 +47,7 @@ pub async fn role(pool: &PgPool, user: UserId, site: SiteId) -> sqlx::Result<Opt
     )
     .fetch_optional(pool)
     .await?;
-    Ok(role.map(|role| match role.as_str() {
-        "owner" => Role::Owner,
-        _ => Role::Viewer,
-    }))
+    Ok(role.as_deref().map(Role::from_column))
 }
 
 /// Creates a user. Names are not case sensitive.
@@ -49,9 +58,8 @@ pub async fn create_user(
     is_admin: bool,
 ) -> anyhow::Result<UserId> {
     let username = username.to_lowercase();
-    let allowed = |c: char| c.is_ascii_alphanumeric() || "._@+-".contains(c);
     ensure!(
-        (1..=254).contains(&username.len()) && username.chars().all(allowed),
+        is_username(&username),
         "a user name consists of 1 to 254 letters, digits and the characters . _ @ + -"
     );
     ensure!(
@@ -74,6 +82,71 @@ pub async fn create_user(
     .await?
     .context("this user name is taken")?;
     Ok(UserId(id))
+}
+
+fn is_username(name: &str) -> bool {
+    let allowed = |c: char| c.is_ascii_alphanumeric() || "._@+-".contains(c);
+    (1..=254).contains(&name.len()) && name.chars().all(allowed)
+}
+
+/// What is needed to log a user in.
+pub(crate) struct Credentials {
+    pub id: i64,
+    pub username: String,
+    pub is_admin: bool,
+    pub password_hash: String,
+}
+
+/// Finds a user by the name in lower case.
+pub(crate) async fn credentials(
+    pool: &PgPool,
+    username: &str,
+) -> sqlx::Result<Option<Credentials>> {
+    // Not only to save the query: PostgreSQL reports an error for a zero byte.
+    if !is_username(username) {
+        return Ok(None);
+    }
+    sqlx::query_as!(
+        Credentials,
+        "SELECT id, username, is_admin, password_hash FROM users WHERE username = $1",
+        username
+    )
+    .fetch_optional(pool)
+    .await
+}
+
+/// A site that a user may see.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct Site {
+    pub id: i64,
+    pub name: String,
+    /// IANA name of the time zone that decides where a day starts.
+    #[schema(example = "Asia/Tokyo")]
+    pub timezone: String,
+    /// What the user may do with the site.
+    pub role: Role,
+}
+
+/// The sites that a user is a member of. As in [`role`], being an administrator makes no
+/// difference.
+pub(crate) async fn sites_of(pool: &PgPool, user: UserId) -> sqlx::Result<Vec<Site>> {
+    let rows = sqlx::query!(
+        "SELECT s.id, s.name, s.timezone, m.role
+         FROM site_members m JOIN sites s ON s.id = m.site_id
+         WHERE m.user_id = $1 ORDER BY s.id",
+        user.0
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| Site {
+            id: row.id,
+            name: row.name,
+            timezone: row.timezone,
+            role: Role::from_column(&row.role),
+        })
+        .collect())
 }
 
 /// Creates a site that belongs to the given user.

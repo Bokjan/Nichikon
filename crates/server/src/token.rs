@@ -15,19 +15,12 @@ pub struct Token(String);
 impl Token {
     /// Creates a new token.
     pub fn generate() -> anyhow::Result<Self> {
-        let mut bytes = [0; RANDOM_BYTES];
-        getrandom::fill(&mut bytes)?;
-        Ok(Self(format!("{PREFIX}{}", hex::encode(bytes))))
+        Ok(Self(format!("{PREFIX}{}", random_digits()?)))
     }
 
     /// Reads a token sent by a client. `None` if it cannot be one.
     pub fn parse(text: &str) -> Option<Self> {
-        let digits = text.strip_prefix(PREFIX)?;
-        let valid = digits.len() == RANDOM_BYTES * 2
-            && digits
-                .bytes()
-                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
-        valid.then(|| Self(text.to_owned()))
+        is_digits(text.strip_prefix(PREFIX)?).then(|| Self(text.to_owned()))
     }
 
     /// The token in clear text.
@@ -45,6 +38,47 @@ impl fmt::Debug for Token {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("Token(hidden)")
     }
+}
+
+/// The credential of a logged-in browser: 256 random bits in hex.
+///
+/// A type of its own, so that it cannot be taken for the token of a collector.
+pub(crate) struct SessionToken(String);
+
+impl SessionToken {
+    /// Creates a new token.
+    pub fn generate() -> anyhow::Result<Self> {
+        random_digits().map(Self)
+    }
+
+    /// Reads a token sent by a client. `None` if it cannot be one.
+    pub fn parse(text: &str) -> Option<Self> {
+        is_digits(text).then(|| Self(text.to_owned()))
+    }
+
+    /// The token in clear text.
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+
+    /// The hash that is stored in the database.
+    pub fn hash(&self) -> [u8; 32] {
+        Sha256::digest(self.0.as_bytes()).into()
+    }
+}
+
+fn random_digits() -> anyhow::Result<String> {
+    let mut bytes = [0; RANDOM_BYTES];
+    getrandom::fill(&mut bytes)?;
+    Ok(hex::encode(bytes))
+}
+
+/// Whether the text can come from [`random_digits`].
+fn is_digits(text: &str) -> bool {
+    text.len() == RANDOM_BYTES * 2
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 #[cfg(test)]

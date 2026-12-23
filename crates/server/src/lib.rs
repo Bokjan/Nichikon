@@ -8,6 +8,7 @@
 //! * [`partitions`] creates monthly partitions and drops expired ones.
 //! * [`hub`] keeps the live state in memory: viewers, collectors, and live mode.
 //! * [`accounts`] manages users, sites and collector tokens.
+//! * `api` is what browsers talk to: login, sessions and the data for the screens.
 //!
 //! # Queries
 //!
@@ -15,6 +16,7 @@
 //! a migration, start `scripts/dev-db.sh` and run `scripts/sqlx-prepare.sh`.
 
 pub mod accounts;
+mod api;
 pub mod collector;
 mod config;
 pub mod db;
@@ -25,7 +27,8 @@ pub mod rollup;
 mod server;
 mod token;
 
-pub use config::{Clock, ConnectionLimits, LiveTiming, Retention, ServerConfig};
+pub use api::openapi;
+pub use config::{Clock, ConnectionLimits, LiveTiming, LoginLimits, Retention, ServerConfig};
 pub use server::Server;
 pub use token::Token;
 

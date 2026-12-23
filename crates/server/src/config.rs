@@ -19,11 +19,16 @@ pub struct ServerConfig {
     pub limits: ConnectionLimits,
     /// Timing of live mode.
     pub live: LiveTiming,
+    /// Limits for guessing passwords.
+    pub login: LoginLimits,
+    /// Lets browsers send the session cookie over plain HTTP. For development only.
+    pub insecure_cookies: bool,
     /// Source of the current time.
     pub clock: Clock,
     /// Time between two runs of the rollup job.
     pub rollup_interval: Duration,
-    /// Time between two runs of the job that creates and drops partitions.
+    /// Time between two runs of the job that creates and drops partitions and deletes
+    /// expired sessions.
     pub maintenance_interval: Duration,
     /// Time between two checks for revoked tokens. Revocations are announced at once, so this is
     /// only for the case that an announcement got lost.
@@ -42,6 +47,8 @@ impl ServerConfig {
             retention: Retention::default(),
             limits: ConnectionLimits::default(),
             live: LiveTiming::default(),
+            login: LoginLimits::default(),
+            insecure_cookies: false,
             clock: Clock::default(),
             rollup_interval: Duration::from_secs(10),
             maintenance_interval: Duration::from_secs(60 * 60),
@@ -93,7 +100,8 @@ impl Retention {
     }
 }
 
-/// Limits for a connection from a collector. The size of a message is limited by the protocol.
+/// Limits for connections, most of them for those of collectors. The size of their messages is
+/// limited by the protocol.
 #[derive(Debug, Clone, Copy)]
 pub struct ConnectionLimits {
     /// Time for a client to send the headers of its request.
@@ -108,8 +116,8 @@ pub struct ConnectionLimits {
     pub ping_interval: Duration,
     /// Time without any sign of life after which the connection is closed.
     pub idle_timeout: Duration,
-    /// Longest time to wait for the network or the database in a single step. PostgreSQL is told
-    /// to give up a little earlier.
+    /// Longest time to wait for the network or the database in a single step, and for the answer to
+    /// a request of a browser to begin. PostgreSQL is told to give up a little earlier.
     pub step_timeout: Duration,
     /// Messages accepted at once after a quiet period. Later ones are read more slowly.
     pub message_burst: u32,
@@ -152,6 +160,33 @@ impl Default for LiveTiming {
             ttl: LIVE_TTL,
             renewal: LIVE_RENEWAL,
             grace: LIVE_GRACE,
+        }
+    }
+}
+
+/// Limits for guessing passwords.
+#[derive(Debug, Clone, Copy)]
+pub struct LoginLimits {
+    /// Failed logins with one user name within `period`, after which the name has to wait.
+    pub failures: usize,
+    /// Time for which a failed login counts.
+    pub period: Duration,
+    /// User names for which failures are kept at the same time.
+    pub names: usize,
+    /// Password hashes calculated at the same time. Each needs 19 MiB and one processor.
+    pub hashes: usize,
+    /// Longest time that a login waits for its turn to calculate a hash.
+    pub hash_wait: Duration,
+}
+
+impl Default for LoginLimits {
+    fn default() -> Self {
+        Self {
+            failures: 10,
+            period: Duration::from_secs(15 * 60),
+            names: 10_000,
+            hashes: 2,
+            hash_wait: Duration::from_secs(5),
         }
     }
 }

@@ -8,6 +8,18 @@ CREATE TABLE users (
     created_at    timestamptz NOT NULL DEFAULT now()
 );
 
+-- Logins of browsers.
+CREATE TABLE sessions (
+    -- SHA-256 of the cookie. A slow hash would add nothing, because the cookie is 256 random bits.
+    token_hash   bytea PRIMARY KEY CHECK (octet_length(token_hash) = 32),
+    user_id      bigint NOT NULL REFERENCES users ON DELETE CASCADE,
+    created_at   timestamptz NOT NULL,
+    -- Up to an hour old while the session is in use, so that not every request has to write.
+    last_used_at timestamptz NOT NULL
+);
+
+CREATE INDEX sessions_user_id ON sessions (user_id);
+
 CREATE TABLE sites (
     id             bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     name           text NOT NULL,

@@ -6,6 +6,9 @@ use std::{
 };
 
 use futures_util::{SinkExt as _, StreamExt as _};
+use http_body_util::BodyExt as _;
+use hyper::{HeaderMap, Request, client::conn::http1};
+use hyper_util::rt::TokioIo;
 use jiff::{SignedDuration, Timestamp};
 use jiff_sqlx::ToSqlx as _;
 use nichikon_protocol::{
@@ -238,6 +241,46 @@ impl TestServer {
         let mut client = self.connect(token).await;
         client.send(&hello(Some(device))).await;
         client
+    }
+}
+
+/// What the server answers to a plain HTTP request.
+#[derive(Debug)]
+pub struct Answer {
+    pub status: u16,
+    pub headers: HeaderMap,
+    /// `Null` if there is no body.
+    pub body: serde_json::Value,
+}
+
+impl TestServer {
+    /// Sends a request on a connection of its own.
+    pub async fn request(&self, mut request: Request<String>) -> Answer {
+        let host = self.addr.to_string().parse().unwrap();
+        request.headers_mut().entry("host").or_insert(host);
+        let stream = TcpStream::connect(self.addr).await.unwrap();
+        let (mut sender, connection) = http1::handshake(TokioIo::new(stream)).await.unwrap();
+        let exchange = async {
+            let response = sender.send_request(request).await.unwrap();
+            let (head, body) = response.into_parts();
+            let body = body.collect().await.unwrap().to_bytes();
+            Answer {
+                status: head.status.as_u16(),
+                headers: head.headers,
+                body: if body.is_empty() {
+                    serde_json::Value::Null
+                } else {
+                    serde_json::from_slice(&body).expect("the body is JSON")
+                },
+            }
+        };
+        let exchange = async {
+            tokio::select! {
+                answer = exchange => answer,
+                Err(error) = connection => panic!("{error}"),
+            }
+        };
+        timeout(PATIENCE, exchange).await.expect("an answer")
     }
 }
 
