@@ -1,0 +1,230 @@
+//! Command line of the server.
+
+use std::{
+    io::{BufRead as _, IsTerminal as _},
+    net::SocketAddr,
+};
+
+use anyhow::{Context as _, ensure};
+use clap::{Args, Parser, Subcommand};
+use nichikon_server::{
+    CollectorId, Retention, Server, ServerConfig, SiteId, accounts,
+    accounts::{list_collectors, list_sites, list_users},
+    db,
+};
+use tokio::signal::unix::{SignalKind, signal};
+use tracing_subscriber::EnvFilter;
+
+/// Receives, stores and shows the data of home battery systems.
+///
+/// Without a command, the server is started. RUST_LOG sets what is logged, for example
+/// "nichikon_server=debug".
+#[derive(Parser)]
+#[command(version)]
+struct Cli {
+    /// URL of the PostgreSQL database.
+    // The value is hidden because it can contain a password.
+    #[arg(long, env = "DATABASE_URL", hide_env_values = true, global = true)]
+    database_url: Option<String>,
+
+    #[command(flatten)]
+    serve: ServeArgs,
+
+    #[command(subcommand)]
+    command: Option<Command>,
+}
+
+#[derive(Args)]
+struct ServeArgs {
+    /// Address and port to listen on.
+    #[arg(long, env = "LISTEN_ADDR", default_value = "127.0.0.1:8080")]
+    listen: SocketAddr,
+
+    /// Days to keep one-minute readings.
+    #[arg(long, env = "RETENTION_1M_DAYS", default_value_t = Retention::default().samples_1m_days)]
+    retention_1m_days: u32,
+
+    /// Days to keep raw values.
+    #[arg(long, env = "RETENTION_RAW_DAYS", default_value_t = Retention::default().samples_raw_days)]
+    retention_raw_days: u32,
+
+    /// Days to keep 15-minute rollups.
+    #[arg(long, env = "RETENTION_15M_DAYS", default_value_t = Retention::default().rollup_15m_days)]
+    retention_15m_days: u32,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Manage users, sites and collectors.
+    #[command(subcommand)]
+    Admin(AdminCommand),
+}
+
+#[derive(Subcommand)]
+enum AdminCommand {
+    /// Create a user. Asks for the password, or reads it from standard input if that is no terminal.
+    CreateUser {
+        username: String,
+        /// Let the user invite others to this server.
+        #[arg(long)]
+        admin: bool,
+    },
+    /// Create a site.
+    CreateSite {
+        name: String,
+        /// User name of the owner.
+        #[arg(long)]
+        owner: String,
+        /// Time zone that decides where a day starts.
+        #[arg(long, default_value = "Asia/Tokyo")]
+        timezone: String,
+    },
+    /// Create a collector for a site and print its token, which cannot be shown again.
+    CreateCollector {
+        /// Number of the site.
+        #[arg(long)]
+        site: i64,
+        #[arg(long, default_value = "collector")]
+        name: String,
+    },
+    /// Make the token of a collector useless and close its connection.
+    RevokeCollector {
+        /// Number of the collector.
+        collector: i64,
+    },
+    /// Forget the device of a site after it has been replaced, so that the new one is accepted.
+    ReleaseDevice {
+        /// Number of the site.
+        #[arg(long)]
+        site: i64,
+    },
+    /// Show all users, sites and collectors.
+    List,
+}
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    // PostgreSQL sends a notice whenever the migrations find that their table exists.
+    let filter = EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| EnvFilter::new("info,sqlx::postgres::notice=warn"))
+        // At the trace level it logs whole messages, with the identification number of the device.
+        .add_directive("tungstenite=info".parse()?);
+    tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_ansi(std::io::stderr().is_terminal())
+        .with_writer(std::io::stderr)
+        .init();
+
+    let cli = Cli::parse();
+    let database_url = cli
+        .database_url
+        .context("set DATABASE_URL or --database-url")?;
+    match cli.command {
+        None => serve(database_url, cli.serve).await,
+        Some(Command::Admin(command)) => admin(&database_url, command).await,
+    }
+}
+
+async fn serve(database_url: String, args: ServeArgs) -> anyhow::Result<()> {
+    let mut config = ServerConfig::new(args.listen, database_url);
+    config.retention = Retention {
+        samples_1m_days: args.retention_1m_days,
+        samples_raw_days: args.retention_raw_days,
+        rollup_15m_days: args.retention_15m_days,
+    };
+    // Installed first, so that a signal during a long migration is not lost.
+    let mut interrupt = signal(SignalKind::interrupt())?;
+    let mut terminate = signal(SignalKind::terminate())?;
+    let server = Server::bind(config).await?;
+    server
+        .run(async move {
+            tokio::select! {
+                _ = interrupt.recv() => {}
+                _ = terminate.recv() => {}
+            }
+        })
+        .await
+}
+
+async fn admin(database_url: &str, command: AdminCommand) -> anyhow::Result<()> {
+    let pool = db::connect(database_url).await?;
+    match command {
+        AdminCommand::CreateUser { username, admin } => {
+            let password = read_password()?;
+            let user = accounts::create_user(&pool, &username, &password, admin).await?;
+            println!("user {}", user.0);
+        }
+        AdminCommand::CreateSite {
+            name,
+            owner,
+            timezone,
+        } => {
+            let site = accounts::create_site(&pool, &owner, &name, &timezone).await?;
+            println!("site {}", site.0);
+        }
+        AdminCommand::CreateCollector { site, name } => {
+            let (collector, token) = accounts::create_collector(&pool, SiteId(site), &name).await?;
+            // Only the token goes to standard output, so that it can be piped into a file.
+            eprintln!("collector {}, with this token:", collector.0);
+            println!("{}", token.expose());
+        }
+        AdminCommand::RevokeCollector { collector } => {
+            accounts::revoke_collector(&pool, CollectorId(collector)).await?;
+            println!("collector {collector} revoked");
+        }
+        AdminCommand::ReleaseDevice { site } => {
+            accounts::release_device(&pool, SiteId(site)).await?;
+            println!("site {site} accepts a new device");
+        }
+        AdminCommand::List => {
+            for user in list_users(&pool).await? {
+                let admin = if user.is_admin { ", admin" } else { "" };
+                println!("user {}: {}{admin}", user.id, user.username);
+            }
+            for site in list_sites(&pool).await? {
+                println!(
+                    "site {}: {:?}, {}, owners {:?}, viewers {:?}, {}",
+                    site.id,
+                    site.name,
+                    site.timezone,
+                    site.owners,
+                    site.viewers,
+                    if site.has_device {
+                        "device known"
+                    } else {
+                        "no device yet"
+                    }
+                );
+            }
+            for collector in list_collectors(&pool).await? {
+                let time = |ts: Option<jiff::Timestamp>| {
+                    ts.map_or_else(|| "never".to_owned(), |ts| format!("{ts:.0}"))
+                };
+                println!(
+                    "collector {}: {:?}, site {}, version {}, device {}, last seen {}, revoked {}",
+                    collector.id,
+                    collector.name,
+                    collector.site_id,
+                    collector.version.as_deref().unwrap_or("unknown"),
+                    collector.device_state.as_deref().unwrap_or("unknown"),
+                    time(collector.last_seen_at),
+                    time(collector.revoked_at),
+                );
+            }
+        }
+    }
+    pool.close().await;
+    Ok(())
+}
+
+fn read_password() -> anyhow::Result<String> {
+    if std::io::stdin().is_terminal() {
+        let password = rpassword::prompt_password("Password: ")?;
+        let repeated = rpassword::prompt_password("Again: ")?;
+        ensure!(password == repeated, "the passwords differ");
+        return Ok(password);
+    }
+    let mut line = String::new();
+    std::io::stdin().lock().read_line(&mut line)?;
+    Ok(line.trim_end_matches(['\r', '\n']).to_owned())
+}

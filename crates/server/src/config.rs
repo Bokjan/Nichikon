@@ -1,0 +1,162 @@
+use std::{net::SocketAddr, time::Duration};
+
+use anyhow::ensure;
+use jiff::{SignedDuration, Timestamp};
+use nichikon_protocol::{LIVE_GRACE, LIVE_INTERVAL, LIVE_RENEWAL, LIVE_TTL, MAX_BACKFILL};
+
+/// Everything that can be set when starting a [`Server`](crate::Server).
+///
+/// Does not implement `Debug`, because the database URL can contain a password.
+#[derive(Clone)]
+pub struct ServerConfig {
+    /// Address to listen on.
+    pub listen: SocketAddr,
+    /// URL of the PostgreSQL database.
+    pub database_url: String,
+    /// How long data is kept.
+    pub retention: Retention,
+    /// Limits for connections from collectors.
+    pub limits: ConnectionLimits,
+    /// Timing of live mode.
+    pub live: LiveTiming,
+    /// Source of the current time.
+    pub clock: Clock,
+    /// Time between two runs of the rollup job.
+    pub rollup_interval: Duration,
+    /// Time between two runs of the job that creates and drops partitions.
+    pub maintenance_interval: Duration,
+}
+
+impl ServerConfig {
+    /// A configuration with the usual values.
+    pub fn new(listen: SocketAddr, database_url: String) -> Self {
+        Self {
+            listen,
+            database_url,
+            retention: Retention::default(),
+            limits: ConnectionLimits::default(),
+            live: LiveTiming::default(),
+            clock: Clock::default(),
+            rollup_interval: Duration::from_secs(10),
+            maintenance_interval: Duration::from_secs(60 * 60),
+        }
+    }
+}
+
+/// Days for which data is kept. Hourly and daily rollups are kept for ever.
+///
+/// Data is dropped by whole months, so it stays up to a month longer.
+#[derive(Debug, Clone, Copy)]
+pub struct Retention {
+    /// One-minute readings.
+    pub samples_1m_days: u32,
+    /// Raw values.
+    pub samples_raw_days: u32,
+    /// 15-minute rollups.
+    pub rollup_15m_days: u32,
+}
+
+impl Default for Retention {
+    fn default() -> Self {
+        Self {
+            samples_1m_days: 90,
+            samples_raw_days: 30,
+            rollup_15m_days: 3 * 366,
+        }
+    }
+}
+
+impl Retention {
+    /// Refuses values that would drop data which can still be needed.
+    pub fn validate(&self) -> anyhow::Result<()> {
+        // One day more than what is accepted, so that a partition cannot be dropped while a
+        // sample for it is being stored.
+        let shortest = (MAX_BACKFILL.as_secs() / 86_400) as u32 + 1;
+        ensure!(
+            self.samples_1m_days >= shortest && self.samples_raw_days >= shortest,
+            "readings and raw values must be kept for at least {shortest} days, \
+             because collectors may send samples late"
+        );
+        ensure!(
+            self.rollup_15m_days >= self.samples_1m_days,
+            "15-minute rollups must be kept at least as long as one-minute readings"
+        );
+        Ok(())
+    }
+}
+
+/// Limits for a connection from a collector. The size of a message is limited by the protocol.
+#[derive(Debug, Clone, Copy)]
+pub struct ConnectionLimits {
+    /// Time until `hello` must have arrived and been accepted.
+    pub hello_timeout: Duration,
+    /// Time between pings.
+    pub ping_interval: Duration,
+    /// Time without any sign of life after which the connection is closed.
+    pub idle_timeout: Duration,
+    /// Longest time to wait for the network or the database in a single step.
+    pub step_timeout: Duration,
+    /// Messages accepted at once after a quiet period. Later ones are read more slowly.
+    pub message_burst: u32,
+    /// Time after which one more message is accepted.
+    pub message_interval: Duration,
+}
+
+impl Default for ConnectionLimits {
+    fn default() -> Self {
+        Self {
+            hello_timeout: Duration::from_secs(10),
+            ping_interval: Duration::from_secs(20),
+            idle_timeout: Duration::from_secs(60),
+            step_timeout: Duration::from_secs(15),
+            message_burst: 100,
+            message_interval: Duration::from_millis(100),
+        }
+    }
+}
+
+/// Timing of live mode.
+#[derive(Debug, Clone, Copy)]
+pub struct LiveTiming {
+    /// Time between readings that the collector is asked for.
+    pub interval: Duration,
+    /// Time after which the collector stops by itself.
+    pub ttl: Duration,
+    /// Time between renewals.
+    pub renewal: Duration,
+    /// Time between the last viewer leaving and the end of live mode.
+    pub grace: Duration,
+}
+
+impl Default for LiveTiming {
+    fn default() -> Self {
+        Self {
+            interval: LIVE_INTERVAL,
+            ttl: LIVE_TTL,
+            renewal: LIVE_RENEWAL,
+            grace: LIVE_GRACE,
+        }
+    }
+}
+
+/// Source of the current time. Tests can shift it, for example to the first days of a month.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Clock {
+    offset: SignedDuration,
+}
+
+impl Clock {
+    /// A clock that shows `now` at this moment and goes on from there.
+    pub fn starting_at(now: Timestamp) -> Self {
+        Self {
+            offset: now.duration_since(Timestamp::now()),
+        }
+    }
+
+    /// The current time.
+    pub fn now(&self) -> Timestamp {
+        Timestamp::now()
+            .checked_add(self.offset)
+            .expect("the shifted clock stays within the range of Timestamp")
+    }
+}

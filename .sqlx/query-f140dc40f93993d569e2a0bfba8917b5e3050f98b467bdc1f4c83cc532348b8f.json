@@ -1,0 +1,33 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO samples_1m (\n             site_id, ts, soc_percent, battery_power_w, pv_power_w, grid_power_w, house_power_w,\n             pv_total_wh, charged_total_wh, discharged_total_wh, bought_total_wh, sold_total_wh,\n             operating_state, fault, charged_dc_unverified_total_wh,\n             discharged_dc_unverified_total_wh, pcs_in_unverified_total_wh, pcs_out_total_wh,\n             pcs_power_w, pv_sold_total_wh\n         )\n         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18,\n                 $19, $20)\n         ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Timestamptz",
+        "Int2",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Int2",
+        "Bool",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f140dc40f93993d569e2a0bfba8917b5e3050f98b467bdc1f4c83cc532348b8f"
+}

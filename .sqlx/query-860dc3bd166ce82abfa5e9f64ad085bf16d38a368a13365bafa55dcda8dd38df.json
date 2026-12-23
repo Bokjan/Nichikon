@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO site_latest (\n             site_id, ts, soc_percent, battery_power_w, pv_power_w, grid_power_w, house_power_w,\n             pv_total_wh, charged_total_wh, discharged_total_wh, bought_total_wh, sold_total_wh,\n             operating_state, fault, charged_dc_unverified_total_wh,\n             discharged_dc_unverified_total_wh, pcs_in_unverified_total_wh, pcs_out_total_wh,\n             pcs_power_w, pv_sold_total_wh\n         )\n         SELECT\n             site_id, ts, soc_percent, battery_power_w, pv_power_w, grid_power_w, house_power_w,\n             pv_total_wh, charged_total_wh, discharged_total_wh, bought_total_wh, sold_total_wh,\n             operating_state, fault, charged_dc_unverified_total_wh,\n             discharged_dc_unverified_total_wh, pcs_in_unverified_total_wh, pcs_out_total_wh,\n             pcs_power_w, pv_sold_total_wh\n         FROM samples_1m WHERE site_id = $1 AND ts = $2\n         ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "860dc3bd166ce82abfa5e9f64ad085bf16d38a368a13365bafa55dcda8dd38df"
+}

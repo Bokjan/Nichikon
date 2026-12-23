@@ -1,0 +1,290 @@
+//! Stores the samples of a report.
+
+use jiff::{SignedDuration, Timestamp};
+use jiff_sqlx::ToSqlx as _;
+use nichikon_decoder::decode;
+use nichikon_protocol::{
+    MAX_BACKFILL, MAX_CLOCK_SKEW, NORMAL_INTERVAL, RawValues, RejectCode, Sample,
+};
+use sqlx::{PgConnection, PgPool, types::Json};
+use tracing::debug;
+
+use crate::{CollectorId, Reading, SiteId, db, partitions};
+
+/// Most bytes of JSON that the raw values of one sample may have. A reading of every property of
+/// the known device needs less than a third. The limit keeps a hostile collector from filling the
+/// disk, together with the limits on the age and the spacing of samples.
+const MAX_RAW_BYTES: usize = 32 * 1024;
+
+/// What has become of a report.
+#[derive(Debug, Default)]
+pub struct Stored {
+    /// The readings that were new, in order of time. Repeated ones are not listed.
+    pub new: Vec<Reading>,
+    /// Why some or all samples were refused, if any. The others have been stored.
+    pub refused: Option<Refusal>,
+}
+
+/// Why a sample was refused.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refusal {
+    /// The reason to send to the collector.
+    pub code: RejectCode,
+    /// An explanation for its log.
+    pub detail: &'static str,
+}
+
+/// Why nothing could be stored.
+#[derive(Debug)]
+pub enum StoreError {
+    /// The token has been revoked in the meantime.
+    Revoked,
+    /// The database failed. The same report can be sent again.
+    Database(sqlx::Error),
+}
+
+impl From<sqlx::Error> for StoreError {
+    fn from(error: sqlx::Error) -> Self {
+        Self::Database(error)
+    }
+}
+
+/// Stores samples for good. When this returns `Ok`, they are committed and can be acked.
+///
+/// Samples that the site already has are skipped. The rollups are only marked, not calculated.
+pub async fn store(
+    pool: &PgPool,
+    now: Timestamp,
+    site: SiteId,
+    collector: CollectorId,
+    samples: &[Sample],
+) -> Result<Stored, StoreError> {
+    let mut stored = Stored::default();
+    let mut accepted = Vec::with_capacity(samples.len());
+    for sample in samples {
+        match check(sample, now) {
+            Ok(()) => accepted.push(sample),
+            Err(refusal) => {
+                stored.refused.get_or_insert(refusal);
+            }
+        }
+    }
+    accepted.sort_by_key(|sample| sample.ts);
+
+    // A reading at the very start of a month also changes the last bucket of the month before.
+    let mut months: Vec<Timestamp> = accepted
+        .iter()
+        .flat_map(|sample| [sample.ts - SignedDuration::from_nanos(1), sample.ts])
+        .map(partitions::month_start)
+        .collect();
+    // Not in the transaction below, so that its locks on the parent tables are held only briefly.
+    months.dedup();
+    for month in months {
+        partitions::ensure_month(pool, month).await?;
+    }
+
+    let mut tx = pool.begin().await?;
+    lock_site(&mut tx, site).await?;
+    let valid = sqlx::query!(
+        "UPDATE collectors SET last_seen_at = $2 WHERE id = $1 AND revoked_at IS NULL",
+        collector.0,
+        now.to_sqlx()
+    )
+    .execute(&mut *tx)
+    .await?;
+    if valid.rows_affected() == 0 {
+        return Err(StoreError::Revoked);
+    }
+    for sample in accepted {
+        let decoded = decode(&sample.raw);
+        for problem in &decoded.problems {
+            debug!(site = site.0, ts = %sample.ts, %problem, "incomplete sample");
+        }
+        let reading = Reading {
+            ts: sample.ts,
+            metrics: decoded.metrics,
+        };
+        if db::insert_reading(&mut tx, site, &reading).await? {
+            insert_raw(&mut tx, site, sample.ts, &sample.raw).await?;
+            stored.new.push(reading);
+        }
+    }
+    if let Some(newest) = stored.new.last() {
+        mark_dirty(&mut tx, site, &stored.new).await?;
+        update_latest(&mut tx, site, newest.ts).await?;
+    }
+    tx.commit().await?;
+    Ok(stored)
+}
+
+/// Whether a time is further ahead than clocks may differ.
+pub(crate) fn is_future(ts: Timestamp, now: Timestamp) -> bool {
+    ts.duration_since(now) > signed(MAX_CLOCK_SKEW)
+}
+
+fn check(sample: &Sample, now: Timestamp) -> Result<(), Refusal> {
+    let refuse = |code, detail| Err(Refusal { code, detail });
+    if is_future(sample.ts, now) {
+        return refuse(RejectCode::ClockSkew, "a sample is from the future");
+    }
+    if now.duration_since(sample.ts) > signed(MAX_BACKFILL) {
+        return refuse(RejectCode::SampleTooOld, "a sample is too old");
+    }
+    let nanoseconds = NORMAL_INTERVAL.as_nanos() as i128;
+    if sample.ts.as_nanosecond().rem_euclid(nanoseconds) != 0 {
+        return refuse(
+            RejectCode::InvalidMessage,
+            "the time of a stored sample is not a full minute",
+        );
+    }
+    if raw_size(&sample.raw) > MAX_RAW_BYTES {
+        return refuse(RejectCode::InvalidMessage, "a sample is too large");
+    }
+    Ok(())
+}
+
+fn signed(duration: std::time::Duration) -> SignedDuration {
+    SignedDuration::from_secs(duration.as_secs().cast_signed())
+}
+
+/// Length of the values as JSON, give or take a few bytes.
+fn raw_size(raw: &RawValues) -> usize {
+    raw.values()
+        .map(|values| {
+            let values = values.values();
+            12 + values
+                .map(|value| 8 + 2 * value.as_bytes().len())
+                .sum::<usize>()
+        })
+        .sum()
+}
+
+/// Lets transactions that store samples for the same site run one after the other.
+///
+/// Otherwise two of them could each insert one of two neighbouring readings without seeing the
+/// other one, and `mark_dirty` would miss a bucket.
+async fn lock_site(connection: &mut PgConnection, site: SiteId) -> sqlx::Result<()> {
+    // NO KEY, because inserting rows that refer to the site takes a KEY SHARE lock.
+    sqlx::query_scalar!(
+        "SELECT id FROM sites WHERE id = $1 FOR NO KEY UPDATE",
+        site.0
+    )
+    .fetch_one(connection)
+    .await?;
+    Ok(())
+}
+
+async fn insert_raw(
+    connection: &mut PgConnection,
+    site: SiteId,
+    ts: Timestamp,
+    raw: &RawValues,
+) -> sqlx::Result<()> {
+    sqlx::query!(
+        "INSERT INTO samples_raw (site_id, ts, raw) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
+        site.0,
+        ts.to_sqlx(),
+        Json(raw) as _
+    )
+    .execute(connection)
+    .await?;
+    Ok(())
+}
+
+/// Marks the 15-minute buckets that new readings affect.
+///
+/// That is the bucket that has its power, the bucket that has the energy counted up to it, and the
+/// one that has the energy counted from it to the reading that follows. The first two differ if
+/// the reading lies exactly between them; see [`rollup`](crate::rollup). The reading that follows
+/// is found for each counter separately, since readings without a value for a counter are skipped
+/// when energy is calculated.
+async fn mark_dirty(
+    connection: &mut PgConnection,
+    site: SiteId,
+    new: &[Reading],
+) -> sqlx::Result<()> {
+    let times: Vec<jiff_sqlx::Timestamp> = new.iter().map(|reading| reading.ts.to_sqlx()).collect();
+    // Sorted, so that all transactions lock the marks in the same order.
+    sqlx::query!(
+        "INSERT INTO rollup_dirty (tier, site_id, bucket_start)
+         SELECT DISTINCT '15m', $1::bigint, date_bin('15 minutes', affected.moment, 'epoch')
+         FROM samples_1m new
+         CROSS JOIN LATERAL (
+             SELECT new.ts AS moment
+             UNION ALL
+             SELECT step.ends_at - interval '1 microsecond' FROM (
+                 SELECT new.ts AS ends_at
+                 UNION ALL
+                 (SELECT ts FROM samples_1m
+                  WHERE site_id = $1 AND ts > new.ts
+                    AND new.pv_total_wh IS NOT NULL AND pv_total_wh IS NOT NULL
+                  ORDER BY ts LIMIT 1)
+                 UNION ALL
+                 (SELECT ts FROM samples_1m
+                  WHERE site_id = $1 AND ts > new.ts
+                    AND new.bought_total_wh IS NOT NULL AND bought_total_wh IS NOT NULL
+                  ORDER BY ts LIMIT 1)
+                 UNION ALL
+                 (SELECT ts FROM samples_1m
+                  WHERE site_id = $1 AND ts > new.ts
+                    AND new.sold_total_wh IS NOT NULL AND sold_total_wh IS NOT NULL
+                  ORDER BY ts LIMIT 1)
+                 UNION ALL
+                 (SELECT ts FROM samples_1m
+                  WHERE site_id = $1 AND ts > new.ts
+                    AND new.charged_total_wh IS NOT NULL AND charged_total_wh IS NOT NULL
+                  ORDER BY ts LIMIT 1)
+                 UNION ALL
+                 (SELECT ts FROM samples_1m
+                  WHERE site_id = $1 AND ts > new.ts
+                    AND new.discharged_total_wh IS NOT NULL AND discharged_total_wh IS NOT NULL
+                  ORDER BY ts LIMIT 1)
+             ) step
+         ) affected
+         WHERE new.site_id = $1 AND new.ts = ANY($2)
+         ORDER BY 3
+         ON CONFLICT (tier, site_id, bucket_start) DO UPDATE SET marked_at = now()",
+        site.0,
+        &times as _
+    )
+    .execute(connection)
+    .await?;
+    Ok(())
+}
+
+async fn update_latest(
+    connection: &mut PgConnection,
+    site: SiteId,
+    ts: Timestamp,
+) -> sqlx::Result<()> {
+    sqlx::query!(
+        "DELETE FROM site_latest WHERE site_id = $1 AND ts < $2",
+        site.0,
+        ts.to_sqlx()
+    )
+    .execute(&mut *connection)
+    .await?;
+    // Does nothing if a newer reading is still there.
+    sqlx::query!(
+        "INSERT INTO site_latest (
+             site_id, ts, soc_percent, battery_power_w, pv_power_w, grid_power_w, house_power_w,
+             pv_total_wh, charged_total_wh, discharged_total_wh, bought_total_wh, sold_total_wh,
+             operating_state, fault, charged_dc_unverified_total_wh,
+             discharged_dc_unverified_total_wh, pcs_in_unverified_total_wh, pcs_out_total_wh,
+             pcs_power_w, pv_sold_total_wh
+         )
+         SELECT
+             site_id, ts, soc_percent, battery_power_w, pv_power_w, grid_power_w, house_power_w,
+             pv_total_wh, charged_total_wh, discharged_total_wh, bought_total_wh, sold_total_wh,
+             operating_state, fault, charged_dc_unverified_total_wh,
+             discharged_dc_unverified_total_wh, pcs_in_unverified_total_wh, pcs_out_total_wh,
+             pcs_power_w, pv_sold_total_wh
+         FROM samples_1m WHERE site_id = $1 AND ts = $2
+         ON CONFLICT DO NOTHING",
+        site.0,
+        ts.to_sqlx()
+    )
+    .execute(connection)
+    .await?;
+    Ok(())
+}

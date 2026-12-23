@@ -1,0 +1,314 @@
+use std::time::Duration;
+
+use futures_util::SinkExt as _;
+use jiff::{SignedDuration, Timestamp};
+use nichikon_protocol::{
+    Ack, CollectorMessage, DeviceState, Hello, MAX_MESSAGE_BYTES, RejectCode, ServerMessage, Status,
+};
+use nichikon_server::accounts::release_device;
+use tokio::time::sleep;
+use tokio_tungstenite::tungstenite::Message;
+
+use crate::common::{
+    Client, Values, count, device_id, hello, hello_at, live_report, recent_minute, stored_report,
+    with_server,
+};
+
+fn status(state: DeviceState, device: Option<u8>) -> CollectorMessage {
+    CollectorMessage::Status(Status {
+        ts: Timestamp::now(),
+        state,
+        device_id: device.map(device_id),
+        product_code: None,
+        ip: None,
+        detail: None,
+    })
+}
+
+#[tokio::test]
+async fn hello_is_checked() {
+    with_server(
+        |_| {},
+        async |server| {
+            let site = server.site().await;
+            let CollectorMessage::Hello(valid) = hello(Some(1)) else {
+                unreachable!()
+            };
+            let newer = CollectorMessage::Hello(Hello {
+                protocol: 2,
+                ..valid
+            });
+            let hour = SignedDuration::from_hours(1);
+            let cases = [
+                (newer.to_json(), RejectCode::UnsupportedProtocol),
+                (
+                    hello_at(Timestamp::now() + hour, Some(1)).to_json(),
+                    RejectCode::ClockSkew,
+                ),
+                (
+                    hello_at(Timestamp::now() - hour, Some(1)).to_json(),
+                    RejectCode::ClockSkew,
+                ),
+                (
+                    stored_report(1, vec![]).to_json(),
+                    RejectCode::InvalidMessage,
+                ),
+                (Ok("{".to_owned()), RejectCode::InvalidMessage),
+                (
+                    Ok(r#"{"type":"hello"}"#.to_owned()),
+                    RejectCode::InvalidMessage,
+                ),
+            ];
+            for (text, code) in cases {
+                let mut client = server.connect(&site.token).await;
+                client.send_text(text.unwrap()).await;
+                let reject = client.refused().await;
+                assert_eq!(reject.code, code);
+                assert!(reject.server_time.is_some());
+            }
+            assert_eq!(count(&server.pool, "devices", site.site).await, 0);
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn silence_ends_a_connection() {
+    let configure = |config: &mut nichikon_server::ServerConfig| {
+        config.limits.hello_timeout = Duration::from_millis(300);
+        config.limits.ping_interval = Duration::from_millis(100);
+        config.limits.idle_timeout = Duration::from_millis(500);
+    };
+    with_server(configure, async |server| {
+        let site = server.site().await;
+        let mut silent = server.connect(&site.token).await;
+        assert_eq!(silent.closed().await.1, "no hello in time");
+
+        // This client answers pings only while it is reading.
+        let mut client = server.connect_device(&site.token, 1).await;
+        assert_eq!(client.receive_within(Duration::from_secs(1)).await, None);
+        client.store(vec![]).await;
+        sleep(Duration::from_secs(1)).await;
+        assert_eq!(client.closed().await.1, "no sign of life");
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_site_accepts_only_its_own_device() {
+    with_server(
+        |_| {},
+        async |server| {
+            let a = server.site().await;
+            let b = server.site().await;
+            server.connect_device(&a.token, 1).await.store(vec![]).await;
+
+            let mut other_device = server.connect_device(&a.token, 2).await;
+            assert_eq!(
+                other_device.refused().await.code,
+                RejectCode::DeviceMismatch
+            );
+            let mut other_site = server.connect_device(&b.token, 1).await;
+            assert_eq!(other_site.refused().await.code, RejectCode::DeviceMismatch);
+
+            let mut client = server.connect(&a.token).await;
+            client.send(&hello(None)).await;
+            client.send(&status(DeviceState::Found, Some(2))).await;
+            assert_eq!(client.refused().await.code, RejectCode::DeviceMismatch);
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn a_replaced_device_can_be_released() {
+    with_server(
+        |_| {},
+        async |server| {
+            let site = server.site().await;
+            assert!(release_device(&server.pool, site.site).await.is_err());
+            let mut old = server.connect_device(&site.token, 1).await;
+            old.store(vec![Values::default().at(recent_minute(-2))])
+                .await;
+            let mut new = server.connect_device(&site.token, 2).await;
+            assert_eq!(new.refused().await.code, RejectCode::DeviceMismatch);
+
+            release_device(&server.pool, site.site).await.unwrap();
+            let mut new = server.connect_device(&site.token, 2).await;
+            new.store(vec![Values::default().at(recent_minute(-1))])
+                .await;
+            assert_eq!(count(&server.pool, "samples_1m", site.site).await, 2);
+            let mut old = server.connect_device(&site.token, 1).await;
+            assert_eq!(old.refused().await.code, RejectCode::DeviceMismatch);
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn hello_without_a_device() {
+    with_server(
+        |_| {},
+        async |server| {
+            let site = server.site().await;
+            let samples = || vec![Values::default().at(recent_minute(-1))];
+            let connect = async || {
+                let mut client: Client = server.connect(&site.token).await;
+                client.send(&hello(None)).await;
+                client
+            };
+
+            let mut client = connect().await;
+            client.send(&status(DeviceState::NotFound, None)).await;
+            client
+                .send(&status(DeviceState::OtherDeviceFound, Some(9)))
+                .await;
+            client.report(samples()).await;
+            let code = RejectCode::Other("device_unknown".to_owned());
+            assert_eq!(client.refused().await.code, code);
+
+            let mut client = connect().await;
+            client.send(&status(DeviceState::Found, Some(1))).await;
+            client.store(samples()).await;
+
+            // From now on the samples can only be from the known device.
+            let mut client = connect().await;
+            client.send(&status(DeviceState::NotFound, None)).await;
+            client
+                .store(vec![Values::default().at(recent_minute(-2))])
+                .await;
+            assert_eq!(count(&server.pool, "samples_1m", site.site).await, 2);
+            let state: String =
+                sqlx::query_scalar("SELECT device_state FROM collectors WHERE id = $1")
+                    .bind(site.collector.0)
+                    .fetch_one(&server.pool)
+                    .await
+                    .unwrap();
+            assert_eq!(state, "not_found");
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn a_malformed_report_is_refused_by_its_number() {
+    with_server(
+        |_| {},
+        async |server| {
+            let site = server.site().await;
+            let mut client = server.connect_device(&site.token, 1).await;
+            client
+                .store(vec![Values::default().at(recent_minute(-3))])
+                .await;
+            client
+                .send_text(r#"{"type":"report","seq":2,"samples":[{"ts":"yesterday","raw":{}}]}"#)
+                .await;
+            let reject = client.receive_reject().await;
+            assert_eq!(
+                (reject.code, reject.seq),
+                (RejectCode::InvalidMessage, Some(2))
+            );
+
+            // None of these is worth ending the connection for.
+            client
+                .send_text(r#"{"type":"report","live":true,"samples":5}"#)
+                .await;
+            client.send_text(r#"{"type":"status","state":5}"#).await;
+            client
+                .send_text(r#"{"type":"greeting","from":"the future"}"#)
+                .await;
+            client
+                .send(&stored_report(
+                    3,
+                    vec![Values::default().at(recent_minute(-2))],
+                ))
+                .await;
+            assert_eq!(client.receive().await, ServerMessage::Ack(Ack { seq: 3 }));
+            assert_eq!(count(&server.pool, "samples_1m", site.site).await, 2);
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn violations_end_the_connection() {
+    with_server(
+        |_| {},
+        async |server| {
+            let site = server.site().await;
+            let skipped = stored_report(2, vec![]).to_json().unwrap();
+            let no_number = r#"{"type":"report","samples":[]}"#.to_owned();
+            let too_large = " ".repeat(MAX_MESSAGE_BYTES + 1);
+            let second_hello = hello(Some(1)).to_json().unwrap();
+            for text in [skipped, no_number, too_large, second_hello] {
+                let mut client = server.connect_device(&site.token, 1).await;
+                client.send_text(text).await;
+                assert_eq!(client.refused().await.code, RejectCode::InvalidMessage);
+            }
+
+            let mut client = server.connect_device(&site.token, 1).await;
+            client.store(vec![]).await;
+            client.send(&stored_report(1, vec![])).await;
+            assert_eq!(client.refused().await.code, RejectCode::InvalidMessage);
+
+            let mut client = server.connect_device(&site.token, 1).await;
+            client.socket.send(Message::binary(vec![1])).await.unwrap();
+            assert_eq!(client.refused().await.code, RejectCode::InvalidMessage);
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn bad_samples_are_refused_and_good_ones_kept() {
+    with_server(
+        |_| {},
+        async |server| {
+            let site = server.site().await;
+            let mut client = server.connect_device(&site.token, 1).await;
+            let good = Values::default();
+            let day = 24 * 60;
+            let cases = [
+                (recent_minute(-7 * day - 1), RejectCode::SampleTooOld),
+                (recent_minute(3), RejectCode::ClockSkew),
+                (
+                    recent_minute(-5) + SignedDuration::from_secs(1),
+                    RejectCode::InvalidMessage,
+                ),
+            ];
+            for (index, (ts, code)) in cases.into_iter().enumerate() {
+                let fine = recent_minute(-10 - index as i64);
+                let seq = client.report(vec![good.at(fine), good.at(ts)]).await;
+                let reject = client.receive_reject().await;
+                assert_eq!((reject.code, reject.seq), (code, Some(seq)));
+                assert_eq!(
+                    count(&server.pool, "samples_1m", site.site).await,
+                    index as i64 + 1
+                );
+            }
+            client
+                .store(vec![good.at(recent_minute(-7 * day + 5))])
+                .await;
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn a_live_report_is_neither_stored_nor_acked() {
+    with_server(
+        |_| {},
+        async |server| {
+            let site = server.site().await;
+            let mut client = server.connect_device(&site.token, 1).await;
+            client
+                .send(&live_report(vec![Values::default().at(Timestamp::now())]))
+                .await;
+            // The first answer is the one to the stored report.
+            client.store(vec![]).await;
+            assert_eq!(count(&server.pool, "samples_1m", site.site).await, 0);
+            assert_eq!(count(&server.pool, "samples_raw", site.site).await, 0);
+        },
+    )
+    .await;
+}

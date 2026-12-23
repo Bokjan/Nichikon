@@ -1,0 +1,11 @@
+[common]
+# Not DATABASE_URL: the server itself reads that one at run time, and setting it for `cargo run`
+# must not make the build depend on a database.
+database-url-var = "SQLX_DATABASE_URL"
+
+[macros.type-overrides]
+'TIMESTAMPTZ' = "jiff_sqlx::Timestamp"
+'DATE' = "jiff_sqlx::Date"
+
+[migrate]
+migrations-dir = "../../migrations"

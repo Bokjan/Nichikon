@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM rollup_15m WHERE site_id = $1 AND bucket_start = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2e7839e41809f73b368b6eff1f989b3a8d29ae7e7cce5d592144e6f25ef54804"
+}

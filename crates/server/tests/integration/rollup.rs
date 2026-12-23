@@ -1,0 +1,443 @@
+use std::time::Duration;
+
+use jiff::Timestamp;
+use nichikon_protocol::Sample;
+use tokio::time::timeout;
+
+use crate::common::{Bucket, Storage, Values, at, count, minutes, with_database};
+
+/// Readings every 15 minutes, each counter growing by 10 Wh per step.
+fn quarter_hourly(from: Timestamp, to: Timestamp) -> Vec<Sample> {
+    (0..)
+        .map(|n| (n, from + minutes(15 * i64::from(n))))
+        .take_while(|(_, ts)| *ts < to)
+        .map(|(n, ts)| Values::counters(1000 + 10 * n).at(ts))
+        .collect()
+}
+
+#[tokio::test]
+async fn a_late_reading_changes_the_next_bucket() {
+    with_database(async |pool| {
+        let storage = Storage::new(pool, "Asia/Tokyo").await;
+        let start = at("2026-12-10T10:00:00Z");
+        storage.store_counters(start + minutes(5), 100).await;
+        storage.store_counters(start + minutes(16), 160).await;
+        storage.roll_up().await;
+        let next = start + minutes(15);
+        assert_eq!(
+            storage.quarter(next).await,
+            Some(Bucket {
+                samples: 1,
+                pv: Some(60),
+                resets: 0,
+                implausible: 0,
+                gap_from: Some(start + minutes(5)),
+            })
+        );
+
+        storage.store_counters(start + minutes(14), 150).await;
+        storage.roll_up().await;
+        let first = storage.quarter(start).await.unwrap();
+        assert_eq!((first.samples, first.pv), (2, Some(50)));
+        let second = storage.quarter(next).await.unwrap();
+        assert_eq!(second.pv, Some(10));
+        assert_eq!(second.gap_from, Some(start + minutes(14)));
+
+        storage.store_counters(start + minutes(15), 155).await;
+        storage.roll_up().await;
+        assert_eq!(storage.quarter(start).await, Bucket::plain(2, 55));
+        assert_eq!(storage.quarter(next).await, Bucket::plain(2, 5));
+        assert_eq!(storage.hour(start).await, Bucket::plain(4, 60));
+    })
+    .await;
+}
+
+/// The reading in between lacks one counter, so for that counter the one after it is affected.
+#[tokio::test]
+async fn a_late_reading_is_followed_per_counter() {
+    with_database(async |pool| {
+        let storage = Storage::new(pool, "Asia/Tokyo").await;
+        let start = at("2026-12-10T10:00:00Z");
+        let without_pv = Values {
+            pv: None,
+            ..Values::counters(0)
+        };
+        storage.store_counters(start, 100).await;
+        storage.store(&[without_pv.at(start + minutes(20))]).await;
+        storage.store_counters(start + minutes(35), 200).await;
+        storage.roll_up().await;
+        let third = start + minutes(30);
+        assert_eq!(storage.quarter(third).await.unwrap().pv, Some(100));
+
+        storage.store_counters(start + minutes(10), 140).await;
+        storage.roll_up().await;
+        assert_eq!(storage.quarter(start).await.unwrap().pv, Some(40));
+        assert_eq!(storage.quarter(third).await.unwrap().pv, Some(60));
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn resets_and_implausible_readings_are_flagged_in_all_tiers() {
+    with_database(async |pool| {
+        let storage = Storage::new(pool, "Asia/Tokyo").await;
+        let start = at("2026-12-10T10:00:00Z");
+        let readings = [
+            // Counts on from 4 after a reset.
+            (0, 5000),
+            (1, 5010),
+            (2, 4),
+            (3, 10),
+            // Closes the bucket. The next one has a single wrong reading.
+            (15, 20),
+            (16, 900_000),
+            (17, 22),
+            (18, 25),
+        ];
+        for (minute, wh) in readings {
+            let values = Values {
+                pv: Some(wh),
+                ..Values::default()
+            };
+            storage.store(&[values.at(start + minutes(minute))]).await;
+        }
+        storage.roll_up().await;
+
+        let first = storage.quarter(start).await.unwrap();
+        assert_eq!(first.pv, Some(10 + 4 + 6 + 10));
+        assert_eq!((first.resets, first.implausible), (1, 0));
+        let second = storage.quarter(start + minutes(15)).await.unwrap();
+        assert_eq!(second.pv, Some(22 + 3));
+        assert_eq!((second.resets, second.implausible), (1, 1));
+        for total in [storage.hour(start).await, storage.day("2026-12-10").await] {
+            let total = total.unwrap();
+            assert_eq!(total.pv, Some(30 + 25));
+            assert_eq!((total.resets, total.implausible), (2, 1));
+            assert_eq!(total.gap_from, None, "the gap lies within this bucket");
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn energy_after_a_gap_goes_to_the_bucket_in_which_it_ends() {
+    with_database(async |pool| {
+        let storage = Storage::new(pool, "Asia/Tokyo").await;
+        // The gap crosses midnight in Tokyo.
+        let before = at("2026-12-10T14:20:00Z");
+        let after = at("2026-12-10T15:40:00Z");
+        storage.store_counters(before - minutes(1), 990).await;
+        storage.store_counters(before, 1000).await;
+        storage.store_counters(after, 1800).await;
+        storage.store_counters(after + minutes(1), 1810).await;
+        storage.roll_up().await;
+
+        assert_eq!(
+            storage.day("2026-12-10").await.unwrap(),
+            Bucket::plain(2, 10).unwrap()
+        );
+        let marked = Some(Bucket {
+            gap_from: Some(before),
+            ..Bucket::plain(2, 810).unwrap()
+        });
+        assert_eq!(storage.quarter(at("2026-12-10T15:30:00Z")).await, marked);
+        assert_eq!(storage.hour(at("2026-12-10T15:00:00Z")).await, marked);
+        assert_eq!(storage.day("2026-12-11").await, marked);
+        assert_eq!(storage.quarter(at("2026-12-10T15:00:00Z")).await, None);
+    })
+    .await;
+}
+
+/// The reading at midnight in Tokyo lies between two buckets of every tier.
+#[tokio::test]
+async fn a_boundary_reading_closes_the_buckets_before_it() {
+    with_database(async |pool| {
+        let storage = Storage::new(pool, "Asia/Tokyo").await;
+        let midnight = at("2026-12-10T15:00:00Z");
+        storage.store_counters(midnight - minutes(1), 1000).await;
+        storage.store_counters(midnight, 1007).await;
+        storage.roll_up().await;
+
+        let closed = Bucket::plain(1, 7);
+        let quarter_before = midnight - minutes(15);
+        let hour_before = midnight - minutes(60);
+        assert_eq!(storage.quarter(quarter_before).await, closed);
+        assert_eq!(storage.hour(hour_before).await, closed);
+        assert_eq!(storage.day("2026-12-10").await, closed);
+        let opened = Some(Bucket {
+            pv: None,
+            ..Bucket::plain(1, 0).unwrap()
+        });
+        assert_eq!(storage.quarter(midnight).await, opened);
+        assert_eq!(storage.hour(midnight).await, opened);
+        assert_eq!(storage.day("2026-12-11").await, opened);
+
+        storage.store_counters(midnight + minutes(1), 1010).await;
+        storage.roll_up().await;
+        assert_eq!(storage.day("2026-12-10").await, closed);
+        assert_eq!(storage.quarter(midnight).await, Bucket::plain(2, 3));
+        assert_eq!(storage.hour(midnight).await, Bucket::plain(2, 3));
+        assert_eq!(storage.day("2026-12-11").await, Bucket::plain(2, 3));
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_closing_reading_that_arrives_late_moves_the_energy_back() {
+    with_database(async |pool| {
+        let storage = Storage::new(pool, "Asia/Tokyo").await;
+        let midnight = at("2026-12-10T15:00:00Z");
+        storage.store_counters(midnight - minutes(1), 1000).await;
+        storage.store_counters(midnight + minutes(1), 1010).await;
+        storage.roll_up().await;
+        let day_before = storage.day("2026-12-10").await.unwrap();
+        assert_eq!((day_before.samples, day_before.pv), (1, None));
+        assert_eq!(
+            storage.day("2026-12-11").await,
+            Some(Bucket {
+                gap_from: Some(midnight - minutes(1)),
+                ..Bucket::plain(1, 10).unwrap()
+            })
+        );
+
+        storage.store_counters(midnight, 1007).await;
+        // Sent again, which must neither fail nor change anything.
+        storage.store_counters(midnight, 1007).await;
+        storage.roll_up().await;
+        assert_eq!(storage.day("2026-12-10").await, Bucket::plain(1, 7));
+        assert_eq!(storage.day("2026-12-11").await, Bucket::plain(2, 3));
+        assert_eq!(storage.roll_up().await, 0);
+    })
+    .await;
+}
+
+/// The bucket has energy although there is no reading from its start up to its end.
+#[tokio::test]
+async fn a_gap_can_end_with_a_closing_reading() {
+    with_database(async |pool| {
+        let storage = Storage::new(pool, "Asia/Tokyo").await;
+        let start = at("2026-12-10T10:00:00Z");
+        storage.store_counters(start, 1000).await;
+        storage.store_counters(start + minutes(60), 1600).await;
+        storage.roll_up().await;
+        assert_eq!(
+            storage.quarter(start + minutes(45)).await,
+            Some(Bucket {
+                gap_from: Some(start),
+                ..Bucket::plain(0, 600).unwrap()
+            })
+        );
+        let hour = storage.hour(start).await;
+        assert_eq!(hour, Bucket::plain(1, 600), "the gap lies within the hour");
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn the_energy_of_a_day_is_the_difference_between_its_midnights() {
+    // Start and end of two local days, and for each the date, the readings and the energy.
+    let cases = [
+        (
+            "Asia/Tokyo",
+            "2026-12-09T15:00:00Z",
+            "2026-12-11T15:00:00Z",
+            [("2026-12-10", 96, 960), ("2026-12-11", 96, 960)],
+        ),
+        (
+            "Asia/Kathmandu",
+            "2026-12-09T18:15:00Z",
+            "2026-12-11T18:15:00Z",
+            [("2026-12-10", 96, 960), ("2026-12-11", 96, 960)],
+        ),
+        (
+            "Europe/Berlin",
+            "2026-03-27T23:00:00Z",
+            "2026-03-29T22:00:00Z",
+            [("2026-03-28", 96, 960), ("2026-03-29", 92, 920)],
+        ),
+        (
+            "Europe/Berlin",
+            "2026-10-23T22:00:00Z",
+            "2026-10-25T23:00:00Z",
+            [("2026-10-24", 96, 960), ("2026-10-25", 100, 1000)],
+        ),
+        (
+            "Australia/Lord_Howe",
+            "2026-10-02T13:30:00Z",
+            "2026-10-04T13:00:00Z",
+            [("2026-10-03", 96, 960), ("2026-10-04", 94, 940)],
+        ),
+    ];
+    with_database(async |pool| {
+        for (zone, from, to, days) in cases {
+            let storage = Storage::new(pool.clone(), zone).await;
+            // Includes the reading at the last midnight.
+            let samples = quarter_hourly(at(from), at(to) + minutes(1));
+            storage.store(&samples).await;
+            storage.roll_up().await;
+            for (day, samples, energy) in days {
+                let expected = Bucket::plain(samples, energy);
+                assert_eq!(storage.day(day).await, expected, "{zone} {day}");
+            }
+            // The third day has only the reading at its start.
+            assert_eq!(count(&pool, "rollup_1d", storage.site).await, 3, "{zone}");
+            let from_counters: Vec<i32> = sqlx::query_scalar(
+                "SELECT b.pv_total_wh - a.pv_total_wh FROM rollup_1d d
+                 JOIN samples_1m a ON a.site_id = d.site_id AND a.ts = d.day_start
+                 JOIN samples_1m b ON b.site_id = d.site_id AND b.ts = d.day_end
+                 WHERE d.site_id = $1 ORDER BY d.day",
+            )
+            .bind(storage.site.0)
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+            assert_eq!(from_counters, days.map(|(_, _, energy)| energy as i32));
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn calculating_again_changes_nothing() {
+    with_database(async |pool| {
+        let storage = Storage::new(pool, "Asia/Tokyo").await;
+        let from = at("2026-12-10T10:00:00Z");
+        storage
+            .store(&quarter_hourly(from, from + minutes(300)))
+            .await;
+        // 20 quarters, 5 hours and one day. The first reading also marks the quarter that it
+        // closes, and with it another hour.
+        assert_eq!(storage.roll_up().await, 28);
+        assert_eq!(storage.roll_up().await, 0);
+        let contents = async || -> Vec<String> {
+            sqlx::query_scalar(
+                "SELECT r::text FROM rollup_15m r UNION ALL SELECT r::text FROM rollup_1h r
+                 UNION ALL SELECT r::text FROM rollup_1d r ORDER BY 1",
+            )
+            .fetch_all(&storage.pool)
+            .await
+            .unwrap()
+        };
+        let before = contents().await;
+        sqlx::query(
+            "INSERT INTO rollup_dirty (tier, site_id, bucket_start)
+             SELECT '15m', site_id, bucket_start FROM rollup_15m",
+        )
+        .execute(&storage.pool)
+        .await
+        .unwrap();
+        assert_eq!(storage.roll_up().await, 26);
+        assert_eq!(contents().await, before);
+    })
+    .await;
+}
+
+/// Two collectors store the readings of one site in a mixed order while rollups are running. If a
+/// mark were lost, a bucket would keep an outdated amount.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn no_mark_is_lost_when_readings_arrive_during_a_rollup() {
+    with_database(async |pool| {
+        let storage = Storage::new(pool, "Asia/Tokyo").await;
+        let start = at("2026-12-10T10:00:00Z");
+        let store = async |parts: [i64; 2]| {
+            for step in 0..60 {
+                for part in parts {
+                    // Goes through all minutes, but jumps back and forth between buckets.
+                    let minute = (step * 23 % 60) * 4 + part;
+                    storage
+                        .store_counters(start + minutes(minute), 1000 + minute as u32 * 7)
+                        .await;
+                }
+            }
+        };
+        let roll_up = async {
+            loop {
+                storage.roll_up().await;
+                tokio::task::yield_now().await;
+            }
+        };
+        tokio::select! {
+            _ = async { tokio::join!(store([0, 2]), store([3, 1])) } => {}
+            () = roll_up => {}
+        }
+        storage.roll_up().await;
+
+        for quarter in 0..15 {
+            let bucket = storage.quarter(start + minutes(quarter * 15)).await;
+            assert_eq!(bucket, Bucket::plain(15, 15 * 7), "quarter {quarter}");
+        }
+        let last = storage.quarter(start + minutes(15 * 15)).await;
+        assert_eq!(last, Bucket::plain(15, 14 * 7), "not closed yet");
+        assert_eq!(storage.day("2026-12-10").await, Bucket::plain(240, 239 * 7));
+    })
+    .await;
+}
+
+/// The mark of a transaction that has not been committed must survive a rollup that runs now.
+#[tokio::test]
+async fn a_rollup_leaves_marks_it_cannot_see_yet() {
+    with_database(async |pool| {
+        let storage = Storage::new(pool, "Asia/Tokyo").await;
+        let start = at("2026-12-10T10:00:00Z");
+        storage.store_counters(start + minutes(1), 100).await;
+
+        let mut uncommitted = storage.pool.begin().await.unwrap();
+        sqlx::query(
+            "INSERT INTO samples_1m (site_id, ts, pv_total_wh) VALUES ($1, '2026-12-10 10:02Z', 130)",
+        )
+        .bind(storage.site.0)
+        .execute(&mut *uncommitted)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO rollup_dirty (tier, site_id, bucket_start)
+             VALUES ('15m', $1, '2026-12-10 10:00Z')
+             ON CONFLICT (tier, site_id, bucket_start) DO UPDATE SET marked_at = now()",
+        )
+        .bind(storage.site.0)
+        .execute(&mut *uncommitted)
+        .await
+        .unwrap();
+        assert_eq!(storage.roll_up().await, 0, "the mark is locked");
+        uncommitted.commit().await.unwrap();
+        storage.roll_up().await;
+        assert_eq!(storage.quarter(start).await, Bucket::plain(2, 30));
+    })
+    .await;
+}
+
+/// Two transactions that store neighbouring readings at the same time could not see each other,
+/// and the bucket of the later reading would not be marked. So one has to wait for the other.
+#[tokio::test]
+async fn neighbouring_readings_are_stored_one_after_the_other() {
+    with_database(async |pool| {
+        let storage = Storage::new(pool, "Asia/Tokyo").await;
+        let start = at("2026-12-10T10:00:00Z");
+        let mut other = storage.pool.begin().await.unwrap();
+        for statement in [
+            "SELECT FROM sites WHERE id = $1 FOR NO KEY UPDATE",
+            "INSERT INTO samples_1m (site_id, ts, pv_total_wh) VALUES ($1, '2026-12-10 10:16Z', 130)",
+        ] {
+            sqlx::query(statement)
+                .bind(storage.site.0)
+                .execute(&mut *other)
+                .await
+                .unwrap();
+        }
+
+        let store = storage.store_counters(start + minutes(14), 100);
+        tokio::pin!(store);
+        assert!(timeout(Duration::from_millis(300), &mut store).await.is_err());
+        other.commit().await.unwrap();
+        store.await;
+        storage.roll_up().await;
+        assert_eq!(
+            storage.quarter(start + minutes(15)).await,
+            Some(Bucket {
+                gap_from: Some(start + minutes(14)),
+                ..Bucket::plain(1, 30).unwrap()
+            })
+        );
+    })
+    .await;
+}

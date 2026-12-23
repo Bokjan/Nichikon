@@ -1,0 +1,256 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT * FROM site_latest WHERE site_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "site_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "site_latest",
+            "name": "site_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "ts",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "site_latest",
+            "name": "ts"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "soc_percent",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "site_latest",
+            "name": "soc_percent"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "battery_power_w",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "site_latest",
+            "name": "battery_power_w"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "pv_power_w",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "site_latest",
+            "name": "pv_power_w"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "grid_power_w",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "site_latest",
+            "name": "grid_power_w"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "house_power_w",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "site_latest",
+            "name": "house_power_w"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "pv_total_wh",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "site_latest",
+            "name": "pv_total_wh"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "charged_total_wh",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "site_latest",
+            "name": "charged_total_wh"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "discharged_total_wh",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "site_latest",
+            "name": "discharged_total_wh"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "bought_total_wh",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "site_latest",
+            "name": "bought_total_wh"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "sold_total_wh",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "site_latest",
+            "name": "sold_total_wh"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "operating_state",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "site_latest",
+            "name": "operating_state"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "fault",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "site_latest",
+            "name": "fault"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "charged_dc_unverified_total_wh",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "site_latest",
+            "name": "charged_dc_unverified_total_wh"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "discharged_dc_unverified_total_wh",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "site_latest",
+            "name": "discharged_dc_unverified_total_wh"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "pcs_in_unverified_total_wh",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "site_latest",
+            "name": "pcs_in_unverified_total_wh"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "pcs_out_total_wh",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "site_latest",
+            "name": "pcs_out_total_wh"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "pcs_power_w",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "site_latest",
+            "name": "pcs_power_w"
+          }
+        }
+      },
+      {
+        "ordinal": 19,
+        "name": "pv_sold_total_wh",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "site_latest",
+            "name": "pv_sold_total_wh"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "4dfa0b1931a8c8cef28b61d6bf4f2a01104248503c7cf6b300e819efa70242cf"
+}

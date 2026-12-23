@@ -1,0 +1,51 @@
+//! The Nichikon server: receives readings from collectors, stores and summarizes them, and passes
+//! them on to viewers.
+//!
+//! * [`Server`] ties everything together and runs it.
+//! * [`collector`] is the WebSocket endpoint that collectors connect to.
+//! * [`ingest`] stores samples and marks what has to be summarized again.
+//! * [`rollup`] calculates the 15-minute, hourly and daily summaries.
+//! * [`partitions`] creates monthly partitions and drops expired ones.
+//! * [`hub`] keeps the live state in memory: viewers, collectors, and live mode.
+//! * [`accounts`] manages users, sites and collector tokens.
+//!
+//! # Queries
+//!
+//! SQL is checked when compiling, against the descriptions in `.sqlx`. After changing a query or
+//! a migration, start `scripts/dev-db.sh` and run `scripts/sqlx-prepare.sh`.
+
+pub mod accounts;
+pub mod collector;
+mod config;
+pub mod db;
+pub mod hub;
+pub mod ingest;
+pub mod partitions;
+pub mod rollup;
+mod server;
+mod token;
+
+pub use config::{Clock, ConnectionLimits, LiveTiming, Retention, ServerConfig};
+pub use server::Server;
+pub use token::Token;
+
+/// Identifies a site.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct SiteId(pub i64);
+
+/// Identifies a user.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct UserId(pub i64);
+
+/// Identifies a collector, which is the same as one token.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct CollectorId(pub i64);
+
+/// Metrics decoded from one sample.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reading {
+    /// When the values were read.
+    pub ts: jiff::Timestamp,
+    /// The values.
+    pub metrics: nichikon_decoder::Metrics,
+}

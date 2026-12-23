@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM site_latest WHERE site_id = $1 AND ts < $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b975936f8c0081355fda2c5fdcdd311f44b8cac2354507456872c2d39168d9d0"
+}

@@ -1,0 +1,150 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT ts, soc_percent, battery_power_w, pv_power_w, grid_power_w, house_power_w,\n                pv_total_wh, bought_total_wh, sold_total_wh, charged_total_wh, discharged_total_wh\n         FROM samples_1m WHERE site_id = $1 AND ts >= $2 AND ts <= $3 ORDER BY ts",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "ts",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "samples_1m",
+            "name": "ts"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "soc_percent",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "samples_1m",
+            "name": "soc_percent"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "battery_power_w",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "samples_1m",
+            "name": "battery_power_w"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "pv_power_w",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "samples_1m",
+            "name": "pv_power_w"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "grid_power_w",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "samples_1m",
+            "name": "grid_power_w"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "house_power_w",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "samples_1m",
+            "name": "house_power_w"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "pv_total_wh",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "samples_1m",
+            "name": "pv_total_wh"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "bought_total_wh",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "samples_1m",
+            "name": "bought_total_wh"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "sold_total_wh",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "samples_1m",
+            "name": "sold_total_wh"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "charged_total_wh",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "samples_1m",
+            "name": "charged_total_wh"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "discharged_total_wh",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "samples_1m",
+            "name": "discharged_total_wh"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "4568d5cade1df0e8cd815c0d4e45e08d74d7ed4b3d283839a63a93de2eacdcbe"
+}

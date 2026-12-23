@@ -1,0 +1,511 @@
+use std::{
+    io::Write as _,
+    net::SocketAddr,
+    panic::{AssertUnwindSafe, resume_unwind},
+    sync::{
+        Once,
+        atomic::{AtomicU32, Ordering},
+    },
+    time::Duration,
+};
+
+use futures_util::{FutureExt as _, SinkExt as _, StreamExt as _};
+use jiff::{SignedDuration, Timestamp};
+use jiff_sqlx::ToSqlx as _;
+use nichikon_protocol::{
+    Ack, COLLECTOR_PATH, CollectorMessage, Delivery, Hello, HexBytes, PROTOCOL_VERSION, RawValues,
+    Reject, Report, Sample, ServerMessage,
+    properties::{
+        BATTERY, BATTERY_CHARGED_AC, BATTERY_DISCHARGED_AC, BATTERY_POWER, BATTERY_SOC, PCS,
+        PCS_GRID_ENERGY, PCS_POWER_FLOW, SOLAR, SOLAR_GENERATED, SOLAR_POWER,
+    },
+};
+use nichikon_server::{
+    CollectorId, Server, ServerConfig, SiteId, Token,
+    accounts::create_collector,
+    db,
+    hub::Hub,
+    ingest::{self, Stored},
+    partitions,
+};
+use sqlx::{AssertSqlSafe, Connection as _, PgConnection, PgPool};
+use tokio::{net::TcpStream, sync::oneshot, task::JoinHandle, time::timeout};
+use tokio_tungstenite::{
+    MaybeTlsStream, WebSocketStream, connect_async,
+    tungstenite::{Error, Message, client::IntoClientRequest as _, http::StatusCode},
+};
+
+/// Long enough for a busy machine, and reached only if a test fails.
+pub const PATIENCE: Duration = Duration::from_secs(10);
+
+/// Runs a test in a new database, which is dropped also if the test fails.
+pub async fn with_database(test: impl AsyncFnOnce(PgPool)) {
+    with_database_url(async |url| {
+        let pool = db::connect(&url).await.unwrap();
+        partitions::create_upcoming(&pool, Timestamp::now())
+            .await
+            .unwrap();
+        test(pool.clone()).await;
+        pool.close().await;
+    })
+    .await;
+}
+
+pub async fn with_database_url(test: impl AsyncFnOnce(String)) {
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+
+    let Ok(server) = std::env::var("NICHIKON_TEST_DATABASE_URL") else {
+        static SAY_ONCE: Once = Once::new();
+        // Written directly, because the test harness hides what successful tests print.
+        SAY_ONCE.call_once(|| {
+            let _ = writeln!(
+                std::io::stderr(),
+                "\nSKIPPING all tests with a database: NICHIKON_TEST_DATABASE_URL is not set\n"
+            );
+        });
+        return;
+    };
+    let number = NEXT.fetch_add(1, Ordering::Relaxed);
+    let name = format!("nichikon_test_{}_{number}", std::process::id());
+    let mut admin = PgConnection::connect(&server).await.unwrap();
+    sqlx::query(AssertSqlSafe(format!("CREATE DATABASE {name}")))
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    let (base, _) = server.rsplit_once('/').unwrap();
+    let result = AssertUnwindSafe(test(format!("{base}/{name}")))
+        .catch_unwind()
+        .await;
+    sqlx::query(AssertSqlSafe(format!("DROP DATABASE {name} WITH (FORCE)")))
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    if let Err(panic) = result {
+        resume_unwind(panic);
+    }
+}
+
+/// Runs a test with a server. The rollup job runs only once at the start.
+pub async fn with_server(
+    configure: impl FnOnce(&mut ServerConfig),
+    test: impl AsyncFnOnce(&TestServer),
+) {
+    with_database_url(async |url| {
+        let mut config = ServerConfig::new("127.0.0.1:0".parse().unwrap(), url);
+        config.rollup_interval = Duration::from_secs(3600);
+        configure(&mut config);
+        let server = Server::bind(config).await.unwrap();
+        let (stop, stopped) = oneshot::channel::<()>();
+        let test_server = TestServer {
+            addr: server.local_addr().unwrap(),
+            pool: server.pool(),
+            hub: server.hub(),
+        };
+        let running: JoinHandle<_> = tokio::spawn(server.run(async {
+            let _ = stopped.await;
+        }));
+        test(&test_server).await;
+        drop(stop);
+        timeout(PATIENCE, running)
+            .await
+            .expect("the server stops")
+            .unwrap()
+            .unwrap();
+    })
+    .await;
+}
+
+pub struct TestServer {
+    pub addr: SocketAddr,
+    pub pool: PgPool,
+    pub hub: Hub,
+}
+
+impl TestServer {
+    /// Creates a site with one collector.
+    pub async fn site(&self) -> TestSite {
+        let site = create_site(&self.pool, "Asia/Tokyo").await;
+        let (collector, token) = create_collector(&self.pool, site, "test").await.unwrap();
+        TestSite {
+            site,
+            collector,
+            token,
+        }
+    }
+
+    pub async fn connect(&self, token: &Token) -> Client {
+        self.try_connect(&format!("Bearer {}", token.expose()))
+            .await
+            .expect("the token is accepted")
+    }
+
+    /// Connects with a given header. Fails with the status that the server answers.
+    pub async fn try_connect(&self, authorization: &str) -> Result<Client, StatusCode> {
+        let url = format!("ws://{}{COLLECTOR_PATH}", self.addr);
+        let mut request = url.into_client_request().unwrap();
+        if !authorization.is_empty() {
+            request
+                .headers_mut()
+                .insert("authorization", authorization.parse().unwrap());
+        }
+        match connect_async(request).await {
+            Ok((socket, _)) => Ok(Client {
+                socket,
+                last_seq: 0,
+            }),
+            Err(Error::Http(response)) => Err(response.status()),
+            Err(error) => panic!("{error}"),
+        }
+    }
+
+    /// Connects and says hello for the device with the given number.
+    pub async fn connect_device(&self, token: &Token, device: u8) -> Client {
+        let mut client = self.connect(token).await;
+        client.send(&hello(Some(device))).await;
+        client
+    }
+}
+
+pub struct TestSite {
+    pub site: SiteId,
+    pub collector: CollectorId,
+    pub token: Token,
+}
+
+/// A site without members. Its owner does not matter for what happens to samples.
+pub async fn create_site(pool: &PgPool, timezone: &str) -> SiteId {
+    let id =
+        sqlx::query_scalar("INSERT INTO sites (name, timezone) VALUES ('test', $1) RETURNING id")
+            .bind(timezone)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    SiteId(id)
+}
+
+/// Plays the part of the collector.
+pub struct Client {
+    pub socket: WebSocketStream<MaybeTlsStream<TcpStream>>,
+    last_seq: u64,
+}
+
+impl Client {
+    pub async fn send(&mut self, message: &CollectorMessage) {
+        self.send_text(message.to_json().unwrap()).await;
+    }
+
+    pub async fn send_text(&mut self, text: impl Into<String>) {
+        self.socket.send(Message::text(text.into())).await.unwrap();
+    }
+
+    /// Sends a stored report with the next number, and returns the number.
+    pub async fn report(&mut self, samples: Vec<Sample>) -> u64 {
+        self.last_seq += 1;
+        self.send(&stored_report(self.last_seq, samples)).await;
+        self.last_seq
+    }
+
+    /// Sends a stored report and waits until it is acked.
+    pub async fn store(&mut self, samples: Vec<Sample>) {
+        let seq = self.report(samples).await;
+        assert_eq!(self.receive().await, ServerMessage::Ack(Ack { seq }));
+    }
+
+    pub async fn receive(&mut self) -> ServerMessage {
+        self.receive_within(PATIENCE).await.expect("a message")
+    }
+
+    /// The next message, or `None` if there is none in the given time.
+    pub async fn receive_within(&mut self, time: Duration) -> Option<ServerMessage> {
+        let message = async {
+            loop {
+                match self.socket.next().await.expect("the connection is open") {
+                    Ok(Message::Text(text)) => return ServerMessage::from_json(&text).unwrap(),
+                    Ok(Message::Ping(_)) => {}
+                    other => panic!("expected a message, got {other:?}"),
+                }
+            }
+        };
+        timeout(time, message).await.ok()
+    }
+
+    pub async fn receive_reject(&mut self) -> Reject {
+        match self.receive().await {
+            ServerMessage::Reject(reject) => reject,
+            other => panic!("expected a reject, got {other:?}"),
+        }
+    }
+
+    /// Waits until the server closes the connection. Returns the close code and the reason.
+    pub async fn closed(&mut self) -> (u16, String) {
+        let close = async {
+            loop {
+                match self.socket.next().await {
+                    Some(Ok(Message::Close(Some(frame)))) => {
+                        return (frame.code.into(), frame.reason.to_string());
+                    }
+                    Some(Ok(Message::Ping(_) | Message::Text(_))) => {}
+                    other => panic!("expected a close frame, got {other:?}"),
+                }
+            }
+        };
+        timeout(PATIENCE, close).await.expect("the server closes")
+    }
+
+    /// Waits for a reject of the whole connection and its end.
+    pub async fn refused(&mut self) -> Reject {
+        let reject = self.receive_reject().await;
+        assert_eq!(reject.seq, None);
+        self.closed().await;
+        reject
+    }
+}
+
+pub fn device_id(device: u8) -> HexBytes {
+    HexBytes::new([&[0xFE, 0, 0, 0x6C][..], &[device; 13]].concat()).unwrap()
+}
+
+pub fn hello(device: Option<u8>) -> CollectorMessage {
+    hello_at(Timestamp::now(), device)
+}
+
+pub fn hello_at(time: Timestamp, device: Option<u8>) -> CollectorMessage {
+    CollectorMessage::Hello(Hello {
+        protocol: PROTOCOL_VERSION,
+        version: "0.0.0-test".to_owned(),
+        time,
+        device_id: device.map(device_id),
+        product_code: device.map(|_| "TEST".to_owned()),
+    })
+}
+
+pub fn stored_report(seq: u64, samples: Vec<Sample>) -> CollectorMessage {
+    CollectorMessage::Report(Report {
+        delivery: Delivery::Stored { seq },
+        samples,
+    })
+}
+
+pub fn live_report(samples: Vec<Sample>) -> CollectorMessage {
+    CollectorMessage::Report(Report {
+        delivery: Delivery::Live,
+        samples,
+    })
+}
+
+/// The values that tests care about. A counter that is `None` is left out of the sample.
+#[derive(Debug, Clone, Copy)]
+pub struct Values {
+    pub soc: u8,
+    pub battery_power: i32,
+    pub pv_power: u16,
+    pub grid_power: i32,
+    pub house_power: i32,
+    pub pv: Option<u32>,
+    pub bought: u32,
+    pub sold: u32,
+    pub charged: u32,
+    pub discharged: u32,
+}
+
+impl Default for Values {
+    fn default() -> Self {
+        Self {
+            soc: 50,
+            battery_power: -200,
+            pv_power: 1000,
+            grid_power: 300,
+            house_power: 900,
+            pv: Some(0),
+            bought: 0,
+            sold: 0,
+            charged: 0,
+            discharged: 0,
+        }
+    }
+}
+
+impl Values {
+    /// All counters at the same value.
+    pub fn counters(wh: u32) -> Self {
+        Self {
+            pv: Some(wh),
+            bought: wh,
+            sold: wh,
+            charged: wh,
+            discharged: wh,
+            ..Self::default()
+        }
+    }
+
+    pub fn at(self, ts: Timestamp) -> Sample {
+        Sample {
+            ts,
+            raw: self.raw(),
+        }
+    }
+
+    fn raw(self) -> RawValues {
+        let bytes = |bytes: &[u8]| HexBytes::new(bytes).unwrap();
+        let flow = [self.grid_power, self.house_power, 0, 0].map(i32::to_be_bytes);
+        let grid = [self.bought, self.sold, 0, 0, 0, 0, 0, 0].map(u32::to_be_bytes);
+        let mut solar = vec![(SOLAR_POWER, bytes(&self.pv_power.to_be_bytes()))];
+        solar.extend(
+            self.pv
+                .map(|wh| (SOLAR_GENERATED, bytes(&wh.to_be_bytes()))),
+        );
+        RawValues::from([
+            (
+                BATTERY.instance(1),
+                [
+                    (BATTERY_SOC, bytes(&[self.soc])),
+                    (BATTERY_POWER, bytes(&self.battery_power.to_be_bytes())),
+                    (BATTERY_CHARGED_AC, bytes(&self.charged.to_be_bytes())),
+                    (BATTERY_DISCHARGED_AC, bytes(&self.discharged.to_be_bytes())),
+                ]
+                .into(),
+            ),
+            (SOLAR.instance(1), solar.into_iter().collect()),
+            (
+                PCS.instance(1),
+                [
+                    (PCS_POWER_FLOW, bytes(flow.as_flattened())),
+                    (PCS_GRID_ENERGY, bytes(grid.as_flattened())),
+                ]
+                .into(),
+            ),
+        ])
+    }
+}
+
+pub fn at(text: &str) -> Timestamp {
+    text.parse().unwrap()
+}
+
+pub fn minutes(minutes: i64) -> SignedDuration {
+    SignedDuration::from_mins(minutes)
+}
+
+/// The full minute before the present one or at it, moved by some minutes.
+pub fn recent_minute(offset: i64) -> Timestamp {
+    let now = Timestamp::now().as_second();
+    Timestamp::from_second(now - now % 60).unwrap() + minutes(offset)
+}
+
+pub async fn count(pool: &PgPool, table: &'static str, site: SiteId) -> i64 {
+    sqlx::query_scalar(AssertSqlSafe(format!(
+        "SELECT count(*) FROM {table} WHERE site_id = $1"
+    )))
+    .bind(site.0)
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+/// A site for tests that store samples without a connection.
+pub struct Storage {
+    pub pool: PgPool,
+    pub site: SiteId,
+    pub collector: CollectorId,
+}
+
+impl Storage {
+    pub async fn new(pool: PgPool, timezone: &str) -> Self {
+        let site = create_site(&pool, timezone).await;
+        let (collector, _) = create_collector(&pool, site, "test").await.unwrap();
+        Self {
+            pool,
+            site,
+            collector,
+        }
+    }
+
+    /// Stores samples as if it were a minute after the last one.
+    pub async fn store(&self, samples: &[Sample]) -> Stored {
+        let now = samples.iter().map(|sample| sample.ts).max().unwrap() + minutes(1);
+        let stored = ingest::store(&self.pool, now, self.site, self.collector, samples)
+            .await
+            .unwrap();
+        assert_eq!(stored.refused, None);
+        stored
+    }
+
+    /// Stores one sample with all counters at the same value.
+    pub async fn store_counters(&self, ts: Timestamp, wh: u32) {
+        self.store(&[Values::counters(wh).at(ts)]).await;
+    }
+
+    pub async fn roll_up(&self) -> usize {
+        nichikon_server::rollup::run_pending(&self.pool)
+            .await
+            .unwrap()
+    }
+
+    pub async fn quarter(&self, start: Timestamp) -> Option<Bucket> {
+        self.bucket("rollup_15m", start).await
+    }
+
+    pub async fn hour(&self, start: Timestamp) -> Option<Bucket> {
+        self.bucket("rollup_1h", start).await
+    }
+
+    async fn bucket(&self, table: &'static str, start: Timestamp) -> Option<Bucket> {
+        sqlx::query_as(AssertSqlSafe(format!(
+            "SELECT samples, pv_wh, resets, implausible, gap_from FROM {table}
+             WHERE site_id = $1 AND bucket_start = $2"
+        )))
+        .bind(self.site.0)
+        .bind(start.to_sqlx())
+        .fetch_optional(&self.pool)
+        .await
+        .unwrap()
+        .map(Bucket::from_row)
+    }
+
+    pub async fn day(&self, day: &str) -> Option<Bucket> {
+        sqlx::query_as(
+            "SELECT samples, pv_wh, resets, implausible, gap_from FROM rollup_1d
+             WHERE site_id = $1 AND day = $2::text::date",
+        )
+        .bind(self.site.0)
+        .bind(day)
+        .fetch_optional(&self.pool)
+        .await
+        .unwrap()
+        .map(Bucket::from_row)
+    }
+}
+
+type BucketRow = (i32, Option<i64>, i32, i32, Option<jiff_sqlx::Timestamp>);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Bucket {
+    pub samples: i32,
+    pub pv: Option<i64>,
+    pub resets: i32,
+    pub implausible: i32,
+    pub gap_from: Option<Timestamp>,
+}
+
+impl Bucket {
+    /// A bucket in which nothing unusual happened.
+    pub fn plain(samples: i32, pv: i64) -> Option<Self> {
+        Some(Self {
+            samples,
+            pv: Some(pv),
+            resets: 0,
+            implausible: 0,
+            gap_from: None,
+        })
+    }
+
+    fn from_row((samples, pv, resets, implausible, gap_from): BucketRow) -> Self {
+        Self {
+            samples,
+            pv,
+            resets,
+            implausible,
+            gap_from: gap_from.map(jiff_sqlx::Timestamp::to_jiff),
+        }
+    }
+}

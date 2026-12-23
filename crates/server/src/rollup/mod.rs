@@ -1,0 +1,375 @@
+//! Calculates the 15-minute, hourly and daily rollups.
+//!
+//! Storing a sample marks the 15-minute buckets it affects in `rollup_dirty`. A run takes the
+//! marks tier by tier, calculates each bucket from the tier below, and marks the bucket of the
+//! next tier that contains it. A bucket is always calculated as a whole, so doing it again does
+//! no harm.
+//!
+//! Removing the mark and writing the result happen in one transaction, and the mark is removed
+//! before the readings are looked at. A sample that is stored meanwhile is either seen, or its
+//! transaction waits for this one and then marks the bucket again.
+//!
+//! A bucket has the power and the charge of the readings from its start up to, but not including,
+//! its end. Energy is different: what is counted between two readings has flowed before the second
+//! one, so the reading exactly at the end of a bucket still belongs to it, and the one at its start
+//! does not. The energy of a day is therefore the difference between the counters at the midnights
+//! around it.
+
+mod bucket;
+mod calendar;
+
+use std::collections::HashMap;
+
+use jiff::{Timestamp, tz::TimeZone};
+use jiff_sqlx::ToSqlx as _;
+use sqlx::{PgConnection, PgPool};
+use tracing::error;
+
+use bucket::{COUNTERS, CounterReading, Input, Summary, summarize};
+
+use crate::SiteId;
+
+/// Buckets calculated in one transaction. Collectors that send samples for one of these buckets
+/// have to wait for it, so it must not take long.
+const BATCH: i64 = 20;
+
+/// Calculates all buckets that are marked. Returns how many there were.
+pub async fn run_pending(pool: &PgPool) -> sqlx::Result<usize> {
+    let mut total = 0;
+    for tier in [Tier::Quarter, Tier::Hour, Tier::Day] {
+        loop {
+            let done = run_batch(pool, tier).await?;
+            total += done;
+            if done < BATCH as usize {
+                break;
+            }
+        }
+    }
+    Ok(total)
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Tier {
+    Quarter,
+    Hour,
+    Day,
+}
+
+impl Tier {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Quarter => "15m",
+            Self::Hour => "1h",
+            Self::Day => "1d",
+        }
+    }
+}
+
+async fn run_batch(pool: &PgPool, tier: Tier) -> sqlx::Result<usize> {
+    let mut tx = pool.begin().await?;
+    // SKIP LOCKED leaves out marks that a collector's transaction is just setting. They are taken
+    // in the next run, when its samples can be seen.
+    let marks = sqlx::query!(
+        "DELETE FROM rollup_dirty d USING (
+             SELECT site_id, bucket_start FROM rollup_dirty WHERE tier = $1
+             ORDER BY bucket_start, site_id LIMIT $2 FOR UPDATE SKIP LOCKED
+         ) taken
+         WHERE d.tier = $1 AND d.site_id = taken.site_id AND d.bucket_start = taken.bucket_start
+         RETURNING d.site_id, d.bucket_start",
+        tier.name(),
+        BATCH
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+
+    let sites: Vec<i64> = marks.iter().map(|mark| mark.site_id).collect();
+    let zones = time_zones(&mut tx, &sites).await?;
+    let utc = TimeZone::UTC;
+    for mark in &marks {
+        let site = SiteId(mark.site_id);
+        let start = mark.bucket_start.to_jiff();
+        let zone = zones.get(&site).unwrap_or(&utc);
+        match tier {
+            Tier::Quarter => {
+                calculate_quarter(&mut tx, site, start).await?;
+                let hour = calendar::hour(start, zone);
+                mark_dirty(&mut tx, site, Tier::Hour, hour.start).await?;
+            }
+            Tier::Hour => {
+                calculate_hour(&mut tx, site, calendar::hour(start, zone)).await?;
+                let (_, day) = calendar::day(start, zone);
+                mark_dirty(&mut tx, site, Tier::Day, day.start).await?;
+            }
+            Tier::Day => {
+                let (date, span) = calendar::day(start, zone);
+                calculate_day(&mut tx, site, date, span).await?;
+            }
+        }
+    }
+    tx.commit().await?;
+    Ok(marks.len())
+}
+
+async fn time_zones(
+    connection: &mut PgConnection,
+    sites: &[i64],
+) -> sqlx::Result<HashMap<SiteId, TimeZone>> {
+    let rows = sqlx::query!("SELECT id, timezone FROM sites WHERE id = ANY($1)", sites)
+        .fetch_all(connection)
+        .await?;
+    let zone = |id, name: &str| {
+        // Names are checked when a site is created. If one is wrong all the same, the rollups of
+        // the other sites have to go on.
+        TimeZone::get(name).unwrap_or_else(|error| {
+            error!(site = id, %error, "unusable time zone, using UTC");
+            TimeZone::UTC
+        })
+    };
+    Ok(rows
+        .into_iter()
+        .map(|row| (SiteId(row.id), zone(row.id, &row.timezone)))
+        .collect())
+}
+
+async fn mark_dirty(
+    connection: &mut PgConnection,
+    site: SiteId,
+    tier: Tier,
+    start: Timestamp,
+) -> sqlx::Result<()> {
+    sqlx::query!(
+        "INSERT INTO rollup_dirty (tier, site_id, bucket_start) VALUES ($1, $2, $3)
+         ON CONFLICT (tier, site_id, bucket_start) DO UPDATE SET marked_at = now()",
+        tier.name(),
+        site.0,
+        start.to_sqlx()
+    )
+    .execute(connection)
+    .await?;
+    Ok(())
+}
+
+async fn calculate_quarter(
+    connection: &mut PgConnection,
+    site: SiteId,
+    start: Timestamp,
+) -> sqlx::Result<()> {
+    let span = calendar::quarter(start);
+    let counter = |value: Option<i32>| value.map(i32::cast_unsigned);
+    let readings: Vec<Input> = sqlx::query!(
+        "SELECT ts, soc_percent, battery_power_w, pv_power_w, grid_power_w, house_power_w,
+                pv_total_wh, bought_total_wh, sold_total_wh, charged_total_wh, discharged_total_wh
+         FROM samples_1m WHERE site_id = $1 AND ts >= $2 AND ts <= $3 ORDER BY ts",
+        site.0,
+        span.start.to_sqlx(),
+        span.end.to_sqlx()
+    )
+    .map(|row| Input {
+        ts: row.ts.to_jiff(),
+        soc: row.soc_percent,
+        battery_power: row.battery_power_w,
+        pv_power: row.pv_power_w,
+        grid_power: row.grid_power_w,
+        house_power: row.house_power_w,
+        counters: [
+            counter(row.pv_total_wh),
+            counter(row.bought_total_wh),
+            counter(row.sold_total_wh),
+            counter(row.charged_total_wh),
+            counter(row.discharged_total_wh),
+        ],
+    })
+    .fetch_all(&mut *connection)
+    .await?;
+    let before = readings_before(connection, site, start, &readings).await?;
+    match summarize(span, &readings, before) {
+        Some(summary) => write_quarter(connection, site, start, &summary).await,
+        // Marked only because the first reading ever lies at its end.
+        None => Ok(()),
+    }
+}
+
+/// For each counter that has a value after the start of the bucket, the last reading up to the
+/// start, included.
+async fn readings_before(
+    connection: &mut PgConnection,
+    site: SiteId,
+    start: Timestamp,
+    readings: &[Input],
+) -> sqlx::Result<[Option<CounterReading>; 5]> {
+    // The others are left out not only because they are not needed. For a site without solar
+    // panels, say, the search would go through all its readings each time and find nothing.
+    let wanted: Vec<String> = COUNTERS
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| {
+            let mut after_start = readings.iter().filter(|r| r.ts > start);
+            after_start.any(|r| r.counters[*index].is_some())
+        })
+        .map(|(_, name)| (*name).to_owned())
+        .collect();
+    let rows = sqlx::query!(
+        r#"SELECT wanted.counter AS "counter!", before.ts AS "ts!", before.wh AS "wh!"
+           FROM unnest($3::text[]) wanted (counter)
+           CROSS JOIN LATERAL (
+               (SELECT s.ts, v.wh FROM samples_1m s
+                CROSS JOIN LATERAL (SELECT CASE wanted.counter
+                    WHEN 'pv' THEN s.pv_total_wh
+                    WHEN 'bought' THEN s.bought_total_wh
+                    WHEN 'sold' THEN s.sold_total_wh
+                    WHEN 'charged' THEN s.charged_total_wh
+                    WHEN 'discharged' THEN s.discharged_total_wh
+                END AS wh) v
+                WHERE s.site_id = $1 AND s.ts <= $2 AND v.wh IS NOT NULL
+                ORDER BY s.ts DESC LIMIT 1)
+               UNION ALL
+               SELECT b.ts, b.wh FROM energy_baselines b
+               WHERE b.site_id = $1 AND b.ts <= $2 AND b.counter = wanted.counter
+               ORDER BY ts DESC LIMIT 1
+           ) before"#,
+        site.0,
+        start.to_sqlx(),
+        &wanted
+    )
+    .fetch_all(connection)
+    .await?;
+    Ok(COUNTERS.map(|name| {
+        rows.iter()
+            .find(|row| row.counter == name)
+            .map(|row| (row.ts.to_jiff(), row.wh.cast_unsigned()))
+    }))
+}
+
+async fn write_quarter(
+    connection: &mut PgConnection,
+    site: SiteId,
+    start: Timestamp,
+    s: &Summary,
+) -> sqlx::Result<()> {
+    let last = s.counters_last.map(|wh| wh.map(u32::cast_signed));
+    // All columns but the key are replaced, which deleting the row first says more briefly than
+    // a list of thirty assignments.
+    sqlx::query!(
+        "DELETE FROM rollup_15m WHERE site_id = $1 AND bucket_start = $2",
+        site.0,
+        start.to_sqlx()
+    )
+    .execute(&mut *connection)
+    .await?;
+    sqlx::query!(
+        "INSERT INTO rollup_15m (
+             site_id, bucket_start, samples,
+             battery_power_avg, battery_power_min, battery_power_max,
+             pv_power_avg, pv_power_min, pv_power_max,
+             grid_power_avg, grid_power_min, grid_power_max,
+             house_power_avg, house_power_min, house_power_max,
+             soc_min, soc_max, soc_last,
+             pv_total_wh, bought_total_wh, sold_total_wh, charged_total_wh, discharged_total_wh,
+             pv_wh, bought_wh, sold_wh, charged_wh, discharged_wh,
+             resets, implausible, gap_from
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18,
+                 $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31)",
+        site.0,
+        start.to_sqlx(),
+        s.samples,
+        s.battery_power.avg,
+        s.battery_power.min,
+        s.battery_power.max,
+        s.pv_power.avg,
+        s.pv_power.min,
+        s.pv_power.max,
+        s.grid_power.avg,
+        s.grid_power.min,
+        s.grid_power.max,
+        s.house_power.avg,
+        s.house_power.min,
+        s.house_power.max,
+        s.soc_min,
+        s.soc_max,
+        s.soc_last,
+        last[0],
+        last[1],
+        last[2],
+        last[3],
+        last[4],
+        s.energy[0],
+        s.energy[1],
+        s.energy[2],
+        s.energy[3],
+        s.energy[4],
+        s.resets,
+        s.implausible,
+        s.gap_from.map(|ts| ts.to_sqlx()),
+    )
+    .execute(connection)
+    .await?;
+    Ok(())
+}
+
+/// A gap that a smaller bucket has marked counts for the larger one only if it starts before it.
+/// Otherwise the energy is in the right place.
+async fn calculate_hour(
+    connection: &mut PgConnection,
+    site: SiteId,
+    span: calendar::Span,
+) -> sqlx::Result<()> {
+    sqlx::query!(
+        "INSERT INTO rollup_1h (
+             site_id, bucket_start, samples, soc_min, soc_max,
+             pv_wh, bought_wh, sold_wh, charged_wh, discharged_wh, resets, implausible, gap_from
+         )
+         SELECT $1, $2, sum(samples), min(soc_min), max(soc_max),
+                sum(pv_wh)::bigint, sum(bought_wh)::bigint, sum(sold_wh)::bigint,
+                sum(charged_wh)::bigint, sum(discharged_wh)::bigint,
+                sum(resets), sum(implausible), min(gap_from) FILTER (WHERE gap_from < $2)
+         FROM rollup_15m WHERE site_id = $1 AND bucket_start >= $2 AND bucket_start < $3
+         HAVING count(*) > 0
+         ON CONFLICT (site_id, bucket_start) DO UPDATE SET
+             samples = excluded.samples, soc_min = excluded.soc_min, soc_max = excluded.soc_max,
+             pv_wh = excluded.pv_wh, bought_wh = excluded.bought_wh, sold_wh = excluded.sold_wh,
+             charged_wh = excluded.charged_wh, discharged_wh = excluded.discharged_wh,
+             resets = excluded.resets, implausible = excluded.implausible,
+             gap_from = excluded.gap_from",
+        site.0,
+        span.start.to_sqlx(),
+        span.end.to_sqlx()
+    )
+    .execute(connection)
+    .await?;
+    Ok(())
+}
+
+async fn calculate_day(
+    connection: &mut PgConnection,
+    site: SiteId,
+    date: jiff::civil::Date,
+    span: calendar::Span,
+) -> sqlx::Result<()> {
+    sqlx::query!(
+        "INSERT INTO rollup_1d (
+             site_id, day, day_start, day_end, samples, soc_min, soc_max,
+             pv_wh, bought_wh, sold_wh, charged_wh, discharged_wh, resets, implausible, gap_from
+         )
+         SELECT $1, $4, $2, $3, sum(samples), min(soc_min), max(soc_max),
+                sum(pv_wh)::bigint, sum(bought_wh)::bigint, sum(sold_wh)::bigint,
+                sum(charged_wh)::bigint, sum(discharged_wh)::bigint,
+                sum(resets), sum(implausible), min(gap_from) FILTER (WHERE gap_from < $2)
+         FROM rollup_1h WHERE site_id = $1 AND bucket_start >= $2 AND bucket_start < $3
+         HAVING count(*) > 0
+         ON CONFLICT (site_id, day) DO UPDATE SET
+             day_start = excluded.day_start, day_end = excluded.day_end,
+             samples = excluded.samples, soc_min = excluded.soc_min, soc_max = excluded.soc_max,
+             pv_wh = excluded.pv_wh, bought_wh = excluded.bought_wh, sold_wh = excluded.sold_wh,
+             charged_wh = excluded.charged_wh, discharged_wh = excluded.discharged_wh,
+             resets = excluded.resets, implausible = excluded.implausible,
+             gap_from = excluded.gap_from",
+        site.0,
+        span.start.to_sqlx(),
+        span.end.to_sqlx(),
+        date.to_sqlx()
+    )
+    .execute(connection)
+    .await?;
+    Ok(())
+}

@@ -1,0 +1,109 @@
+-- In all three tables:
+--   samples      number of one-minute readings from the start up to, but not including, the end.
+--                Power and charge are taken from the same readings.
+--   *_wh         energy counted by the steps from one reading to the next that end after the
+--                start and up to the end, including the end; NULL if there was none. So with
+--                readings at both ends, this is the difference between them.
+--   resets       number of steps in which a counter went down.
+--   implausible  number of steps left out because more energy than possible would have flowed.
+--   gap_from     set if the reading at the start is missing: time of the last one before it. The
+--                energy since then is all in this bucket, although part of it belongs to
+--                earlier ones.
+-- A bucket can have energy but no samples, if the only reading is the one at its end.
+
+CREATE TABLE rollup_15m (
+    site_id             bigint NOT NULL REFERENCES sites ON DELETE CASCADE,
+    bucket_start        timestamptz NOT NULL,
+    samples             integer NOT NULL,
+    battery_power_avg   double precision,
+    battery_power_min   integer,
+    battery_power_max   integer,
+    pv_power_avg        double precision,
+    pv_power_min        integer,
+    pv_power_max        integer,
+    grid_power_avg      double precision,
+    grid_power_min      integer,
+    grid_power_max      integer,
+    house_power_avg     double precision,
+    house_power_min     integer,
+    house_power_max     integer,
+    soc_min             smallint,
+    soc_max             smallint,
+    soc_last            smallint,
+    -- Last values of the counters after the start and up to the end, like the energy.
+    pv_total_wh         integer,
+    bought_total_wh     integer,
+    sold_total_wh       integer,
+    charged_total_wh    integer,
+    discharged_total_wh integer,
+    pv_wh               bigint,
+    bought_wh           bigint,
+    sold_wh             bigint,
+    charged_wh          bigint,
+    discharged_wh       bigint,
+    resets              integer NOT NULL,
+    implausible         integer NOT NULL,
+    gap_from            timestamptz,
+    PRIMARY KEY (site_id, bucket_start)
+) PARTITION BY RANGE (bucket_start);
+
+-- Hours of the site's local time, so they start at half past in UTC for a zone such as +05:30.
+CREATE TABLE rollup_1h (
+    site_id       bigint NOT NULL REFERENCES sites ON DELETE CASCADE,
+    bucket_start  timestamptz NOT NULL,
+    samples       integer NOT NULL,
+    soc_min       smallint,
+    soc_max       smallint,
+    pv_wh         bigint,
+    bought_wh     bigint,
+    sold_wh       bigint,
+    charged_wh    bigint,
+    discharged_wh bigint,
+    resets        integer NOT NULL,
+    implausible   integer NOT NULL,
+    gap_from      timestamptz,
+    PRIMARY KEY (site_id, bucket_start)
+);
+
+CREATE TABLE rollup_1d (
+    site_id       bigint NOT NULL REFERENCES sites ON DELETE CASCADE,
+    -- Date in the site's time zone, and the moments at which that day starts and ends.
+    day           date NOT NULL,
+    day_start     timestamptz NOT NULL,
+    day_end       timestamptz NOT NULL,
+    samples       integer NOT NULL,
+    soc_min       smallint,
+    soc_max       smallint,
+    pv_wh         bigint,
+    bought_wh     bigint,
+    sold_wh       bigint,
+    charged_wh    bigint,
+    discharged_wh bigint,
+    resets        integer NOT NULL,
+    implausible   integer NOT NULL,
+    gap_from      timestamptz,
+    PRIMARY KEY (site_id, day)
+);
+
+-- Buckets to calculate again. Always mark with ON CONFLICT DO UPDATE, never DO NOTHING: only the
+-- update waits for a rollup that has already taken the mark but cannot see the new sample yet.
+CREATE TABLE rollup_dirty (
+    tier         text NOT NULL CHECK (tier IN ('15m', '1h', '1d')),
+    site_id      bigint NOT NULL REFERENCES sites ON DELETE CASCADE,
+    bucket_start timestamptz NOT NULL,
+    marked_at    timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (tier, site_id, bucket_start)
+);
+
+-- For retention, which asks for the oldest mark of any tier and site.
+CREATE INDEX rollup_dirty_bucket_start ON rollup_dirty (bucket_start);
+
+-- Last reading of each counter in the partitions of samples_1m that have been dropped. Without it,
+-- the energy counted while a collector was away for months would be lost.
+CREATE TABLE energy_baselines (
+    site_id bigint NOT NULL REFERENCES sites ON DELETE CASCADE,
+    counter text NOT NULL CHECK (counter IN ('pv', 'bought', 'sold', 'charged', 'discharged')),
+    ts      timestamptz NOT NULL,
+    wh      integer NOT NULL,
+    PRIMARY KEY (site_id, counter)
+);
