@@ -15,12 +15,19 @@ async fn expired_months_are_dropped_once_their_rollups_are_done() {
         let last = at("2026-03-20T10:00:00Z");
         storage.store_counters(last - minutes(1), 990).await;
         storage.store_counters(last, 1000).await;
-        // The newest reading lacks a counter, so the one before it is the baseline for that.
+        // The newest readings lack a counter, so the one before them is the baseline for that.
         let without_pv = Values {
             pv: None,
             ..Values::counters(1005)
         };
         storage.store(&[without_pv.at(last + minutes(1))]).await;
+        // For the house, that one is the last that has all four counters.
+        let without_pcs = Values {
+            pv: None,
+            pcs_out: None,
+            ..Values::counters(1008)
+        };
+        storage.store(&[without_pcs.at(last + minutes(2))]).await;
         let drop_at = async |now: &str| {
             partitions::drop_expired(&storage.pool, at(now), RETENTION)
                 .await
@@ -29,7 +36,7 @@ async fn expired_months_are_dropped_once_their_rollups_are_done() {
 
         let long_after = "2026-07-01T00:00:00Z";
         assert_eq!(drop_at(long_after).await, [""; 0], "marks are pending");
-        assert_eq!(count(&storage.pool, "samples_1m", storage.site).await, 3);
+        assert_eq!(count(&storage.pool, "samples_1m", storage.site).await, 4);
 
         storage.roll_up().await;
         assert_eq!(drop_at("2026-04-29T23:00:00Z").await, [""; 0], "too early");
@@ -45,7 +52,11 @@ async fn expired_months_are_dropped_once_their_rollups_are_done() {
 
         // The collector comes back after months, and the energy since then is not lost.
         let back = at("2026-07-02T10:05:00Z");
-        storage.store_counters(back, 21_000).await;
+        let values = Values {
+            bought: 21_500,
+            ..Values::counters(21_000)
+        };
+        storage.store(&[values.at(back)]).await;
         storage.roll_up().await;
         assert_eq!(
             storage.quarter(back - minutes(5)).await,
@@ -61,9 +72,9 @@ async fn expired_months_are_dropped_once_their_rollups_are_done() {
         .fetch_one(&storage.pool)
         .await
         .unwrap();
-        assert_eq!(bought, Some(21_000 - 1005));
-        // All counters have grown by the same amount.
-        assert_eq!(house, Some(0));
+        assert_eq!(bought, Some(21_500 - 1008));
+        // The other counters have grown by the same amount and cancel each other out.
+        assert_eq!(house, Some(500));
     })
     .await;
 }

@@ -228,7 +228,8 @@ async fn insert_raw(
 /// one that has the energy counted from it to the reading that follows. The first two differ if
 /// the reading lies exactly between them; see [`rollup`](crate::rollup). The reading that follows
 /// is found for each counter separately, since readings without a value for a counter are skipped
-/// when energy is calculated.
+/// when energy is calculated. For the energy of the house, all those are skipped that lack one of
+/// its four counters.
 async fn mark_dirty(
     connection: &mut PgConnection,
     site: SiteId,
@@ -279,6 +280,14 @@ async fn mark_dirty(
                  (SELECT ts FROM samples_1m
                   WHERE site_id = $1 AND ts > new.ts
                     AND new.pcs_out_total_wh IS NOT NULL AND pcs_out_total_wh IS NOT NULL
+                  ORDER BY ts LIMIT 1)
+                 UNION ALL
+                 (SELECT ts FROM samples_1m
+                  WHERE site_id = $1 AND ts > new.ts
+                    AND num_nulls(new.bought_total_wh, new.sold_total_wh, new.pcs_in_total_wh,
+                                  new.pcs_out_total_wh) = 0
+                    AND num_nulls(bought_total_wh, sold_total_wh, pcs_in_total_wh,
+                                  pcs_out_total_wh) = 0
                   ORDER BY ts LIMIT 1)
              ) step
          ) affected

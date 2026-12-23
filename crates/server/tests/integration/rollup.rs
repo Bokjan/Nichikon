@@ -108,7 +108,7 @@ async fn household_energy_matches_a_measurement_on_the_device() {
     .await;
 }
 
-/// The energy of a counter that was missing appears once it is back. The larger buckets, in which
+/// The energy of the house appears once the missing counter is back. The larger buckets, in which
 /// it was missing only for a while, are right again.
 #[tokio::test]
 async fn household_energy_recovers_from_a_missing_counter() {
@@ -129,10 +129,95 @@ async fn household_energy_recovers_from_a_missing_counter() {
         let step = 30 - 5 + 100 - 2;
         let [quarters, hours, days] = storage.house().await;
         let whole = Some(step);
-        let late = Some(step + 100);
+        let late = Some(2 * step);
         assert_eq!(quarters, [whole, whole, whole, whole, None, late, None]);
         assert_eq!(hours, [Some(4 * step), Some(2 * step)]);
         assert_eq!(days, [Some(6 * step)]);
+    })
+    .await;
+}
+
+/// One counter is missing around midnight in Tokyo. The energies of the four counters then cover
+/// different times on both days, and their balance would be wrong without any sign of it.
+#[tokio::test]
+async fn household_energy_is_right_when_a_counter_is_missing_across_midnight() {
+    with_database(async |pool| {
+        let storage = Storage::new(pool, "Asia/Tokyo").await;
+        let start = at("2026-12-10T10:00:00Z");
+        let last_complete = start + minutes(209);
+        let samples: Vec<Sample> = (0..=480u32)
+            .map(|n| {
+                let values = Values {
+                    bought: 1000 + n,
+                    sold: 1000 + 10 * n,
+                    pcs_out: (!(210..390).contains(&n)).then_some(1000 + 20 * n),
+                    ..Values::default()
+                };
+                values.at(start + minutes(n.into()))
+            })
+            .collect();
+        for report in samples.chunks(120) {
+            storage.store(report).await;
+        }
+        storage.roll_up().await;
+        let step = 1 - 10 + 20;
+        let [_, hours, days] = storage.house().await;
+        let whole = Some(60 * step);
+        assert_eq!(
+            hours,
+            [
+                whole,
+                whole,
+                whole,
+                Some(29 * step),
+                None,
+                None,
+                Some((480 - 60 - 209) * step),
+                whole,
+                None
+            ]
+        );
+        assert_eq!(days, [Some(209 * step), Some((480 - 209) * step)]);
+        assert_eq!(storage.day("2026-12-10").await.unwrap().gap_from, None);
+        let second = storage.day("2026-12-11").await.unwrap();
+        assert_eq!(second.gap_from, Some(last_complete));
+    })
+    .await;
+}
+
+/// For each counter alone, the reading after the late one is near. Only the next reading that has
+/// all four lies in another bucket.
+#[tokio::test]
+async fn a_late_reading_is_followed_for_the_household() {
+    with_database(async |pool| {
+        let storage = Storage::new(pool, "Asia/Tokyo").await;
+        let start = at("2026-12-10T10:00:00Z");
+        let values = |n: u32| Values {
+            bought: 1000 + n,
+            ..Values::counters(1000)
+        };
+        let without_in = Values {
+            pcs_in: None,
+            ..values(4)
+        };
+        let without_out = Values {
+            pcs_out: None,
+            ..values(5)
+        };
+        storage
+            .store(&[
+                values(0).at(start),
+                without_in.at(start + minutes(4)),
+                without_out.at(start + minutes(5)),
+                values(50).at(start + minutes(50)),
+            ])
+            .await;
+        storage.roll_up().await;
+        assert_eq!(storage.house().await[0], [None, Some(50)]);
+
+        storage.store(&[values(3).at(start + minutes(3))]).await;
+        storage.roll_up().await;
+        assert_eq!(storage.house().await[0], [Some(3), Some(47)]);
     })
     .await;
 }

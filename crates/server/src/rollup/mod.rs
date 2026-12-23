@@ -25,7 +25,7 @@ use jiff_sqlx::ToSqlx as _;
 use sqlx::{PgConnection, PgPool};
 use tracing::error;
 
-use bucket::{COUNTERS, CounterReading, Input, PerCounter, Summary, summarize};
+use bucket::{COUNTERS, Input, SERIES, Summary, is_in_series, summarize};
 
 use crate::SiteId;
 
@@ -155,7 +155,6 @@ async fn calculate_quarter(
     start: Timestamp,
 ) -> sqlx::Result<()> {
     let span = calendar::quarter(start);
-    let counter = |value: Option<i32>| value.map(i32::cast_unsigned);
     let readings: Vec<Input> = sqlx::query!(
         "SELECT ts, soc_percent, battery_power_w, pv_power_w, grid_power_w, house_power_w,
                 pv_total_wh, bought_total_wh, sold_total_wh, charged_total_wh, discharged_total_wh,
@@ -185,51 +184,67 @@ async fn calculate_quarter(
     .fetch_all(&mut *connection)
     .await?;
     let before = readings_before(connection, site, start, &readings).await?;
-    match summarize(span, &readings, before) {
+    match summarize(span, &readings, &before) {
         Some(summary) => write_quarter(connection, site, start, &summary).await,
         // Marked only because the first reading ever lies at its end.
         None => Ok(()),
     }
 }
 
-/// For each counter that has a value after the start of the bucket, the last reading up to the
-/// start, included.
+/// Counters are never negative; PostgreSQL just has no unsigned type.
+fn counter(value: Option<i32>) -> Option<u32> {
+    value.map(i32::cast_unsigned)
+}
+
+/// Name of a series in the database.
+fn series_name(series: usize) -> &'static str {
+    COUNTERS.get(series).copied().unwrap_or("house")
+}
+
+/// For each series that has a reading after the start of the bucket, the last one up to the start,
+/// included.
 async fn readings_before(
     connection: &mut PgConnection,
     site: SiteId,
     start: Timestamp,
     readings: &[Input],
-) -> sqlx::Result<PerCounter<CounterReading>> {
+) -> sqlx::Result<[Option<Input>; SERIES]> {
     // The others are left out not only because they are not needed. For a site without solar
     // panels, say, the search would go through all its readings each time and find nothing.
-    let wanted: Vec<String> = COUNTERS
-        .iter()
-        .enumerate()
-        .filter(|(index, _)| {
+    let wanted: Vec<String> = (0..SERIES)
+        .filter(|series| {
             let mut after_start = readings.iter().filter(|r| r.ts > start);
-            after_start.any(|r| r.counters[*index].is_some())
+            after_start.any(|r| is_in_series(*series, &r.counters))
         })
-        .map(|(_, name)| (*name).to_owned())
+        .map(|series| series_name(series).to_owned())
         .collect();
     let rows = sqlx::query!(
-        r#"SELECT wanted.counter AS "counter!", before.ts AS "ts!", before.wh AS "wh!"
-           FROM unnest($3::text[]) wanted (counter)
+        r#"SELECT wanted.series AS "series!", before.ts AS "ts!",
+                  before.pv_total_wh, before.bought_total_wh, before.sold_total_wh,
+                  before.charged_total_wh, before.discharged_total_wh,
+                  before.pcs_in_total_wh, before.pcs_out_total_wh
+           FROM unnest($3::text[]) wanted (series)
            CROSS JOIN LATERAL (
-               (SELECT s.ts, v.wh FROM samples_1m s
-                CROSS JOIN LATERAL (SELECT CASE wanted.counter
-                    WHEN 'pv' THEN s.pv_total_wh
-                    WHEN 'bought' THEN s.bought_total_wh
-                    WHEN 'sold' THEN s.sold_total_wh
-                    WHEN 'charged' THEN s.charged_total_wh
-                    WHEN 'discharged' THEN s.discharged_total_wh
-                    WHEN 'pcs_in' THEN s.pcs_in_total_wh
-                    WHEN 'pcs_out' THEN s.pcs_out_total_wh
-                END AS wh) v
-                WHERE s.site_id = $1 AND s.ts <= $2 AND v.wh IS NOT NULL
-                ORDER BY s.ts DESC LIMIT 1)
+               (SELECT ts, pv_total_wh, bought_total_wh, sold_total_wh, charged_total_wh,
+                       discharged_total_wh, pcs_in_total_wh, pcs_out_total_wh
+                FROM samples_1m
+                WHERE site_id = $1 AND ts <= $2 AND CASE wanted.series
+                    WHEN 'pv' THEN pv_total_wh IS NOT NULL
+                    WHEN 'bought' THEN bought_total_wh IS NOT NULL
+                    WHEN 'sold' THEN sold_total_wh IS NOT NULL
+                    WHEN 'charged' THEN charged_total_wh IS NOT NULL
+                    WHEN 'discharged' THEN discharged_total_wh IS NOT NULL
+                    WHEN 'pcs_in' THEN pcs_in_total_wh IS NOT NULL
+                    WHEN 'pcs_out' THEN pcs_out_total_wh IS NOT NULL
+                    WHEN 'house' THEN num_nulls(bought_total_wh, sold_total_wh, pcs_in_total_wh,
+                                                pcs_out_total_wh) = 0
+                END
+                ORDER BY ts DESC LIMIT 1)
                UNION ALL
-               SELECT b.ts, b.wh FROM energy_baselines b
-               WHERE b.site_id = $1 AND b.ts <= $2 AND b.counter = wanted.counter
+               SELECT ts, pv_total_wh, bought_total_wh, sold_total_wh, charged_total_wh,
+                      discharged_total_wh, pcs_in_total_wh, pcs_out_total_wh
+               FROM energy_baselines
+               WHERE site_id = $1 AND ts <= $2 AND series = wanted.series
                ORDER BY ts DESC LIMIT 1
            ) before"#,
         site.0,
@@ -238,10 +253,22 @@ async fn readings_before(
     )
     .fetch_all(connection)
     .await?;
-    Ok(COUNTERS.map(|name| {
-        rows.iter()
-            .find(|row| row.counter == name)
-            .map(|row| (row.ts.to_jiff(), row.wh.cast_unsigned()))
+    Ok(std::array::from_fn(|series| {
+        let mut rows = rows.iter();
+        let row = rows.find(|row| row.series == series_name(series))?;
+        Some(Input {
+            ts: row.ts.to_jiff(),
+            counters: [
+                counter(row.pv_total_wh),
+                counter(row.bought_total_wh),
+                counter(row.sold_total_wh),
+                counter(row.charged_total_wh),
+                counter(row.discharged_total_wh),
+                counter(row.pcs_in_total_wh),
+                counter(row.pcs_out_total_wh),
+            ],
+            ..Input::default()
+        })
     }))
 }
 
@@ -272,11 +299,11 @@ async fn write_quarter(
              pv_total_wh, bought_total_wh, sold_total_wh, charged_total_wh, discharged_total_wh,
              pcs_in_total_wh, pcs_out_total_wh,
              pv_wh, bought_wh, sold_wh, charged_wh, discharged_wh, pcs_in_wh, pcs_out_wh,
-             resets, implausible, gap_from
+             house_wh, resets, implausible, gap_from
          )
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18,
                  $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34,
-                 $35)",
+                 $35, $36)",
         site.0,
         start.to_sqlx(),
         s.samples,
@@ -309,6 +336,7 @@ async fn write_quarter(
         s.energy[4],
         s.energy[5],
         s.energy[6],
+        s.house,
         s.resets,
         s.implausible,
         s.gap_from.map(|ts| ts.to_sqlx()),
@@ -329,12 +357,12 @@ async fn calculate_hour(
         "INSERT INTO rollup_1h (
              site_id, bucket_start, samples, soc_min, soc_max,
              pv_wh, bought_wh, sold_wh, charged_wh, discharged_wh, pcs_in_wh, pcs_out_wh,
-             resets, implausible, gap_from
+             house_wh, resets, implausible, gap_from
          )
          SELECT $1, $2, sum(samples), min(soc_min), max(soc_max),
                 sum(pv_wh)::bigint, sum(bought_wh)::bigint, sum(sold_wh)::bigint,
                 sum(charged_wh)::bigint, sum(discharged_wh)::bigint,
-                sum(pcs_in_wh)::bigint, sum(pcs_out_wh)::bigint,
+                sum(pcs_in_wh)::bigint, sum(pcs_out_wh)::bigint, sum(house_wh)::bigint,
                 sum(resets), sum(implausible), min(gap_from) FILTER (WHERE gap_from < $2)
          FROM rollup_15m WHERE site_id = $1 AND bucket_start >= $2 AND bucket_start < $3
          HAVING count(*) > 0
@@ -343,6 +371,7 @@ async fn calculate_hour(
              pv_wh = excluded.pv_wh, bought_wh = excluded.bought_wh, sold_wh = excluded.sold_wh,
              charged_wh = excluded.charged_wh, discharged_wh = excluded.discharged_wh,
              pcs_in_wh = excluded.pcs_in_wh, pcs_out_wh = excluded.pcs_out_wh,
+             house_wh = excluded.house_wh,
              resets = excluded.resets, implausible = excluded.implausible,
              gap_from = excluded.gap_from",
         site.0,
@@ -364,12 +393,12 @@ async fn calculate_day(
         "INSERT INTO rollup_1d (
              site_id, day, day_start, day_end, samples, soc_min, soc_max,
              pv_wh, bought_wh, sold_wh, charged_wh, discharged_wh, pcs_in_wh, pcs_out_wh,
-             resets, implausible, gap_from
+             house_wh, resets, implausible, gap_from
          )
          SELECT $1, $4, $2, $3, sum(samples), min(soc_min), max(soc_max),
                 sum(pv_wh)::bigint, sum(bought_wh)::bigint, sum(sold_wh)::bigint,
                 sum(charged_wh)::bigint, sum(discharged_wh)::bigint,
-                sum(pcs_in_wh)::bigint, sum(pcs_out_wh)::bigint,
+                sum(pcs_in_wh)::bigint, sum(pcs_out_wh)::bigint, sum(house_wh)::bigint,
                 sum(resets), sum(implausible), min(gap_from) FILTER (WHERE gap_from < $2)
          FROM rollup_1h WHERE site_id = $1 AND bucket_start >= $2 AND bucket_start < $3
          HAVING count(*) > 0
@@ -379,6 +408,7 @@ async fn calculate_day(
              pv_wh = excluded.pv_wh, bought_wh = excluded.bought_wh, sold_wh = excluded.sold_wh,
              charged_wh = excluded.charged_wh, discharged_wh = excluded.discharged_wh,
              pcs_in_wh = excluded.pcs_in_wh, pcs_out_wh = excluded.pcs_out_wh,
+             house_wh = excluded.house_wh,
              resets = excluded.resets, implausible = excluded.implausible,
              gap_from = excluded.gap_from",
         site.0,

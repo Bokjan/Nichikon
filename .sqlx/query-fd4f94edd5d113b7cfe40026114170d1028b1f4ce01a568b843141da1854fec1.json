@@ -1,0 +1,81 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT wanted.series AS \"series!\", before.ts AS \"ts!\",\n                  before.pv_total_wh, before.bought_total_wh, before.sold_total_wh,\n                  before.charged_total_wh, before.discharged_total_wh,\n                  before.pcs_in_total_wh, before.pcs_out_total_wh\n           FROM unnest($3::text[]) wanted (series)\n           CROSS JOIN LATERAL (\n               (SELECT ts, pv_total_wh, bought_total_wh, sold_total_wh, charged_total_wh,\n                       discharged_total_wh, pcs_in_total_wh, pcs_out_total_wh\n                FROM samples_1m\n                WHERE site_id = $1 AND ts <= $2 AND CASE wanted.series\n                    WHEN 'pv' THEN pv_total_wh IS NOT NULL\n                    WHEN 'bought' THEN bought_total_wh IS NOT NULL\n                    WHEN 'sold' THEN sold_total_wh IS NOT NULL\n                    WHEN 'charged' THEN charged_total_wh IS NOT NULL\n                    WHEN 'discharged' THEN discharged_total_wh IS NOT NULL\n                    WHEN 'pcs_in' THEN pcs_in_total_wh IS NOT NULL\n                    WHEN 'pcs_out' THEN pcs_out_total_wh IS NOT NULL\n                    WHEN 'house' THEN num_nulls(bought_total_wh, sold_total_wh, pcs_in_total_wh,\n                                                pcs_out_total_wh) = 0\n                END\n                ORDER BY ts DESC LIMIT 1)\n               UNION ALL\n               SELECT ts, pv_total_wh, bought_total_wh, sold_total_wh, charged_total_wh,\n                      discharged_total_wh, pcs_in_total_wh, pcs_out_total_wh\n               FROM energy_baselines\n               WHERE site_id = $1 AND ts <= $2 AND series = wanted.series\n               ORDER BY ts DESC LIMIT 1\n           ) before",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "series!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "ts!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "pv_total_wh",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "bought_total_wh",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "sold_total_wh",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "charged_total_wh",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "discharged_total_wh",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "pcs_in_total_wh",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "pcs_out_total_wh",
+        "type_info": "Int4",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Timestamptz",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "fd4f94edd5d113b7cfe40026114170d1028b1f4ce01a568b843141da1854fec1"
+}

@@ -9,11 +9,14 @@
 --   gap_from     set if the reading at the start is missing: time of the last one before it. The
 --                energy since then is all in this bucket, although part of it belongs to
 --                earlier ones.
---   house_wh     what the house used, for which the device has no counter. Balanced on the AC side
---                of the PCS, where nothing is lost in between. The counters of the battery would
---                not do: with them, about 5 % of the charged energy is missing. NULL if one of
---                the four values is. The counters are rounded separately, so it can be off by a
---                few Wh and even be negative.
+--   house_wh     what the house used, for which the device has no counter: bought - sold +
+--                pcs_out - pcs_in. Balanced on the AC side of the PCS, where nothing is lost in
+--                between. The counters of the battery would not do: with them, about 5 % of the
+--                charged energy is missing. Calculated from steps between readings that have all
+--                four counters, and so not always the balance of the four columns, which can
+--                cover different times. A step in which one of the four was reset or is
+--                implausible is left out. The counters are rounded separately, so the result can
+--                be off by a few Wh and even be negative.
 -- A bucket can have energy but no samples, if the only reading is the one at its end.
 
 CREATE TABLE rollup_15m (
@@ -50,8 +53,7 @@ CREATE TABLE rollup_15m (
     discharged_wh       bigint,
     pcs_in_wh           bigint,
     pcs_out_wh          bigint,
-    house_wh            bigint GENERATED ALWAYS AS
-                            (bought_wh - sold_wh + pcs_out_wh - pcs_in_wh) STORED,
+    house_wh            bigint,
     resets              integer NOT NULL,
     implausible         integer NOT NULL,
     gap_from            timestamptz,
@@ -72,8 +74,7 @@ CREATE TABLE rollup_1h (
     discharged_wh bigint,
     pcs_in_wh     bigint,
     pcs_out_wh    bigint,
-    house_wh      bigint GENERATED ALWAYS AS
-                      (bought_wh - sold_wh + pcs_out_wh - pcs_in_wh) STORED,
+    house_wh      bigint,
     resets        integer NOT NULL,
     implausible   integer NOT NULL,
     gap_from      timestamptz,
@@ -96,8 +97,7 @@ CREATE TABLE rollup_1d (
     discharged_wh bigint,
     pcs_in_wh     bigint,
     pcs_out_wh    bigint,
-    house_wh      bigint GENERATED ALWAYS AS
-                      (bought_wh - sold_wh + pcs_out_wh - pcs_in_wh) STORED,
+    house_wh      bigint,
     resets        integer NOT NULL,
     implausible   integer NOT NULL,
     gap_from      timestamptz,
@@ -117,14 +117,21 @@ CREATE TABLE rollup_dirty (
 -- For retention, which asks for the oldest mark of any tier and site.
 CREATE INDEX rollup_dirty_bucket_start ON rollup_dirty (bucket_start);
 
--- Last reading of each counter in the partitions of samples_1m that have been dropped. Without it,
--- the energy counted while a collector was away for months would be lost.
+-- The last readings in the partitions of samples_1m that have been dropped: for each counter the
+-- last one that has it, and for 'house' the last one that has all four counters of the household
+-- balance. Without them, the energy counted while a collector was away for months would be lost.
 CREATE TABLE energy_baselines (
-    site_id bigint NOT NULL REFERENCES sites ON DELETE CASCADE,
-    counter text NOT NULL CHECK (counter IN (
-        'pv', 'bought', 'sold', 'charged', 'discharged', 'pcs_in', 'pcs_out'
+    site_id             bigint NOT NULL REFERENCES sites ON DELETE CASCADE,
+    series              text NOT NULL CHECK (series IN (
+        'pv', 'bought', 'sold', 'charged', 'discharged', 'pcs_in', 'pcs_out', 'house'
     )),
-    ts      timestamptz NOT NULL,
-    wh      integer NOT NULL,
-    PRIMARY KEY (site_id, counter)
+    ts                  timestamptz NOT NULL,
+    pv_total_wh         integer,
+    bought_total_wh     integer,
+    sold_total_wh       integer,
+    charged_total_wh    integer,
+    discharged_total_wh integer,
+    pcs_in_total_wh     integer,
+    pcs_out_total_wh    integer,
+    PRIMARY KEY (site_id, series)
 );

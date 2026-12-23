@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO rollup_1d (\n             site_id, day, day_start, day_end, samples, soc_min, soc_max,\n             pv_wh, bought_wh, sold_wh, charged_wh, discharged_wh, pcs_in_wh, pcs_out_wh,\n             house_wh, resets, implausible, gap_from\n         )\n         SELECT $1, $4, $2, $3, sum(samples), min(soc_min), max(soc_max),\n                sum(pv_wh)::bigint, sum(bought_wh)::bigint, sum(sold_wh)::bigint,\n                sum(charged_wh)::bigint, sum(discharged_wh)::bigint,\n                sum(pcs_in_wh)::bigint, sum(pcs_out_wh)::bigint, sum(house_wh)::bigint,\n                sum(resets), sum(implausible), min(gap_from) FILTER (WHERE gap_from < $2)\n         FROM rollup_1h WHERE site_id = $1 AND bucket_start >= $2 AND bucket_start < $3\n         HAVING count(*) > 0\n         ON CONFLICT (site_id, day) DO UPDATE SET\n             day_start = excluded.day_start, day_end = excluded.day_end,\n             samples = excluded.samples, soc_min = excluded.soc_min, soc_max = excluded.soc_max,\n             pv_wh = excluded.pv_wh, bought_wh = excluded.bought_wh, sold_wh = excluded.sold_wh,\n             charged_wh = excluded.charged_wh, discharged_wh = excluded.discharged_wh,\n             pcs_in_wh = excluded.pcs_in_wh, pcs_out_wh = excluded.pcs_out_wh,\n             house_wh = excluded.house_wh,\n             resets = excluded.resets, implausible = excluded.implausible,\n             gap_from = excluded.gap_from",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Timestamptz",
+        "Timestamptz",
+        "Date"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "97417bb7c7b1f699ba9899965791c3ab0b984b5ed4e91a7ed041fff867fbb5c5"
+}

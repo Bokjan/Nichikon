@@ -40,7 +40,7 @@ pub async fn create_upcoming(pool: &PgPool, now: Timestamp) -> sqlx::Result<()> 
 /// A partition stays as long as any rollup up to its end is still to be calculated. That includes
 /// its last bucket, which the reading at the first moment of the next month closes: storing that
 /// reading marks the bucket, and it cannot arrive any more once the month has expired. The last
-/// counter readings are kept in `energy_baselines`, from where the next reading counts on.
+/// readings of the counters are kept in `energy_baselines`, from where the next reading counts on.
 pub async fn drop_expired(
     pool: &PgPool,
     now: Timestamp,
@@ -96,21 +96,35 @@ async fn drop_partition(
     }
     if parent == SAMPLES_1M {
         sqlx::query!(
-            "INSERT INTO energy_baselines (site_id, counter, ts, wh)
-             SELECT DISTINCT ON (s.site_id, c.counter) s.site_id, c.counter, s.ts, c.wh
+            "INSERT INTO energy_baselines (
+                 site_id, series, ts, pv_total_wh, bought_total_wh, sold_total_wh,
+                 charged_total_wh, discharged_total_wh, pcs_in_total_wh, pcs_out_total_wh
+             )
+             SELECT DISTINCT ON (s.site_id, v.series)
+                 s.site_id, v.series, s.ts, s.pv_total_wh, s.bought_total_wh, s.sold_total_wh,
+                 s.charged_total_wh, s.discharged_total_wh, s.pcs_in_total_wh, s.pcs_out_total_wh
              FROM samples_1m s
              CROSS JOIN LATERAL (VALUES
-                 ('pv', s.pv_total_wh),
-                 ('bought', s.bought_total_wh),
-                 ('sold', s.sold_total_wh),
-                 ('charged', s.charged_total_wh),
-                 ('discharged', s.discharged_total_wh),
-                 ('pcs_in', s.pcs_in_total_wh),
-                 ('pcs_out', s.pcs_out_total_wh)
-             ) c (counter, wh)
-             WHERE s.ts >= $1 AND s.ts < $2 AND c.wh IS NOT NULL
-             ORDER BY s.site_id, c.counter, s.ts DESC
-             ON CONFLICT (site_id, counter) DO UPDATE SET ts = excluded.ts, wh = excluded.wh
+                 ('pv', s.pv_total_wh IS NOT NULL),
+                 ('bought', s.bought_total_wh IS NOT NULL),
+                 ('sold', s.sold_total_wh IS NOT NULL),
+                 ('charged', s.charged_total_wh IS NOT NULL),
+                 ('discharged', s.discharged_total_wh IS NOT NULL),
+                 ('pcs_in', s.pcs_in_total_wh IS NOT NULL),
+                 ('pcs_out', s.pcs_out_total_wh IS NOT NULL),
+                 ('house', num_nulls(s.bought_total_wh, s.sold_total_wh, s.pcs_in_total_wh,
+                                     s.pcs_out_total_wh) = 0)
+             ) v (series, present)
+             WHERE s.ts >= $1 AND s.ts < $2 AND v.present
+             ORDER BY s.site_id, v.series, s.ts DESC
+             ON CONFLICT (site_id, series) DO UPDATE SET
+                 ts = excluded.ts, pv_total_wh = excluded.pv_total_wh,
+                 bought_total_wh = excluded.bought_total_wh,
+                 sold_total_wh = excluded.sold_total_wh,
+                 charged_total_wh = excluded.charged_total_wh,
+                 discharged_total_wh = excluded.discharged_total_wh,
+                 pcs_in_total_wh = excluded.pcs_in_total_wh,
+                 pcs_out_total_wh = excluded.pcs_out_total_wh
              WHERE excluded.ts > energy_baselines.ts",
             start.to_sqlx(),
             end.to_sqlx()
