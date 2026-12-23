@@ -159,34 +159,34 @@
       },
       {
         "ordinal": 14,
-        "name": "charged_dc_unverified_total_wh",
+        "name": "charged_dc_total_wh",
         "type_info": "Int4",
         "origin": {
           "Table": {
             "table": "site_latest",
-            "name": "charged_dc_unverified_total_wh"
+            "name": "charged_dc_total_wh"
           }
         }
       },
       {
         "ordinal": 15,
-        "name": "discharged_dc_unverified_total_wh",
+        "name": "discharged_dc_total_wh",
         "type_info": "Int4",
         "origin": {
           "Table": {
             "table": "site_latest",
-            "name": "discharged_dc_unverified_total_wh"
+            "name": "discharged_dc_total_wh"
           }
         }
       },
       {
         "ordinal": 16,
-        "name": "pcs_in_unverified_total_wh",
+        "name": "pcs_in_total_wh",
         "type_info": "Int4",
         "origin": {
           "Table": {
             "table": "site_latest",
-            "name": "pcs_in_unverified_total_wh"
+            "name": "pcs_in_total_wh"
           }
         }
       },

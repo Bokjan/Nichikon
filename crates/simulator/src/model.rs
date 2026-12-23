@@ -19,6 +19,8 @@ const SEED_DISCHARGEABLE_WH: i64 = 4_301;
 const SEED_CHARGEABLE_WH: i64 = 9_676;
 const SEED_REMAINING_WH: i64 = 4_200;
 const SEED_PERCENT: i64 = 34;
+/// AC energy that is left of the DC energy after the conversion, or the other way round.
+const CONVERSION_PERCENT: u128 = 95;
 
 /// Power flows chosen by the user. The grid makes up the difference.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,8 +58,12 @@ pub struct Counters {
     pub bought_wh: u32,
     /// Energy sold, second value of `02A501` EPC `F6`, also `027901` EPC `E3`.
     pub sold_wh: u32,
+    /// Energy into the PCS from its AC side, `02A501` EPC `E0`.
+    pub pcs_in_wh: u32,
+    /// Energy out of the PCS on its AC side, `02A501` EPC `E3`.
+    pub pcs_out_wh: u32,
     /// Household consumption. The device has no such counter; this is the value to expect from
-    /// the balance of the others. It starts at zero.
+    /// the balance of `bought_wh`, `sold_wh`, `pcs_in_wh` and `pcs_out_wh`. It starts at zero.
     pub consumed_wh: u32,
 }
 
@@ -107,6 +113,8 @@ impl EnergyModel {
             discharged_wh: counter(self.discharged),
             bought_wh: counter(self.bought),
             sold_wh: counter(self.sold),
+            pcs_in_wh: counter(self.pcs_in),
+            pcs_out_wh: counter(self.pcs_out),
             consumed_wh: counter(self.consumed),
         }
     }
@@ -117,6 +125,8 @@ impl EnergyModel {
         self.discharged = u128::from(counters.discharged_wh) * WH;
         self.bought = u128::from(counters.bought_wh) * WH;
         self.sold = u128::from(counters.sold_wh) * WH;
+        self.pcs_in = u128::from(counters.pcs_in_wh) * WH;
+        self.pcs_out = u128::from(counters.pcs_out_wh) * WH;
         self.consumed = u128::from(counters.consumed_wh) * WH;
     }
 
@@ -163,9 +173,11 @@ impl EnergyModel {
         let (pcs_in, pcs_out) = split(self.power.pcs_w());
         self.generated += u128::from(self.power.pv_w) * micros;
         self.consumed += u128::from(self.power.house_w) * micros;
+        // As measured on the real device: the battery power is what is counted on the DC side when
+        // charging and on the AC side when discharging. The other counter runs faster.
         self.charged += charge;
-        self.ac_charged += charge;
-        self.discharged += discharge;
+        self.ac_charged += charge * 100 / CONVERSION_PERCENT;
+        self.discharged += discharge * 100 / CONVERSION_PERCENT;
         self.ac_discharged += discharge;
         self.sold += sold;
         self.bought += bought;
@@ -248,14 +260,13 @@ mod tests {
 
     fn assert_balanced(model: &EnergyModel, before: Counters) {
         let now = model.counters();
-        let consumed = i64::from(now.generated_wh - before.generated_wh)
-            + i64::from(now.bought_wh - before.bought_wh)
-            + i64::from(now.discharged_wh - before.discharged_wh)
+        let consumed = i64::from(now.bought_wh - before.bought_wh)
             - i64::from(now.sold_wh - before.sold_wh)
-            - i64::from(now.charged_wh - before.charged_wh);
+            + i64::from(now.pcs_out_wh - before.pcs_out_wh)
+            - i64::from(now.pcs_in_wh - before.pcs_in_wh);
         let expected = i64::from(now.consumed_wh - before.consumed_wh);
-        // Each of the five displayed counters is rounded down separately.
-        assert!((consumed - expected).abs() <= 5, "{consumed} != {expected}");
+        // Each of the four counters is rounded down separately.
+        assert!((consumed - expected).abs() <= 4, "{consumed} != {expected}");
     }
 
     #[test]
@@ -286,6 +297,10 @@ mod tests {
                 (i64::from(after.consumed_wh - before.consumed_wh) - i64::from(house_w)).abs() <= 1
             );
             assert_balanced(&model, before);
+            let charged = f64::from(after.charged_wh - before.charged_wh);
+            let discharged = f64::from(after.discharged_wh - before.discharged_wh);
+            assert!((charged - f64::from(battery_w.max(0))).abs() <= 1.0);
+            assert!((discharged * 0.95 - f64::from(-battery_w.min(0))).abs() <= 1.0);
 
             let grid = int(&model, PCS, 0xF5);
             let house = i64::from(pv_w) - int(&model, BATTERY, 0xD3) - grid;
@@ -303,8 +318,9 @@ mod tests {
         assert_eq!(model.power.battery_w, 0);
         assert_eq!(model.value(BATTERY, Epc(0xCF)), Some(vec![0x44]));
         assert_eq!(int(&model, BATTERY, 0xA5), 0);
+        // 4,301 Wh on the AC side.
         let discharged = model.counters().discharged_wh - before.discharged_wh;
-        assert!((4_301..=4_302).contains(&discharged), "{discharged}");
+        assert!((4_527..=4_529).contains(&discharged), "{discharged}");
         assert_eq!(model.power.grid_w(), -265);
         assert_balanced(&model, before);
 

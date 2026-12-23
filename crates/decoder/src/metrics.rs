@@ -17,7 +17,8 @@ pub struct Metrics {
     pub house_power_w: Option<i32>,
     /// Cumulative generated solar energy in Wh.
     pub pv_total_wh: Option<u32>,
-    /// Cumulative energy charged into the battery in Wh, on the AC side.
+    /// Cumulative energy charged into the battery in Wh, converted to the AC side. About 5 % more
+    /// than [`battery_power_w`](Self::battery_power_w) adds up to.
     pub charged_total_wh: Option<u32>,
     /// Cumulative energy discharged from the battery in Wh, on the AC side.
     pub discharged_total_wh: Option<u32>,
@@ -31,21 +32,17 @@ pub struct Metrics {
     /// `None` if no fault is known but an object did not say.
     pub fault: Option<bool>,
 
-    // The rest is recorded to check the metrics above against, not to calculate with.
-    /// Cumulative charged energy in Wh from the counter that is probably on the DC side. Using it
-    /// in the house balance would be about 5 % off.
-    pub charged_dc_unverified_total_wh: Option<u32>,
-    /// Cumulative discharged energy in Wh from the counter that is probably on the DC side; see
-    /// [`charged_dc_unverified_total_wh`](Self::charged_dc_unverified_total_wh).
-    pub discharged_dc_unverified_total_wh: Option<u32>,
     /// Cumulative energy the PCS converted from AC to DC in Wh.
-    ///
-    /// **Do not use this in calculations yet.** The one value seen, 9900, equals the rated power
-    /// of the device, so it may not be a counter at all.
-    pub pcs_in_unverified_total_wh: Option<u32>,
+    pub pcs_in_total_wh: Option<u32>,
     /// Cumulative energy the PCS converted from DC to AC in Wh. Includes what the house used, so
     /// it is not the energy sold.
     pub pcs_out_total_wh: Option<u32>,
+
+    // The rest is recorded to check the metrics above against, not to calculate with.
+    /// Cumulative charged energy in Wh on the DC side.
+    pub charged_dc_total_wh: Option<u32>,
+    /// Cumulative discharged energy in Wh on the DC side.
+    pub discharged_dc_total_wh: Option<u32>,
     /// Power of the PCS in W; positive from AC to DC, negative from DC to AC.
     pub pcs_power_w: Option<i32>,
     /// Cumulative sold energy in Wh as counted by the solar object. Should follow
@@ -134,9 +131,9 @@ pub enum Metric {
     SoldTotalWh,
     OperatingState,
     Fault,
-    ChargedDcUnverifiedTotalWh,
-    DischargedDcUnverifiedTotalWh,
-    PcsInUnverifiedTotalWh,
+    ChargedDcTotalWh,
+    DischargedDcTotalWh,
+    PcsInTotalWh,
     PcsOutTotalWh,
     PcsPowerW,
     PvSoldTotalWh,
@@ -158,9 +155,9 @@ impl Metric {
             Self::SoldTotalWh => "sold_total_wh",
             Self::OperatingState => "operating_state",
             Self::Fault => "fault",
-            Self::ChargedDcUnverifiedTotalWh => "charged_dc_unverified_total_wh",
-            Self::DischargedDcUnverifiedTotalWh => "discharged_dc_unverified_total_wh",
-            Self::PcsInUnverifiedTotalWh => "pcs_in_unverified_total_wh",
+            Self::ChargedDcTotalWh => "charged_dc_total_wh",
+            Self::DischargedDcTotalWh => "discharged_dc_total_wh",
+            Self::PcsInTotalWh => "pcs_in_total_wh",
             Self::PcsOutTotalWh => "pcs_out_total_wh",
             Self::PcsPowerW => "pcs_power_w",
             Self::PvSoldTotalWh => "pv_sold_total_wh",

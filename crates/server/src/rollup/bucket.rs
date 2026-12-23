@@ -11,7 +11,18 @@ use nichikon_decoder::{EnergyDelta, energy_delta};
 use super::calendar::Span;
 
 /// Names of the counters in the database, in the order used by all arrays in this module.
-pub const COUNTERS: [&str; 5] = ["pv", "bought", "sold", "charged", "discharged"];
+pub const COUNTERS: [&str; 7] = [
+    "pv",
+    "bought",
+    "sold",
+    "charged",
+    "discharged",
+    "pcs_in",
+    "pcs_out",
+];
+
+/// One value for each of [`COUNTERS`].
+pub type PerCounter<T> = [Option<T>; COUNTERS.len()];
 
 /// A counter value and when it was read.
 pub type CounterReading = (Timestamp, u32);
@@ -25,7 +36,7 @@ pub struct Input {
     pub pv_power: Option<i32>,
     pub grid_power: Option<i32>,
     pub house_power: Option<i32>,
-    pub counters: [Option<u32>; 5],
+    pub counters: PerCounter<u32>,
 }
 
 /// Average, minimum and maximum. All are `None` if there were no values.
@@ -47,9 +58,9 @@ pub struct Summary {
     pub soc_min: Option<i16>,
     pub soc_max: Option<i16>,
     pub soc_last: Option<i16>,
-    pub counters_last: [Option<u32>; 5],
+    pub counters_last: PerCounter<u32>,
     /// Energy in Wh. `None` if no step of the counter ended here with a known amount.
-    pub energy: [Option<i64>; 5],
+    pub energy: PerCounter<i64>,
     pub resets: i32,
     pub implausible: i32,
     pub gap_from: Option<Timestamp>,
@@ -62,7 +73,7 @@ pub struct Summary {
 pub fn summarize(
     bucket: Span,
     readings: &[Input],
-    before: [Option<CounterReading>; 5],
+    before: PerCounter<CounterReading>,
 ) -> Option<Summary> {
     let after_start = readings.partition_point(|reading| reading.ts <= bucket.start);
     let steps = &readings[after_start..];
@@ -141,12 +152,16 @@ mod tests {
         Timestamp::from_second(1_800_000_000 + minute * 60).unwrap()
     }
 
+    fn only_pv<T>(value: Option<T>) -> PerCounter<T> {
+        [value, None, None, None, None, None, None]
+    }
+
     fn pv(readings: &[(i64, Option<u32>)]) -> Vec<Input> {
         readings
             .iter()
             .map(|(at, wh)| Input {
                 ts: minute(*at),
-                counters: [*wh, None, None, None, None],
+                counters: only_pv(*wh),
                 ..Input::default()
             })
             .collect()
@@ -161,7 +176,7 @@ mod tests {
 
     fn summarize_pv(before: Option<(i64, u32)>, readings: &[(i64, Option<u32>)]) -> Summary {
         let before = before.map(|(at, wh)| (minute(at), wh));
-        summarize(bucket(), &pv(readings), [before, None, None, None, None]).unwrap()
+        summarize(bucket(), &pv(readings), only_pv(before)).unwrap()
     }
 
     #[test]
@@ -173,7 +188,7 @@ mod tests {
             (15, Some(200)),
         ];
         let summary = summarize_pv(Some((0, 110)), &readings);
-        assert_eq!(summary.energy, [Some(90), None, None, None, None]);
+        assert_eq!(summary.energy, only_pv(Some(90)));
         assert_eq!(summary.counters_last[0], Some(200));
         assert_eq!(
             summary.samples, 3,
@@ -195,7 +210,7 @@ mod tests {
         assert_eq!((summary.samples, summary.energy[0]), (0, Some(300)));
         assert_eq!(summary.gap_from, Some(minute(-20)));
 
-        let first_ever = summarize(bucket(), &pv(&[(15, Some(400))]), [None; 5]);
+        let first_ever = summarize(bucket(), &pv(&[(15, Some(400))]), [None; 7]);
         assert_eq!(first_ever, None);
     }
 
@@ -254,7 +269,7 @@ mod tests {
             reading(2, Some(100), None),
             reading(15, Some(9000), Some(99)),
         ];
-        let summary = summarize(bucket(), &readings, [None; 5]).unwrap();
+        let summary = summarize(bucket(), &readings, [None; 7]).unwrap();
         assert_eq!(
             summary.battery_power,
             Range {

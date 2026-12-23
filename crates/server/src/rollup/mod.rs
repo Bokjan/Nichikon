@@ -25,7 +25,7 @@ use jiff_sqlx::ToSqlx as _;
 use sqlx::{PgConnection, PgPool};
 use tracing::error;
 
-use bucket::{COUNTERS, CounterReading, Input, Summary, summarize};
+use bucket::{COUNTERS, CounterReading, Input, PerCounter, Summary, summarize};
 
 use crate::SiteId;
 
@@ -158,7 +158,8 @@ async fn calculate_quarter(
     let counter = |value: Option<i32>| value.map(i32::cast_unsigned);
     let readings: Vec<Input> = sqlx::query!(
         "SELECT ts, soc_percent, battery_power_w, pv_power_w, grid_power_w, house_power_w,
-                pv_total_wh, bought_total_wh, sold_total_wh, charged_total_wh, discharged_total_wh
+                pv_total_wh, bought_total_wh, sold_total_wh, charged_total_wh, discharged_total_wh,
+                pcs_in_total_wh, pcs_out_total_wh
          FROM samples_1m WHERE site_id = $1 AND ts >= $2 AND ts <= $3 ORDER BY ts",
         site.0,
         span.start.to_sqlx(),
@@ -177,6 +178,8 @@ async fn calculate_quarter(
             counter(row.sold_total_wh),
             counter(row.charged_total_wh),
             counter(row.discharged_total_wh),
+            counter(row.pcs_in_total_wh),
+            counter(row.pcs_out_total_wh),
         ],
     })
     .fetch_all(&mut *connection)
@@ -196,7 +199,7 @@ async fn readings_before(
     site: SiteId,
     start: Timestamp,
     readings: &[Input],
-) -> sqlx::Result<[Option<CounterReading>; 5]> {
+) -> sqlx::Result<PerCounter<CounterReading>> {
     // The others are left out not only because they are not needed. For a site without solar
     // panels, say, the search would go through all its readings each time and find nothing.
     let wanted: Vec<String> = COUNTERS
@@ -219,6 +222,8 @@ async fn readings_before(
                     WHEN 'sold' THEN s.sold_total_wh
                     WHEN 'charged' THEN s.charged_total_wh
                     WHEN 'discharged' THEN s.discharged_total_wh
+                    WHEN 'pcs_in' THEN s.pcs_in_total_wh
+                    WHEN 'pcs_out' THEN s.pcs_out_total_wh
                 END AS wh) v
                 WHERE s.site_id = $1 AND s.ts <= $2 AND v.wh IS NOT NULL
                 ORDER BY s.ts DESC LIMIT 1)
@@ -248,7 +253,7 @@ async fn write_quarter(
 ) -> sqlx::Result<()> {
     let last = s.counters_last.map(|wh| wh.map(u32::cast_signed));
     // All columns but the key are replaced, which deleting the row first says more briefly than
-    // a list of thirty assignments.
+    // a list of all the assignments.
     sqlx::query!(
         "DELETE FROM rollup_15m WHERE site_id = $1 AND bucket_start = $2",
         site.0,
@@ -265,11 +270,13 @@ async fn write_quarter(
              house_power_avg, house_power_min, house_power_max,
              soc_min, soc_max, soc_last,
              pv_total_wh, bought_total_wh, sold_total_wh, charged_total_wh, discharged_total_wh,
-             pv_wh, bought_wh, sold_wh, charged_wh, discharged_wh,
+             pcs_in_total_wh, pcs_out_total_wh,
+             pv_wh, bought_wh, sold_wh, charged_wh, discharged_wh, pcs_in_wh, pcs_out_wh,
              resets, implausible, gap_from
          )
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18,
-                 $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31)",
+                 $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34,
+                 $35)",
         site.0,
         start.to_sqlx(),
         s.samples,
@@ -293,11 +300,15 @@ async fn write_quarter(
         last[2],
         last[3],
         last[4],
+        last[5],
+        last[6],
         s.energy[0],
         s.energy[1],
         s.energy[2],
         s.energy[3],
         s.energy[4],
+        s.energy[5],
+        s.energy[6],
         s.resets,
         s.implausible,
         s.gap_from.map(|ts| ts.to_sqlx()),
@@ -317,11 +328,13 @@ async fn calculate_hour(
     sqlx::query!(
         "INSERT INTO rollup_1h (
              site_id, bucket_start, samples, soc_min, soc_max,
-             pv_wh, bought_wh, sold_wh, charged_wh, discharged_wh, resets, implausible, gap_from
+             pv_wh, bought_wh, sold_wh, charged_wh, discharged_wh, pcs_in_wh, pcs_out_wh,
+             resets, implausible, gap_from
          )
          SELECT $1, $2, sum(samples), min(soc_min), max(soc_max),
                 sum(pv_wh)::bigint, sum(bought_wh)::bigint, sum(sold_wh)::bigint,
                 sum(charged_wh)::bigint, sum(discharged_wh)::bigint,
+                sum(pcs_in_wh)::bigint, sum(pcs_out_wh)::bigint,
                 sum(resets), sum(implausible), min(gap_from) FILTER (WHERE gap_from < $2)
          FROM rollup_15m WHERE site_id = $1 AND bucket_start >= $2 AND bucket_start < $3
          HAVING count(*) > 0
@@ -329,6 +342,7 @@ async fn calculate_hour(
              samples = excluded.samples, soc_min = excluded.soc_min, soc_max = excluded.soc_max,
              pv_wh = excluded.pv_wh, bought_wh = excluded.bought_wh, sold_wh = excluded.sold_wh,
              charged_wh = excluded.charged_wh, discharged_wh = excluded.discharged_wh,
+             pcs_in_wh = excluded.pcs_in_wh, pcs_out_wh = excluded.pcs_out_wh,
              resets = excluded.resets, implausible = excluded.implausible,
              gap_from = excluded.gap_from",
         site.0,
@@ -349,11 +363,13 @@ async fn calculate_day(
     sqlx::query!(
         "INSERT INTO rollup_1d (
              site_id, day, day_start, day_end, samples, soc_min, soc_max,
-             pv_wh, bought_wh, sold_wh, charged_wh, discharged_wh, resets, implausible, gap_from
+             pv_wh, bought_wh, sold_wh, charged_wh, discharged_wh, pcs_in_wh, pcs_out_wh,
+             resets, implausible, gap_from
          )
          SELECT $1, $4, $2, $3, sum(samples), min(soc_min), max(soc_max),
                 sum(pv_wh)::bigint, sum(bought_wh)::bigint, sum(sold_wh)::bigint,
                 sum(charged_wh)::bigint, sum(discharged_wh)::bigint,
+                sum(pcs_in_wh)::bigint, sum(pcs_out_wh)::bigint,
                 sum(resets), sum(implausible), min(gap_from) FILTER (WHERE gap_from < $2)
          FROM rollup_1h WHERE site_id = $1 AND bucket_start >= $2 AND bucket_start < $3
          HAVING count(*) > 0
@@ -362,6 +378,7 @@ async fn calculate_day(
              samples = excluded.samples, soc_min = excluded.soc_min, soc_max = excluded.soc_max,
              pv_wh = excluded.pv_wh, bought_wh = excluded.bought_wh, sold_wh = excluded.sold_wh,
              charged_wh = excluded.charged_wh, discharged_wh = excluded.discharged_wh,
+             pcs_in_wh = excluded.pcs_in_wh, pcs_out_wh = excluded.pcs_out_wh,
              resets = excluded.resets, implausible = excluded.implausible,
              gap_from = excluded.gap_from",
         site.0,

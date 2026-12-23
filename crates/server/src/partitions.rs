@@ -104,7 +104,9 @@ async fn drop_partition(
                  ('bought', s.bought_total_wh),
                  ('sold', s.sold_total_wh),
                  ('charged', s.charged_total_wh),
-                 ('discharged', s.discharged_total_wh)
+                 ('discharged', s.discharged_total_wh),
+                 ('pcs_in', s.pcs_in_total_wh),
+                 ('pcs_out', s.pcs_out_total_wh)
              ) c (counter, wh)
              WHERE s.ts >= $1 AND s.ts < $2 AND c.wh IS NOT NULL
              ORDER BY s.site_id, c.counter, s.ts DESC

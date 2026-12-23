@@ -9,6 +9,11 @@
 --   gap_from     set if the reading at the start is missing: time of the last one before it. The
 --                energy since then is all in this bucket, although part of it belongs to
 --                earlier ones.
+--   house_wh     what the house used, for which the device has no counter. Balanced on the AC side
+--                of the PCS, where nothing is lost in between. The counters of the battery would
+--                not do: with them, about 5 % of the charged energy is missing. NULL if one of
+--                the four values is. The counters are rounded separately, so it can be off by a
+--                few Wh and even be negative.
 -- A bucket can have energy but no samples, if the only reading is the one at its end.
 
 CREATE TABLE rollup_15m (
@@ -36,11 +41,17 @@ CREATE TABLE rollup_15m (
     sold_total_wh       integer,
     charged_total_wh    integer,
     discharged_total_wh integer,
+    pcs_in_total_wh     integer,
+    pcs_out_total_wh    integer,
     pv_wh               bigint,
     bought_wh           bigint,
     sold_wh             bigint,
     charged_wh          bigint,
     discharged_wh       bigint,
+    pcs_in_wh           bigint,
+    pcs_out_wh          bigint,
+    house_wh            bigint GENERATED ALWAYS AS
+                            (bought_wh - sold_wh + pcs_out_wh - pcs_in_wh) STORED,
     resets              integer NOT NULL,
     implausible         integer NOT NULL,
     gap_from            timestamptz,
@@ -59,6 +70,10 @@ CREATE TABLE rollup_1h (
     sold_wh       bigint,
     charged_wh    bigint,
     discharged_wh bigint,
+    pcs_in_wh     bigint,
+    pcs_out_wh    bigint,
+    house_wh      bigint GENERATED ALWAYS AS
+                      (bought_wh - sold_wh + pcs_out_wh - pcs_in_wh) STORED,
     resets        integer NOT NULL,
     implausible   integer NOT NULL,
     gap_from      timestamptz,
@@ -79,6 +94,10 @@ CREATE TABLE rollup_1d (
     sold_wh       bigint,
     charged_wh    bigint,
     discharged_wh bigint,
+    pcs_in_wh     bigint,
+    pcs_out_wh    bigint,
+    house_wh      bigint GENERATED ALWAYS AS
+                      (bought_wh - sold_wh + pcs_out_wh - pcs_in_wh) STORED,
     resets        integer NOT NULL,
     implausible   integer NOT NULL,
     gap_from      timestamptz,
@@ -102,7 +121,9 @@ CREATE INDEX rollup_dirty_bucket_start ON rollup_dirty (bucket_start);
 -- the energy counted while a collector was away for months would be lost.
 CREATE TABLE energy_baselines (
     site_id bigint NOT NULL REFERENCES sites ON DELETE CASCADE,
-    counter text NOT NULL CHECK (counter IN ('pv', 'bought', 'sold', 'charged', 'discharged')),
+    counter text NOT NULL CHECK (counter IN (
+        'pv', 'bought', 'sold', 'charged', 'discharged', 'pcs_in', 'pcs_out'
+    )),
     ts      timestamptz NOT NULL,
     wh      integer NOT NULL,
     PRIMARY KEY (site_id, counter)

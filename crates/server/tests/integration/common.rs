@@ -17,7 +17,8 @@ use nichikon_protocol::{
     Reject, Report, Sample, ServerMessage,
     properties::{
         BATTERY, BATTERY_CHARGED_AC, BATTERY_DISCHARGED_AC, BATTERY_POWER, BATTERY_SOC, PCS,
-        PCS_GRID_ENERGY, PCS_POWER_FLOW, SOLAR, SOLAR_GENERATED, SOLAR_POWER,
+        PCS_ENERGY_IN, PCS_ENERGY_OUT, PCS_GRID_ENERGY, PCS_POWER_FLOW, SOLAR, SOLAR_GENERATED,
+        SOLAR_POWER,
     },
 };
 use nichikon_server::{
@@ -306,6 +307,8 @@ pub struct Values {
     pub sold: u32,
     pub charged: u32,
     pub discharged: u32,
+    pub pcs_in: Option<u32>,
+    pub pcs_out: Option<u32>,
 }
 
 impl Default for Values {
@@ -321,6 +324,8 @@ impl Default for Values {
             sold: 0,
             charged: 0,
             discharged: 0,
+            pcs_in: Some(0),
+            pcs_out: Some(0),
         }
     }
 }
@@ -334,6 +339,8 @@ impl Values {
             sold: wh,
             charged: wh,
             discharged: wh,
+            pcs_in: Some(wh),
+            pcs_out: Some(wh),
             ..Self::default()
         }
     }
@@ -354,6 +361,13 @@ impl Values {
             self.pv
                 .map(|wh| (SOLAR_GENERATED, bytes(&wh.to_be_bytes()))),
         );
+        let mut pcs = vec![
+            (PCS_POWER_FLOW, bytes(flow.as_flattened())),
+            (PCS_GRID_ENERGY, bytes(grid.as_flattened())),
+        ];
+        for (epc, wh) in [(PCS_ENERGY_IN, self.pcs_in), (PCS_ENERGY_OUT, self.pcs_out)] {
+            pcs.extend(wh.map(|wh| (epc, bytes(&wh.to_be_bytes()))));
+        }
         RawValues::from([
             (
                 BATTERY.instance(1),
@@ -366,14 +380,7 @@ impl Values {
                 .into(),
             ),
             (SOLAR.instance(1), solar.into_iter().collect()),
-            (
-                PCS.instance(1),
-                [
-                    (PCS_POWER_FLOW, bytes(flow.as_flattened())),
-                    (PCS_GRID_ENERGY, bytes(grid.as_flattened())),
-                ]
-                .into(),
-            ),
+            (PCS.instance(1), pcs.into_iter().collect()),
         ])
     }
 }
@@ -460,6 +467,26 @@ impl Storage {
         .await
         .unwrap()
         .map(Bucket::from_row)
+    }
+
+    /// Household energy of all buckets in order of time, for each of the three tiers.
+    pub async fn house(&self) -> [Vec<Option<i64>>; 3] {
+        let mut tiers = [const { Vec::new() }; 3];
+        let tables = [
+            ("rollup_15m", "bucket_start"),
+            ("rollup_1h", "bucket_start"),
+            ("rollup_1d", "day"),
+        ];
+        for (tier, (table, key)) in tiers.iter_mut().zip(tables) {
+            *tier = sqlx::query_scalar(AssertSqlSafe(format!(
+                "SELECT house_wh FROM {table} WHERE site_id = $1 ORDER BY {key}"
+            )))
+            .bind(self.site.0)
+            .fetch_all(&self.pool)
+            .await
+            .unwrap();
+        }
+        tiers
     }
 
     pub async fn day(&self, day: &str) -> Option<Bucket> {

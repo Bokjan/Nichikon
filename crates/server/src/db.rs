@@ -51,13 +51,9 @@ pub async fn latest(pool: &PgPool, site: SiteId) -> sqlx::Result<Option<Reading>
             sold_total_wh: row.sold_total_wh.map(i32::cast_unsigned),
             operating_state: row.operating_state.map(|v| (v as u8).into()),
             fault: row.fault,
-            charged_dc_unverified_total_wh: row
-                .charged_dc_unverified_total_wh
-                .map(i32::cast_unsigned),
-            discharged_dc_unverified_total_wh: row
-                .discharged_dc_unverified_total_wh
-                .map(i32::cast_unsigned),
-            pcs_in_unverified_total_wh: row.pcs_in_unverified_total_wh.map(i32::cast_unsigned),
+            charged_dc_total_wh: row.charged_dc_total_wh.map(i32::cast_unsigned),
+            discharged_dc_total_wh: row.discharged_dc_total_wh.map(i32::cast_unsigned),
+            pcs_in_total_wh: row.pcs_in_total_wh.map(i32::cast_unsigned),
             pcs_out_total_wh: row.pcs_out_total_wh.map(i32::cast_unsigned),
             pcs_power_w: row.pcs_power_w,
             pv_sold_total_wh: row.pv_sold_total_wh.map(i32::cast_unsigned),
@@ -78,8 +74,8 @@ pub(crate) async fn insert_reading(
         "INSERT INTO samples_1m (
              site_id, ts, soc_percent, battery_power_w, pv_power_w, grid_power_w, house_power_w,
              pv_total_wh, charged_total_wh, discharged_total_wh, bought_total_wh, sold_total_wh,
-             operating_state, fault, charged_dc_unverified_total_wh,
-             discharged_dc_unverified_total_wh, pcs_in_unverified_total_wh, pcs_out_total_wh,
+             operating_state, fault, charged_dc_total_wh,
+             discharged_dc_total_wh, pcs_in_total_wh, pcs_out_total_wh,
              pcs_power_w, pv_sold_total_wh
          )
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18,
@@ -99,9 +95,9 @@ pub(crate) async fn insert_reading(
         counter(m.sold_total_wh),
         m.operating_state.map(|state| i16::from(state.code())),
         m.fault,
-        counter(m.charged_dc_unverified_total_wh),
-        counter(m.discharged_dc_unverified_total_wh),
-        counter(m.pcs_in_unverified_total_wh),
+        counter(m.charged_dc_total_wh),
+        counter(m.discharged_dc_total_wh),
+        counter(m.pcs_in_total_wh),
         counter(m.pcs_out_total_wh),
         m.pcs_power_w,
         counter(m.pv_sold_total_wh),

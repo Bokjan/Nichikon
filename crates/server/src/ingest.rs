@@ -239,6 +239,16 @@ async fn mark_dirty(
                   WHERE site_id = $1 AND ts > new.ts
                     AND new.discharged_total_wh IS NOT NULL AND discharged_total_wh IS NOT NULL
                   ORDER BY ts LIMIT 1)
+                 UNION ALL
+                 (SELECT ts FROM samples_1m
+                  WHERE site_id = $1 AND ts > new.ts
+                    AND new.pcs_in_total_wh IS NOT NULL AND pcs_in_total_wh IS NOT NULL
+                  ORDER BY ts LIMIT 1)
+                 UNION ALL
+                 (SELECT ts FROM samples_1m
+                  WHERE site_id = $1 AND ts > new.ts
+                    AND new.pcs_out_total_wh IS NOT NULL AND pcs_out_total_wh IS NOT NULL
+                  ORDER BY ts LIMIT 1)
              ) step
          ) affected
          WHERE new.site_id = $1 AND new.ts = ANY($2)
@@ -269,15 +279,15 @@ async fn update_latest(
         "INSERT INTO site_latest (
              site_id, ts, soc_percent, battery_power_w, pv_power_w, grid_power_w, house_power_w,
              pv_total_wh, charged_total_wh, discharged_total_wh, bought_total_wh, sold_total_wh,
-             operating_state, fault, charged_dc_unverified_total_wh,
-             discharged_dc_unverified_total_wh, pcs_in_unverified_total_wh, pcs_out_total_wh,
+             operating_state, fault, charged_dc_total_wh,
+             discharged_dc_total_wh, pcs_in_total_wh, pcs_out_total_wh,
              pcs_power_w, pv_sold_total_wh
          )
          SELECT
              site_id, ts, soc_percent, battery_power_w, pv_power_w, grid_power_w, house_power_w,
              pv_total_wh, charged_total_wh, discharged_total_wh, bought_total_wh, sold_total_wh,
-             operating_state, fault, charged_dc_unverified_total_wh,
-             discharged_dc_unverified_total_wh, pcs_in_unverified_total_wh, pcs_out_total_wh,
+             operating_state, fault, charged_dc_total_wh,
+             discharged_dc_total_wh, pcs_in_total_wh, pcs_out_total_wh,
              pcs_power_w, pv_sold_total_wh
          FROM samples_1m WHERE site_id = $1 AND ts = $2
          ON CONFLICT DO NOTHING",

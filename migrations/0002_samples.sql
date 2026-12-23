@@ -15,9 +15,9 @@ CREATE TABLE samples_1m (
     sold_total_wh                     integer,
     operating_state                   smallint,
     fault                             boolean,
-    charged_dc_unverified_total_wh    integer,
-    discharged_dc_unverified_total_wh integer,
-    pcs_in_unverified_total_wh        integer,
+    charged_dc_total_wh               integer,
+    discharged_dc_total_wh            integer,
+    pcs_in_total_wh                   integer,
     pcs_out_total_wh                  integer,
     pcs_power_w                       integer,
     pv_sold_total_wh                  integer,
@@ -48,9 +48,9 @@ CREATE TABLE site_latest (
     sold_total_wh                     integer,
     operating_state                   smallint,
     fault                             boolean,
-    charged_dc_unverified_total_wh    integer,
-    discharged_dc_unverified_total_wh integer,
-    pcs_in_unverified_total_wh        integer,
+    charged_dc_total_wh               integer,
+    discharged_dc_total_wh            integer,
+    pcs_in_total_wh                   integer,
     pcs_out_total_wh                  integer,
     pcs_power_w                       integer,
     pv_sold_total_wh                  integer
@@ -74,7 +74,8 @@ BEGIN
         RETURN;
     END IF;
     -- CREATE TABLE ... PARTITION OF would lock out every reader and writer of the parent.
-    EXECUTE format('CREATE TABLE %I (LIKE %I INCLUDING DEFAULTS INCLUDING CONSTRAINTS)',
+    EXECUTE format('CREATE TABLE %I (LIKE %I INCLUDING DEFAULTS INCLUDING CONSTRAINTS '
+                   'INCLUDING GENERATED)',
                    partition, parent);
     EXECUTE format('ALTER TABLE %I ATTACH PARTITION %I FOR VALUES FROM (%L) TO (%L)',
                    parent, partition,

@@ -77,6 +77,66 @@ async fn a_late_reading_is_followed_per_counter() {
     .await;
 }
 
+/// The counters of the real device before and after 12 minutes of charging from solar power, in
+/// which the household power it reported added up to 61.7 Wh.
+#[tokio::test]
+async fn household_energy_matches_a_measurement_on_the_device() {
+    with_database(async |pool| {
+        let storage = Storage::new(pool, "Asia/Tokyo").await;
+        let start = at("2026-12-23T00:15:00Z");
+        let before = Values {
+            pv: Some(15_815),
+            bought: 347_150,
+            sold: 5,
+            charged: 20_484,
+            discharged: 20_992,
+            pcs_in: Some(9_949),
+            pcs_out: Some(25_635),
+            ..Values::default()
+        };
+        let after = Values {
+            pv: Some(16_072),
+            charged: 20_688,
+            pcs_out: Some(25_696),
+            ..before
+        };
+        let samples = [before.at(start), after.at(start + minutes(12))];
+        storage.store(&samples).await;
+        storage.roll_up().await;
+        assert_eq!(storage.house().await, [[Some(61)], [Some(61)], [Some(61)]]);
+    })
+    .await;
+}
+
+/// The energy of a counter that was missing appears once it is back. The larger buckets, in which
+/// it was missing only for a while, are right again.
+#[tokio::test]
+async fn household_energy_recovers_from_a_missing_counter() {
+    with_database(async |pool| {
+        let storage = Storage::new(pool, "Asia/Tokyo").await;
+        let samples = [0, 1, 2, 3, 4, 5, 6].map(|n: u32| {
+            let values = Values {
+                bought: 1000 + 30 * n,
+                sold: 1000 + 5 * n,
+                pcs_in: Some(1000 + 2 * n),
+                pcs_out: (n != 5).then_some(1000 + 100 * n),
+                ..Values::default()
+            };
+            values.at(at("2026-12-10T10:00:00Z") + minutes(15 * i64::from(n)))
+        });
+        storage.store(&samples).await;
+        storage.roll_up().await;
+        let step = 30 - 5 + 100 - 2;
+        let [quarters, hours, days] = storage.house().await;
+        let whole = Some(step);
+        let late = Some(step + 100);
+        assert_eq!(quarters, [whole, whole, whole, whole, None, late, None]);
+        assert_eq!(hours, [Some(4 * step), Some(2 * step)]);
+        assert_eq!(days, [Some(6 * step)]);
+    })
+    .await;
+}
+
 #[tokio::test]
 async fn resets_and_implausible_readings_are_flagged_in_all_tiers() {
     with_database(async |pool| {

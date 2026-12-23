@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO energy_baselines (site_id, counter, ts, wh)\n             SELECT DISTINCT ON (s.site_id, c.counter) s.site_id, c.counter, s.ts, c.wh\n             FROM samples_1m s\n             CROSS JOIN LATERAL (VALUES\n                 ('pv', s.pv_total_wh),\n                 ('bought', s.bought_total_wh),\n                 ('sold', s.sold_total_wh),\n                 ('charged', s.charged_total_wh),\n                 ('discharged', s.discharged_total_wh),\n                 ('pcs_in', s.pcs_in_total_wh),\n                 ('pcs_out', s.pcs_out_total_wh)\n             ) c (counter, wh)\n             WHERE s.ts >= $1 AND s.ts < $2 AND c.wh IS NOT NULL\n             ORDER BY s.site_id, c.counter, s.ts DESC\n             ON CONFLICT (site_id, counter) DO UPDATE SET ts = excluded.ts, wh = excluded.wh\n             WHERE excluded.ts > energy_baselines.ts",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "78013efaac268cb5d21a59860da86077abe8c5e7c7849d55b14b952ccb877c61"
+}

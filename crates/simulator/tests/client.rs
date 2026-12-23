@@ -209,18 +209,17 @@ async fn counters_read_over_the_network_stay_balanced() {
         let int = |bytes: &[u8]| i64::from(i32::from_be_bytes(bytes[..4].try_into().unwrap()));
         let get =
             async |eoj, epcs: &[Epc]| client.get(device.addr(), eoj, epcs).await.unwrap().unwrap();
-        let battery = get(BATTERY, &[Epc(0xD3), Epc(0xD6), Epc(0xD8)]).await;
-        let solar = get(SOLAR, &[Epc(0xE0), Epc(0xE1)]).await;
-        let pcs = get(PCS, &[Epc(0xF5), Epc(0xF6)]).await;
+        let battery = get(BATTERY, &[Epc(0xD3)]).await;
+        let solar = get(SOLAR, &[Epc(0xE0)]).await;
+        let pcs = get(PCS, &[Epc(0xE0), Epc(0xE3), Epc(0xF5), Epc(0xF6)]).await;
         let pv = solar.get(Epc(0xE0)).unwrap();
         let f5 = pcs.get(Epc(0xF5)).unwrap();
         let f6 = pcs.get(Epc(0xF6)).unwrap();
         let pv_w = i64::from(u16::from_be_bytes([pv[0], pv[1]]));
         let house_w = pv_w - int(battery.get(Epc(0xD3)).unwrap()) - int(f5);
         assert_eq!(house_w, int(&f5[4..]));
-        int(solar.get(Epc(0xE1)).unwrap()) + int(battery.get(Epc(0xD6)).unwrap()) + int(f6)
-            - int(battery.get(Epc(0xD8)).unwrap())
-            - int(&f6[4..])
+        int(f6) - int(&f6[4..]) + int(pcs.get(Epc(0xE3)).unwrap())
+            - int(pcs.get(Epc(0xE0)).unwrap())
     };
     let mut before = read().await;
     for (pv_w, battery_w, house_w) in [(0, -232, 265), (5000, 2000, 700), (3000, -400, 500)] {

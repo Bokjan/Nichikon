@@ -22,9 +22,9 @@ pub const BATTERY_SOC: Epc = Epc::literal(0xE4);
 pub const BATTERY_CHARGED_AC: Epc = Epc::literal(0xA8);
 /// Battery: cumulative discharged energy in Wh, on the AC side.
 pub const BATTERY_DISCHARGED_AC: Epc = Epc::literal(0xA9);
-/// Battery: cumulative discharged energy in Wh, probably on the DC side. For comparison only.
+/// Battery: cumulative discharged energy in Wh, on the DC side. For comparison only.
 pub const BATTERY_DISCHARGED_DC: Epc = Epc::literal(0xD6);
-/// Battery: cumulative charged energy in Wh, probably on the DC side. For comparison only.
+/// Battery: cumulative charged energy in Wh, on the DC side. For comparison only.
 pub const BATTERY_CHARGED_DC: Epc = Epc::literal(0xD8);
 
 /// Solar: generated power in W.
@@ -34,10 +34,9 @@ pub const SOLAR_GENERATED: Epc = Epc::literal(0xE1);
 /// Solar: cumulative sold energy in Wh. For comparison only.
 pub const SOLAR_SOLD: Epc = Epc::literal(0xE3);
 
-/// PCS: cumulative energy converted from AC to DC in Wh. For comparison only, and suspect: see
-/// docs/protocol.md, section 7.5.
+/// PCS: cumulative energy converted from AC to DC in Wh.
 pub const PCS_ENERGY_IN: Epc = Epc::literal(0xE0);
-/// PCS: cumulative energy converted from DC to AC in Wh. For comparison only.
+/// PCS: cumulative energy converted from DC to AC in Wh.
 pub const PCS_ENERGY_OUT: Epc = Epc::literal(0xE3);
 /// PCS: power in W, positive from AC to DC. For comparison only.
 pub const PCS_POWER: Epc = Epc::literal(0xE7);

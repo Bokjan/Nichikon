@@ -54,14 +54,16 @@ async fn expired_months_are_dropped_once_their_rollups_are_done() {
                 ..Bucket::plain(1, 20_000).unwrap()
             })
         );
-        let bought: Option<i64> = sqlx::query_scalar(
-            "SELECT bought_wh FROM rollup_15m WHERE site_id = $1 ORDER BY bucket_start DESC LIMIT 1",
+        let (bought, house): (Option<i64>, Option<i64>) = sqlx::query_as(
+            "SELECT bought_wh, house_wh FROM rollup_15m WHERE site_id = $1 ORDER BY bucket_start DESC LIMIT 1",
         )
         .bind(storage.site.0)
         .fetch_one(&storage.pool)
         .await
         .unwrap();
         assert_eq!(bought, Some(21_000 - 1005));
+        // All counters have grown by the same amount.
+        assert_eq!(house, Some(0));
     })
     .await;
 }

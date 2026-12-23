@@ -51,24 +51,14 @@ pub fn decode(raw: &RawValues) -> Decoded {
         sold_total_wh: reader.get(M::SoldTotalWh, PCS, PCS_GRID_ENERGY, |v| grid_counter(v, 1)),
         operating_state: reader.get(M::OperatingState, BATTERY, BATTERY_STATE, state),
         fault: reader.fault(),
-        charged_dc_unverified_total_wh: reader.get(
-            M::ChargedDcUnverifiedTotalWh,
-            BATTERY,
-            BATTERY_CHARGED_DC,
-            counter,
-        ),
-        discharged_dc_unverified_total_wh: reader.get(
-            M::DischargedDcUnverifiedTotalWh,
+        charged_dc_total_wh: reader.get(M::ChargedDcTotalWh, BATTERY, BATTERY_CHARGED_DC, counter),
+        discharged_dc_total_wh: reader.get(
+            M::DischargedDcTotalWh,
             BATTERY,
             BATTERY_DISCHARGED_DC,
             counter,
         ),
-        pcs_in_unverified_total_wh: reader.get(
-            M::PcsInUnverifiedTotalWh,
-            PCS,
-            PCS_ENERGY_IN,
-            counter,
-        ),
+        pcs_in_total_wh: reader.get(M::PcsInTotalWh, PCS, PCS_ENERGY_IN, counter),
         pcs_out_total_wh: reader.get(M::PcsOutTotalWh, PCS, PCS_ENERGY_OUT, counter),
         pcs_power_w: reader.get(M::PcsPowerW, PCS, PCS_POWER, |v| signed(exact(v)?)),
         pv_sold_total_wh: reader.get(M::PvSoldTotalWh, SOLAR, SOLAR_SOLD, counter),
