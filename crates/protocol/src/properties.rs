@@ -50,9 +50,9 @@ pub const PCS_GRID_ENERGY: Epc = Epc::literal(0xF6);
 /// The collector reads these from each instance of the class that the device lists, and leaves out
 /// what the device does not answer.
 ///
-/// On the real device, only requests for up to 8 battery properties and up to 4 PCS properties
-/// are confirmed to be answered in full. The PCS has more than that here, so the collector must
-/// be ready to split a request.
+/// The real device answers one request for all properties of an object, up to 52, in full. That
+/// is known for one model and firmware only, so the collector still splits a request that is not
+/// answered in full.
 pub const REQUIRED_PROPERTIES: &[(ObjectClass, Epc)] = &[
     (BATTERY, FAULT_STATUS),
     (BATTERY, BATTERY_STATE),
