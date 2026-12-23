@@ -38,6 +38,15 @@
 //! * Everything else that cannot be read ends the connection.
 //! * If a report has good and bad samples, the good ones are stored before the report is refused.
 //!
+//! # Clocks
+//!
+//! The clocks are compared at `hello`, and a difference of more than a minute ends the connection
+//! with `clock_skew`. Later on, a sample from the future or one that is too old does the same,
+//! because the server's own clock may have changed. The collector keeps the samples in both cases.
+//! Shortly after `hello`, the clocks are known to agree and the sample itself is wrong, so its
+//! report is refused by its number, with `invalid_message` or `sample_too_old`. The code
+//! `clock_skew` never comes with a number.
+//!
 //! # Limits
 //!
 //! Messages that come too fast are not refused but read more slowly, so a collector with a long

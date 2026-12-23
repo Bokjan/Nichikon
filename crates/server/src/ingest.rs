@@ -21,7 +21,8 @@ const MAX_RAW_BYTES: usize = 32 * 1024;
 pub struct Stored {
     /// The readings that were new, in order of time. Repeated ones are not listed.
     pub new: Vec<Reading>,
-    /// Why some or all samples were refused, if any. The others have been stored.
+    /// Why some or all samples were refused, if any. The others have been stored. If a clock can be
+    /// the reason for one, that is the one given, whatever is wrong with the others.
     pub refused: Option<Refusal>,
 }
 
@@ -32,6 +33,9 @@ pub struct Refusal {
     pub code: RejectCode,
     /// An explanation for its log.
     pub detail: &'static str,
+    /// Whether the time of the sample is out of range. If the clocks of the collector and the
+    /// server have not just been compared, one of them may be wrong instead of the sample.
+    pub clock_in_doubt: bool,
 }
 
 /// Why nothing could be stored.
@@ -65,7 +69,10 @@ pub async fn store(
         match check(sample, now) {
             Ok(()) => accepted.push(sample),
             Err(refusal) => {
-                stored.refused.get_or_insert(refusal);
+                // The caller may want to spare the report if a clock is to blame.
+                if stored.refused.is_none() || refusal.clock_in_doubt {
+                    stored.refused = Some(refusal);
+                }
             }
         }
     }
@@ -123,13 +130,29 @@ pub(crate) fn is_future(ts: Timestamp, now: Timestamp) -> bool {
 }
 
 fn check(sample: &Sample, now: Timestamp) -> Result<(), Refusal> {
-    let refuse = |code, detail| Err(Refusal { code, detail });
+    let out_of_range = |code, detail| {
+        Err(Refusal {
+            code,
+            detail,
+            clock_in_doubt: true,
+        })
+    };
     if is_future(sample.ts, now) {
-        return refuse(RejectCode::ClockSkew, "a sample is from the future");
+        return out_of_range(
+            RejectCode::InvalidMessage,
+            "the time of a sample is in the future, although the clocks agree",
+        );
     }
     if now.duration_since(sample.ts) > signed(MAX_BACKFILL) {
-        return refuse(RejectCode::SampleTooOld, "a sample is too old");
+        return out_of_range(RejectCode::SampleTooOld, "a sample is too old");
     }
+    let refuse = |code, detail| {
+        Err(Refusal {
+            code,
+            detail,
+            clock_in_doubt: false,
+        })
+    };
     let nanoseconds = NORMAL_INTERVAL.as_nanos() as i128;
     if sample.ts.as_nanosecond().rem_euclid(nanoseconds) != 0 {
         return refuse(

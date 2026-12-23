@@ -100,6 +100,10 @@ pub struct ConnectionLimits {
     pub header_timeout: Duration,
     /// Time until `hello` must have arrived.
     pub hello_timeout: Duration,
+    /// Time after `hello` for which its comparison of the clocks is taken to hold. A sample from
+    /// the future or one that is too old is wrong itself during this time. Later, it may be the
+    /// server's clock that is.
+    pub clock_check_validity: Duration,
     /// Time between pings.
     pub ping_interval: Duration,
     /// Time without any sign of life after which the connection is closed.
@@ -118,6 +122,7 @@ impl Default for ConnectionLimits {
         Self {
             header_timeout: Duration::from_secs(10),
             hello_timeout: Duration::from_secs(10),
+            clock_check_validity: Duration::from_secs(30),
             ping_interval: Duration::from_secs(20),
             idle_timeout: Duration::from_secs(60),
             step_timeout: Duration::from_secs(15),

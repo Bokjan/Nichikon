@@ -114,6 +114,11 @@ impl ClockReference {
             at: Instant::now(),
         }
     }
+
+    /// Time since the clocks were compared.
+    pub fn age(&self) -> Duration {
+        self.at.elapsed()
+    }
 }
 
 /// Why the server ends a connection that works.

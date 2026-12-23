@@ -275,6 +275,25 @@ impl Connection {
         }
         match stored.refused {
             None => self.send_message(&ServerMessage::Ack(Ack { seq })).await,
+            // Refusing the report by its number would make the collector delete it, although
+            // probably nothing is wrong with it: a collector sends nothing that is too new or too
+            // old by its own clock, which was right at `hello`, so the server's must have changed
+            // since. On the next connection the clocks are compared again. If they agree then and
+            // the time still is out of range, the report has to be refused by its number, or else
+            // the collector would send it for ever.
+            Some(refusal)
+                if refusal.clock_in_doubt && self.clock.age() > app.limits.clock_check_validity =>
+            {
+                warn!(
+                    site = self.site.0,
+                    collector = self.collector.0,
+                    "the time of a sample is out of range; is the clock of this server wrong?"
+                );
+                Err(End::Refused(
+                    RejectCode::ClockSkew,
+                    "the time of a sample is out of range, so the clocks may differ by now",
+                ))
+            }
             Some(refusal) => self.refuse(seq, refusal.code, refusal.detail).await,
         }
     }

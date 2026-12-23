@@ -270,7 +270,7 @@ async fn bad_samples_are_refused_and_good_ones_kept() {
             let day = 24 * 60;
             let cases = [
                 (recent_minute(-7 * day - 1), RejectCode::SampleTooOld),
-                (recent_minute(3), RejectCode::ClockSkew),
+                (recent_minute(3), RejectCode::InvalidMessage),
                 (
                     recent_minute(-5) + SignedDuration::from_secs(1),
                     RejectCode::InvalidMessage,
@@ -289,6 +289,44 @@ async fn bad_samples_are_refused_and_good_ones_kept() {
             client
                 .store(vec![good.at(recent_minute(-7 * day + 5))])
                 .await;
+        },
+    )
+    .await;
+}
+
+/// The clock of the server has changed, in either direction, and nothing is wrong with the samples.
+#[tokio::test]
+async fn a_time_out_of_range_ends_a_connection_whose_clocks_agreed() {
+    with_server(
+        |config| config.limits.clock_check_validity = Duration::ZERO,
+        async |server| {
+            let good = Values::default();
+            for (device, wrong) in [(1, 3), (2, -8 * 24 * 60)] {
+                let site = server.site().await;
+                let mut client = server.connect_device(&site.token, device).await;
+                // The reason must be the clock, whatever else is wrong.
+                let misaligned = |minute| {
+                    let ts = recent_minute(minute) + SignedDuration::from_secs(1);
+                    good.at(ts)
+                };
+                let samples = vec![
+                    misaligned(-3),
+                    good.at(recent_minute(-1)),
+                    good.at(recent_minute(wrong)),
+                    misaligned(-2),
+                ];
+                client.report(samples).await;
+                let reject = client.refused().await;
+                assert_eq!(reject.code, RejectCode::ClockSkew);
+                assert!(reject.server_time.is_some());
+                assert_eq!(count(&server.pool, "samples_1m", site.site).await, 1);
+
+                // The collector sends everything again, and what was stored does no harm.
+                let mut client = server.connect_device(&site.token, device).await;
+                let samples = [-1, 0].map(|minute| good.at(recent_minute(minute)));
+                client.store(samples.into()).await;
+                assert_eq!(count(&server.pool, "samples_1m", site.site).await, 2);
+            }
         },
     )
     .await;
