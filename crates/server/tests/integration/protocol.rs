@@ -3,15 +3,18 @@ use std::time::Duration;
 use futures_util::SinkExt as _;
 use jiff::{SignedDuration, Timestamp};
 use nichikon_protocol::{
-    Ack, CollectorMessage, DeviceState, Hello, MAX_MESSAGE_BYTES, RejectCode, ServerMessage, Status,
+    Ack, CollectorMessage, DeviceState, Epc, Hello, HexBytes, MAX_MESSAGE_BYTES, RawValues,
+    RejectCode, Sample, ServerMessage, Status,
+    properties::{BATTERY, SOLAR},
 };
 use nichikon_server::accounts::release_device;
-use tokio::time::sleep;
+use sqlx::Connection as _;
+use tokio::time::{Instant, sleep, timeout};
 use tokio_tungstenite::tungstenite::Message;
 
 use crate::common::{
-    Client, Values, count, device_id, hello, hello_at, live_report, recent_minute, stored_report,
-    with_server,
+    Client, PATIENCE, Values, count, device_id, hello, hello_at, live_report, recent_minute,
+    stored_report, with_server,
 };
 
 fn status(state: DeviceState, device: Option<u8>) -> CollectorMessage {
@@ -90,6 +93,59 @@ async fn silence_ends_a_connection() {
         client.store(vec![]).await;
         sleep(Duration::from_secs(1)).await;
         assert_eq!(client.closed().await.1, "no sign of life");
+    })
+    .await;
+}
+
+/// The time for `hello` is for the message, not for what the server does with it.
+#[tokio::test]
+async fn a_slow_database_is_not_a_late_hello() {
+    let hello_timeout = Duration::from_millis(500);
+    with_server(
+        |config| config.limits.hello_timeout = hello_timeout,
+        async |server| {
+            let site = server.site().await;
+            let mut outside = server.outside().await;
+            let mut blocker = outside.begin().await.unwrap();
+            sqlx::query("SELECT FROM collectors FOR UPDATE")
+                .execute(&mut *blocker)
+                .await
+                .unwrap();
+            let mut client = server.connect_device(&site.token, 1).await;
+            sleep(hello_timeout * 2).await;
+            blocker.rollback().await.unwrap();
+            client.store(vec![]).await;
+        },
+    )
+    .await;
+}
+
+/// The answers fill the buffers of the system, and then the server cannot send any more.
+#[tokio::test]
+async fn a_collector_that_reads_no_answers_is_dropped() {
+    let configure = |config: &mut nichikon_server::ServerConfig| {
+        config.limits.step_timeout = Duration::from_secs(1);
+        config.limits.message_interval = Duration::ZERO;
+    };
+    with_server(configure, async |server| {
+        let site = server.site().await;
+        let mut client = server.connect_device(&site.token, 1).await;
+        client.store(vec![]).await;
+        assert!(server.hub.is_online(site.site));
+
+        let end = Instant::now() + PATIENCE;
+        let mut seq = 1;
+        while server.hub.is_online(site.site) {
+            assert!(Instant::now() < end, "still connected after {seq} reports");
+            seq += 1;
+            // Refused without using the database, and with a long answer.
+            let broken = format!(r#"{{"type":"report","seq":{seq},"samples":5}}"#);
+            // Once the server has stopped reading, sending gets stuck as well.
+            let sending = client.socket.send(Message::text(broken));
+            let _ = timeout(Duration::from_millis(100), sending).await;
+        }
+        let mut client = server.connect_device(&site.token, 1).await;
+        client.store(vec![]).await;
     })
     .await;
 }
@@ -333,6 +389,40 @@ async fn a_time_out_of_range_ends_a_connection_whose_clocks_agreed() {
                 client.store(samples.into()).await;
                 assert_eq!(count(&server.pool, "samples_1m", site.site).await, 2);
             }
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn a_sample_has_a_limited_size() {
+    with_server(
+        |_| {},
+        async |server| {
+            let site = server.site().await;
+            let mut client = server.connect_device(&site.token, 1).await;
+            // Each value needs 518 bytes of JSON, and the limit is 32 KiB.
+            let sample = |minute, values: u8| Sample {
+                ts: recent_minute(minute),
+                raw: [
+                    (BATTERY, values.min(60)),
+                    (SOLAR, values.saturating_sub(60)),
+                ]
+                .map(|(class, values)| {
+                    let value = HexBytes::new([1; 255]).unwrap();
+                    let values =
+                        (0x80..0x80 + values).map(|epc| (Epc::new(epc).unwrap(), value.clone()));
+                    (class.instance(1), values.collect())
+                })
+                .into_iter()
+                .collect::<RawValues>(),
+            };
+            client.store(vec![sample(-3, 63)]).await;
+            let seq = client.report(vec![sample(-2, 64), sample(-1, 1)]).await;
+            let reject = client.receive_reject().await;
+            let expected = (RejectCode::InvalidMessage, Some(seq));
+            assert_eq!((reject.code, reject.seq), expected);
+            assert_eq!(count(&server.pool, "samples_1m", site.site).await, 2);
         },
     )
     .await;

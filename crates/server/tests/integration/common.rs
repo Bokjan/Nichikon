@@ -123,6 +123,23 @@ pub struct TestServer {
 }
 
 impl TestServer {
+    /// A connection to the database that the server does not know of. To hold a lock with it, start
+    /// a transaction.
+    pub async fn outside(&self) -> PgConnection {
+        PgConnection::connect_with(&self.pool.connect_options())
+            .await
+            .unwrap()
+    }
+
+    /// Revokes a token without telling the server.
+    pub async fn revoke_silently(&self, collector: CollectorId) {
+        sqlx::query("UPDATE collectors SET revoked_at = now() WHERE id = $1")
+            .bind(collector.0)
+            .execute(&self.pool)
+            .await
+            .unwrap();
+    }
+
     /// Creates a site with one collector.
     pub async fn site(&self) -> TestSite {
         let site = create_site(&self.pool, "Asia/Tokyo").await;
@@ -235,6 +252,22 @@ impl Client {
             ServerMessage::Reject(reject) => reject,
             other => panic!("expected a reject, got {other:?}"),
         }
+    }
+
+    /// Like [`closed`](Self::closed), but no message may come before the end.
+    pub async fn receive_end(&mut self) -> (u16, String) {
+        let close = async {
+            loop {
+                match self.socket.next().await {
+                    Some(Ok(Message::Close(Some(frame)))) => {
+                        return (frame.code.into(), frame.reason.to_string());
+                    }
+                    Some(Ok(Message::Ping(_))) => {}
+                    other => panic!("expected a close frame, got {other:?}"),
+                }
+            }
+        };
+        timeout(PATIENCE, close).await.expect("the server closes")
     }
 
     /// Waits until the server closes the connection. Returns the close code and the reason.

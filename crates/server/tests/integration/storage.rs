@@ -2,13 +2,272 @@ use std::time::Duration;
 
 use nichikon_decoder::decode;
 use nichikon_protocol::{Ack, Sample, ServerMessage};
-use nichikon_server::{Clock, ingest, partitions, rollup};
-use sqlx::AssertSqlSafe;
+use nichikon_server::{
+    Clock, Server, ServerConfig, accounts::create_collector, ingest, partitions, rollup,
+};
+use sqlx::{AssertSqlSafe, ConnectOptions as _, Connection as _, PgConnection, Transaction};
+use tokio::{
+    task::JoinSet,
+    time::{Instant, sleep, timeout},
+};
 
 use crate::common::{
-    Bucket, Storage, Values, at, count, hello_at, minutes, recent_minute, with_database,
+    Bucket, PATIENCE, Storage, Values, at, count, hello_at, minutes, recent_minute, with_database,
     with_server,
 };
+
+/// Keeps the server from finishing a transaction that stores something new.
+async fn block_storage(connection: &mut PgConnection) -> Transaction<'_, sqlx::Postgres> {
+    let mut blocker = connection.begin().await.unwrap();
+    sqlx::query("LOCK TABLE site_latest IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut *blocker)
+        .await
+        .unwrap();
+    blocker
+}
+
+/// Waits until somebody waits for a lock.
+async fn wait_for_blocked(pool: &sqlx::PgPool) {
+    let query = "SELECT count(*) FROM pg_stat_activity
+                 WHERE datname = current_database() AND wait_event_type = 'Lock'";
+    while sqlx::query_scalar::<_, i64>(query)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+        == 0
+    {
+        sleep(Duration::from_millis(5)).await;
+    }
+}
+
+/// More connections than the pool has wait for a lock on one site that is never released.
+#[tokio::test]
+async fn a_stuck_lock_of_one_site_does_not_affect_another() {
+    with_server(
+        |config| config.limits.step_timeout = Duration::from_millis(1500),
+        async |server| {
+            let stuck = server.site().await;
+            let other = server.site().await;
+            let mut clients = Vec::new();
+            for _ in 0..12 {
+                let (_, token) = create_collector(&server.pool, stuck.site, "stuck")
+                    .await
+                    .unwrap();
+                let mut client = server.connect_device(&token, 1).await;
+                client.store(vec![]).await;
+                clients.push(client);
+            }
+            let mut outside = server.outside().await;
+            let mut blocker = outside.begin().await.unwrap();
+            sqlx::query("SELECT FROM sites WHERE id = $1 FOR UPDATE")
+                .bind(stuck.site.0)
+                .execute(&mut *blocker)
+                .await
+                .unwrap();
+
+            let mut attempts = JoinSet::new();
+            for mut client in clients {
+                attempts.spawn(async move {
+                    client
+                        .report(vec![Values::default().at(recent_minute(-1))])
+                        .await;
+                    client.closed().await
+                });
+            }
+            while let Some(end) = attempts.join_next().await {
+                assert_eq!(end.unwrap(), (1011, "storage failure".to_owned()));
+            }
+            let mut client = server.connect_device(&other.token, 2).await;
+            client
+                .store(vec![Values::default().at(recent_minute(-1))])
+                .await;
+            blocker.rollback().await.unwrap();
+        },
+    )
+    .await;
+}
+
+/// Only what a collector waits for has to be quick.
+#[tokio::test]
+async fn migrations_and_jobs_may_take_longer_than_a_collector_waits() {
+    let step_timeout = Duration::from_secs(1);
+    with_server(
+        |config| {
+            config.limits.step_timeout = step_timeout;
+            config.rollup_interval = Duration::from_millis(100);
+        },
+        async |server| {
+            sqlx::raw_sql(
+                "CREATE FUNCTION slow() RETURNS trigger LANGUAGE plpgsql AS
+                     $$ BEGIN PERFORM pg_sleep(1.2); RETURN OLD; END $$;
+                 CREATE TRIGGER slow BEFORE DELETE ON rollup_dirty FOR EACH ROW EXECUTE FUNCTION slow()",
+            )
+            .execute(&mut server.outside().await)
+            .await
+            .unwrap();
+            let site = server.site().await;
+            let mut client = server.connect_device(&site.token, 1).await;
+            client
+                .store(vec![Values::default().at(recent_minute(-1))])
+                .await;
+            let rolled_up = async {
+                while count(&server.pool, "rollup_15m", site.site).await == 0 {
+                    sleep(Duration::from_millis(20)).await;
+                }
+            };
+            timeout(PATIENCE, rolled_up).await.expect("a rollup");
+
+            // Another server is started while a migration is running.
+            let mut outside = server.outside().await;
+            sqlx::raw_sql("BEGIN; LOCK TABLE _sqlx_migrations IN ACCESS EXCLUSIVE MODE")
+                .execute(&mut outside)
+                .await
+                .unwrap();
+            let url = server.pool.connect_options().to_url_lossy().to_string();
+            let mut config = ServerConfig::new("127.0.0.1:0".parse().unwrap(), url);
+            config.limits.step_timeout = step_timeout;
+            let (second, ()) = tokio::join!(Server::bind(config), async {
+                sleep(step_timeout).await;
+                sqlx::raw_sql("ROLLBACK")
+                    .execute(&mut outside)
+                    .await
+                    .unwrap();
+            });
+            second
+                .expect("the second server starts")
+                .pool()
+                .close()
+                .await;
+        },
+    )
+    .await;
+}
+
+/// Neither a report nor a rollup that is stuck may keep the process alive.
+#[tokio::test]
+async fn a_stuck_lock_does_not_keep_the_server_from_stopping() {
+    let mut outside = None;
+    let mut stopped = None;
+    with_server(
+        |config| {
+            config.shutdown_timeout = Duration::from_millis(500);
+            config.rollup_interval = Duration::from_millis(100);
+        },
+        async |server| {
+            let site = server.site().await;
+            let mut client = server.connect_device(&site.token, 1).await;
+            client.store(vec![]).await;
+            let mut connection = server.outside().await;
+            sqlx::raw_sql("BEGIN; LOCK TABLE rollup_dirty, site_latest IN ACCESS EXCLUSIVE MODE")
+                .execute(&mut connection)
+                .await
+                .unwrap();
+            outside = Some(connection);
+            client
+                .report(vec![Values::default().at(recent_minute(-1))])
+                .await;
+            wait_for_blocked(&server.pool).await;
+            stopped = Some(Instant::now());
+        },
+    )
+    .await;
+    // PostgreSQL itself gives up on the lock only later.
+    if let Some(stopped) = stopped {
+        assert!(stopped.elapsed() < Duration::from_secs(4));
+    }
+    drop(outside);
+}
+
+#[tokio::test]
+async fn a_failed_report_can_be_sent_again() {
+    with_server(
+        |_| {},
+        async |server| {
+            let site = server.site().await;
+            let sample = || vec![Values::default().at(recent_minute(-1))];
+            let rename = async |from: &str, to: &str| {
+                sqlx::query(AssertSqlSafe(format!("ALTER TABLE {from} RENAME TO {to}")))
+                    .execute(&server.pool)
+                    .await
+                    .unwrap();
+            };
+            let mut client = server.connect_device(&site.token, 1).await;
+            client.store(vec![]).await;
+
+            rename("site_latest", "elsewhere").await;
+            client.report(sample()).await;
+            // The next message would be the ack.
+            assert_eq!(client.receive_end().await.0, 1011);
+            assert_eq!(count(&server.pool, "samples_1m", site.site).await, 0);
+
+            rename("elsewhere", "site_latest").await;
+            let mut client = server.connect_device(&site.token, 1).await;
+            client.store(sample()).await;
+            assert_eq!(count(&server.pool, "samples_1m", site.site).await, 1);
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn a_replaced_connection_finishes_its_report() {
+    with_server(
+        |_| {},
+        async |server| {
+            let site = server.site().await;
+            let sample = || vec![Values::default().at(recent_minute(-1))];
+            let mut first = server.connect_device(&site.token, 1).await;
+            first.store(vec![]).await;
+            let mut outside = server.outside().await;
+            let blocker = block_storage(&mut outside).await;
+            let seq = first.report(sample()).await;
+            wait_for_blocked(&server.pool).await;
+
+            let mut second = server.connect_device(&site.token, 1).await;
+            blocker.rollback().await.unwrap();
+            assert_eq!(first.receive().await, ServerMessage::Ack(Ack { seq }));
+            assert_eq!(first.receive_end().await.0, 1008);
+            second.store(sample()).await;
+            assert_eq!(count(&server.pool, "samples_1m", site.site).await, 1);
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn a_server_that_stops_finishes_the_report_it_has() {
+    let mut collector = None;
+    with_server(
+        |_| {},
+        async |server| {
+            let site = server.site().await;
+            let mut client = server.connect_device(&site.token, 1).await;
+            client.store(vec![]).await;
+            let mut outside = server.outside().await;
+            let (blocked, is_blocked) = tokio::sync::oneshot::channel();
+            tokio::spawn(async move {
+                let blocker = block_storage(&mut outside).await;
+                blocked.send(()).unwrap();
+                // Until the server is stopping, and well within the time it has for that.
+                sleep(Duration::from_millis(500)).await;
+                blocker.rollback().await.unwrap();
+            });
+            is_blocked.await.unwrap();
+            let seq = client
+                .report(vec![Values::default().at(recent_minute(-1))])
+                .await;
+            wait_for_blocked(&server.pool).await;
+            collector = Some(tokio::spawn(async move {
+                assert_eq!(client.receive().await, ServerMessage::Ack(Ack { seq }));
+                client.receive_end().await
+            }));
+        },
+    )
+    .await;
+    if let Some(collector) = collector {
+        assert_eq!(collector.await.unwrap().0, 1001);
+    }
+}
 
 #[tokio::test]
 async fn an_ack_follows_the_commit() {

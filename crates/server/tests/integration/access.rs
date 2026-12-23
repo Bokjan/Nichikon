@@ -1,9 +1,18 @@
+use std::time::Duration;
+
 use nichikon_server::{
     SiteId, Token,
     accounts::{self, Role, create_collector, revoke_collector},
 };
 
-use crate::common::{Values, count, recent_minute, with_database, with_server};
+use sqlx::{AssertSqlSafe, Connection as _, PgConnection};
+use tokio::{
+    io::{AsyncReadExt as _, AsyncWriteExt as _},
+    net::TcpStream,
+    time::timeout,
+};
+
+use crate::common::{PATIENCE, Values, count, hello, recent_minute, with_database, with_server};
 
 #[tokio::test]
 async fn requests_without_a_valid_token_get_401() {
@@ -80,6 +89,108 @@ async fn revoking_a_token_ends_its_connection() {
             other
                 .store(vec![Values::default().at(recent_minute(-2))])
                 .await;
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn a_token_can_be_revoked_before_hello() {
+    with_server(
+        |_| {},
+        async |server| {
+            // The server looks for revoked tokens when it starts. Afterwards it does so only when
+            // one is announced, so this one shows that the first look is over.
+            let announced = server.site().await;
+            let mut client = server.connect_device(&announced.token, 2).await;
+            client.store(vec![]).await;
+            revoke_collector(&server.pool, announced.collector)
+                .await
+                .unwrap();
+            client.closed().await;
+
+            let site = server.site().await;
+            let mut client = server.connect(&site.token).await;
+            server.revoke_silently(site.collector).await;
+            client.send(&hello(Some(1))).await;
+            let end = (1008, "the token has been revoked".to_owned());
+            assert_eq!(client.closed().await, end);
+            assert!(!server.hub.is_online(site.site));
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn a_revocation_is_found_without_its_announcement() {
+    with_server(
+        |config| config.revocation_check_interval = Duration::from_millis(200),
+        async |server| {
+            let site = server.site().await;
+            let mut client = server.connect_device(&site.token, 1).await;
+            client.store(vec![]).await;
+            server.revoke_silently(site.collector).await;
+            let end = (1008, "the token has been revoked".to_owned());
+            assert_eq!(client.closed().await, end);
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn collectors_get_503_while_the_database_is_down() {
+    with_server(
+        |_| {},
+        async |server| {
+            let site = server.site().await;
+            // As close as one database comes to being down while the others are needed.
+            let options = server.pool.connect_options();
+            let name = options.get_database().unwrap();
+            let mut admin =
+                PgConnection::connect_with(&options.as_ref().clone().database("postgres"))
+                    .await
+                    .unwrap();
+            let mut allow = async |allowed: bool| {
+                sqlx::query(AssertSqlSafe(format!(
+                    "ALTER DATABASE {name} ALLOW_CONNECTIONS {allowed}"
+                )))
+                .execute(&mut admin)
+                .await
+                .unwrap();
+                sqlx::query(
+                    "SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+                     WHERE datname = $1 AND NOT $2",
+                )
+                .bind(name)
+                .bind(allowed)
+                .execute(&mut admin)
+                .await
+                .unwrap();
+            };
+            let authorization = format!("Bearer {}", site.token.expose());
+
+            allow(false).await;
+            let status = server.try_connect(&authorization).await.err();
+            assert_eq!(status.map(|status| status.as_u16()), Some(503));
+            allow(true).await;
+            let mut client = server.connect_device(&site.token, 1).await;
+            client.store(vec![]).await;
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn a_request_whose_headers_never_end_is_cut_off() {
+    with_server(
+        |config| config.limits.header_timeout = Duration::from_millis(300),
+        async |server| {
+            let mut stream = TcpStream::connect(server.addr).await.unwrap();
+            stream.write_all(b"GET / HTTP/1.1\r\nHost:").await.unwrap();
+            let mut answer = Vec::new();
+            // Ends when the server closes the connection.
+            let end = timeout(PATIENCE / 2, stream.read_to_end(&mut answer)).await;
+            end.expect("the server closes").unwrap();
         },
     )
     .await;
