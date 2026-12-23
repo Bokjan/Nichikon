@@ -467,6 +467,61 @@ async fn restraint_and_capacity_add_up_over_smaller_buckets() {
     .await;
 }
 
+/// The values go up and down, so that the last one is neither the highest nor the lowest.
+#[tokio::test]
+async fn the_last_charge_of_an_hour_comes_from_the_last_quarter_that_has_one() {
+    with_database(async |pool| {
+        let storage = Storage::new(pool, "Asia/Tokyo").await;
+        let start = at("2026-12-10T10:00:00Z");
+        let last_after = async |minute, soc| {
+            let values = Values {
+                soc,
+                ..Values::default()
+            };
+            storage.store(&[values.at(start + minutes(minute))]).await;
+            storage.roll_up().await;
+            storage.hour_soc_last(start).await
+        };
+        assert_eq!(last_after(5, None).await, None);
+        assert_eq!(last_after(2, Some(40)).await, Some(40));
+        assert_eq!(last_after(20, Some(70)).await, Some(70));
+        assert_eq!(last_after(35, Some(60)).await, Some(60));
+        // The last quarter gets readings, but none with a charge.
+        assert_eq!(last_after(50, None).await, Some(60));
+        // Belongs to the next hour, although its energy belongs to this one.
+        assert_eq!(last_after(60, Some(90)).await, Some(60));
+
+        // Late ones: the first changes nothing, the others the last value.
+        assert_eq!(last_after(31, Some(80)).await, Some(60));
+        assert_eq!(last_after(40, Some(65)).await, Some(65));
+        assert_eq!(last_after(48, Some(55)).await, Some(55));
+        assert_eq!(last_after(59, Some(58)).await, Some(58));
+    })
+    .await;
+}
+
+/// The last quarter exists only because of the energy up to the reading at its end.
+#[tokio::test]
+async fn a_quarter_without_readings_does_not_hide_the_last_charge() {
+    with_database(async |pool| {
+        let storage = Storage::new(pool, "Asia/Tokyo").await;
+        let start = at("2026-12-10T10:00:00Z");
+        let samples = [(0, 30), (20, 45), (40, 35), (60, 50)].map(|(minute, soc)| {
+            let values = Values {
+                soc: Some(soc),
+                ..Values::default()
+            };
+            values.at(start + minutes(minute))
+        });
+        storage.store(&samples).await;
+        storage.roll_up().await;
+        let last = storage.quarter(start + minutes(45)).await.unwrap();
+        assert_eq!(last.samples, 0);
+        assert_eq!(storage.hour_soc_last(start).await, Some(35));
+    })
+    .await;
+}
+
 #[tokio::test]
 async fn a_closing_reading_that_arrives_late_moves_the_energy_back() {
     with_database(async |pool| {

@@ -449,7 +449,7 @@ async fn maintain(pool: &PgPool, now: Timestamp) {
         .unwrap();
 }
 
-/// One row of a rollup table. The last three fields exist only for 15 minutes.
+/// One row of a rollup table. The last two fields exist only for 15 minutes.
 #[derive(Debug, Clone, Default, PartialEq)]
 struct Bucket {
     samples: i32,
@@ -461,10 +461,19 @@ struct Bucket {
     resets: i32,
     implausible: i32,
     gap_from: Option<Timestamp>,
+    /// Does not exist for days.
     soc_last: Option<i16>,
     /// Average in thousandths, minimum and maximum.
     powers: [Option<(i64, i32, i32)>; 4],
     counters: [Option<i32>; 7],
+}
+
+fn is_quarter(table: &str) -> bool {
+    table == "rollup_15m"
+}
+
+fn has_soc_last(table: &str) -> bool {
+    table != "rollup_1d"
 }
 
 /// The start of the bucket that contains a moment.
@@ -512,9 +521,8 @@ impl Site {
             ("rollup_1d", "day_start", &day),
         ];
         for (table, key, start_of) in tiers {
-            let is_quarter = table == "rollup_15m";
-            let expected = expected(&self.stored, &self.changes, start_of, is_quarter);
-            let actual = self.actual(table, key, is_quarter).await;
+            let expected = expected(&self.stored, &self.changes, start_of, table);
+            let actual = self.actual(table, key).await;
             let starts: BTreeSet<_> = expected.keys().chain(actual.keys()).collect();
             let wrong: Vec<_> = starts
                 .into_iter()
@@ -533,12 +541,7 @@ impl Site {
         }
     }
 
-    async fn actual(
-        &self,
-        table: &str,
-        key: &str,
-        is_quarter: bool,
-    ) -> BTreeMap<Timestamp, Bucket> {
+    async fn actual(&self, table: &str, key: &str) -> BTreeMap<Timestamp, Bucket> {
         let query = format!("SELECT *, {key} AS key FROM {table} WHERE site_id = $1");
         let rows = sqlx::query(AssertSqlSafe(query))
             .bind(self.storage.site.0)
@@ -564,8 +567,10 @@ impl Site {
                     gap_from: time(row, "gap_from"),
                     ..Bucket::default()
                 };
-                if is_quarter {
+                if has_soc_last(table) {
                     bucket.soc_last = row.get("soc_last");
+                }
+                if is_quarter(table) {
                     bucket.powers = POWERS.map(|name| {
                         let average: Option<f64> = row.get(format!("{name}_power_avg").as_str());
                         let min: Option<i32> = row.get(format!("{name}_power_min").as_str());
@@ -589,12 +594,12 @@ fn thousandths(value: f64) -> i64 {
     (value * 1000.0).round() as i64
 }
 
-/// Calculates all buckets of a tier from all readings.
+/// Calculates all buckets of a table from all readings.
 fn expected(
     readings: &BTreeMap<Timestamp, Reading>,
     changes: &[Change],
     start_of: StartOf,
-    is_quarter: bool,
+    table: &str,
 ) -> BTreeMap<Timestamp, Bucket> {
     let mut buckets: BTreeMap<Timestamp, Bucket> = BTreeMap::new();
     let mut powers: BTreeMap<(Timestamp, usize), Vec<i32>> = BTreeMap::new();
@@ -607,13 +612,13 @@ fn expected(
         if let Some(soc) = reading.soc {
             let (min, max) = bucket.soc.unwrap_or((soc, soc));
             bucket.soc = Some((min.min(soc), max.max(soc)));
-            bucket.soc_last = is_quarter.then_some(soc);
+            bucket.soc_last = has_soc_last(table).then_some(soc);
         }
         for (index, power) in reading.powers.iter().enumerate() {
             powers.entry((start, index)).or_default().extend(power);
         }
     }
-    if is_quarter {
+    if is_quarter(table) {
         for ((start, index), values) in powers {
             let sum: i32 = values.iter().sum();
             let average = f64::from(sum) / values.len() as f64;
@@ -680,7 +685,9 @@ fn expected(
 
     // Alone, the first reading of a counter does not make a bucket.
     for ((start, counter), wh) in last_values {
-        if is_quarter && let Some(bucket) = buckets.get_mut(&start) {
+        if is_quarter(table)
+            && let Some(bucket) = buckets.get_mut(&start)
+        {
             bucket.counters[counter] = Some(wh as i32);
         }
     }

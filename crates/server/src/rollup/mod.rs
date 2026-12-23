@@ -383,6 +383,9 @@ async fn write_quarter(
 
 /// A gap that a smaller bucket has marked counts for the larger one only if it starts before it.
 /// Otherwise the energy is in the right place.
+///
+/// The last quarter can lack a charge, or lack readings altogether. Then the last charge of the
+/// hour is that of an earlier one.
 async fn calculate_hour(
     connection: &mut PgConnection,
     site: SiteId,
@@ -390,12 +393,14 @@ async fn calculate_hour(
 ) -> sqlx::Result<()> {
     sqlx::query!(
         "INSERT INTO rollup_1h (
-             site_id, bucket_start, samples, restrained, soc_min, soc_max,
+             site_id, bucket_start, samples, restrained, soc_min, soc_max, soc_last,
              discharge_capacity_wh,
              pv_wh, bought_wh, sold_wh, charged_wh, discharged_wh, pcs_in_wh, pcs_out_wh,
              house_wh, resets, implausible, gap_from
          )
          SELECT $1, $2, sum(samples), sum(restrained), min(soc_min), max(soc_max),
+                (array_agg(soc_last ORDER BY bucket_start DESC)
+                    FILTER (WHERE soc_last IS NOT NULL))[1],
                 max(discharge_capacity_wh),
                 sum(pv_wh)::bigint, sum(bought_wh)::bigint, sum(sold_wh)::bigint,
                 sum(charged_wh)::bigint, sum(discharged_wh)::bigint,
@@ -406,6 +411,7 @@ async fn calculate_hour(
          ON CONFLICT (site_id, bucket_start) DO UPDATE SET
              samples = excluded.samples, restrained = excluded.restrained,
              soc_min = excluded.soc_min, soc_max = excluded.soc_max,
+             soc_last = excluded.soc_last,
              discharge_capacity_wh = excluded.discharge_capacity_wh,
              pv_wh = excluded.pv_wh, bought_wh = excluded.bought_wh, sold_wh = excluded.sold_wh,
              charged_wh = excluded.charged_wh, discharged_wh = excluded.discharged_wh,

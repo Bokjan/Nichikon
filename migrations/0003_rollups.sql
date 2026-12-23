@@ -1,8 +1,10 @@
--- In all three tables:
+-- In all three tables, except where noted:
 --   samples      number of one-minute readings from the start up to, but not including, the end.
 --                Power and charge are taken from the same readings.
 --   restrained   number of those readings in which the output of the solar panels was restrained,
 --                for whatever reason. A reading that does not tell is not counted.
+--   soc_last     charge in the last of those readings that has one; NULL if none has. Days do not
+--                have this column: the last hour of the day that has a value tells the same.
 --   discharge_capacity_wh
 --                highest capacity of the battery in those readings; NULL if none has it.
 --                Not an amount that has flowed, so what follows does not apply to it.
@@ -78,6 +80,7 @@ CREATE TABLE rollup_1h (
     restrained            integer NOT NULL,
     soc_min               smallint,
     soc_max               smallint,
+    soc_last              smallint,
     discharge_capacity_wh integer,
     pv_wh                 bigint,
     bought_wh             bigint,

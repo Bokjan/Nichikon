@@ -388,7 +388,7 @@ pub fn live_report(samples: Vec<Sample>) -> CollectorMessage {
 /// The values that tests care about. One that is `None` is left out of the sample.
 #[derive(Debug, Clone, Copy)]
 pub struct Values {
-    pub soc: u8,
+    pub soc: Option<u8>,
     pub battery_power: i32,
     pub pv_power: u16,
     pub grid_power: i32,
@@ -407,7 +407,7 @@ pub struct Values {
 impl Default for Values {
     fn default() -> Self {
         Self {
-            soc: 50,
+            soc: Some(50),
             battery_power: -200,
             pv_power: 1000,
             grid_power: 300,
@@ -458,11 +458,11 @@ impl Values {
         );
         solar.extend(self.restraint.map(|code| (SOLAR_RESTRAINT, bytes(&[code]))));
         let mut battery = vec![
-            (BATTERY_SOC, bytes(&[self.soc])),
             (BATTERY_POWER, bytes(&self.battery_power.to_be_bytes())),
             (BATTERY_CHARGED_AC, bytes(&self.charged.to_be_bytes())),
             (BATTERY_DISCHARGED_AC, bytes(&self.discharged.to_be_bytes())),
         ];
+        battery.extend(self.soc.map(|percent| (BATTERY_SOC, bytes(&[percent]))));
         battery.extend(
             self.discharge_capacity
                 .map(|wh| (BATTERY_DISCHARGE_CAPACITY, bytes(&wh.to_be_bytes()))),
@@ -590,6 +590,18 @@ impl Storage {
     /// tiers.
     pub async fn restraint_and_capacity(&self) -> [Vec<(i32, Option<i32>)>; 3] {
         self.rows("restrained, discharge_capacity_wh").await
+    }
+
+    /// The last charge of an hour.
+    pub async fn hour_soc_last(&self, start: Timestamp) -> Option<i16> {
+        sqlx::query_scalar(
+            "SELECT soc_last FROM rollup_1h WHERE site_id = $1 AND bucket_start = $2",
+        )
+        .bind(self.site.0)
+        .bind(start.to_sqlx())
+        .fetch_one(&self.pool)
+        .await
+        .unwrap()
     }
 
     /// Some columns of all buckets in order of time, for each of the three tiers.
