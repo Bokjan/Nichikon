@@ -5,5 +5,6 @@
 mod common;
 mod delivery;
 mod device;
+mod disk;
 mod live;
 mod program;

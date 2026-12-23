@@ -1,13 +1,15 @@
 //! Samples on disk that could not be delivered yet.
 //!
 //! The spool is a directory of small files with one JSON object per line. A file holds at most
-//! as many samples as fit into one report, so a report is made from one file, and the file is
-//! deleted when the report is acked. This way nothing is ever rewritten, and only one file at a
-//! time has to be in memory.
+//! as many samples as fit into one report, and is deleted when all of them were delivered. This
+//! way only one file at a time has to be in memory, and hardly anything is ever rewritten.
 //!
 //! Every write is flushed to the disk before it counts. A power cut can still leave half a line
 //! at the end of a file. Such a line is skipped when reading, and the file is not written to
 //! again, so that nothing is appended to the torn line.
+//!
+//! SD cards fail. A file that cannot be read does not affect the others, a write that fails is
+//! undone, and if nothing works at all, the samples stay in memory with the caller.
 
 use std::collections::VecDeque;
 use std::fs::{self, File, OpenOptions};
@@ -44,8 +46,8 @@ struct Segment {
     lines: usize,
     /// Whether samples may still be added.
     open: bool,
-    /// Whether the last line is incomplete, which closes the file for good.
-    torn: bool,
+    /// Whether something went wrong with the file, which closes it for good.
+    damaged: bool,
 }
 
 /// The spool directory. Files are handled oldest first.
@@ -55,42 +57,107 @@ struct Segment {
 #[derive(Debug)]
 pub struct Spool {
     dir: PathBuf,
+    /// Whether the content of the directory is known.
+    loaded: bool,
+    /// Whether the last operation on the directory as a whole failed.
+    failed: bool,
     segments: VecDeque<Segment>,
+    /// Files that are done with but could not be deleted.
+    garbage: Vec<Segment>,
+    /// Number of the next file. None is used twice, so that a file that could not be deleted is
+    /// never taken for a new one.
+    next: u64,
+    /// Makes every write stop half-way.
+    #[cfg(test)]
+    broken: bool,
 }
 
 impl Spool {
-    /// Opens the directory, creating it if necessary, and looks at what is there.
-    pub fn open(dir: impl Into<PathBuf>) -> io::Result<Self> {
-        let dir = dir.into();
-        fs::create_dir_all(&dir)?;
-        // Better to find out now than when the first sample has to be saved.
-        let probe = dir.join("probe");
-        fs::write(&probe, "")?;
-        fs::remove_file(&probe)?;
+    /// A spool in the given directory. Does not touch the disk.
+    pub fn new(dir: impl Into<PathBuf>) -> Self {
+        Self {
+            dir: dir.into(),
+            loaded: false,
+            failed: false,
+            segments: VecDeque::new(),
+            garbage: Vec::new(),
+            next: 1,
+            #[cfg(test)]
+            broken: false,
+        }
+    }
+
+    /// Finds out whether samples can be stored, and which are there. If this fails, it can be
+    /// repeated later.
+    pub fn check(&mut self) -> io::Result<()> {
+        let result = self.load().and_then(|()| {
+            let probe = self.dir.join("probe");
+            fs::write(&probe, "")?;
+            fs::remove_file(&probe)
+        });
+        self.failed = result.is_err();
+        result
+    }
+
+    /// Whether the disk could not be used the last time.
+    pub fn has_failed(&self) -> bool {
+        self.failed
+    }
+
+    /// Creates the directory if necessary and looks at what is there, unless that is known.
+    fn load(&mut self) -> io::Result<()> {
+        if self.loaded {
+            return Ok(());
+        }
+        fs::create_dir_all(&self.dir)?;
         let mut segments = Vec::new();
-        for entry in fs::read_dir(&dir)? {
-            let path = entry?.path();
+        for entry in fs::read_dir(&self.dir)? {
+            let path = match entry {
+                Ok(entry) => entry.path(),
+                Err(error) => {
+                    tracing::error!(%error, "cannot list all files with undelivered samples");
+                    continue;
+                }
+            };
             let Some(number) = segment_number(&path) else {
                 continue;
             };
-            let content = fs::read(&path)?;
-            let lines = content.iter().filter(|byte| **byte == b'\n').count();
-            let torn = content.last().is_some_and(|byte| *byte != b'\n');
-            segments.push(Segment {
-                number,
-                lines: lines + usize::from(torn),
-                open: !torn,
-                torn,
+            segments.push(match fs::read(&path) {
+                Ok(content) => {
+                    let lines = content.iter().filter(|byte| **byte == b'\n').count();
+                    let torn = content.last().is_some_and(|byte| *byte != b'\n');
+                    Segment {
+                        number,
+                        lines: lines + usize::from(torn),
+                        open: !torn,
+                        damaged: torn,
+                    }
+                }
+                Err(error) => {
+                    tracing::error!(
+                        %error,
+                        file = %path.display(),
+                        "cannot read a file with undelivered samples; going on without it"
+                    );
+                    // It stays where it is, since the next attempt may succeed, and counts as
+                    // full, so that it is deleted some day.
+                    Segment {
+                        number,
+                        lines: MAX_SAMPLES_PER_REPORT,
+                        open: false,
+                        damaged: true,
+                    }
+                }
             });
         }
         segments.sort_by_key(|segment| segment.number);
-        Ok(Self {
-            dir,
-            segments: segments.into(),
-        })
+        self.next = segments.last().map_or(1, |last| last.number + 1);
+        self.segments = segments.into();
+        self.loaded = true;
+        Ok(())
     }
 
-    /// Number of samples on disk, including any that turn out to be unreadable.
+    /// Number of samples waiting on disk, including any that turn out to be unreadable.
     pub fn len(&self) -> usize {
         self.segments.iter().map(|segment| segment.lines).sum()
     }
@@ -105,45 +172,118 @@ impl Spool {
         self.segments.iter().map(|segment| segment.number).collect()
     }
 
-    /// Adds samples that are newer than everything in the spool.
+    /// Moves samples to the disk. They have to be newer than everything in the spool.
     ///
-    /// If this fails, none or only some of them are safe, and all have to be added again. The
-    /// server recognises any that are then sent twice.
-    pub fn append(&mut self, mut samples: &[Stored]) -> io::Result<()> {
-        while !samples.is_empty() {
-            self.ensure_room();
-            let Some(segment) = self.segments.back_mut() else {
-                break;
-            };
-            let room = MAX_SAMPLES_PER_REPORT - segment.lines;
-            let (batch, rest) = samples.split_at(room.min(samples.len()));
-            let mut text = Vec::new();
-            for stored in batch {
-                serde_json::to_writer(&mut text, stored)?;
-                text.push(b'\n');
+    /// If this fails, those that are still in `samples` are not on the disk.
+    pub fn append(&mut self, samples: &mut VecDeque<Stored>) -> io::Result<()> {
+        let result = self.load().and_then(|()| {
+            while !samples.is_empty() {
+                self.append_some(samples)?;
             }
-            let new = segment.lines == 0;
-            let path = segment_path(&self.dir, segment.number);
-            if let Err(error) = append_file(&path, &text) {
-                // The file may now end in the middle of a line.
-                segment.open = false;
-                segment.torn = true;
+            Ok(())
+        });
+        self.failed = result.is_err();
+        self.delete_garbage();
+        self.drop_oldest();
+        result
+    }
+
+    /// Moves as many samples as fit into one file.
+    fn append_some(&mut self, samples: &mut VecDeque<Stored>) -> io::Result<()> {
+        let has_room = |last: &&Segment| last.open && last.lines < MAX_SAMPLES_PER_REPORT;
+        let last = self.segments.back().filter(has_room);
+        let (number, lines) = last.map_or((None, 0), |last| (Some(last.number), last.lines));
+        let count = samples.len().min(MAX_SAMPLES_PER_REPORT - lines);
+        let mut text = Vec::new();
+        for stored in samples.iter().take(count) {
+            serde_json::to_writer(&mut text, stored)?;
+            text.push(b'\n');
+        }
+        if let Some(number) = number {
+            let result = self.extend_file(&segment_path(&self.dir, number), &text);
+            if let Some(last) = self.segments.back_mut() {
+                match &result {
+                    Ok(()) => last.lines += count,
+                    // Whatever is wrong with this file, it may not be with another one.
+                    Err(failure) => {
+                        last.open = false;
+                        last.damaged = true;
+                        last.lines += if failure.undone { 0 } else { count };
+                    }
+                }
+            }
+            result.map_err(|failure| failure.error)?;
+        } else {
+            let (number, file) = self.create_file()?;
+            let segment = Segment {
+                number,
+                lines: count,
+                open: true,
+                damaged: false,
+            };
+            let written = self.write(file, &text).and_then(|()| sync_dir(&self.dir));
+            if let Err(error) = written {
+                self.garbage.push(segment);
                 return Err(error);
             }
-            segment.lines += batch.len();
-            if new {
-                sync_dir(&self.dir)?;
-            }
-            samples = rest;
+            self.segments.push_back(segment);
         }
-        self.drop_oldest();
+        samples.drain(..count);
         Ok(())
+    }
+
+    /// Creates a file with a number that was never used.
+    fn create_file(&mut self) -> io::Result<(u64, File)> {
+        loop {
+            let number = self.next;
+            let path = segment_path(&self.dir, number);
+            match OpenOptions::new().append(true).create_new(true).open(path) {
+                Ok(file) => {
+                    self.next += 1;
+                    return Ok((number, file));
+                }
+                // The directory could not be listed completely.
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => self.next += 1,
+                Err(error) => return Err(error),
+            }
+        }
+    }
+
+    /// Adds to a file, or leaves it as it was.
+    fn extend_file(&self, path: &Path, text: &[u8]) -> Result<(), Failure> {
+        let untouched = |error| Failure {
+            error,
+            undone: true,
+        };
+        let open = || {
+            let file = OpenOptions::new().append(true).open(path)?;
+            let length = file.metadata()?.len();
+            Ok((file.try_clone()?, file, length))
+        };
+        let (spare, file, length) = open().map_err(untouched)?;
+        self.write(file, text).map_err(|error| {
+            let undone = spare.set_len(length).and_then(|()| spare.sync_data());
+            Failure {
+                error,
+                undone: undone.is_ok(),
+            }
+        })
+    }
+
+    fn write(&self, mut file: File, text: &[u8]) -> io::Result<()> {
+        #[cfg(test)]
+        if self.broken {
+            file.write_all(&text[..text.len() / 2])?;
+            return Err(io::ErrorKind::StorageFull.into());
+        }
+        file.write_all(text)?;
+        file.sync_data()
     }
 
     /// Reads one file. Lines that are damaged are skipped.
     pub fn read(&self, number: u64) -> io::Result<Vec<Stored>> {
         let content = match fs::read(segment_path(&self.dir, number)) {
-            // The very first write to it failed.
+            // Somebody else deleted it.
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
             result => result?,
         };
@@ -174,47 +314,59 @@ impl Spool {
     /// be sent again in any case.
     pub fn reopen(&mut self) {
         if let Some(newest) = self.segments.back_mut() {
-            newest.open = !newest.torn;
+            newest.open = !newest.damaged;
         }
     }
 
     /// Deletes a file whose samples were delivered or refused.
     pub fn remove(&mut self, number: u64) {
-        self.segments.retain(|segment| segment.number != number);
-        // If the file comes back after a power cut, the server recognises the samples.
-        match fs::remove_file(segment_path(&self.dir, number)) {
-            Err(error) if error.kind() != io::ErrorKind::NotFound => {
+        let position = self.segments.iter().position(|s| s.number == number);
+        if let Some(segment) = position.and_then(|index| self.segments.remove(index)) {
+            // If the file comes back after a power cut, the server recognises the samples.
+            if let Err(error) = delete(&self.dir, number) {
                 tracing::error!(%error, "cannot delete a file from the spool");
+                self.garbage.push(segment);
             }
-            _ => {}
         }
     }
 
-    /// Starts a new file if the newest one cannot take another sample.
-    fn ensure_room(&mut self) {
-        let last = self.segments.back();
-        if last.is_none_or(|last| !last.open || last.lines >= MAX_SAMPLES_PER_REPORT) {
-            let number = last.map_or(1, |last| last.number + 1);
-            self.segments.push_back(Segment {
-                number,
-                lines: 0,
-                open: true,
-                torn: false,
-            });
-        }
+    fn delete_garbage(&mut self) {
+        let dir = &self.dir;
+        self.garbage
+            .retain(|segment| delete(dir, segment.number).is_err());
     }
 
+    /// Keeps the number of samples on the disk within the limit, whether they are of use or not.
+    /// The newest file always stays.
     fn drop_oldest(&mut self) {
-        while let Some(oldest) = self.segments.front()
-            && self.len() - oldest.lines >= MAX_SAMPLES
-        {
+        let garbage: usize = self.garbage.iter().map(|segment| segment.lines).sum();
+        let mut total = garbage + self.len();
+        let mut index = 0;
+        while index + 1 < self.segments.len() {
+            let lines = self.segments[index].lines;
+            if total - lines < MAX_SAMPLES {
+                break;
+            }
+            if let Err(error) = delete(&self.dir, self.segments[index].number) {
+                tracing::error!(%error, "the spool is full, but a file cannot be deleted");
+                index += 1;
+                continue;
+            }
             tracing::warn!(
-                samples = oldest.lines,
-                "the spool is full; dropping the oldest samples"
+                samples = lines,
+                "the spool is full; dropped the oldest samples"
             );
-            self.remove(oldest.number);
+            self.segments.remove(index);
+            total -= lines;
         }
     }
+}
+
+/// A write that did not work.
+struct Failure {
+    error: io::Error,
+    /// Whether the file has its former content.
+    undone: bool,
 }
 
 fn segment_path(dir: &Path, number: u64) -> PathBuf {
@@ -228,10 +380,11 @@ fn segment_number(path: &Path) -> Option<u64> {
     path.file_stem()?.to_str()?.parse().ok()
 }
 
-fn append_file(path: &Path, text: &[u8]) -> io::Result<()> {
-    let mut file: File = OpenOptions::new().create(true).append(true).open(path)?;
-    file.write_all(text)?;
-    file.sync_data()
+fn delete(dir: &Path, number: u64) -> io::Result<()> {
+    match fs::remove_file(segment_path(dir, number)) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
 }
 
 #[cfg(test)]
@@ -259,6 +412,16 @@ mod tests {
         minutes.map(sample).collect()
     }
 
+    fn open(dir: &Path) -> Spool {
+        let mut spool = Spool::new(dir);
+        spool.check().unwrap();
+        spool
+    }
+
+    fn append(spool: &mut Spool, samples: Vec<Stored>) -> io::Result<()> {
+        spool.append(&mut samples.into())
+    }
+
     fn content(spool: &Spool) -> Vec<Stored> {
         let read = |number| spool.read(number).unwrap();
         spool.segments().into_iter().flat_map(read).collect()
@@ -267,18 +430,18 @@ mod tests {
     #[test]
     fn samples_survive_a_restart_in_order() {
         let dir = tempfile::tempdir().unwrap();
-        let mut spool = Spool::open(dir.path()).unwrap();
+        let mut spool = open(dir.path());
         assert!(spool.is_empty());
         for minute in 0..5 {
-            spool.append(&[sample(minute)]).unwrap();
+            append(&mut spool, vec![sample(minute)]).unwrap();
         }
-        let mut spool = Spool::open(dir.path()).unwrap();
-        spool.append(&samples(5..300)).unwrap();
+        let mut spool = open(dir.path());
+        append(&mut spool, samples(5..300)).unwrap();
         assert_eq!(spool.segments(), [1, 2, 3]);
         assert_eq!(content(&spool), samples(0..300));
 
         spool.remove(1);
-        let spool = Spool::open(dir.path()).unwrap();
+        let spool = open(dir.path());
         assert_eq!(content(&spool), samples(120..300));
         assert_eq!(spool.len(), 180);
     }
@@ -286,17 +449,17 @@ mod tests {
     #[test]
     fn a_torn_line_loses_only_itself() {
         let dir = tempfile::tempdir().unwrap();
-        let mut spool = Spool::open(dir.path()).unwrap();
-        spool.append(&samples(0..10)).unwrap();
+        let mut spool = open(dir.path());
+        append(&mut spool, samples(0..10)).unwrap();
         let path = segment_path(dir.path(), 1);
         let whole = fs::read(&path).unwrap();
         for garbage in [&whole[..40], b"\0\0\0\0", b"\xFF\xFE{"] {
             fs::write(&path, [&whole, garbage].concat()).unwrap();
-            let mut spool = Spool::open(dir.path()).unwrap();
+            let mut spool = open(dir.path());
             // An attempt to send must not open the torn file again.
             spool.close(1);
             spool.reopen();
-            spool.append(&samples(11..13)).unwrap();
+            append(&mut spool, samples(11..13)).unwrap();
             let expected = [samples(0..10), samples(11..13)].concat();
             assert_eq!(content(&spool), expected);
             spool.remove(2);
@@ -306,14 +469,14 @@ mod tests {
     #[test]
     fn a_file_on_the_way_is_not_changed() {
         let dir = tempfile::tempdir().unwrap();
-        let mut spool = Spool::open(dir.path()).unwrap();
-        spool.append(&samples(0..2)).unwrap();
+        let mut spool = open(dir.path());
+        append(&mut spool, samples(0..2)).unwrap();
         spool.close(1);
-        spool.append(&samples(2..3)).unwrap();
+        append(&mut spool, samples(2..3)).unwrap();
         assert_eq!(spool.segments(), [1, 2]);
         spool.remove(2);
         spool.reopen();
-        spool.append(&samples(2..3)).unwrap();
+        append(&mut spool, samples(2..3)).unwrap();
         assert_eq!(spool.segments(), [1]);
         assert_eq!(content(&spool), samples(0..3));
     }
@@ -321,9 +484,9 @@ mod tests {
     #[test]
     fn seven_days_are_kept() {
         let dir = tempfile::tempdir().unwrap();
-        let mut spool = Spool::open(dir.path()).unwrap();
+        let mut spool = open(dir.path());
         let days = |days: i64| SignedDuration::from_hours(24 * days);
-        spool.append(&samples(0..12_000)).unwrap();
+        append(&mut spool, samples(0..12_000)).unwrap();
         let kept = content(&spool);
         let newest = kept.last().unwrap().sample.ts;
         assert_eq!(newest, sample(11_999).sample.ts);
@@ -336,15 +499,103 @@ mod tests {
         assert_eq!(spool.len(), kept.len());
     }
 
+    /// Names and sizes of the files.
+    fn files(dir: &Path) -> Vec<(String, u64)> {
+        let mut files: Vec<_> = fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| {
+                let entry = entry.unwrap();
+                let name = entry.file_name().into_string().unwrap();
+                (name, entry.metadata().unwrap().len())
+            })
+            .collect();
+        files.sort();
+        files
+    }
+
     #[test]
-    fn a_failed_write_is_reported_and_can_be_repeated() {
+    fn a_failed_write_leaves_nothing_behind() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut spool = open(dir.path());
+        append(&mut spool, samples(0..10)).unwrap();
+        let before = files(dir.path());
+
+        spool.broken = true;
+        let mut held: VecDeque<_> = samples(10..200).into();
+        for _ in 0..200 {
+            assert!(spool.append(&mut held).is_err());
+            assert!(spool.has_failed());
+        }
+        assert_eq!(held.len(), 190);
+        assert_eq!(files(dir.path()), before);
+        assert_eq!(spool.len(), 10);
+
+        spool.broken = false;
+        spool.append(&mut held).unwrap();
+        assert!(held.is_empty() && !spool.has_failed());
+        assert_eq!(content(&spool), samples(0..200));
+        assert_eq!(content(&open(dir.path())), samples(0..200));
+    }
+
+    #[test]
+    fn a_missing_directory_is_reported_and_created_again() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("spool");
-        let mut spool = Spool::open(&path).unwrap();
-        fs::remove_dir(&path).unwrap();
-        assert!(spool.append(&samples(0..1)).is_err());
-        fs::create_dir(&path).unwrap();
-        spool.append(&samples(0..1)).unwrap();
+        // Something that is not a directory is in the way.
+        fs::write(&path, "").unwrap();
+        let mut spool = Spool::new(&path);
+        assert!(spool.check().is_err());
+        assert!(append(&mut spool, samples(0..1)).is_err());
+        fs::remove_file(&path).unwrap();
+        append(&mut spool, samples(0..1)).unwrap();
         assert_eq!(content(&spool), samples(0..1));
+    }
+
+    #[test]
+    fn an_unreadable_file_does_not_affect_the_others() {
+        let dir = tempfile::tempdir().unwrap();
+        append(&mut open(dir.path()), samples(0..240)).unwrap();
+        // Reading a directory fails, also for root.
+        let unreadable = segment_path(dir.path(), 1);
+        fs::remove_file(&unreadable).unwrap();
+        fs::create_dir(&unreadable).unwrap();
+        let mut spool = open(dir.path());
+        append(&mut spool, samples(240..250)).unwrap();
+        assert_eq!(spool.segments(), [1, 2, 3]);
+        assert!(spool.read(1).is_err());
+        assert_eq!(spool.read(2).unwrap(), samples(120..240));
+        assert_eq!(spool.read(3).unwrap(), samples(240..250));
+        // Nor does it keep the others from being deleted when there are too many.
+        append(&mut spool, samples(250..12_000)).unwrap();
+        assert!(spool.len() < MAX_SAMPLES + MAX_SAMPLES_PER_REPORT);
+        assert_eq!(files(dir.path()).len(), spool.segments().len());
+        assert!(spool.read(1).is_err());
+    }
+
+    #[test]
+    fn a_number_is_not_used_twice() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut spool = open(dir.path());
+        append(&mut spool, samples(0..5)).unwrap();
+        // The file cannot be deleted, because a directory with content has taken its place.
+        let path = segment_path(dir.path(), 1);
+        fs::remove_file(&path).unwrap();
+        fs::create_dir_all(path.join("content")).unwrap();
+        spool.remove(1);
+        assert!(spool.is_empty());
+        append(&mut spool, samples(5..10)).unwrap();
+        assert_eq!(spool.segments(), [2]);
+        spool.remove(2);
+        append(&mut spool, samples(10..11)).unwrap();
+        assert_eq!(spool.segments(), [3]);
+        // A file that was not seen is not written to either.
+        fs::write(segment_path(dir.path(), 4), "unseen\n").unwrap();
+        spool.close(3);
+        append(&mut spool, samples(11..12)).unwrap();
+        assert_eq!(spool.segments(), [3, 5]);
+        // What could not be deleted still counts.
+        spool.garbage[0].lines = MAX_SAMPLES;
+        append(&mut spool, samples(12..13)).unwrap();
+        assert_eq!(spool.segments(), [5]);
     }
 }

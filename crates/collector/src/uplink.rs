@@ -124,6 +124,8 @@ pub(crate) struct Uplink<'a, C, N> {
     events: mpsc::Receiver<Event>,
     live: watch::Sender<Option<LiveMode>>,
     spool: Spool,
+    /// Checks of the disk that failed in a row.
+    disk_failures: u32,
     /// Samples that are neither sent nor on disk.
     held: VecDeque<Stored>,
     /// The last setting of the clock that the server accepted.
@@ -147,6 +149,7 @@ impl<'a, C: Clock, N: Network> Uplink<'a, C, N> {
             events,
             live,
             spool,
+            disk_failures: 0,
             held: VecDeque::new(),
             confirmed: None,
             device,
@@ -258,12 +261,42 @@ impl<'a, C: Clock, N: Network> Uplink<'a, C, N> {
         }
     }
 
+    /// Finds out whether the disk works again. Nothing else does while there is a connection.
+    fn check_disk(&mut self, session: &mut Session<N::Stream>) {
+        match self.spool.check() {
+            Ok(()) => {
+                tracing::info!("the data directory can be used again");
+                self.disk_failures = 0;
+                session.spool_done = false;
+            }
+            Err(error) => {
+                // This is called every minute.
+                if self.disk_failures.is_multiple_of(60) {
+                    tracing::error!(%error, "still cannot write to the data directory");
+                }
+                self.disk_failures += 1;
+            }
+        }
+    }
+
     /// Takes in an event and returns the live sample if it was one.
     fn note(&mut self, event: Event) -> Option<Sample> {
         match event {
             Event::Sample(stored) => self.held.push_back(stored),
             Event::Status(status) => self.status = Some(status),
-            Event::Device(device) => self.device = Some(device),
+            Event::Device(device) => {
+                let previous = self.device.replace(device);
+                let id = |device: &Option<DeviceInfo>| device.as_ref().map(|d| d.id.clone());
+                if previous.is_some() && id(&previous) != id(&self.device) && !self.held.is_empty()
+                {
+                    // Only happens if the file with the device to use was unreadable at first.
+                    tracing::error!(
+                        samples = self.held.len(),
+                        "dropping samples of the device that should not have been used"
+                    );
+                    self.held.clear();
+                }
+            }
             Event::Live(sample) => return Some(sample),
         }
         None
@@ -282,11 +315,8 @@ impl<'a, C: Clock, N: Network> Uplink<'a, C, N> {
                 stored.clock = None;
             }
         }
-        match self.spool.append(self.held.make_contiguous()) {
-            Ok(()) => {
-                tracing::debug!(waiting = self.spool.len(), "stored samples on disk");
-                self.held.clear();
-            }
+        match self.spool.append(&mut self.held) {
+            Ok(()) => tracing::debug!(waiting = self.spool.len(), "stored samples on disk"),
             Err(error) => {
                 tracing::error!(%error, "cannot store samples on disk; keeping them in memory");
                 let excess = self.held.len().saturating_sub(MAX_HELD);
@@ -374,6 +404,9 @@ impl<'a, C: Clock, N: Network> Uplink<'a, C, N> {
             Event::Status(status) => Some(status.clone()),
             _ => None,
         };
+        if matches!(event, Event::Sample(_)) && self.spool.has_failed() {
+            self.check_disk(session);
+        }
         if let Some(sample) = self.note(event) {
             let report = Report {
                 delivery: Delivery::Live,

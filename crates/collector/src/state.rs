@@ -1,5 +1,6 @@
 //! What the collector remembers about its device between runs.
 
+use std::error::Error;
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::net::SocketAddrV4;
@@ -42,18 +43,16 @@ impl StateFile {
         &self.path
     }
 
-    /// Reads the file. `Ok(None)` means that no device has been chosen yet.
+    /// Reads the file. `Ok(None)` means that no device has been chosen yet. An error of the kind
+    /// `InvalidData` means that the choice is lost, any other that it may still be there.
     pub fn load(&self) -> io::Result<Option<Remembered>> {
         let text = match fs::read(&self.path) {
             Ok(text) => text,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
             Err(error) => return Err(error),
         };
-        let content: Content = serde_json::from_slice(&text)?;
-        let id = content
-            .device_id
-            .parse()
-            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        let content: Content = serde_json::from_slice(&text).map_err(invalid)?;
+        let id = content.device_id.parse().map_err(invalid)?;
         Ok(Some(Remembered {
             id,
             addr: content.address,
@@ -66,13 +65,22 @@ impl StateFile {
             device_id: device.id.to_string(),
             address: device.addr,
         };
-        let temporary = self.path.with_extension("json.tmp");
-        let mut file = File::create(&temporary)?;
-        file.write_all(&serde_json::to_vec(&content)?)?;
-        file.sync_all()?;
-        fs::rename(&temporary, &self.path)?;
-        self.path.parent().map_or(Ok(()), sync_dir)
+        replace_file(&self.path, &serde_json::to_vec(&content)?)
     }
+}
+
+fn invalid(error: impl Into<Box<dyn Error + Send + Sync>>) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, error)
+}
+
+/// Writes a whole file. After a power cut either the old or the new content is there.
+pub(crate) fn replace_file(path: &Path, content: &[u8]) -> io::Result<()> {
+    let temporary = path.with_extension("tmp");
+    let mut file = File::create(&temporary)?;
+    file.write_all(content)?;
+    file.sync_all()?;
+    fs::rename(&temporary, path)?;
+    path.parent().map_or(Ok(()), sync_dir)
 }
 
 /// Makes created, renamed and deleted entries of a directory survive a power cut.
@@ -100,7 +108,8 @@ mod tests {
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
         for damaged in ["", "{", r#"{"device_id":"","address":"192.0.2.1:1"}"#] {
             fs::write(state.path(), damaged).unwrap();
-            assert!(state.load().is_err(), "{damaged}");
+            let error = state.load().unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::InvalidData, "{damaged}");
         }
     }
 }

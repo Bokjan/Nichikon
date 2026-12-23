@@ -1,5 +1,6 @@
 //! Keeps track of the device: where it is, whether it answers, and what the server should know.
 
+use std::io;
 use std::net::{IpAddr, SocketAddrV4};
 use std::time::Duration;
 
@@ -39,6 +40,10 @@ pub(crate) struct Monitor<'a, C, D> {
     device: &'a D,
     file: StateFile,
     known: Option<Remembered>,
+    /// Whether the file says the same as `known`.
+    is_saved: bool,
+    /// Attempts to make it so that failed.
+    failures: u32,
     product_code: Option<String>,
     link: Link,
     status: Option<Status>,
@@ -57,7 +62,9 @@ impl<'a, C: Clock, D: Device> Monitor<'a, C, D> {
             clock,
             device,
             file,
+            is_saved: known.is_some(),
             known,
+            failures: 0,
             product_code: None,
             link: Link::Down {
                 search_at: Instant::now(),
@@ -75,6 +82,7 @@ impl<'a, C: Clock, D: Device> Monitor<'a, C, D> {
     /// Tries to reach a device that is not up: a full search if one is due, otherwise a single
     /// question to the last address.
     pub(crate) async fn reconnect(&mut self) {
+        self.save();
         let Link::Down { search_at, pause } = self.link else {
             return;
         };
@@ -193,11 +201,6 @@ impl<'a, C: Clock, D: Device> Monitor<'a, C, D> {
         };
         let moved = self.known.as_ref().is_some_and(|k| k.addr != device.addr);
         tracing::info!(addr = %device.addr, id = ?device.id, moved, "using the device");
-        if self.known.as_ref() != Some(&device)
-            && let Err(error) = self.file.save(&device)
-        {
-            tracing::error!(%error, "cannot remember the device");
-        }
         self.link = Link::Up(plan);
 
         let state = if moved {
@@ -215,9 +218,61 @@ impl<'a, C: Clock, D: Device> Monitor<'a, C, D> {
             // The receiver only disappears when the program ends.
             let _ = self.events.send(Event::Device(info)).await;
         }
+        self.is_saved &= self.known.as_ref() == Some(&device);
         self.known = Some(device);
+        self.save();
         self.report(status).await;
         true
+    }
+
+    /// Brings the file up to date, which may take several attempts if the disk has a problem.
+    fn save(&mut self) {
+        if self.is_saved {
+            return;
+        }
+        let result = match (self.file.load(), &self.known) {
+            // Somebody may have decided for this one before the file became unreadable.
+            (Ok(Some(saved)), Some(known)) if saved.id != known.id => {
+                tracing::error!(
+                    addr = %known.addr,
+                    remembered = %saved.addr,
+                    "the file with the device to use can be read again and names another one than \
+                     the one in use; changing to it"
+                );
+                self.known = Some(saved);
+                self.product_code = None;
+                self.link = Link::Down {
+                    search_at: Instant::now(),
+                    pause: FIRST_PAUSE,
+                };
+                Ok(true)
+            }
+            (Ok(Some(saved)), None) => {
+                self.known = Some(saved);
+                Ok(true)
+            }
+            // What cannot be read must not be overwritten.
+            (Err(error), _) if error.kind() != io::ErrorKind::InvalidData => Err(error),
+            (_, Some(known)) => self.file.save(known).map(|()| true),
+            (_, None) => Ok(false),
+        };
+        match result {
+            Ok(is_saved) => {
+                self.is_saved = is_saved;
+                self.failures = 0;
+            }
+            Err(error) => {
+                // This is tried every minute.
+                if self.failures.is_multiple_of(60) {
+                    tracing::error!(
+                        %error,
+                        file = %self.file.path().display(),
+                        "cannot remember which device to use; trying again"
+                    );
+                }
+                self.failures += 1;
+            }
+        }
     }
 
     async fn read_product_code(&self, plan: &Plan) -> Option<String> {
