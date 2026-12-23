@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use anyhow::Context as _;
 use jiff_sqlx::ToSqlx as _;
-use nichikon_decoder::Metrics;
+use nichikon_decoder::{Metrics, ModeSchedule, OperationMode, OutputRestraint};
 use sqlx::{
     ConnectOptions as _, Connection as _, PgPool,
     postgres::{PgConnectOptions, PgPoolOptions},
@@ -68,6 +68,37 @@ fn milliseconds(duration: Duration) -> String {
     format!("{}ms", duration.as_millis().max(1))
 }
 
+/// How the types of the decoder are stored: as the codes and bytes that the device uses.
+///
+/// Only decoded values are ever written to these columns, so reading them back loses nothing.
+pub(crate) mod column {
+    use super::{ModeSchedule, OperationMode, OutputRestraint};
+
+    pub(super) fn from_mode(mode: OperationMode) -> i16 {
+        mode.code().into()
+    }
+
+    pub(super) fn to_mode(column: i16) -> OperationMode {
+        (column as u8).into()
+    }
+
+    pub(super) fn from_schedule(schedule: ModeSchedule) -> Vec<u8> {
+        schedule.to_bytes().into()
+    }
+
+    pub(super) fn to_schedule(column: Vec<u8>) -> Option<ModeSchedule> {
+        column.as_slice().try_into().ok()
+    }
+
+    pub(super) fn from_restraint(restraint: OutputRestraint) -> i16 {
+        restraint.code().into()
+    }
+
+    pub(crate) fn to_restraint(column: i16) -> Option<OutputRestraint> {
+        (column as u8).try_into().ok()
+    }
+}
+
 /// The newest stored reading of a site.
 ///
 /// Live readings are not stored, so while live mode is on this can be up to a minute old.
@@ -97,6 +128,12 @@ pub async fn latest(pool: &PgPool, site: SiteId) -> sqlx::Result<Option<Reading>
             pcs_out_total_wh: row.pcs_out_total_wh.map(i32::cast_unsigned),
             pcs_power_w: row.pcs_power_w,
             pv_sold_total_wh: row.pv_sold_total_wh.map(i32::cast_unsigned),
+            discharge_capacity_wh: row.discharge_capacity_wh.map(i32::cast_unsigned),
+            chargeable_wh: row.chargeable_wh.map(i32::cast_unsigned),
+            dischargeable_wh: row.dischargeable_wh.map(i32::cast_unsigned),
+            operation_mode: row.operation_mode.map(column::to_mode),
+            mode_schedule: row.mode_schedule.and_then(column::to_schedule),
+            output_restraint: row.output_restraint.and_then(column::to_restraint),
         },
     }))
 }
@@ -108,18 +145,19 @@ pub(crate) async fn insert_reading(
     reading: &Reading,
 ) -> sqlx::Result<bool> {
     let m = &reading.metrics;
-    // The decoder accepts counters up to 999,999,999 only, so they fit.
-    let counter = |value: Option<u32>| value.map(u32::cast_signed);
+    // The decoder accepts energies up to 999,999,999 Wh only, so they fit.
+    let energy = |value: Option<u32>| value.map(u32::cast_signed);
     let result = sqlx::query!(
         "INSERT INTO samples_1m (
              site_id, ts, soc_percent, battery_power_w, pv_power_w, grid_power_w, house_power_w,
              pv_total_wh, charged_total_wh, discharged_total_wh, bought_total_wh, sold_total_wh,
              operating_state, fault, charged_dc_total_wh,
              discharged_dc_total_wh, pcs_in_total_wh, pcs_out_total_wh,
-             pcs_power_w, pv_sold_total_wh
+             pcs_power_w, pv_sold_total_wh, discharge_capacity_wh, chargeable_wh,
+             dischargeable_wh, operation_mode, mode_schedule, output_restraint
          )
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18,
-                 $19, $20)
+                 $19, $20, $21, $22, $23, $24, $25, $26)
          ON CONFLICT DO NOTHING",
         site.0,
         reading.ts.to_sqlx(),
@@ -128,19 +166,25 @@ pub(crate) async fn insert_reading(
         m.pv_power_w,
         m.grid_power_w,
         m.house_power_w,
-        counter(m.pv_total_wh),
-        counter(m.charged_total_wh),
-        counter(m.discharged_total_wh),
-        counter(m.bought_total_wh),
-        counter(m.sold_total_wh),
+        energy(m.pv_total_wh),
+        energy(m.charged_total_wh),
+        energy(m.discharged_total_wh),
+        energy(m.bought_total_wh),
+        energy(m.sold_total_wh),
         m.operating_state.map(|state| i16::from(state.code())),
         m.fault,
-        counter(m.charged_dc_total_wh),
-        counter(m.discharged_dc_total_wh),
-        counter(m.pcs_in_total_wh),
-        counter(m.pcs_out_total_wh),
+        energy(m.charged_dc_total_wh),
+        energy(m.discharged_dc_total_wh),
+        energy(m.pcs_in_total_wh),
+        energy(m.pcs_out_total_wh),
         m.pcs_power_w,
-        counter(m.pv_sold_total_wh),
+        energy(m.pv_sold_total_wh),
+        energy(m.discharge_capacity_wh),
+        energy(m.chargeable_wh),
+        energy(m.dischargeable_wh),
+        m.operation_mode.map(column::from_mode),
+        m.mode_schedule.map(column::from_schedule),
+        m.output_restraint.map(column::from_restraint),
     )
     .execute(connection)
     .await?;

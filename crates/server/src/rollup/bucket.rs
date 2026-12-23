@@ -92,6 +92,8 @@ pub struct Input {
     pub pv_power: Option<i32>,
     pub grid_power: Option<i32>,
     pub house_power: Option<i32>,
+    pub is_restrained: bool,
+    pub discharge_capacity: Option<i32>,
     pub counters: PerCounter<u32>,
 }
 
@@ -107,6 +109,8 @@ pub struct Range {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Summary {
     pub samples: i32,
+    /// Readings in which the solar output was restrained.
+    pub restrained: i32,
     pub battery_power: Range,
     pub pv_power: Range,
     pub grid_power: Range,
@@ -114,6 +118,8 @@ pub struct Summary {
     pub soc_min: Option<i16>,
     pub soc_max: Option<i16>,
     pub soc_last: Option<i16>,
+    /// The highest one.
+    pub discharge_capacity: Option<i32>,
     pub counters_last: PerCounter<u32>,
     /// Energy in Wh. `None` if no step of the counter ended here with a known amount.
     pub energy: PerCounter<i64>,
@@ -143,6 +149,7 @@ pub fn summarize(
 
     let mut summary = Summary {
         samples: moments.len() as i32,
+        restrained: moments.iter().filter(|r| r.is_restrained).count() as i32,
         battery_power: range(moments.iter().filter_map(|r| r.battery_power)),
         pv_power: range(moments.iter().filter_map(|r| r.pv_power)),
         grid_power: range(moments.iter().filter_map(|r| r.grid_power)),
@@ -150,6 +157,7 @@ pub fn summarize(
         soc_min: moments.iter().filter_map(|r| r.soc).min(),
         soc_max: moments.iter().filter_map(|r| r.soc).max(),
         soc_last: moments.iter().rev().find_map(|r| r.soc),
+        discharge_capacity: moments.iter().filter_map(|r| r.discharge_capacity).max(),
         ..Summary::default()
     };
     let (house_before, counters_before) = before.split_last().expect("SERIES is not 0");
@@ -586,5 +594,29 @@ mod tests {
             (summary.soc_min, summary.soc_max, summary.soc_last),
             (Some(48), Some(50), Some(48))
         );
+    }
+
+    #[test]
+    fn restraint_and_capacity_are_taken_from_the_same_readings_as_power() {
+        let reading = |at, is_restrained, discharge_capacity| Input {
+            ts: minute(at),
+            is_restrained,
+            discharge_capacity,
+            ..Input::default()
+        };
+        let readings = [
+            reading(-1, true, Some(9000)),
+            reading(0, true, Some(500)),
+            reading(1, false, Some(600)),
+            reading(2, true, None),
+            reading(3, false, Some(550)),
+            reading(15, true, Some(9000)),
+        ];
+        let summary = summarize(bucket(), &readings, &NOTHING_BEFORE, &[]).unwrap();
+        assert_eq!(summary.restrained, 2);
+        assert_eq!(summary.discharge_capacity, Some(600));
+
+        let summary = summarize(bucket(), &readings[3..4], &NOTHING_BEFORE, &[]).unwrap();
+        assert_eq!(summary.discharge_capacity, None);
     }
 }

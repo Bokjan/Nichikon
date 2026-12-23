@@ -1,14 +1,18 @@
 use nichikon_protocol::{
     Epc, ObjectClass, RawValues,
     properties::{
-        BATTERY, BATTERY_CHARGED_AC, BATTERY_CHARGED_DC, BATTERY_DISCHARGED_AC,
-        BATTERY_DISCHARGED_DC, BATTERY_POWER, BATTERY_SOC, BATTERY_STATE, FAULT_STATUS, PCS,
-        PCS_ENERGY_IN, PCS_ENERGY_OUT, PCS_GRID_ENERGY, PCS_POWER, PCS_POWER_FLOW, SOLAR,
-        SOLAR_GENERATED, SOLAR_POWER, SOLAR_SOLD,
+        BATTERY, BATTERY_CHARGEABLE, BATTERY_CHARGED_AC, BATTERY_CHARGED_DC,
+        BATTERY_DISCHARGE_CAPACITY, BATTERY_DISCHARGEABLE, BATTERY_DISCHARGED_AC,
+        BATTERY_DISCHARGED_DC, BATTERY_MODE, BATTERY_MODE_SCHEDULE, BATTERY_POWER, BATTERY_SOC,
+        BATTERY_STATE, FAULT_STATUS, PCS, PCS_ENERGY_IN, PCS_ENERGY_OUT, PCS_GRID_ENERGY,
+        PCS_POWER, PCS_POWER_FLOW, SOLAR, SOLAR_GENERATED, SOLAR_POWER, SOLAR_RESTRAINT,
+        SOLAR_SOLD,
     },
 };
 
-use crate::{Decoded, Metric, Metrics, OperatingState, Problem, ProblemKind};
+use crate::{
+    Decoded, Metric, Metrics, OperatingState, OperationMode, OutputRestraint, Problem, ProblemKind,
+};
 
 /// Upper limit the standard sets for energy counters, in Wh. A counter goes on from 0 after it.
 const COUNTER_MAX: u32 = 999_999_999;
@@ -19,6 +23,10 @@ const COUNTER_MAX: u32 = 999_999_999;
 /// vendor-specific values. This is ten times what this class of device can do, and more than a
 /// house can have from the grid, so a value beyond it is a code or in an unknown format.
 const POWER_MAX: u32 = 100_000;
+
+/// Highest amount of energy in a battery, in Wh, that is believed. Far more than one for a house can
+/// hold, so a value beyond it is a code or in an unknown format.
+const CAPACITY_MAX: u32 = 1_000_000;
 
 /// Instance number of the objects that are decoded. Numbers start at 1, and the known device has
 /// one object of each class.
@@ -74,6 +82,19 @@ pub fn decode(raw: &RawValues) -> Decoded {
         pcs_out_total_wh: reader.get(M::PcsOutTotalWh, PCS, PCS_ENERGY_OUT, counter),
         pcs_power_w: reader.get(M::PcsPowerW, PCS, PCS_POWER, |v| power(exact(v)?)),
         pv_sold_total_wh: reader.get(M::PvSoldTotalWh, SOLAR, SOLAR_SOLD, counter),
+        discharge_capacity_wh: reader.get(
+            M::DischargeCapacityWh,
+            BATTERY,
+            BATTERY_DISCHARGE_CAPACITY,
+            capacity,
+        ),
+        chargeable_wh: reader.get(M::ChargeableWh, BATTERY, BATTERY_CHARGEABLE, capacity),
+        dischargeable_wh: reader.get(M::DischargeableWh, BATTERY, BATTERY_DISCHARGEABLE, capacity),
+        operation_mode: reader.get(M::OperationMode, BATTERY, BATTERY_MODE, mode),
+        mode_schedule: reader.get(M::ModeSchedule, BATTERY, BATTERY_MODE_SCHEDULE, |v| {
+            v.try_into()
+        }),
+        output_restraint: reader.get(M::OutputRestraint, SOLAR, SOLAR_RESTRAINT, restraint),
     };
     Decoded {
         metrics,
@@ -187,6 +208,13 @@ fn in_counter_range(number: u32) -> Result<u32, ProblemKind> {
     Ok(number)
 }
 
+fn capacity(value: &[u8]) -> Result<u32, ProblemKind> {
+    match u32::from_be_bytes(exact(value)?) {
+        number if number > CAPACITY_MAX => Err(ProblemKind::OutOfRange(number.into())),
+        number => Ok(number),
+    }
+}
+
 fn flow(value: &[u8], index: usize) -> Result<i32, ProblemKind> {
     power(word::<4>(value, index)?)
 }
@@ -201,6 +229,16 @@ fn grid_counter(value: &[u8], index: usize) -> Result<u32, ProblemKind> {
 fn state(value: &[u8]) -> Result<OperatingState, ProblemKind> {
     let [code] = exact(value)?;
     Ok(code.into())
+}
+
+fn mode(value: &[u8]) -> Result<OperationMode, ProblemKind> {
+    let [code] = exact(value)?;
+    Ok(code.into())
+}
+
+fn restraint(value: &[u8]) -> Result<OutputRestraint, ProblemKind> {
+    let [code] = exact(value)?;
+    code.try_into()
 }
 
 fn fault_status(value: &[u8]) -> Result<bool, ProblemKind> {

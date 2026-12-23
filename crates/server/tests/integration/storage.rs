@@ -477,8 +477,11 @@ async fn every_metric_survives_storage() {
         let raw = serde_json::from_str(
             r#"{
                 "027D01": {"88": "42", "CF": "43", "D3": "FFFFFF14", "E4": "22", "A8": "00000064",
-                           "A9": "00000065", "D6": "00000066", "D8": "00000067"},
-                "027901": {"88": "42", "E0": "0123", "E1": "00000068", "E3": "00000069"},
+                           "A9": "00000065", "D6": "00000066", "D8": "00000067", "A3": "0000006E",
+                           "A4": "0000006F", "A5": "00000070", "F0": "03",
+                           "F8": "010203040506070809"},
+                "027901": {"88": "42", "E0": "0123", "E1": "00000068", "E3": "00000069",
+                           "D1": "42"},
                 "02A501": {"88": "42", "E0": "0000006A", "E3": "0000006B", "E7": "FFFFFF00",
                            "F5": "FFFFFFE10000010B000000007FFFFFFF",
                            "F6": "0000006C0000006D000000000000000000000000000000000000000000000000"}
@@ -497,6 +500,7 @@ async fn every_metric_survives_storage() {
             .unwrap()
             .unwrap();
         assert_eq!(latest.metrics, decoded.metrics);
+        assert!(latest.metrics.mode_schedule.is_some());
 
         let stored: sqlx::types::Json<nichikon_protocol::RawValues> =
             sqlx::query_scalar("SELECT raw FROM samples_raw WHERE site_id = $1")
@@ -505,6 +509,74 @@ async fn every_metric_survives_storage() {
                 .await
                 .unwrap();
         assert_eq!(stored.0, sample.raw);
+    })
+    .await;
+}
+
+/// The first reading has a mode that nobody knows. The second one replaces every value by none: one
+/// is missing, and the others cannot be used.
+#[tokio::test]
+async fn unknown_modes_and_missing_values_survive_storage() {
+    with_database(async |pool| {
+        let storage = Storage::new(pool, "Asia/Tokyo").await;
+        let ts = at("2026-12-10T10:00:00Z");
+        for (minute, raw, is_known) in [
+            (
+                0,
+                r#"{"027D01": {"A3": "00000001", "A4": "00000002", "A5": "00000003", "F0": "FE",
+                               "F8": "FD0000173B173B0000"},
+                    "027901": {"D1": "44"}}"#,
+                true,
+            ),
+            (
+                1,
+                r#"{"027D01": {"A4": "FFFFFFFF", "A5": "FFFFFFFF", "F0": "0101",
+                               "F8": "021800010101020032"},
+                    "027901": {"D1": "45"}}"#,
+                false,
+            ),
+        ] {
+            let sample = Sample {
+                ts: ts + minutes(minute),
+                raw: serde_json::from_str(raw).unwrap(),
+            };
+            storage.store(std::slice::from_ref(&sample)).await;
+            let latest = nichikon_server::db::latest(&storage.pool, storage.site)
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(latest.ts, sample.ts);
+            let m = latest.metrics;
+            assert_eq!(m, decode(&sample.raw).metrics);
+            let known = [
+                m.discharge_capacity_wh.is_some(),
+                m.chargeable_wh.is_some(),
+                m.dischargeable_wh.is_some(),
+                m.operation_mode.is_some(),
+                m.mode_schedule.is_some(),
+                m.output_restraint.is_some(),
+            ];
+            assert_eq!(known, [is_known; 6]);
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_schedule_has_nine_bytes_in_both_tables() {
+    with_database(async |pool| {
+        let storage = Storage::new(pool, "Asia/Tokyo").await;
+        storage.store_counters(at("2026-12-10T10:00:00Z"), 1).await;
+        for table in ["samples_1m", "site_latest"] {
+            for (length, is_accepted) in [(8, false), (9, true), (10, false)] {
+                let query = format!("UPDATE {table} SET mode_schedule = $1");
+                let result = sqlx::query(AssertSqlSafe(query))
+                    .bind(vec![0_u8; length])
+                    .execute(&storage.pool)
+                    .await;
+                assert_eq!(result.is_ok(), is_accepted, "{table} {length}");
+            }
+        }
     })
     .await;
 }

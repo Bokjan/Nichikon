@@ -1,5 +1,6 @@
 -- Decoded readings, one per minute. Units are W, Wh and percent; the columns are the fields of
--- `nichikon_decoder::Metrics`.
+-- `nichikon_decoder::Metrics`. States and modes are the codes that the device uses, and
+-- `mode_schedule` is the value as the device sends it: the mode, and four times as hour and minute.
 CREATE TABLE samples_1m (
     site_id                           bigint NOT NULL REFERENCES sites ON DELETE CASCADE,
     ts                                timestamptz NOT NULL,
@@ -21,6 +22,12 @@ CREATE TABLE samples_1m (
     pcs_out_total_wh                  integer,
     pcs_power_w                       integer,
     pv_sold_total_wh                  integer,
+    discharge_capacity_wh             integer,
+    chargeable_wh                     integer,
+    dischargeable_wh                  integer,
+    operation_mode                    smallint,
+    mode_schedule                     bytea CHECK (octet_length(mode_schedule) = 9),
+    output_restraint                  smallint,
     PRIMARY KEY (site_id, ts)
 ) PARTITION BY RANGE (ts);
 
@@ -53,7 +60,13 @@ CREATE TABLE site_latest (
     pcs_in_total_wh                   integer,
     pcs_out_total_wh                  integer,
     pcs_power_w                       integer,
-    pv_sold_total_wh                  integer
+    pv_sold_total_wh                  integer,
+    discharge_capacity_wh             integer,
+    chargeable_wh                     integer,
+    dischargeable_wh                  integer,
+    operation_mode                    smallint,
+    mode_schedule                     bytea CHECK (octet_length(mode_schedule) = 9),
+    output_restraint                  smallint
 );
 
 -- Creates the partition for the UTC month that contains `at`, unless it exists.

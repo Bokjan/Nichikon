@@ -12,4 +12,7 @@ pub use energy::{
     EnergyDelta, MAX_PLAUSIBLE_POWER_W, OUTLIER_WINDOW, PLAUSIBLE_ALLOWANCE_WH, energy_delta,
     is_outlier,
 };
-pub use metrics::{Decoded, Metric, Metrics, OperatingState, Problem, ProblemKind};
+pub use metrics::{
+    Decoded, Metric, Metrics, ModeSchedule, OperatingState, OperationMode, OutputRestraint,
+    Problem, ProblemKind, TimeOfDay,
+};

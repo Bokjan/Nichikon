@@ -26,6 +26,16 @@ pub const BATTERY_DISCHARGED_AC: Epc = Epc::literal(0xA9);
 pub const BATTERY_DISCHARGED_DC: Epc = Epc::literal(0xD6);
 /// Battery: cumulative charged energy in Wh, on the DC side. For comparison only.
 pub const BATTERY_CHARGED_DC: Epc = Epc::literal(0xD8);
+/// Battery: energy in Wh that a full battery can discharge, on the AC side.
+pub const BATTERY_DISCHARGE_CAPACITY: Epc = Epc::literal(0xA3);
+/// Battery: energy in Wh that can still be charged, on the AC side.
+pub const BATTERY_CHARGEABLE: Epc = Epc::literal(0xA4);
+/// Battery: energy in Wh that can still be discharged, on the AC side.
+pub const BATTERY_DISCHARGEABLE: Epc = Epc::literal(0xA5);
+/// Battery, vendor specific: operation mode.
+pub const BATTERY_MODE: Epc = Epc::literal(0xF0);
+/// Battery, vendor specific: mode of automatic operation, and when it charges and discharges.
+pub const BATTERY_MODE_SCHEDULE: Epc = Epc::literal(0xF8);
 
 /// Solar: generated power in W.
 pub const SOLAR_POWER: Epc = Epc::literal(0xE0);
@@ -33,6 +43,8 @@ pub const SOLAR_POWER: Epc = Epc::literal(0xE0);
 pub const SOLAR_GENERATED: Epc = Epc::literal(0xE1);
 /// Solar: cumulative sold energy in Wh. For comparison only.
 pub const SOLAR_SOLD: Epc = Epc::literal(0xE3);
+/// Solar: whether and why the output is restrained.
+pub const SOLAR_RESTRAINT: Epc = Epc::literal(0xD1);
 
 /// PCS: cumulative energy converted from AC to DC in Wh.
 pub const PCS_ENERGY_IN: Epc = Epc::literal(0xE0);
@@ -62,10 +74,16 @@ pub const REQUIRED_PROPERTIES: &[(ObjectClass, Epc)] = &[
     (BATTERY, BATTERY_DISCHARGED_AC),
     (BATTERY, BATTERY_DISCHARGED_DC),
     (BATTERY, BATTERY_CHARGED_DC),
+    (BATTERY, BATTERY_DISCHARGE_CAPACITY),
+    (BATTERY, BATTERY_CHARGEABLE),
+    (BATTERY, BATTERY_DISCHARGEABLE),
+    (BATTERY, BATTERY_MODE),
+    (BATTERY, BATTERY_MODE_SCHEDULE),
     (SOLAR, FAULT_STATUS),
     (SOLAR, SOLAR_POWER),
     (SOLAR, SOLAR_GENERATED),
     (SOLAR, SOLAR_SOLD),
+    (SOLAR, SOLAR_RESTRAINT),
     (PCS, FAULT_STATUS),
     (PCS, PCS_ENERGY_IN),
     (PCS, PCS_ENERGY_OUT),

@@ -311,6 +311,35 @@ mod tests {
     }
 
     #[test]
+    fn energy_left_to_charge_and_discharge_follows_the_state_of_charge() {
+        let mut model = EnergyModel::new();
+        for percent in 0..=100 {
+            model.set_charge_percent(percent);
+            let shown = i64::from(model.value(BATTERY, Epc(0xE4)).unwrap()[0]) * 100;
+            // The recorded percentage is about one point above the recorded energy.
+            let near = |part: i64, full: u128| (part * 10_000 / full as i64 - shown).abs() <= 160;
+            let discharged = DISCHARGEABLE_WH as i64 - int(&model, BATTERY, 0xA5);
+            assert!(
+                near(int(&model, BATTERY, 0xA5), DISCHARGEABLE_WH),
+                "{percent}"
+            );
+            assert!(
+                near(
+                    CHARGEABLE_WH as i64 - int(&model, BATTERY, 0xA4),
+                    CHARGEABLE_WH
+                ),
+                "{percent}"
+            );
+            // Both amounts are the same share of what is possible.
+            let to_charge = scale(discharged, CHARGEABLE_WH, DISCHARGEABLE_WH);
+            assert!(
+                (int(&model, BATTERY, 0xA4) - to_charge).abs() <= 1,
+                "{percent}"
+            );
+        }
+    }
+
+    #[test]
     fn battery_stops_when_empty_or_full() {
         let mut model = EnergyModel::new();
         let before = model.counters();

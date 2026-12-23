@@ -388,6 +388,85 @@ async fn a_boundary_reading_closes_the_buckets_before_it() {
     .await;
 }
 
+/// Midnight in Tokyo lies between two buckets of every tier. Unlike for energy, the reading at that
+/// moment counts only for the later ones.
+#[tokio::test]
+async fn restraint_and_capacity_belong_to_the_bucket_that_a_reading_starts() {
+    with_database(async |pool| {
+        let storage = Storage::new(pool, "Asia/Tokyo").await;
+        let midnight = at("2026-12-10T15:00:00Z");
+        let store = async |minute, restraint, discharge_capacity| {
+            let values = Values {
+                restraint,
+                discharge_capacity,
+                ..Values::default()
+            };
+            storage
+                .store(&[values.at(midnight + minutes(minute))])
+                .await;
+            storage.roll_up().await;
+            storage.restraint_and_capacity().await
+        };
+        let all_tiers = |buckets: &[(i32, Option<i32>)]| [(); 3].map(|()| buckets.to_vec());
+
+        let before = store(-1, Some(0x44), Some(500)).await;
+        assert_eq!(before, all_tiers(&[(0, Some(500))]));
+        let closed = store(0, Some(0x41), Some(600)).await;
+        assert_eq!(closed, all_tiers(&[(0, Some(500)), (1, Some(600))]));
+
+        // Late ones, with the other reasons.
+        store(-2, Some(0x42), Some(700)).await;
+        let late = store(-3, Some(0x43), Some(400)).await;
+        assert_eq!(late, all_tiers(&[(2, Some(700)), (1, Some(600))]));
+        // Nothing is known from these.
+        store(1, None, None).await;
+        let unknown = store(-4, Some(0x45), Some(1_000_001)).await;
+        assert_eq!(unknown, late);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn restraint_and_capacity_add_up_over_smaller_buckets() {
+    with_database(async |pool| {
+        let storage = Storage::new(pool, "Asia/Tokyo").await;
+        let samples = [
+            (0, Some(0x41), Some(500)),
+            (1, Some(0x41), Some(500)),
+            (20, None, None),
+            (40, Some(0x42), Some(700)),
+            (60, Some(0x44), Some(600)),
+            (75, Some(0x43), None),
+        ]
+        .map(|(minute, restraint, discharge_capacity)| {
+            let values = Values {
+                restraint,
+                discharge_capacity,
+                ..Values::default()
+            };
+            values.at(at("2026-12-10T10:00:00Z") + minutes(minute))
+        });
+        storage.store(&samples).await;
+        storage.roll_up().await;
+        let [quarters, hours, days] = storage.restraint_and_capacity().await;
+        assert_eq!(
+            quarters,
+            [
+                (2, Some(500)),
+                (0, None),
+                (1, Some(700)),
+                // Exists only because of the energy up to the reading at its end.
+                (0, None),
+                (0, Some(600)),
+                (1, None)
+            ]
+        );
+        assert_eq!(hours, [(3, Some(700)), (1, Some(600))]);
+        assert_eq!(days, [(4, Some(700))]);
+    })
+    .await;
+}
+
 #[tokio::test]
 async fn a_closing_reading_that_arrives_late_moves_the_energy_back() {
     with_database(async |pool| {

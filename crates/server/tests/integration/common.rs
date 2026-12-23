@@ -7,9 +7,9 @@ use nichikon_protocol::{
     Ack, COLLECTOR_PATH, CollectorMessage, Delivery, Hello, HexBytes, PROTOCOL_VERSION, RawValues,
     Reject, Report, Sample, ServerMessage,
     properties::{
-        BATTERY, BATTERY_CHARGED_AC, BATTERY_DISCHARGED_AC, BATTERY_POWER, BATTERY_SOC, PCS,
-        PCS_ENERGY_IN, PCS_ENERGY_OUT, PCS_GRID_ENERGY, PCS_POWER_FLOW, SOLAR, SOLAR_GENERATED,
-        SOLAR_POWER,
+        BATTERY, BATTERY_CHARGED_AC, BATTERY_DISCHARGE_CAPACITY, BATTERY_DISCHARGED_AC,
+        BATTERY_POWER, BATTERY_SOC, PCS, PCS_ENERGY_IN, PCS_ENERGY_OUT, PCS_GRID_ENERGY,
+        PCS_POWER_FLOW, SOLAR, SOLAR_GENERATED, SOLAR_POWER, SOLAR_RESTRAINT,
     },
 };
 use nichikon_server::{
@@ -21,7 +21,7 @@ use nichikon_server::{
     ingest::{self, Stored},
     partitions,
 };
-use sqlx::{AssertSqlSafe, Connection as _, PgConnection, PgPool};
+use sqlx::{AssertSqlSafe, Connection as _, FromRow, PgConnection, PgPool, postgres::PgRow};
 use tokio::{
     net::{TcpSocket, TcpStream},
     sync::{Semaphore, oneshot},
@@ -379,7 +379,7 @@ pub fn live_report(samples: Vec<Sample>) -> CollectorMessage {
     })
 }
 
-/// The values that tests care about. A counter that is `None` is left out of the sample.
+/// The values that tests care about. One that is `None` is left out of the sample.
 #[derive(Debug, Clone, Copy)]
 pub struct Values {
     pub soc: u8,
@@ -394,6 +394,8 @@ pub struct Values {
     pub discharged: u32,
     pub pcs_in: Option<u32>,
     pub pcs_out: Option<u32>,
+    pub restraint: Option<u8>,
+    pub discharge_capacity: Option<u32>,
 }
 
 impl Default for Values {
@@ -411,6 +413,8 @@ impl Default for Values {
             discharged: 0,
             pcs_in: Some(0),
             pcs_out: Some(0),
+            restraint: None,
+            discharge_capacity: None,
         }
     }
 }
@@ -446,6 +450,17 @@ impl Values {
             self.pv
                 .map(|wh| (SOLAR_GENERATED, bytes(&wh.to_be_bytes()))),
         );
+        solar.extend(self.restraint.map(|code| (SOLAR_RESTRAINT, bytes(&[code]))));
+        let mut battery = vec![
+            (BATTERY_SOC, bytes(&[self.soc])),
+            (BATTERY_POWER, bytes(&self.battery_power.to_be_bytes())),
+            (BATTERY_CHARGED_AC, bytes(&self.charged.to_be_bytes())),
+            (BATTERY_DISCHARGED_AC, bytes(&self.discharged.to_be_bytes())),
+        ];
+        battery.extend(
+            self.discharge_capacity
+                .map(|wh| (BATTERY_DISCHARGE_CAPACITY, bytes(&wh.to_be_bytes()))),
+        );
         let mut pcs = vec![
             (PCS_POWER_FLOW, bytes(flow.as_flattened())),
             (PCS_GRID_ENERGY, bytes(grid.as_flattened())),
@@ -454,16 +469,7 @@ impl Values {
             pcs.extend(wh.map(|wh| (epc, bytes(&wh.to_be_bytes()))));
         }
         RawValues::from([
-            (
-                BATTERY.instance(1),
-                [
-                    (BATTERY_SOC, bytes(&[self.soc])),
-                    (BATTERY_POWER, bytes(&self.battery_power.to_be_bytes())),
-                    (BATTERY_CHARGED_AC, bytes(&self.charged.to_be_bytes())),
-                    (BATTERY_DISCHARGED_AC, bytes(&self.discharged.to_be_bytes())),
-                ]
-                .into(),
-            ),
+            (BATTERY.instance(1), battery.into_iter().collect()),
             (SOLAR.instance(1), solar.into_iter().collect()),
             (PCS.instance(1), pcs.into_iter().collect()),
         ])
@@ -570,6 +576,21 @@ impl Storage {
 
     /// Household energy of all buckets in order of time, for each of the three tiers.
     pub async fn house(&self) -> [Vec<Option<i64>>; 3] {
+        let tiers = self.rows("house_wh").await;
+        tiers.map(|rows| rows.into_iter().map(|(house,)| house).collect())
+    }
+
+    /// Readings with a restraint and capacity of all buckets in order of time, for each of the three
+    /// tiers.
+    pub async fn restraint_and_capacity(&self) -> [Vec<(i32, Option<i32>)>; 3] {
+        self.rows("restrained, discharge_capacity_wh").await
+    }
+
+    /// Some columns of all buckets in order of time, for each of the three tiers.
+    async fn rows<T>(&self, columns: &'static str) -> [Vec<T>; 3]
+    where
+        T: for<'r> FromRow<'r, PgRow> + Send + Unpin,
+    {
         let mut tiers = [const { Vec::new() }; 3];
         let tables = [
             ("rollup_15m", "bucket_start"),
@@ -577,8 +598,8 @@ impl Storage {
             ("rollup_1d", "day"),
         ];
         for (tier, (table, key)) in tiers.iter_mut().zip(tables) {
-            *tier = sqlx::query_scalar(AssertSqlSafe(format!(
-                "SELECT house_wh FROM {table} WHERE site_id = $1 ORDER BY {key}"
+            *tier = sqlx::query_as(AssertSqlSafe(format!(
+                "SELECT {columns} FROM {table} WHERE site_id = $1 ORDER BY {key}"
             )))
             .bind(self.site.0)
             .fetch_all(&self.pool)

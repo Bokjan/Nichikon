@@ -532,12 +532,27 @@ mod tests {
 
     const ALL: usize = REQUIRED_PROPERTIES.len();
 
+    /// Number of properties that are read from an object.
+    fn number_of(eoj: Eoj) -> usize {
+        required_for(ObjectCode::from_bytes(eoj.bytes()).class()).count()
+    }
+
+    /// Sizes of the requests of a normal reading, one for each object.
+    fn one_each() -> Vec<usize> {
+        [BATTERY, SOLAR, PCS].map(number_of).to_vec()
+    }
+
+    /// Sizes of the two requests into which one is split.
+    fn halves(size: usize) -> [usize; 2] {
+        [size.div_ceil(2), size / 2]
+    }
+
     #[tokio::test(start_paused = true)]
     async fn one_request_per_object() {
         let device = Picky::default();
         let mut plan = plan();
         for _ in 0..2 {
-            assert_eq!(device.read(&mut plan).await, (ALL, vec![8, 4, 6]));
+            assert_eq!(device.read(&mut plan).await, (ALL, one_each()));
         }
         assert!(Plan::new(plan.addr(), id(), &[Eoj::new(0x0130, 1)]).is_none());
     }
@@ -551,31 +566,34 @@ mod tests {
         let mut plan = plan();
         for _ in 0..STRIKES {
             let (count, requests) = device.read(&mut plan).await;
-            assert_eq!((count, requests), (ALL, vec![8, 4, 6, 5, 2, 1, 3]));
+            assert_eq!(
+                (count, requests),
+                (ALL, [one_each(), vec![10, 7, 4, 1, 2, 3]].concat())
+            );
         }
         let (count, requests) = device.read(&mut plan).await;
-        assert_eq!((count, requests), (ALL, vec![3, 3, 2, 3, 1, 3, 3]));
+        assert_eq!((count, requests), (ALL, vec![3, 3, 3, 3, 1, 3, 2, 3, 3]));
     }
 
     #[tokio::test(start_paused = true)]
     async fn an_ignored_request_is_split_and_the_limit_learned() {
         let device = Picky {
-            ignore: 4,
+            ignore: 6,
             ..Picky::default()
         };
         let mut plan = plan();
         for _ in 0..STRIKES {
             let (count, requests) = device.read(&mut plan).await;
-            assert_eq!((count, requests), (ALL, vec![8, 0, 4, 6, 4, 4, 3, 3]));
+            assert_eq!((count, requests), (ALL, vec![13, 0, 5, 6, 7, 4, 3, 6]));
         }
         let (count, requests) = device.read(&mut plan).await;
-        assert_eq!((count, requests), (ALL, vec![4, 4, 4, 3, 3]));
+        assert_eq!((count, requests), (ALL, vec![6, 6, 1, 5, 6]));
     }
 
     #[tokio::test(start_paused = true)]
     async fn a_real_limit_is_tested_less_and_less_often() {
         let device = Picky {
-            ignore: 4,
+            ignore: 6,
             ..Picky::default()
         };
         let mut plan = plan();
@@ -584,7 +602,7 @@ mod tests {
         for _ in 0..60 * 24 {
             let (count, requests) = device.read(&mut plan).await;
             assert_eq!(count, ALL);
-            if requests[0] == 8 {
+            if requests[0] == number_of(BATTERY) {
                 tests.push(begin.elapsed().as_secs() / 60);
             }
             tokio::time::advance(Duration::from_secs(60)).await;
@@ -598,7 +616,7 @@ mod tests {
             tokio::time::advance(Duration::from_secs(60)).await;
             device.read(&mut plan).await;
         }
-        assert_eq!(device.read(&mut plan).await, (ALL, vec![8, 4, 6]));
+        assert_eq!(device.read(&mut plan).await, (ALL, one_each()));
     }
 
     #[tokio::test(start_paused = true)]
@@ -612,12 +630,13 @@ mod tests {
             assert!(requests.len() <= 3 + 1 + 4, "{lost}: {requests:?}");
             device.lose.clear();
             let next = device.read(&mut plan).await;
-            assert_eq!(next, (ALL, vec![8, 4, 6]), "{lost}");
+            assert_eq!(next, (ALL, one_each()), "{lost}");
         }
     }
 
     #[tokio::test(start_paused = true)]
     async fn a_limit_learned_by_accident_is_forgotten_soon() {
+        let [battery, solar, pcs] = [BATTERY, SOLAR, PCS].map(number_of);
         let mut device = Picky::default();
         let mut plan = plan();
         for _ in 0..STRIKES {
@@ -626,10 +645,13 @@ mod tests {
         }
         device.lose.clear();
         let (count, requests) = device.read(&mut plan).await;
-        assert_eq!((count, requests), (ALL, vec![4, 4, 4, 6]));
+        assert_eq!(
+            (count, requests),
+            (ALL, [&halves(battery)[..], &[solar, pcs]].concat())
+        );
         tokio::time::advance(FIRST_REVIEW).await;
         for _ in 0..2 {
-            assert_eq!(device.read(&mut plan).await, (ALL, vec![8, 4, 6]));
+            assert_eq!(device.read(&mut plan).await, (ALL, one_each()));
         }
     }
 
@@ -640,11 +662,12 @@ mod tests {
         let everything: Vec<_> = (0x80..=0xFF).map(Epc).collect();
         device.refused.borrow_mut().extend(everything);
         // The answers are there, but empty.
+        let again = one_each().into_iter().flat_map(halves).collect();
         let (count, requests) = device.read(&mut plan).await;
-        assert_eq!((count, requests), (0, vec![8, 4, 6, 4, 4, 2, 2, 3, 3]));
-        assert_eq!(device.read(&mut plan).await, (0, vec![8, 4, 6]));
+        assert_eq!((count, requests), (0, [one_each(), again].concat()));
+        assert_eq!(device.read(&mut plan).await, (0, one_each()));
         device.refused.borrow_mut().clear();
-        assert_eq!(device.read(&mut plan).await, (ALL, vec![8, 4, 6]));
+        assert_eq!(device.read(&mut plan).await, (ALL, one_each()));
     }
 
     #[tokio::test(start_paused = true)]
@@ -669,11 +692,14 @@ mod tests {
         device.refused.borrow_mut().extend([Epc(0xE4), Epc(0xE1)]);
         let mut plan = plan();
         let (count, requests) = device.read(&mut plan).await;
-        assert_eq!((count, requests), (ALL - 2, vec![8, 4, 6, 1, 1]));
-        assert_eq!(device.read(&mut plan).await, (ALL - 2, vec![8, 4, 6]));
+        assert_eq!(
+            (count, requests),
+            (ALL - 2, [one_each(), vec![1, 1]].concat())
+        );
+        assert_eq!(device.read(&mut plan).await, (ALL - 2, one_each()));
         // It is noticed without further requests when the property becomes available.
         device.refused.borrow_mut().clear();
-        assert_eq!(device.read(&mut plan).await, (ALL, vec![8, 4, 6]));
+        assert_eq!(device.read(&mut plan).await, (ALL, one_each()));
     }
 
     #[tokio::test(start_paused = true)]
@@ -695,7 +721,8 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_silent_object_does_not_hold_up_the_others() {
-        for (silent, given) in [(BATTERY, ALL - 8), (SOLAR, ALL - 4), (PCS, ALL - 6)] {
+        for silent in [BATTERY, SOLAR, PCS] {
+            let given = ALL - number_of(silent);
             let mut device = Picky {
                 silent: vec![silent],
                 ..Picky::default()
@@ -723,13 +750,14 @@ mod tests {
             assert_eq!(device.read(&mut plan).await.0, ALL);
             assert_eq!(device.read_for(Purpose::Live, &mut plan).await.0, ALL);
             tokio::time::advance(FIRST_REVIEW).await;
-            assert_eq!(device.read(&mut plan).await, (ALL, vec![8, 4, 6]));
+            assert_eq!(device.read(&mut plan).await, (ALL, one_each()));
         }
     }
 
     #[tokio::test(start_paused = true)]
     async fn a_property_without_an_answer_does_not_cost_the_others() {
-        for (object, count) in [(BATTERY, 8), (SOLAR, 4), (PCS, 6)] {
+        for object in [BATTERY, SOLAR, PCS] {
+            let count = number_of(object);
             for position in 0..count {
                 let mut plan = plan();
                 let of_object = |o: &&Object| o.eoj == object;
@@ -744,15 +772,17 @@ mod tests {
                     complete += usize::from(given == ALL - 1);
                     tokio::time::advance(Duration::from_secs(50)).await;
                 }
-                // The others are those that find out the limit and later put it to the test.
-                assert!(complete >= 52, "{object} {epc}: {complete}");
+                // The others are those that find out the limit and later put it to the test. Each
+                // of them begins with the next property, so there are more for a larger object.
+                assert!(complete >= 60 - count, "{object} {epc}: {complete}");
             }
         }
     }
 
     #[tokio::test(start_paused = true)]
     async fn several_properties_without_an_answer_do_not_cost_the_others_for_good() {
-        for (object, count) in [(BATTERY, 8), (SOLAR, 4), (PCS, 6)] {
+        for object in [BATTERY, SOLAR, PCS] {
+            let count = number_of(object);
             for mask in (1_u32..1 << count).filter(|mask| (2..=3).contains(&mask.count_ones())) {
                 let mut plan = plan();
                 let of_object = |o: &&Object| o.eoj == object;
@@ -793,7 +823,10 @@ mod tests {
         };
         for minute in 0..60 {
             let given = device.read(&mut plan).await.0;
-            assert!(minute < 3 || given == ALL - 4, "{minute}: {given}");
+            assert!(
+                minute < 3 || given == ALL - number_of(SOLAR),
+                "{minute}: {given}"
+            );
             tokio::time::advance(Duration::from_secs(30)).await;
         }
         // Whichever comes back is noticed soon, also the last one.
@@ -805,7 +838,7 @@ mod tests {
                 tokio::time::advance(Duration::from_secs(30)).await;
                 now = now.max(device.read(&mut plan).await.0);
             }
-            let expected = ALL + 4 * (7 - device.silent.len());
+            let expected = ALL + number_of(SOLAR) * (7 - device.silent.len());
             assert_eq!(now, expected, "{back}");
         }
     }
@@ -816,6 +849,9 @@ mod tests {
             present: false,
             ..Picky::default()
         };
-        assert_eq!(device.read(&mut plan()).await, (0, vec![8, 0]));
+        assert_eq!(
+            device.read(&mut plan()).await,
+            (0, vec![number_of(BATTERY), 0])
+        );
     }
 }

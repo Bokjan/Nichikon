@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT ts, soc_percent, battery_power_w, pv_power_w, grid_power_w, house_power_w,\n                pv_total_wh, bought_total_wh, sold_total_wh, charged_total_wh, discharged_total_wh,\n                pcs_in_total_wh, pcs_out_total_wh\n         FROM samples_1m WHERE site_id = $1 AND ts >= $2 AND ts <= $3 ORDER BY ts",
+  "query": "SELECT ts, soc_percent, battery_power_w, pv_power_w, grid_power_w, house_power_w,\n                pv_total_wh, bought_total_wh, sold_total_wh, charged_total_wh, discharged_total_wh,\n                pcs_in_total_wh, pcs_out_total_wh, discharge_capacity_wh, output_restraint\n         FROM samples_1m WHERE site_id = $1 AND ts >= $2 AND ts <= $3 ORDER BY ts",
   "describe": {
     "columns": [
       {
@@ -145,6 +145,28 @@
             "name": "pcs_out_total_wh"
           }
         }
+      },
+      {
+        "ordinal": 13,
+        "name": "discharge_capacity_wh",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "samples_1m",
+            "name": "discharge_capacity_wh"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "output_restraint",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "samples_1m",
+            "name": "output_restraint"
+          }
+        }
       }
     ],
     "parameters": {
@@ -167,8 +189,10 @@
       true,
       true,
       true,
+      true,
+      true,
       true
     ]
   },
-  "hash": "76183a200e3c2ce8b1cabfa7d0facfdab67e671c4b7799adbdb41066fb10f154"
+  "hash": "e060be092ec89bb347a9aab55826405a360c11cd52c882d20006931af1448a57"
 }

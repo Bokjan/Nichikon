@@ -224,9 +224,9 @@ async fn insert_raw(
 
 /// Marks the 15-minute buckets that new readings affect.
 ///
-/// That is the bucket that has its power, the bucket that has the energy counted up to it, and the
-/// one that has the energy counted from it to the reading that follows. The first two differ if
-/// the reading lies exactly between them; see [`rollup`](crate::rollup).
+/// That is the bucket that has its power and state, the bucket that has the energy counted up to
+/// it, and the one that has the energy counted from it to the reading that follows. The first two
+/// differ if the reading lies exactly between them; see [`rollup`](crate::rollup).
 ///
 /// A reading also decides whether the ones next to it are wrong, and with that it affects the steps
 /// that end at them or go past them. The one before it lies at most [`OUTLIER_WINDOW`] back. The
@@ -335,14 +335,16 @@ async fn update_latest(
              pv_total_wh, charged_total_wh, discharged_total_wh, bought_total_wh, sold_total_wh,
              operating_state, fault, charged_dc_total_wh,
              discharged_dc_total_wh, pcs_in_total_wh, pcs_out_total_wh,
-             pcs_power_w, pv_sold_total_wh
+             pcs_power_w, pv_sold_total_wh, discharge_capacity_wh, chargeable_wh,
+             dischargeable_wh, operation_mode, mode_schedule, output_restraint
          )
          SELECT
              site_id, ts, soc_percent, battery_power_w, pv_power_w, grid_power_w, house_power_w,
              pv_total_wh, charged_total_wh, discharged_total_wh, bought_total_wh, sold_total_wh,
              operating_state, fault, charged_dc_total_wh,
              discharged_dc_total_wh, pcs_in_total_wh, pcs_out_total_wh,
-             pcs_power_w, pv_sold_total_wh
+             pcs_power_w, pv_sold_total_wh, discharge_capacity_wh, chargeable_wh,
+             dischargeable_wh, operation_mode, mode_schedule, output_restraint
          FROM samples_1m WHERE site_id = $1 AND ts = $2
          ON CONFLICT DO NOTHING",
         site.0,

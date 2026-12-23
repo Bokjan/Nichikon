@@ -38,6 +38,20 @@ pub struct Metrics {
     /// it is not the energy sold.
     pub pcs_out_total_wh: Option<u32>,
 
+    /// Energy in Wh that a full battery can discharge, on the AC side. Recorded to see how
+    /// the battery ages.
+    pub discharge_capacity_wh: Option<u32>,
+    /// Energy in Wh that can still be charged, on the AC side.
+    pub chargeable_wh: Option<u32>,
+    /// Energy in Wh that can still be discharged, on the AC side.
+    pub dischargeable_wh: Option<u32>,
+    /// The mode selected for the battery.
+    pub operation_mode: Option<OperationMode>,
+    /// What automatic operation does and when.
+    pub mode_schedule: Option<ModeSchedule>,
+    /// Whether and why the output of the solar panels is restrained.
+    pub output_restraint: Option<OutputRestraint>,
+
     // The rest is recorded to check the metrics above against, not to calculate with.
     /// Cumulative charged energy in Wh on the DC side.
     pub charged_dc_total_wh: Option<u32>,
@@ -106,6 +120,169 @@ impl OperatingState {
     }
 }
 
+/// Mode selected for the battery (vendor-specific property 0xF0).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum OperationMode {
+    /// Sells as much solar power as possible.
+    Selling,
+    /// Uses as much solar power as possible in the house.
+    Green,
+    /// Charges because somebody asked for it, and then returns to automatic operation.
+    ManualCharging,
+    /// A mode whose code is not known, such as the AI mode.
+    Other(u8),
+}
+
+impl From<u8> for OperationMode {
+    fn from(code: u8) -> Self {
+        match code {
+            0x01 => Self::Selling,
+            0x02 => Self::Green,
+            0x03 => Self::ManualCharging,
+            other => Self::Other(other),
+        }
+    }
+}
+
+impl OperationMode {
+    /// The code the device uses, for storing the mode. `From<u8>` is the way back.
+    pub const fn code(self) -> u8 {
+        match self {
+            Self::Selling => 0x01,
+            Self::Green => 0x02,
+            Self::ManualCharging => 0x03,
+            Self::Other(code) => code,
+        }
+    }
+}
+
+/// The mode of automatic operation and its times (vendor-specific property 0xF8).
+///
+/// While the battery is charged manually, this is still the mode it returns to afterwards.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ModeSchedule {
+    /// The mode that the times belong to.
+    pub mode: OperationMode,
+    /// When charging starts.
+    pub charge_start: TimeOfDay,
+    /// When charging stops.
+    pub charge_stop: TimeOfDay,
+    /// When discharging starts.
+    pub discharge_start: TimeOfDay,
+    /// When discharging stops. Can be earlier than the start, and is on the next day then.
+    pub discharge_stop: TimeOfDay,
+}
+
+impl ModeSchedule {
+    /// The value the device uses, for storing the schedule. `TryFrom<&[u8]>` is the way back.
+    pub const fn to_bytes(self) -> [u8; 9] {
+        [
+            self.mode.code(),
+            self.charge_start.hour,
+            self.charge_start.minute,
+            self.charge_stop.hour,
+            self.charge_stop.minute,
+            self.discharge_start.hour,
+            self.discharge_start.minute,
+            self.discharge_stop.hour,
+            self.discharge_stop.minute,
+        ]
+    }
+}
+
+impl TryFrom<&[u8]> for ModeSchedule {
+    type Error = ProblemKind;
+
+    fn try_from(value: &[u8]) -> Result<Self, ProblemKind> {
+        let [mode, a, b, c, d, e, f, g, h] = value
+            .try_into()
+            .map_err(|_| ProblemKind::Length(value.len()))?;
+        Ok(Self {
+            mode: OperationMode::from(mode),
+            charge_start: TimeOfDay::new(a, b)?,
+            charge_stop: TimeOfDay::new(c, d)?,
+            discharge_start: TimeOfDay::new(e, f)?,
+            discharge_stop: TimeOfDay::new(g, h)?,
+        })
+    }
+}
+
+/// A time on the clock of the device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct TimeOfDay {
+    hour: u8,
+    minute: u8,
+}
+
+impl TimeOfDay {
+    /// Refuses an hour over 23 and a minute over 59.
+    pub const fn new(hour: u8, minute: u8) -> Result<Self, ProblemKind> {
+        if hour > 23 {
+            Err(ProblemKind::OutOfRange(hour as i64))
+        } else if minute > 59 {
+            Err(ProblemKind::OutOfRange(minute as i64))
+        } else {
+            Ok(Self { hour, minute })
+        }
+    }
+
+    /// The hour, 0 to 23.
+    pub const fn hour(self) -> u8 {
+        self.hour
+    }
+
+    /// The minute, 0 to 59.
+    pub const fn minute(self) -> u8 {
+        self.minute
+    }
+}
+
+/// Whether and why the output of the solar panels is restrained (property 0xD1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum OutputRestraint {
+    /// Restrained by output control, which the grid operator asks for.
+    OutputControl,
+    /// Restrained for another reason, such as the voltage of the grid.
+    OtherReason,
+    /// Restrained, but the device does not know why.
+    UnknownReason,
+    /// Not restrained.
+    NotRestrained,
+}
+
+impl TryFrom<u8> for OutputRestraint {
+    type Error = ProblemKind;
+
+    fn try_from(code: u8) -> Result<Self, ProblemKind> {
+        match code {
+            0x41 => Ok(Self::OutputControl),
+            0x42 => Ok(Self::OtherReason),
+            0x43 => Ok(Self::UnknownReason),
+            0x44 => Ok(Self::NotRestrained),
+            // The device does not know whether the output is restrained.
+            0x45 => Err(ProblemKind::NoData(code.into())),
+            _ => Err(ProblemKind::OutOfRange(code.into())),
+        }
+    }
+}
+
+impl OutputRestraint {
+    /// The code the device uses, for storing the state. `TryFrom<u8>` is the way back.
+    pub const fn code(self) -> u8 {
+        match self {
+            Self::OutputControl => 0x41,
+            Self::OtherReason => 0x42,
+            Self::UnknownReason => 0x43,
+            Self::NotRestrained => 0x44,
+        }
+    }
+
+    /// Whether the output is restrained, for whatever reason.
+    pub const fn is_restrained(self) -> bool {
+        !matches!(self, Self::NotRestrained)
+    }
+}
+
 /// Result of decoding one sample.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Decoded {
@@ -137,6 +314,12 @@ pub enum Metric {
     PcsOutTotalWh,
     PcsPowerW,
     PvSoldTotalWh,
+    DischargeCapacityWh,
+    ChargeableWh,
+    DischargeableWh,
+    OperationMode,
+    ModeSchedule,
+    OutputRestraint,
 }
 
 impl Metric {
@@ -161,6 +344,12 @@ impl Metric {
             Self::PcsOutTotalWh => "pcs_out_total_wh",
             Self::PcsPowerW => "pcs_power_w",
             Self::PvSoldTotalWh => "pv_sold_total_wh",
+            Self::DischargeCapacityWh => "discharge_capacity_wh",
+            Self::ChargeableWh => "chargeable_wh",
+            Self::DischargeableWh => "dischargeable_wh",
+            Self::OperationMode => "operation_mode",
+            Self::ModeSchedule => "mode_schedule",
+            Self::OutputRestraint => "output_restraint",
         }
     }
 }

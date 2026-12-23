@@ -6,7 +6,10 @@ use std::time::Duration;
 
 use crate::common::{Home, World, check, simulator};
 use nichikon_echonet::{Eoj, Epc};
-use nichikon_protocol::{DeviceState, REQUIRED_PROPERTIES, Status};
+use nichikon_protocol::{
+    DeviceState, REQUIRED_PROPERTIES, Status,
+    properties::{self, required_for},
+};
 use nichikon_simulator::{BATTERY, PCS, SOLAR, made_up_id};
 use tokio::time::sleep;
 
@@ -54,6 +57,55 @@ async fn the_first_device_is_found_read_and_remembered() {
         let hello = world.server.state().hellos.last().unwrap().clone();
         assert_eq!(hello.device_id.unwrap().as_bytes(), id.as_bytes());
         assert_eq!(states(&world), [DeviceState::Found, DeviceState::Found]);
+        collector.stop().await;
+        vec![world.simulator]
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_sample_has_the_state_of_the_battery_and_the_restraint() {
+    check(async {
+        let world = World::new().await;
+        let collector = world.start();
+        world.clock.wait_until(1, 5).await;
+        world.simulator.set_charge_percent(100);
+        world
+            .simulator
+            .set_operation_mode(3, [1, 1, 0, 5, 59, 6, 0, 0, 50]);
+        world.simulator.set_restraint(0x41);
+        world.clock.wait_until(2, 1).await;
+
+        let values = |report: usize| {
+            let raw = world.server.state().reports[report].2[0].raw.clone();
+            [
+                (properties::BATTERY, properties::BATTERY_DISCHARGE_CAPACITY),
+                (properties::BATTERY, properties::BATTERY_CHARGEABLE),
+                (properties::BATTERY, properties::BATTERY_DISCHARGEABLE),
+                (properties::BATTERY, properties::BATTERY_MODE),
+                (properties::BATTERY, properties::BATTERY_MODE_SCHEDULE),
+                (properties::SOLAR, properties::SOLAR_RESTRAINT),
+            ]
+            .map(|(class, epc)| raw[&class.instance(1)][&epc].to_string())
+        };
+        let recorded = [
+            "000032EA",
+            "000025CC",
+            "000010CD",
+            "02",
+            "020100010101020032",
+            "44",
+        ];
+        assert_eq!(values(0), recorded);
+        let changed = [
+            "000032EA",
+            "00000091",
+            "00003267",
+            "03",
+            "010100053B06000032",
+            "41",
+        ];
+        assert_eq!(values(1), changed);
         collector.stop().await;
         vec![world.simulator]
     })
@@ -221,8 +273,8 @@ async fn refused_properties_are_left_out() {
     check(async {
         let world = World::new().await;
         world.simulator.refuse_property(SOLAR, Epc(0xE1));
-        for epc in [0x88, 0xCF, 0xD3, 0xE4, 0xA8, 0xA9, 0xD6, 0xD8] {
-            world.simulator.refuse_property(BATTERY, Epc(epc));
+        for epc in required_for(properties::BATTERY) {
+            world.simulator.refuse_property(BATTERY, Epc(epc.get()));
         }
         let collector = world.start();
         world.clock.wait_until(5, 1).await;
@@ -231,7 +283,11 @@ async fn refused_properties_are_left_out() {
             let raw = &state.reports[index].2[0].raw;
             raw.values().map(|values| values.len()).collect::<Vec<_>>()
         };
-        assert_eq!((values(0), values(4)), (vec![3, 6], vec![3, 6]));
+        let given = vec![
+            required_for(properties::SOLAR).count() - 1,
+            required_for(properties::PCS).count(),
+        ];
+        assert_eq!((values(0), values(4)), (given.clone(), given));
         // Once everything is known, there are extra requests only now and then.
         let asked = world.simulator.get_count();
         world.clock.wait_until(15, 1).await;
@@ -276,9 +332,9 @@ async fn a_minute_without_values_costs_only_that_minute() {
         let collector = world.start();
         world.clock.wait_until(2, 5).await;
         // As while the device restarts: it answers, but has no values yet.
-        let restarting: Vec<_> = [(SOLAR, SOLAR_EPCS), (PCS, PCS_EPCS)]
-            .iter()
-            .flat_map(|(eoj, epcs)| epcs.iter().map(|epc| (*eoj, Epc(*epc))))
+        let restarting: Vec<_> = [(SOLAR, properties::SOLAR), (PCS, properties::PCS)]
+            .into_iter()
+            .flat_map(|(eoj, class)| required_for(class).map(move |epc| (eoj, Epc(epc.get()))))
             .collect();
         for (eoj, epc) in &restarting {
             world.simulator.refuse_property(*eoj, *epc);
@@ -289,15 +345,13 @@ async fn a_minute_without_values_costs_only_that_minute() {
         }
         world.clock.wait_until(6, 5).await;
         let all = REQUIRED_PROPERTIES.len();
-        assert_eq!(sizes(&world), [all, all, 8, all, all, all]);
+        let battery = required_for(properties::BATTERY).count();
+        assert_eq!(sizes(&world), [all, all, battery, all, all, all]);
         collector.stop().await;
         vec![world.simulator]
     })
     .await;
 }
-
-const SOLAR_EPCS: &[u8] = &[0x88, 0xE0, 0xE1, 0xE3];
-const PCS_EPCS: &[u8] = &[0x88, 0xE0, 0xE3, 0xE7, 0xF5, 0xF6];
 
 #[tokio::test(start_paused = true)]
 async fn sustained_packet_loss_costs_few_values_and_does_not_change_the_plan() {

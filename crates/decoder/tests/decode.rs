@@ -16,10 +16,16 @@ const DUMP: &[(&str, &str, &str)] = &[
     ("027D01", "A9", "000040BB"),
     ("027D01", "D6", "00004423"),
     ("027D01", "D8", "0000490A"),
+    ("027D01", "A3", "000032EA"),
+    ("027D01", "A4", "000025CC"),
+    ("027D01", "A5", "000010CD"),
+    ("027D01", "F0", "02"),
+    ("027D01", "F8", GREEN_F8),
     ("027901", "88", "42"),
     ("027901", "E0", "0000"),
     ("027901", "E1", "0000387B"),
     ("027901", "E3", "00000004"),
+    ("027901", "D1", "44"),
     ("02A501", "88", "42"),
     ("02A501", "E0", "000026AC"),
     ("02A501", "E3", "000050A2"),
@@ -30,6 +36,10 @@ const DUMP: &[(&str, &str, &str)] = &[
 
 const PCS_F5: &str = "FFFFFFE000000104000000007FFFFFFF";
 const PCS_F6: &str = "0005466200000004FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF";
+
+const GREEN_F8: &str = "020100010101020032";
+/// Read after the mode was changed to selling.
+const SELLING_F8: &str = "010100053B06000032";
 
 /// F5 of the battery object, read about a second before that of the PCS.
 const BATTERY_F5: &str = "FFFFFFDF00000109000000007FFFFFFF";
@@ -68,7 +78,23 @@ fn dump_metrics() -> Metrics {
         pcs_out_total_wh: Some(20_642),
         pcs_power_w: Some(-228),
         pv_sold_total_wh: Some(4),
+        discharge_capacity_wh: Some(13_034),
+        chargeable_wh: Some(9_676),
+        dischargeable_wh: Some(4_301),
+        operation_mode: Some(OperationMode::Green),
+        mode_schedule: Some(ModeSchedule {
+            mode: OperationMode::Green,
+            charge_start: time(1, 0),
+            charge_stop: time(1, 1),
+            discharge_start: time(1, 2),
+            discharge_stop: time(0, 50),
+        }),
+        output_restraint: Some(OutputRestraint::NotRestrained),
     }
+}
+
+fn time(hour: u8, minute: u8) -> TimeOfDay {
+    TimeOfDay::new(hour, minute).unwrap()
 }
 
 /// Decodes the dump with one value replaced, and returns the metrics and the problem kinds.
@@ -163,6 +189,12 @@ fn a_missing_value_affects_only_its_metrics() {
             ("027D01", "A9") => expected.discharged_total_wh = None,
             ("027D01", "D6") => expected.discharged_dc_total_wh = None,
             ("027D01", "D8") => expected.charged_dc_total_wh = None,
+            ("027D01", "A3") => expected.discharge_capacity_wh = None,
+            ("027D01", "A4") => expected.chargeable_wh = None,
+            ("027D01", "A5") => expected.dischargeable_wh = None,
+            ("027D01", "F0") => expected.operation_mode = None,
+            ("027D01", "F8") => expected.mode_schedule = None,
+            ("027901", "D1") => expected.output_restraint = None,
             ("027901", "E0") => expected.pv_power_w = None,
             ("027901", "E1") => expected.pv_total_wh = None,
             ("027901", "E3") => expected.pv_sold_total_wh = None,
@@ -220,6 +252,27 @@ fn counters_have_a_limit_but_no_code_for_no_data() {
             let number = i64::from_str_radix(value, 16).unwrap();
             assert_eq!(problems, [ProblemKind::OutOfRange(number)]);
             assert_eq!(metrics, without(object, epc), "{object} {epc}");
+        }
+    }
+}
+
+#[test]
+fn capacities_have_a_lower_limit_than_counters() {
+    for epc in ["A3", "A4", "A5"] {
+        let (metrics, problems) = with("027D01", epc, "000F4240");
+        assert_eq!(problems, [], "{epc}");
+        let capacities = [
+            metrics.discharge_capacity_wh,
+            metrics.chargeable_wh,
+            metrics.dischargeable_wh,
+        ];
+        assert!(capacities.contains(&Some(1_000_000)), "{epc}");
+        assert_eq!(with("027D01", epc, "00000000").1, [], "{epc}");
+        for value in ["000F4241", "3B9AC9FF", "FFFFFFFF"] {
+            let (metrics, problems) = with("027D01", epc, value);
+            let number = i64::from_str_radix(value, 16).unwrap();
+            assert_eq!(problems, [ProblemKind::OutOfRange(number)], "{epc}");
+            assert_eq!(metrics, without("027D01", epc), "{epc}");
         }
     }
 }
@@ -357,6 +410,98 @@ fn operating_states_keep_their_code() {
     assert_eq!(state("44"), Some(OperatingState::Standby));
     assert_eq!(state("40"), Some(OperatingState::Other(0x40)));
     assert_eq!(state("47"), Some(OperatingState::Other(0x47)));
+}
+
+#[test]
+fn operation_modes_keep_their_code() {
+    for code in 0..=0xFF {
+        assert_eq!(OperationMode::from(code).code(), code);
+    }
+    for (value, mode) in [
+        ("01", OperationMode::Selling),
+        ("02", OperationMode::Green),
+        ("03", OperationMode::ManualCharging),
+        ("00", OperationMode::Other(0)),
+        ("04", OperationMode::Other(4)),
+    ] {
+        let (metrics, problems) = with("027D01", "F0", value);
+        assert_eq!(metrics.operation_mode, Some(mode), "{value}");
+        assert_eq!(problems, [], "{value}");
+    }
+}
+
+#[test]
+fn schedules_keep_their_bytes() {
+    let selling = ModeSchedule {
+        mode: OperationMode::Selling,
+        charge_start: time(1, 0),
+        charge_stop: time(5, 59),
+        discharge_start: time(6, 0),
+        discharge_stop: time(0, 50),
+    };
+    let (metrics, problems) = with("027D01", "F8", SELLING_F8);
+    assert_eq!(metrics.mode_schedule, Some(selling));
+    assert_eq!(problems, []);
+    assert_eq!(
+        (selling.charge_stop.hour(), selling.charge_stop.minute()),
+        (5, 59)
+    );
+
+    // An unknown mode, and the first and the last time of a day.
+    for bytes in [
+        selling.to_bytes(),
+        [9, 0, 0, 23, 59, 23, 59, 0, 0],
+        [2, 1, 2, 3, 4, 5, 6, 7, 8],
+    ] {
+        let (metrics, problems) = with("027D01", "F8", &hex(&bytes));
+        assert_eq!(metrics.mode_schedule.unwrap().to_bytes(), bytes);
+        assert_eq!(problems, []);
+    }
+}
+
+#[test]
+fn a_schedule_with_an_impossible_time_is_refused() {
+    for position in 1..9 {
+        let limit = if position % 2 == 1 { 24 } else { 60 };
+        for wrong in [limit, 0xFF] {
+            let mut bytes = [2, 1, 0, 1, 1, 1, 2, 0, 50];
+            bytes[position] = wrong;
+            let (metrics, problems) = with("027D01", "F8", &hex(&bytes));
+            assert_eq!(problems, [ProblemKind::OutOfRange(wrong.into())]);
+            assert_eq!(metrics, without("027D01", "F8"), "{position} {wrong}");
+        }
+    }
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02X}")).collect()
+}
+
+#[test]
+fn restraint_is_known_only_with_a_code_of_the_standard() {
+    for (value, restraint, is_restrained) in [
+        ("41", OutputRestraint::OutputControl, true),
+        ("42", OutputRestraint::OtherReason, true),
+        ("43", OutputRestraint::UnknownReason, true),
+        ("44", OutputRestraint::NotRestrained, false),
+    ] {
+        let (metrics, problems) = with("027901", "D1", value);
+        assert_eq!(metrics.output_restraint, Some(restraint), "{value}");
+        assert_eq!(problems, [], "{value}");
+        assert_eq!(restraint.is_restrained(), is_restrained, "{value}");
+        assert_eq!(OutputRestraint::try_from(restraint.code()), Ok(restraint));
+    }
+    for (value, problem) in [
+        ("45", ProblemKind::NoData(0x45)),
+        ("00", ProblemKind::OutOfRange(0)),
+        ("40", ProblemKind::OutOfRange(0x40)),
+        ("46", ProblemKind::OutOfRange(0x46)),
+        ("FF", ProblemKind::OutOfRange(0xFF)),
+    ] {
+        let (metrics, problems) = with("027901", "D1", value);
+        assert_eq!(problems, [problem], "{value}");
+        assert_eq!(metrics, without("027901", "D1"), "{value}");
+    }
 }
 
 #[test]

@@ -29,6 +29,9 @@ pub const SOLAR: Eoj = Eoj::new(0x0279, 1);
 pub const PCS: Eoj = Eoj::new(0x02A5, 1);
 
 const SERIAL_NUMBER: Epc = Epc(0x8D);
+const OPERATION_MODE: Epc = Epc(0xF0);
+const MODE_SCHEDULE: Epc = Epc(0xF8);
+const RESTRAINT: Epc = Epc(0xD1);
 
 /// Initial settings of a [`Simulator`].
 #[derive(Debug, Clone)]
@@ -167,6 +170,22 @@ impl Simulator {
     /// recorded percentage and energy of the real device differ by about that much.
     pub fn set_charge_percent(&self, percent: u8) {
         self.state().model.set_charge_percent(percent.min(100));
+    }
+
+    /// Sets the operation mode of the battery, and the mode of automatic operation with its times.
+    ///
+    /// They are separate, because a real device that is charging manually still shows the mode it
+    /// will return to. Both are given as the device sends them, so that they can be ones that
+    /// nobody knows. Properties that repeat them in another form keep their recorded values.
+    pub fn set_operation_mode(&self, mode: u8, schedule: [u8; 9]) {
+        self.set_property(BATTERY, OPERATION_MODE, [mode]);
+        self.set_property(BATTERY, MODE_SCHEDULE, schedule);
+    }
+
+    /// Sets the code that tells whether and why the solar output is restrained. The power stays as
+    /// it is.
+    pub fn set_restraint(&self, code: u8) {
+        self.set_property(SOLAR, RESTRAINT, [code]);
     }
 
     /// Lets simulated time pass at the present power flows.
@@ -408,6 +427,18 @@ mod tests {
         ids.sort();
         ids.dedup();
         assert_eq!(ids.len(), 4);
+    }
+
+    #[tokio::test]
+    async fn mode_and_restraint_can_be_set() {
+        let simulator = Simulator::start(SimulatorConfig::default()).await.unwrap();
+        let schedule = [1, 1, 0, 5, 59, 6, 0, 0, 50];
+        simulator.set_operation_mode(3, schedule);
+        simulator.set_restraint(0x41);
+        let value = |eoj, epc| simulator.property(eoj, Epc(epc)).unwrap();
+        assert_eq!(value(BATTERY, 0xF0), [3]);
+        assert_eq!(value(BATTERY, 0xF8), schedule);
+        assert_eq!(value(SOLAR, 0xD1), [0x41]);
     }
 
     #[tokio::test]

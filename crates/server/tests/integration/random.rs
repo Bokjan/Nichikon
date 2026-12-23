@@ -19,9 +19,9 @@ use jiff::{Timestamp, tz::TimeZone};
 use nichikon_protocol::{
     HexBytes, RawValues, Sample,
     properties::{
-        BATTERY, BATTERY_CHARGED_AC, BATTERY_DISCHARGED_AC, BATTERY_POWER, BATTERY_SOC, PCS,
-        PCS_ENERGY_IN, PCS_ENERGY_OUT, PCS_GRID_ENERGY, PCS_POWER_FLOW, SOLAR, SOLAR_GENERATED,
-        SOLAR_POWER,
+        BATTERY, BATTERY_CHARGED_AC, BATTERY_DISCHARGE_CAPACITY, BATTERY_DISCHARGED_AC,
+        BATTERY_POWER, BATTERY_SOC, PCS, PCS_ENERGY_IN, PCS_ENERGY_OUT, PCS_GRID_ENERGY,
+        PCS_POWER_FLOW, SOLAR, SOLAR_GENERATED, SOLAR_POWER, SOLAR_RESTRAINT,
     },
 };
 use nichikon_server::{Retention, ingest, partitions, rollup};
@@ -116,6 +116,9 @@ struct Reading {
     soc: Option<i16>,
     powers: [Option<i32>; 4],
     counters: [Option<u32>; 7],
+    /// Any code of the standard, including the one for "unknown".
+    restraint: Option<u8>,
+    capacity: Option<i32>,
 }
 
 impl Reading {
@@ -128,6 +131,8 @@ impl Reading {
                 10..12 => Some(random.counter()),
                 _ => Some(total),
             }),
+            restraint: (!random.chance(20)).then(|| 0x41 + random.below(5) as u8),
+            capacity: (!random.chance(20)).then(|| 12_000 + random.below(1_000) as i32),
         }
     }
 
@@ -168,6 +173,12 @@ impl Reading {
                 pv.map(|w| bytes(&(w as u16).to_be_bytes())),
             ),
             (SOLAR, SOLAR_GENERATED, counter(generated)),
+            (SOLAR, SOLAR_RESTRAINT, self.restraint.map(|v| bytes(&[v]))),
+            (
+                BATTERY,
+                BATTERY_DISCHARGE_CAPACITY,
+                self.capacity.map(|wh| bytes(&wh.to_be_bytes())),
+            ),
             (PCS, PCS_ENERGY_IN, counter(pcs_in)),
             (PCS, PCS_ENERGY_OUT, counter(pcs_out)),
             (
@@ -442,7 +453,9 @@ async fn maintain(pool: &PgPool, now: Timestamp) {
 #[derive(Debug, Clone, Default, PartialEq)]
 struct Bucket {
     samples: i32,
+    restrained: i32,
     soc: Option<(i16, i16)>,
+    capacity: Option<i32>,
     energy: [Option<i64>; 7],
     house: Option<i64>,
     resets: i32,
@@ -541,7 +554,9 @@ impl Site {
                 let (min, max): (Option<i16>, _) = (row.get("soc_min"), row.get("soc_max"));
                 let mut bucket = Bucket {
                     samples: row.get("samples"),
+                    restrained: row.get("restrained"),
                     soc: min.zip(max),
+                    capacity: row.get("discharge_capacity_wh"),
                     energy: COUNTERS.map(|name| row.get(format!("{name}_wh").as_str())),
                     house: row.get("house_wh"),
                     resets: row.get("resets"),
@@ -587,6 +602,8 @@ fn expected(
         let start = start_of(*ts);
         let bucket = buckets.entry(start).or_default();
         bucket.samples += 1;
+        bucket.restrained += i32::from(matches!(reading.restraint, Some(0x41..=0x43)));
+        bucket.capacity = bucket.capacity.max(reading.capacity);
         if let Some(soc) = reading.soc {
             let (min, max) = bucket.soc.unwrap_or((soc, soc));
             bucket.soc = Some((min.min(soc), max.max(soc)));

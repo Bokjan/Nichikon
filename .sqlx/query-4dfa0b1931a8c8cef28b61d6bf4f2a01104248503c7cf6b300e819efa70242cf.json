@@ -222,6 +222,72 @@
             "name": "pv_sold_total_wh"
           }
         }
+      },
+      {
+        "ordinal": 20,
+        "name": "discharge_capacity_wh",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "site_latest",
+            "name": "discharge_capacity_wh"
+          }
+        }
+      },
+      {
+        "ordinal": 21,
+        "name": "chargeable_wh",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "site_latest",
+            "name": "chargeable_wh"
+          }
+        }
+      },
+      {
+        "ordinal": 22,
+        "name": "dischargeable_wh",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "site_latest",
+            "name": "dischargeable_wh"
+          }
+        }
+      },
+      {
+        "ordinal": 23,
+        "name": "operation_mode",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "site_latest",
+            "name": "operation_mode"
+          }
+        }
+      },
+      {
+        "ordinal": 24,
+        "name": "mode_schedule",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "site_latest",
+            "name": "mode_schedule"
+          }
+        }
+      },
+      {
+        "ordinal": 25,
+        "name": "output_restraint",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "site_latest",
+            "name": "output_restraint"
+          }
+        }
       }
     ],
     "parameters": {
@@ -232,6 +298,12 @@
     "nullable": [
       false,
       false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
       true,
       true,
       true,
