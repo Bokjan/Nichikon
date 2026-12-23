@@ -342,6 +342,52 @@ async fn known_id_is_found_after_the_address_changed() {
     assert_eq!((impostor.get_count(), later.get_count()), (1, 0));
 }
 
+/// While a device starts up, it may answer without telling its ID.
+#[tokio::test]
+async fn an_incomplete_answer_is_followed_by_another_question() {
+    let silent = device(b"DEVICE-B-0001").await;
+    silent.set_online(false);
+    let device = device(b"DEVICE-A-0001").await;
+    let client = client(ClientConfig {
+        device_port: device.addr().port(),
+        ..fast(0)
+    })
+    .await;
+    let known = id(b"DEVICE-A-0001");
+    let by_multicast = DiscoverOptions {
+        multicast: Some(device.addr()),
+        ..search(known.clone(), Some(&device), &[])
+    };
+    let one_by_one = DiscoverOptions {
+        sweep_delay: Duration::from_millis(100),
+        ..search(known.clone(), Some(&device), &[&silent, &device])
+    };
+    for options in [by_multicast, one_by_one] {
+        for epc in [Epc::UNIQUE_ID, Epc::INSTANCE_LIST] {
+            device.refuse_property(Eoj::NODE, epc);
+            let asked = device.get_count();
+            let start_up = async {
+                while device.get_count() == asked {
+                    tokio::time::sleep(Duration::from_millis(1)).await;
+                }
+                device.restore_property(Eoj::NODE, epc);
+            };
+            let (result, ()) = tokio::join!(client.discover(options.clone()), start_up);
+            let Outcome::Found(node) = result.unwrap().outcome else {
+                panic!("not found after {epc} was missing")
+            };
+            assert_eq!(node.unique_id, known);
+            assert_eq!(node.instances, [BATTERY, SOLAR, PCS]);
+        }
+    }
+
+    // If it stays like that, it is not taken for another device.
+    device.refuse_property(Eoj::NODE, Epc::UNIQUE_ID);
+    let options = search(known, Some(&device), &[&device]);
+    let result = client.discover(options).await.unwrap();
+    assert_eq!((result.outcome, result.nodes.len()), (Outcome::NotFound, 1));
+}
+
 #[tokio::test]
 async fn address_taken_over_by_another_device_is_reported() {
     let device = device(b"DEVICE-A-0001").await;

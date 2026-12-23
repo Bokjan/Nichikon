@@ -20,7 +20,7 @@ const MULTICAST_ROUNDS: usize = 2;
 /// What to look for and where.
 #[derive(Debug, Clone)]
 pub struct DiscoverOptions {
-    /// Unique ID of the wanted device. The search stops as soon as it is found.
+    /// Unique ID of the wanted device. The search stops as soon as it has answered.
     pub known_id: Option<UniqueId>,
     /// Where the device was last seen. Asked first.
     pub last_addr: Option<SocketAddrV4>,
@@ -86,6 +86,20 @@ impl Node {
         }
     }
 
+    /// Whether the node answered everything that a search asks. A device that is starting up may not.
+    fn is_complete(&self) -> bool {
+        self.unique_id.is_some() && self.manufacturer.is_some() && !self.instances.is_empty()
+    }
+
+    /// Takes over a later answer from the same address. What is missing there stays as it was.
+    fn update(&mut self, later: Self) {
+        self.unique_id = later.unique_id.or(self.unique_id.take());
+        self.manufacturer = later.manufacturer.or(self.manufacturer);
+        if !later.instances.is_empty() {
+            self.instances = later.instances;
+        }
+    }
+
     /// Whether this is a Nichicon energy storage system.
     pub fn is_nichicon_ess(&self) -> bool {
         self.manufacturer == Some(NICHICON)
@@ -101,12 +115,12 @@ impl Node {
 pub enum Outcome {
     /// The known device, or without a known ID the only Nichicon ESS.
     Found(Node),
-    /// The known device did not answer, but these other Nichicon ESS did. Using one of them
-    /// instead is a decision for the user.
+    /// The known device did not answer, but these Nichicon ESS with other IDs did. Using one of
+    /// them instead is a decision for the user.
     DifferentDevice(Vec<Node>),
     /// No ID was given and several Nichicon ESS answered.
     Ambiguous(Vec<Node>),
-    /// No Nichicon ESS answered.
+    /// No Nichicon ESS answered, or with a known ID, none that told its ID.
     NotFound,
 }
 
@@ -129,15 +143,33 @@ struct Search {
 
 impl Search {
     fn add(&mut self, node: Node) {
-        if self.nodes.iter().all(|known| known.addr != node.addr) {
+        if let Some(known) = self.nodes.iter_mut().find(|known| known.addr == node.addr) {
+            known.update(node);
+        } else {
             tracing::debug!(addr = %node.addr, ess = node.is_nichicon_ess(), "node answered");
             self.nodes.push(node);
         }
     }
 
+    /// Whether an address needs no further question.
+    fn is_settled(&self, addr: SocketAddrV4) -> bool {
+        let mut nodes = self.nodes.iter();
+        nodes.any(|node| node.addr == addr && node.is_complete())
+    }
+
+    /// The known device, preferably at an address where it answered everything.
     fn known_node(&self) -> Option<&Node> {
         let id = self.known_id.as_ref()?;
-        self.nodes.iter().find(|n| n.unique_id.as_ref() == Some(id))
+        let matches = |node: &&Node| node.unique_id.as_ref() == Some(id);
+        let mut complete = self.nodes.iter().filter(|node| node.is_complete());
+        complete
+            .find(matches)
+            .or_else(|| self.nodes.iter().find(matches))
+    }
+
+    /// Whether the search can end early.
+    fn is_done(&self) -> bool {
+        self.known_node().is_some_and(Node::is_complete)
     }
 
     fn finish(self) -> Discovery {
@@ -150,7 +182,11 @@ impl Search {
                 .nodes
                 .iter()
                 .filter(|node| node.is_nichicon_ess())
-                .filter(|node| node.unique_id.as_ref().is_none_or(|id| ids.insert(id)))
+                .filter(|node| match &node.unique_id {
+                    Some(id) => ids.insert(id),
+                    // It may be the known device, so it must not be called a different one.
+                    None => self.known_id.is_none(),
+                })
                 .cloned()
                 .collect();
             match (ess.len(), &self.known_id) {
@@ -176,7 +212,8 @@ impl Client {
 
     /// Searches for devices: last address, then multicast twice, then `candidates` one by one.
     ///
-    /// With a known ID the search ends as soon as that device answers. Without one it always runs
+    /// An address that answered incompletely is asked again by the later steps. With a known ID the
+    /// search ends as soon as that device has answered completely. Without one it always runs
     /// to the end, so that several devices are noticed. Other requests on this client wait until
     /// the search is over. Unreachable addresses are not errors.
     pub async fn discover(&self, options: DiscoverOptions) -> Result<Discovery, Error> {
@@ -202,7 +239,7 @@ impl Client {
                 Vec::new()
             });
             for _ in 0..MULTICAST_ROUNDS {
-                if search.known_node().is_some() {
+                if search.is_done() {
                     return Ok(search.finish());
                 }
                 if !self.ask_group(&mut search, group, &interfaces).await? {
@@ -215,10 +252,10 @@ impl Client {
 
         let mut swept = false;
         for addr in options.candidates {
-            if search.known_node().is_some() {
+            if search.is_done() {
                 return Ok(search.finish());
             }
-            if search.nodes.iter().any(|node| node.addr == addr) {
+            if search.is_settled(addr) {
                 continue;
             }
             self.ask(&mut search, addr, Some(addr)).await?;
@@ -282,7 +319,7 @@ impl Client {
     }
 
     async fn collect(&self, search: &mut Search, deadline: Instant) -> Result<(), Error> {
-        while search.known_node().is_none()
+        while !search.is_done()
             && let Some((frame, from)) = self.receive(deadline).await?
         {
             if frame.seoj.class() != NODE_PROFILE_CLASS || !frame.esv.is_get_answer() {
@@ -303,6 +340,7 @@ impl Client {
 mod tests {
     use super::*;
     use crate::ClientConfig;
+    use std::slice::from_ref;
 
     fn node(host: u8, id: Option<u8>, manufacturer: [u8; 3], class: u16) -> Node {
         Node {
@@ -397,6 +435,78 @@ mod tests {
             assert_eq!(asked.unwrap(), requests > 0);
             assert_eq!(search.pending.len(), requests);
         }
+    }
+
+    #[test]
+    fn later_answers_complete_earlier_ones() {
+        let full = node(1, Some(7), NICHICON, 0x027D);
+        let empty = Node {
+            unique_id: None,
+            manufacturer: None,
+            instances: Vec::new(),
+            ..full.clone()
+        };
+        let without_id = Node {
+            unique_id: None,
+            ..full.clone()
+        };
+        let only_id = Node {
+            unique_id: full.unique_id.clone(),
+            ..empty.clone()
+        };
+        for answers in [
+            [&without_id, &full],
+            [&full, &without_id],
+            [&empty, &full],
+            [&full, &empty],
+            [&without_id, &only_id],
+            [&only_id, &without_id],
+        ] {
+            let mut search = Search {
+                known_id: full.unique_id.clone(),
+                pending: HashMap::new(),
+                nodes: Vec::new(),
+            };
+            search.add(answers[0].clone());
+            let first_is_enough = answers[0] == &full;
+            assert_eq!(search.is_done(), first_is_enough);
+            assert_eq!(search.is_settled(full.addr), first_is_enough);
+            search.add(answers[1].clone());
+            assert!(search.is_done() && search.is_settled(full.addr));
+            assert_eq!(search.finish().outcome, Outcome::Found(full.clone()));
+        }
+    }
+
+    #[test]
+    fn a_device_without_an_id_is_not_called_different() {
+        let silent = node(1, None, NICHICON, 0x027D);
+        let other = node(2, Some(8), NICHICON, 0x027D);
+        assert_eq!(outcome(Some(7), from_ref(&silent)), Outcome::NotFound);
+        assert_eq!(
+            outcome(Some(7), &[silent.clone(), other.clone()]),
+            Outcome::DifferentDevice(vec![other])
+        );
+        assert_eq!(
+            outcome(None, from_ref(&silent)),
+            Outcome::Found(silent.clone())
+        );
+    }
+
+    #[test]
+    fn the_address_with_the_complete_answer_is_preferred() {
+        let full = node(2, Some(7), NICHICON, 0x027D);
+        let partial = Node {
+            instances: Vec::new(),
+            ..node(1, Some(7), NICHICON, 0x027D)
+        };
+        assert_eq!(
+            outcome(Some(7), &[partial.clone(), full.clone()]),
+            Outcome::Found(full)
+        );
+        assert_eq!(
+            outcome(Some(7), from_ref(&partial)),
+            Outcome::Found(partial.clone())
+        );
     }
 
     #[test]
