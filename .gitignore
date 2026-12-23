@@ -4,3 +4,6 @@ dist/
 .env
 .DS_Store
 /.dev/
+__pycache__/
+# Has the identification number of a real device.
+/tools/.nichicon_el.json*
