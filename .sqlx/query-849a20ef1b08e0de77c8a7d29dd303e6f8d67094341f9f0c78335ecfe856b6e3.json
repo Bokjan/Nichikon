@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT bucket_start AS start, samples::bigint AS \"samples!\", pv_wh, house_wh, bought_wh,\n                  sold_wh, charged_wh, discharged_wh, soc_last, resets::bigint AS \"resets!\",\n                  implausible::bigint AS \"implausible!\", gap_from\n           FROM rollup_1h WHERE site_id = $1 AND bucket_start >= $2 AND bucket_start < $3",
+  "query": "SELECT bucket_start AS start, samples::bigint AS \"samples!\",\n                  restrained::bigint AS \"restrained!\", faulty::bigint AS \"faulty!\",\n                  fault_code_last AS fault_code, pv_wh, house_wh, bought_wh,\n                  sold_wh, charged_wh, discharged_wh, soc_last, resets::bigint AS \"resets!\",\n                  implausible::bigint AS \"implausible!\", gap_from\n           FROM rollup_1h WHERE site_id = $1 AND bucket_start >= $2 AND bucket_start < $3",
   "describe": {
     "columns": [
       {
@@ -22,6 +22,29 @@
       },
       {
         "ordinal": 2,
+        "name": "restrained!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "faulty!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "fault_code",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "rollup_1h",
+            "name": "fault_code_last"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
         "name": "pv_wh",
         "type_info": "Int8",
         "origin": {
@@ -32,7 +55,7 @@
         }
       },
       {
-        "ordinal": 3,
+        "ordinal": 6,
         "name": "house_wh",
         "type_info": "Int8",
         "origin": {
@@ -43,7 +66,7 @@
         }
       },
       {
-        "ordinal": 4,
+        "ordinal": 7,
         "name": "bought_wh",
         "type_info": "Int8",
         "origin": {
@@ -54,7 +77,7 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 8,
         "name": "sold_wh",
         "type_info": "Int8",
         "origin": {
@@ -65,7 +88,7 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 9,
         "name": "charged_wh",
         "type_info": "Int8",
         "origin": {
@@ -76,7 +99,7 @@
         }
       },
       {
-        "ordinal": 7,
+        "ordinal": 10,
         "name": "discharged_wh",
         "type_info": "Int8",
         "origin": {
@@ -87,7 +110,7 @@
         }
       },
       {
-        "ordinal": 8,
+        "ordinal": 11,
         "name": "soc_last",
         "type_info": "Int2",
         "origin": {
@@ -98,19 +121,19 @@
         }
       },
       {
-        "ordinal": 9,
+        "ordinal": 12,
         "name": "resets!",
         "type_info": "Int8",
         "origin": "Expression"
       },
       {
-        "ordinal": 10,
+        "ordinal": 13,
         "name": "implausible!",
         "type_info": "Int8",
         "origin": "Expression"
       },
       {
-        "ordinal": 11,
+        "ordinal": 14,
         "name": "gap_from",
         "type_info": "Timestamptz",
         "origin": {
@@ -131,6 +154,9 @@
     "nullable": [
       false,
       null,
+      null,
+      null,
+      true,
       true,
       true,
       true,
@@ -143,5 +169,5 @@
       true
     ]
   },
-  "hash": "a6dd430320c21f8f795f750ed3a3940c1c7b0e6763f212deca2bb684f486b2cd"
+  "hash": "849a20ef1b08e0de77c8a7d29dd303e6f8d67094341f9f0c78335ecfe856b6e3"
 }

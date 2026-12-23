@@ -16,6 +16,8 @@ CREATE TABLE samples_1m (
     sold_total_wh                     integer,
     operating_state                   smallint,
     fault                             boolean,
+    -- The first one that is not 0 of the battery, the solar panels and the PCS. Never 0.
+    fault_code                        integer,
     charged_dc_total_wh               integer,
     discharged_dc_total_wh            integer,
     pcs_in_total_wh                   integer,
@@ -58,6 +60,8 @@ CREATE TABLE site_latest (
     sold_total_wh                     integer,
     operating_state                   smallint,
     fault                             boolean,
+    -- The first one that is not 0 of the battery, the solar panels and the PCS. Never 0.
+    fault_code                        integer,
     charged_dc_total_wh               integer,
     discharged_dc_total_wh            integer,
     pcs_in_total_wh                   integer,

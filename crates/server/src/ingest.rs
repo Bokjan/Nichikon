@@ -335,7 +335,7 @@ async fn update_latest(
         "INSERT INTO site_latest (
              site_id, ts, taken_at, soc_percent, battery_power_w, pv_power_w, grid_power_w, house_power_w,
              pv_total_wh, charged_total_wh, discharged_total_wh, bought_total_wh, sold_total_wh,
-             operating_state, fault, charged_dc_total_wh,
+             operating_state, fault, fault_code, charged_dc_total_wh,
              discharged_dc_total_wh, pcs_in_total_wh, pcs_out_total_wh,
              pcs_power_w, pv_sold_total_wh, discharge_capacity_wh, chargeable_wh,
              dischargeable_wh, operation_mode, mode_schedule, output_restraint
@@ -343,7 +343,7 @@ async fn update_latest(
          SELECT
              site_id, ts, $3, soc_percent, battery_power_w, pv_power_w, grid_power_w, house_power_w,
              pv_total_wh, charged_total_wh, discharged_total_wh, bought_total_wh, sold_total_wh,
-             operating_state, fault, charged_dc_total_wh,
+             operating_state, fault, fault_code, charged_dc_total_wh,
              discharged_dc_total_wh, pcs_in_total_wh, pcs_out_total_wh,
              pcs_power_w, pv_sold_total_wh, discharge_capacity_wh, chargeable_wh,
              dischargeable_wh, operation_mode, mode_schedule, output_restraint

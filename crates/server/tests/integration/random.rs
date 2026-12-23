@@ -19,9 +19,10 @@ use jiff::{SignedDuration, Timestamp, tz::TimeZone};
 use nichikon_protocol::{
     HexBytes, RawValues, Sample,
     properties::{
-        BATTERY, BATTERY_CHARGED_AC, BATTERY_DISCHARGE_CAPACITY, BATTERY_DISCHARGED_AC,
-        BATTERY_POWER, BATTERY_SOC, PCS, PCS_ENERGY_IN, PCS_ENERGY_OUT, PCS_GRID_ENERGY,
-        PCS_POWER_FLOW, SOLAR, SOLAR_GENERATED, SOLAR_POWER, SOLAR_RESTRAINT,
+        BATTERY, BATTERY_CHARGED_AC, BATTERY_DISCHARGE_CAPACITY, BATTERY_DISCHARGEABLE,
+        BATTERY_DISCHARGED_AC, BATTERY_MODE, BATTERY_POWER, BATTERY_SOC, FAULT_CODE, FAULT_STATUS,
+        PCS, PCS_ENERGY_IN, PCS_ENERGY_OUT, PCS_GRID_ENERGY, PCS_POWER_FLOW, SOLAR,
+        SOLAR_GENERATED, SOLAR_POWER, SOLAR_RESTRAINT,
     },
 };
 use nichikon_server::{Retention, ingest, partitions, rollup};
@@ -119,6 +120,11 @@ struct Reading {
     /// Any code of the standard, including the one for "unknown".
     restraint: Option<u8>,
     capacity: Option<i32>,
+    /// What the battery, the solar panels and the PCS say about faults.
+    faults: [Option<bool>; 3],
+    fault_codes: [Option<u16>; 3],
+    dischargeable: Option<u32>,
+    mode: Option<u8>,
 }
 
 impl Reading {
@@ -133,6 +139,13 @@ impl Reading {
             }),
             restraint: (!random.chance(20)).then(|| 0x41 + random.below(5) as u8),
             capacity: (!random.chance(20)).then(|| 12_000 + random.below(1_000) as i32),
+            faults: [(); 3].map(|()| (!random.chance(5)).then(|| random.chance(15))),
+            fault_codes: [(); 3].map(|()| {
+                (!random.chance(20))
+                    .then(|| [0, 0, 0, random.below(0x1_0000)][random.below(4) as usize] as u16)
+            }),
+            dischargeable: (!random.chance(10)).then(|| random.below(3) as u32 * 500),
+            mode: (!random.chance(30)).then(|| random.below(5) as u8),
         }
     }
 
@@ -179,6 +192,12 @@ impl Reading {
                 BATTERY_DISCHARGE_CAPACITY,
                 self.capacity.map(|wh| bytes(&wh.to_be_bytes())),
             ),
+            (
+                BATTERY,
+                BATTERY_DISCHARGEABLE,
+                self.dischargeable.map(|wh| bytes(&wh.to_be_bytes())),
+            ),
+            (BATTERY, BATTERY_MODE, self.mode.map(|code| bytes(&[code]))),
             (PCS, PCS_ENERGY_IN, counter(pcs_in)),
             (PCS, PCS_ENERGY_OUT, counter(pcs_out)),
             (
@@ -192,8 +211,14 @@ impl Reading {
                 Some(bytes(energy.map(u32::to_be_bytes).as_flattened())),
             ),
         ];
+        let faults = [BATTERY, SOLAR, PCS].into_iter().enumerate();
+        let faults = faults.flat_map(|(part, class)| {
+            let status = self.faults[part].map(|fault| bytes(&[if fault { 0x41 } else { 0x42 }]));
+            let code = self.fault_codes[part].map(|code| bytes(&code.to_be_bytes()));
+            [(class, FAULT_STATUS, status), (class, FAULT_CODE, code)]
+        });
         let mut raw = RawValues::new();
-        for (class, epc, value) in values {
+        for (class, epc, value) in values.into_iter().chain(faults) {
             if let Some(value) = value {
                 raw.entry(class.instance(1)).or_default().insert(epc, value);
             }
@@ -450,11 +475,14 @@ async fn maintain(pool: &PgPool, now: Timestamp) {
         .unwrap();
 }
 
-/// One row of a rollup table. The last two fields exist only for 15 minutes.
+/// One row of a rollup table. The last fields exist only for some of them.
 #[derive(Debug, Clone, Default, PartialEq)]
 struct Bucket {
     samples: i32,
     restrained: i32,
+    faulty: i32,
+    empty: i32,
+    fault_code_last: Option<i32>,
     soc: Option<(i16, i16)>,
     capacity: Option<i32>,
     energy: [Option<i64>; 7],
@@ -462,8 +490,12 @@ struct Bucket {
     resets: i32,
     implausible: i32,
     gap_from: Option<Timestamp>,
+    energy_until: Option<Timestamp>,
     /// Does not exist for days.
     soc_last: Option<i16>,
+    mode_last: Option<i16>,
+    /// Generated and used. Exist only for hours; for quarters, they are among the powers.
+    peaks: [Option<i32>; 2],
     /// Average in thousandths, minimum and maximum.
     powers: [Option<(i64, i32, i32)>; 4],
     counters: [Option<i32>; 7],
@@ -473,7 +505,12 @@ fn is_quarter(table: &str) -> bool {
     table == "rollup_15m"
 }
 
-fn has_soc_last(table: &str) -> bool {
+fn is_hour(table: &str) -> bool {
+    table == "rollup_1h"
+}
+
+/// Whether it has the last charge and the last mode.
+fn has_last(table: &str) -> bool {
     table != "rollup_1d"
 }
 
@@ -559,6 +596,9 @@ impl Site {
                 let mut bucket = Bucket {
                     samples: row.get("samples"),
                     restrained: row.get("restrained"),
+                    faulty: row.get("faulty"),
+                    empty: row.get("empty"),
+                    fault_code_last: row.get("fault_code_last"),
                     soc: min.zip(max),
                     capacity: row.get("discharge_capacity_wh"),
                     energy: COUNTERS.map(|name| row.get(format!("{name}_wh").as_str())),
@@ -566,10 +606,15 @@ impl Site {
                     resets: row.get("resets"),
                     implausible: row.get("implausible"),
                     gap_from: time(row, "gap_from"),
+                    energy_until: time(row, "energy_until"),
                     ..Bucket::default()
                 };
-                if has_soc_last(table) {
+                if has_last(table) {
                     bucket.soc_last = row.get("soc_last");
+                    bucket.mode_last = row.get("mode_last");
+                }
+                if is_hour(table) {
+                    bucket.peaks = [row.get("pv_power_max"), row.get("house_power_max")];
                 }
                 if is_quarter(table) {
                     bucket.powers = POWERS.map(|name| {
@@ -613,7 +658,24 @@ fn expected(
         if let Some(soc) = reading.soc {
             let (min, max) = bucket.soc.unwrap_or((soc, soc));
             bucket.soc = Some((min.min(soc), max.max(soc)));
-            bucket.soc_last = has_soc_last(table).then_some(soc);
+            bucket.soc_last = has_last(table).then_some(soc);
+        }
+        bucket.faulty += i32::from(reading.faults.contains(&Some(true)));
+        bucket.empty += i32::from(reading.dischargeable == Some(0));
+        for code in reading.fault_codes.iter().rev().flatten() {
+            // The battery comes last here, so its code is the one that stays.
+            if *code != 0 {
+                bucket.fault_code_last = Some(i32::from(*code));
+            }
+        }
+        if let Some(mode) = reading.mode
+            && has_last(table)
+        {
+            bucket.mode_last = Some(i16::from(mode));
+        }
+        if is_hour(table) {
+            let [_, pv, _, house] = reading.powers;
+            bucket.peaks = [bucket.peaks[0].max(pv), bucket.peaks[1].max(house)];
         }
         for (index, power) in reading.powers.iter().enumerate() {
             powers.entry((start, index)).or_default().extend(power);
@@ -653,6 +715,7 @@ fn expected(
                     bucket.implausible += 1;
                 } else {
                     *bucket.energy[counter].get_or_insert(0) += energy;
+                    bucket.energy_until = bucket.energy_until.max(Some(*ts));
                 }
                 note_gap(bucket, start, *from);
             }

@@ -1,7 +1,7 @@
 //! The time that a request asks for: whole days of a site.
 
 use axum::{extract::FromRequestParts, http::request::Parts};
-use jiff::{Timestamp, civil::Date, tz::TimeZone};
+use jiff::{Span, Timestamp, civil::Date, tz::TimeZone};
 use utoipa::IntoParams;
 
 use super::error::ApiError;
@@ -10,6 +10,10 @@ use crate::{api::error::ErrorCode, rollup::calendar};
 /// First and last day for which data can be asked. No device has any from before, and what comes
 /// later is out of the range of the types that calculate with it.
 const YEARS: std::ops::RangeInclusive<i16> = 1970..=9998;
+
+/// Longest period for which a single answer is given about all of it. Longer than anybody has data, but
+/// a request has to have some limit.
+pub const MAX_YEARS: i32 = 100;
 
 /// The dates in the query.
 #[derive(Debug, Clone, Copy, IntoParams)]
@@ -41,11 +45,22 @@ impl Dates {
         (self.to - self.from).get_days()
     }
 
+    pub fn is_longer_than(&self, longest: Span) -> bool {
+        self.to > self.from.saturating_add(longest)
+    }
+
     /// The moments at which the period starts and ends.
     pub fn bounds(&self, zone: &TimeZone) -> Result<(Timestamp, Timestamp), ErrorCode> {
         let start = |date| calendar::start_of_day(date, zone).ok_or(ErrorCode::InvalidRequest);
         Ok((start(self.from)?, start(self.to)?))
     }
+}
+
+/// The start of the present minute. What is said about the time up to now ends here, as the reading of
+/// this minute may still be on its way.
+pub fn last_full_minute(now: Timestamp) -> Timestamp {
+    let seconds = now.as_second();
+    Timestamp::from_second(seconds - seconds.rem_euclid(60)).expect("within range")
 }
 
 /// The value of a parameter in the query. `None` if it is missing or there are several.

@@ -2,11 +2,14 @@
 # Runs everything together for development: the database, a simulated device, the collector, the
 # server and the pages. Ctrl-C stops all of it.
 #
-#   scripts/dev-stack.sh [--built] [--reset]
+#   scripts/dev-stack.sh [--built] [--reset | --history]
 #
 # --built  The server delivers the pages itself, as in production. Without it, Vite does, and a
 #          change in web/src is seen at once.
 # --reset  Begin anew, for example after a migration has been changed.
+# --history
+#          Begin anew as well, but with five years of made-up history, which take about 20 seconds.
+#          They stay until the next time with --reset or --history.
 #
 # NICHIKON_DEV_SERVER_PORT  port of the server on 127.0.0.1
 # See also scripts/dev-db.sh.
@@ -37,12 +40,17 @@ device_port=13610
 
 built=
 reset=
+history=
 for argument in "$@"; do
     case $argument in
     --built) built=1 ;;
     --reset) reset=1 ;;
+    --history)
+        reset=1
+        history=1
+        ;;
     *)
-        echo "Usage: $0 [--built] [--reset]" >&2
+        echo "Usage: $0 [--built] [--reset | --history]" >&2
         exit 2
         ;;
     esac
@@ -113,7 +121,7 @@ fi
 [ -z "$built" ] || pnpm --dir "$root/web" build
 # Offline, because the queries are not to be checked against whatever DATABASE_URL says.
 (cd "$root" && SQLX_OFFLINE=true cargo build -p nichikon-simulator -p nichikon-collector \
-    -p nichikon-server ${built:+--features nichikon-server/web})
+    -p nichikon-server ${history:+-p nichikon-history} ${built:+--features nichikon-server/web})
 
 "$root/scripts/dev-db.sh" status >/dev/null || stop_database=1
 url=$("$root/scripts/dev-db.sh" start | sed -n 's/^DATABASE_URL=//p')
@@ -134,6 +142,10 @@ if [ -n "$reset" ] || [ -z "$exists" ] || [ ! -s "$login" ] || [ ! -s "$token" ]
     echo "$password" | "$target/nichikon-server" admin create-user demo >/dev/null
     site=$("$target/nichikon-server" admin create-site "サンプルの家" --owner demo)
     "$target/nichikon-server" admin create-collector --site "${site#site }" >"$token"
+    if [ -n "$history" ]; then
+        echo "Making up five years of history..."
+        "$target/nichikon-history" --database-url "$DATABASE_URL" --site "${site#site }"
+    fi
     # Last, because it says that everything is there.
     printf 'ユーザー名: demo\nパスワード: %s\n' "$password" >"$login"
 fi

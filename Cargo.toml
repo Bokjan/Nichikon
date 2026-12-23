@@ -23,6 +23,10 @@ opt-level = 3
 [profile.dev.package.blake2]
 opt-level = 3
 
+# Calculates some million minutes.
+[profile.dev.package.nichikon-history]
+opt-level = 3
+
 [profile.release]
 lto = "thin"
 strip = true

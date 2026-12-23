@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH highest AS (\n               SELECT bucket_start, power FROM (\n                   SELECT bucket_start,\n                          CASE $4 WHEN 'pv' THEN pv_power_max ELSE house_power_max END AS power\n                   FROM rollup_1h\n                   WHERE site_id = $1 AND bucket_start >= $2 AND bucket_start < $3\n               ) hours\n               WHERE power IS NOT NULL ORDER BY power DESC, bucket_start LIMIT 1\n           )\n           SELECT power AS \"power!\", bucket_start AS \"hour!\",\n                  (SELECT min(q.bucket_start) FROM rollup_15m q\n                   WHERE q.site_id = $1 AND q.bucket_start >= highest.bucket_start\n                     AND q.bucket_start < highest.bucket_start + interval '1 hour'\n                     AND CASE $4 WHEN 'pv' THEN q.pv_power_max ELSE q.house_power_max END = power\n                  ) AS quarter,\n                  (SELECT min(s.ts) FROM samples_1m s\n                   WHERE s.site_id = $1 AND s.ts >= highest.bucket_start\n                     AND s.ts < highest.bucket_start + interval '1 hour'\n                     AND CASE $4 WHEN 'pv' THEN s.pv_power_w ELSE s.house_power_w END = power\n                  ) AS minute\n           FROM highest",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "power!",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "hour!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "rollup_1h",
+            "name": "bucket_start"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "quarter",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "minute",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Timestamptz",
+        "Timestamptz",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "ba013083f6ae051bc49316f952b3687685e88147101ba1b89f7a9b7bdaa3eb31"
+}

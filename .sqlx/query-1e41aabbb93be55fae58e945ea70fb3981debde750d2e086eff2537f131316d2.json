@@ -1,0 +1,82 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH states AS (\n               SELECT bucket_start AS ts, restrained > 0 AS restrained, faulty > 0 AS fault,\n                      fault_code_last AS code, mode_last AS mode,\n                      samples * interval '2 minutes'\n                          < least(bucket_start + interval '1 hour', $3,\n                                  lead(bucket_start) OVER (ORDER BY bucket_start)) - bucket_start\n                          AS is_sparse\n               FROM rollup_1h WHERE site_id = $1 AND bucket_start >= $2 AND bucket_start < $3\n           ), steps AS (\n               SELECT *, lag(ts) OVER w AS previous, lead(ts) OVER w AS next,\n                      ROW(restrained, fault, code, mode, is_sparse) IS DISTINCT FROM\n                          lag(ROW(restrained, fault, code, mode, is_sparse)) OVER w AS is_different\n               FROM states WINDOW w AS (ORDER BY ts)\n           )\n           SELECT ts AS \"ts!\", previous, restrained, fault, code, mode, is_sparse AS \"is_sparse!\"\n           FROM steps\n           WHERE is_different OR next IS NULL OR previous IS NULL\n              OR ts > previous + interval '1 hour'\n           ORDER BY ts",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "ts!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "rollup_1h",
+            "name": "bucket_start"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "previous",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "restrained",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "fault",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "code",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "rollup_1h",
+            "name": "fault_code_last"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "mode",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "rollup_1h",
+            "name": "mode_last"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "is_sparse!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      null,
+      null,
+      true,
+      true,
+      null
+    ]
+  },
+  "hash": "1e41aabbb93be55fae58e945ea70fb3981debde750d2e086eff2537f131316d2"
+}

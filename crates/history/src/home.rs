@@ -1,0 +1,460 @@
+//! The device in the home, minute by minute: where the power goes, what the counters show, and what a
+//! collector would have read.
+
+use std::ops::Range;
+
+use jiff::{SignedDuration, Timestamp, civil::Date, tz::TimeZone};
+use nichikon_decoder::{
+    Metrics, ModeSchedule, OperatingState, OperationMode, OutputRestraint, TimeOfDay,
+};
+use nichikon_server::Reading;
+
+use crate::{
+    day::{Day, Minutes},
+    random::Random,
+    start_of,
+};
+
+/// What a full battery can discharge when it is new.
+const CAPACITY_WH: f64 = 10_000.0;
+/// Share of the capacity that is lost in a day.
+const AGING_PER_DAY: f64 = 0.018 / 365.0;
+const MAX_CHARGING_W: i32 = 3_000;
+const MAX_DISCHARGING_W: i32 = 3_000;
+/// Always bought while the battery is discharging, so that nothing of it is sold by mistake.
+const MARGIN_W: i32 = 30;
+/// Energy that is left after a conversion between AC and DC.
+const CONVERSION: f64 = 0.95;
+/// What is left of the power of the solar panels when it is restrained.
+const RESTRAINED_W: i32 = 1_800;
+
+/// Minutes in which the mode is changed, after midnight.
+const MODE_CHANGE: i64 = 9 * 60;
+
+/// Something that happens at a certain time besides what each [`Day`] brings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Event {
+    Fault(u16),
+    ManualCharging,
+    Gap,
+    Restraint,
+    /// All counters start again from 0, at the start of the time.
+    Reset,
+    /// There is a new device at the end of the time. Until then there is none.
+    Replacement,
+}
+
+/// Energy since the counters began, in watt-minutes. Whole numbers of this size are exact.
+#[derive(Debug, Clone, Copy, Default)]
+struct Counters {
+    generated: f64,
+    bought: f64,
+    sold: f64,
+    charged_dc: f64,
+    discharged_ac: f64,
+    pcs_in: f64,
+    pcs_out: f64,
+}
+
+pub struct Home {
+    seed: u64,
+    zone: TimeZone,
+    /// Events that are not over, in minutes since the epoch.
+    events: Vec<(Range<i64>, Event)>,
+    counters: Counters,
+    capacity_wh: f64,
+    /// What can be discharged, in watt-minutes.
+    stored: f64,
+}
+
+/// The power in one minute, in W.
+struct Flow {
+    solar: i32,
+    house: i32,
+    /// Positive when charging.
+    battery: i32,
+}
+
+impl Flow {
+    /// Positive when selling.
+    fn grid(&self) -> i32 {
+        self.solar - self.battery - self.house
+    }
+
+    /// Positive from AC to DC.
+    fn pcs(&self) -> i32 {
+        self.battery - self.solar
+    }
+}
+
+/// The readings of one day.
+pub struct DayReadings {
+    pub readings: Vec<Reading>,
+    /// Position of the first reading of a new device.
+    pub replaced_at: Option<usize>,
+}
+
+impl Home {
+    pub fn new(seed: u64, zone: TimeZone, events: Vec<(Range<i64>, Event)>) -> Self {
+        let mut random = Random::new(seed, u64::MAX);
+        // Not new when the history begins.
+        let mut counter = || random.between(1.0, 5.0) * 60_000_000.0;
+        let counters = Counters {
+            generated: counter().floor(),
+            bought: counter().floor(),
+            sold: counter().floor(),
+            charged_dc: counter().floor(),
+            discharged_ac: counter().floor(),
+            pcs_in: counter().floor(),
+            pcs_out: counter().floor(),
+        };
+        Self {
+            seed,
+            zone,
+            events,
+            counters,
+            capacity_wh: CAPACITY_WH,
+            stored: 0.4 * CAPACITY_WH * 60.0,
+        }
+    }
+
+    /// Lets a day pass, up to `now` if that is earlier. To be called for each day in turn.
+    pub fn day(&mut self, date: Date, now: Timestamp) -> DayReadings {
+        let (start, next) = (
+            start_of(date, &self.zone),
+            start_of(date.tomorrow().expect("within range"), &self.zone),
+        );
+        let mut day = Day::new(self.seed, date);
+        let mut uses = Random::new(self.seed, start.as_second() as u64);
+        let modes = [date.yesterday().expect("within range"), date]
+            .map(|date| automatic_mode(self.seed, date));
+
+        let offset = start.as_second() / 60;
+        self.add_events(&mut day, offset);
+        let mut readings = Vec::with_capacity(1_500);
+        let mut replaced_at = None;
+        for minute in 0..next.duration_since(start).as_secs() / 60 {
+            let ts = start + SignedDuration::from_mins(minute);
+            if ts > now {
+                break;
+            }
+            let at = offset + minute;
+            let mut fault = None;
+            let mut is_restrained = false;
+            let mut is_charged_manually = false;
+            let mut is_silent = day.loses_reading();
+            let mut has_device = true;
+            for (time, event) in &self.events {
+                if *event == Event::Reset && time.start == at {
+                    self.counters = Counters::default();
+                } else if *event == Event::Replacement && time.end == at {
+                    self.counters = Counters::default();
+                    self.capacity_wh = CAPACITY_WH;
+                    self.stored = 0.3 * CAPACITY_WH * 60.0;
+                    replaced_at = Some(readings.len());
+                    is_silent = false;
+                }
+                if time.contains(&at) {
+                    match event {
+                        Event::Fault(code) => fault = Some(*code),
+                        Event::ManualCharging => is_charged_manually = true,
+                        Event::Gap => is_silent = true,
+                        Event::Restraint => is_restrained = true,
+                        Event::Reset => {}
+                        Event::Replacement => has_device = false,
+                    }
+                }
+            }
+
+            let sun = day.solar_w(minute);
+            let house = day.house_w(minute, &mut uses);
+            if !has_device {
+                continue;
+            }
+            let automatic = modes[usize::from(minute >= MODE_CHANGE)];
+            let mode = if is_charged_manually {
+                OperationMode::ManualCharging
+            } else {
+                automatic
+            };
+            let solar = if is_restrained {
+                sun.min(RESTRAINED_W)
+            } else {
+                sun
+            };
+            let battery = match fault {
+                Some(_) => 0,
+                None => self.battery_w(mode, minute, solar, house),
+            };
+            let flow = Flow {
+                solar,
+                house,
+                battery,
+            };
+            if !is_silent {
+                let mut metrics = self.metrics(&flow, mode, automatic);
+                metrics.fault = Some(fault.is_some());
+                metrics.fault_code = fault;
+                metrics.output_restraint = Some(match is_restrained {
+                    true => OutputRestraint::OutputControl,
+                    false => OutputRestraint::NotRestrained,
+                });
+                readings.push(Reading { ts, metrics });
+            }
+            self.pass_minute(&flow);
+        }
+        self.events.retain(|(time, _)| time.end > offset + 24 * 60);
+        self.capacity_wh -= CAPACITY_WH * AGING_PER_DAY;
+        DayReadings {
+            readings,
+            replaced_at,
+        }
+    }
+
+    fn add_events(&mut self, day: &mut Day, offset: i64) {
+        let shifted = |time: Minutes| time.start + offset..time.end + offset;
+        let mut add = |time: Option<Minutes>, event| {
+            self.events.extend(time.map(|time| (shifted(time), event)));
+        };
+        add(day.restraint.take(), Event::Restraint);
+        add(day.manual_charging.take(), Event::ManualCharging);
+        if let Some((time, code)) = day.fault.take() {
+            add(Some(time), Event::Fault(code));
+        }
+        for gap in day.gaps.drain(..) {
+            add(Some(gap), Event::Gap);
+        }
+    }
+
+    /// What the battery does by itself.
+    fn battery_w(&self, mode: OperationMode, minute: i64, solar: i32, house: i32) -> i32 {
+        let charging = |watts: i32| {
+            let room = (self.capacity_wh * 60.0 - self.stored) / CONVERSION;
+            watts.clamp(0, MAX_CHARGING_W).min(room.max(0.0) as i32)
+        };
+        let discharging = |watts: i32| {
+            let watts = (watts - MARGIN_W).clamp(0, MAX_DISCHARGING_W);
+            -watts.min(self.stored as i32)
+        };
+        match mode {
+            OperationMode::ManualCharging => charging(MAX_CHARGING_W),
+            OperationMode::Selling if (60..6 * 60).contains(&minute) => charging(MAX_CHARGING_W),
+            OperationMode::Selling => discharging(house),
+            OperationMode::Green | OperationMode::Other(_) if solar > house => {
+                charging(solar - house)
+            }
+            OperationMode::Green | OperationMode::Other(_) => discharging(house - solar),
+        }
+    }
+
+    fn pass_minute(&mut self, flow: &Flow) {
+        let up = |watts: i32| f64::from(watts.max(0));
+        let c = &mut self.counters;
+        c.generated += up(flow.solar);
+        c.sold += up(flow.grid());
+        c.bought += up(-flow.grid());
+        c.charged_dc += up(flow.battery);
+        c.discharged_ac += up(-flow.battery);
+        c.pcs_in += up(flow.pcs());
+        c.pcs_out += up(-flow.pcs());
+        self.stored += up(flow.battery) * CONVERSION - up(-flow.battery);
+        // Less than a watt for a minute cannot be discharged any more.
+        if self.stored < 1.0 {
+            self.stored = 0.0;
+        }
+    }
+
+    fn metrics(&self, flow: &Flow, mode: OperationMode, automatic: OperationMode) -> Metrics {
+        let wh = |energy: f64| Some((energy / 60.0).floor() as u32);
+        let c = &self.counters;
+        let full = self.capacity_wh * 60.0;
+        let share = (self.stored / full).clamp(0.0, 1.0);
+        Metrics {
+            soc_percent: Some((share * 100.0).round() as u8),
+            battery_power_w: Some(flow.battery),
+            pv_power_w: Some(flow.solar),
+            grid_power_w: Some(flow.grid()),
+            house_power_w: Some(flow.house),
+            pv_total_wh: wh(c.generated),
+            charged_total_wh: wh(c.charged_dc / CONVERSION),
+            discharged_total_wh: wh(c.discharged_ac),
+            bought_total_wh: wh(c.bought),
+            sold_total_wh: wh(c.sold),
+            operating_state: Some(match flow.battery {
+                1.. => OperatingState::Charging,
+                0 => OperatingState::Standby,
+                _ => OperatingState::Discharging,
+            }),
+            pcs_in_total_wh: wh(c.pcs_in),
+            pcs_out_total_wh: wh(c.pcs_out),
+            discharge_capacity_wh: wh(full),
+            chargeable_wh: wh((full - self.stored).max(0.0) / CONVERSION / CONVERSION),
+            dischargeable_wh: wh(self.stored),
+            operation_mode: Some(mode),
+            mode_schedule: Some(schedule(automatic)),
+            charged_dc_total_wh: wh(c.charged_dc),
+            discharged_dc_total_wh: wh(c.discharged_ac / CONVERSION),
+            pcs_power_w: Some(flow.pcs()),
+            pv_sold_total_wh: wh(c.sold),
+            ..Metrics::default()
+        }
+    }
+}
+
+/// Mostly green, but selling for some weeks of each autumn. In some years, there are a few days of a
+/// mode that nobody knows.
+fn automatic_mode(seed: u64, date: Date) -> OperationMode {
+    let mut random = Random::new(!seed, date.year() as u64);
+    let day = i64::from(date.day_of_year());
+    let selling = random.whole(245, 310);
+    let selling = selling..selling + random.whole(10, 25);
+    let unknown = random.whole(100, 150);
+    let is_tried = random.chance(0.5);
+    if selling.contains(&day) {
+        OperationMode::Selling
+    } else if is_tried && (unknown..unknown + 3).contains(&day) {
+        OperationMode::Other(4)
+    } else {
+        OperationMode::Green
+    }
+}
+
+fn schedule(mode: OperationMode) -> ModeSchedule {
+    let time = |hour, minute| TimeOfDay::new(hour, minute).expect("a time");
+    let (charge_stop, discharge_start) = match mode {
+        OperationMode::Selling => (time(5, 59), time(6, 0)),
+        _ => (time(1, 1), time(1, 2)),
+    };
+    ModeSchedule {
+        mode,
+        charge_start: time(1, 0),
+        charge_stop,
+        discharge_start,
+        discharge_stop: time(0, 50),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn zone() -> TimeZone {
+        TimeZone::get("Asia/Tokyo").unwrap()
+    }
+
+    const FIRST: Date = Date::constant(2026, 3, 1);
+
+    /// All readings of some days.
+    fn readings(seed: u64, days: usize, events: Vec<(Range<i64>, Event)>) -> Vec<Reading> {
+        let mut home = Home::new(seed, zone(), events);
+        FIRST
+            .series(jiff::Span::new().days(1))
+            .take(days)
+            .flat_map(|date| home.day(date, Timestamp::MAX).readings)
+            .collect()
+    }
+
+    #[test]
+    fn the_same_seed_gives_the_same_readings() {
+        let some = readings(1, 20, vec![]);
+        assert_eq!(some, readings(1, 20, vec![]));
+        assert_ne!(some, readings(2, 20, vec![]));
+    }
+
+    /// The power held for each minute adds up to what the counters show, and the counters to what the
+    /// house used.
+    #[test]
+    fn the_counters_follow_the_power() {
+        let readings = readings(1, 20, vec![]);
+        assert!(readings.len() > 15 * 1440);
+        for hour in readings.as_chunks::<61>().0.iter().filter(|hour| {
+            // Without a gap.
+            hour[60].ts.duration_since(hour[0].ts) == SignedDuration::from_mins(60)
+        }) {
+            let (first, last) = (&hour[0].metrics, &hour[60].metrics);
+            let sum = |power: fn(&Metrics) -> Option<i32>| {
+                let watts = hour[..60].iter().map(|r| power(&r.metrics).unwrap().max(0));
+                f64::from(watts.sum::<i32>()) / 60.0
+            };
+            let counted = |counter: fn(&Metrics) -> Option<u32>| {
+                f64::from(counter(last).unwrap() - counter(first).unwrap())
+            };
+            let bought = counted(|m| m.bought_total_wh);
+            let sold = counted(|m| m.sold_total_wh);
+            for (counted, summed) in [
+                (counted(|m| m.pv_total_wh), sum(|m| m.pv_power_w)),
+                (sold, sum(|m| m.grid_power_w)),
+                (bought, sum(|m| m.grid_power_w.map(|w| -w))),
+                (
+                    counted(|m| m.charged_dc_total_wh),
+                    sum(|m| m.battery_power_w),
+                ),
+                (
+                    counted(|m| m.discharged_total_wh),
+                    sum(|m| m.battery_power_w.map(|w| -w)),
+                ),
+            ] {
+                assert!((counted - summed).abs() <= 1.0, "{counted} {summed}");
+            }
+            let pcs = counted(|m| m.pcs_out_total_wh) - counted(|m| m.pcs_in_total_wh);
+            let house = sum(|m| m.house_power_w);
+            assert!((bought - sold + pcs - house).abs() <= 4.0, "{house}");
+        }
+    }
+
+    #[test]
+    fn the_battery_does_what_its_mode_says() {
+        for reading in readings(1, 60, vec![]) {
+            let m = reading.metrics;
+            let (battery, solar) = (m.battery_power_w.unwrap(), m.pv_power_w.unwrap());
+            let (house, grid) = (m.house_power_w.unwrap(), m.grid_power_w.unwrap());
+            assert_eq!(solar - battery - house, grid);
+            if m.dischargeable_wh == Some(0) {
+                assert!(battery >= -60 && m.soc_percent == Some(0), "{}", reading.ts);
+            }
+            if m.operation_mode == Some(OperationMode::Green) {
+                assert!(battery <= (solar - house).max(0), "never from the grid");
+                assert!(battery >= 0 || grid < 0, "never into the grid");
+            }
+            let at = reading.ts;
+            assert!(m.soc_percent.unwrap() <= 100, "{at}");
+        }
+    }
+
+    #[test]
+    fn events_happen_when_they_are_meant_to() {
+        let start = start_of(FIRST, &zone()).as_second() / 60;
+        let at = |minute: i64| start + minute;
+        let events = vec![
+            (at(100)..at(110), Event::Fault(9)),
+            (at(200)..at(230), Event::Gap),
+            (at(300)..at(301), Event::Reset),
+            (at(400)..at(460), Event::Replacement),
+            (at(700)..at(720), Event::Restraint),
+        ];
+        let mut home = Home::new(1, zone(), events);
+        let day = home.day(FIRST, Timestamp::MAX);
+        let find = |minute: i64| {
+            let minute = |reading: &&Reading| reading.ts.as_second() / 60 == at(minute);
+            day.readings
+                .iter()
+                .find(minute)
+                .map(|reading| &reading.metrics)
+        };
+        let faulty = |m: &Metrics| (m.fault, m.fault_code, m.battery_power_w == Some(0));
+        assert_eq!(faulty(find(100).unwrap()), (Some(true), Some(9), true));
+        assert_eq!(faulty(find(109).unwrap()), (Some(true), Some(9), true));
+        assert_eq!(find(110).unwrap().fault, Some(false));
+        assert!((200..230).all(|minute| find(minute).is_none()));
+        assert!(find(299).unwrap().bought_total_wh > Some(1_000_000));
+        assert_eq!(find(300).unwrap().bought_total_wh, Some(0));
+        assert!((400..460).all(|minute| find(minute).is_none()));
+        assert_eq!(find(460).unwrap().bought_total_wh, Some(0));
+        let new = &day.readings[day.replaced_at.unwrap()];
+        assert_eq!(new.ts.as_second() / 60, at(460));
+        let restrained = |minute| find(minute).unwrap().output_restraint;
+        assert_eq!(restrained(699), Some(OutputRestraint::NotRestrained));
+        assert_eq!(restrained(700), Some(OutputRestraint::OutputControl));
+        assert!(find(710).unwrap().pv_power_w <= Some(RESTRAINED_W));
+    }
+}

@@ -19,17 +19,20 @@ use crate::{
 };
 
 /// Everything that can be asked about a site, in a form that is answered.
-const QUESTIONS: [&str; 4] = [
+const QUESTIONS: [&str; 7] = [
     "current",
     "live",
     "power?from=2026-12-24&to=2026-12-25",
     "energy?from=2026-12-24&to=2026-12-25&unit=hour",
+    "summary?from=2026-12-24&to=2026-12-25",
+    "periods?from=2026-12-24&to=2026-12-25",
+    "extent",
 ];
 
 const HOUR: SignedDuration = SignedDuration::from_hours(1);
 
 /// A server at a moment of its own, with a site and the cookie of its owner.
-async fn with_home(
+pub async fn with_home(
     now: &str,
     timezone: &str,
     test: impl AsyncFnOnce(&TestServer, Storage, &str, &TestSite),
@@ -44,7 +47,7 @@ async fn with_home(
     .await;
 }
 
-async fn ask(server: &TestServer, site: SiteId, cookie: &str, question: &str) -> Value {
+pub async fn ask(server: &TestServer, site: SiteId, cookie: &str, question: &str) -> Value {
     let answer = server.get(&site_path(site, question), cookie).await;
     assert_eq!(answer.status, 200, "{question}: {}", answer.body);
     answer.assert_common_headers();
@@ -157,9 +160,27 @@ async fn a_new_site_has_nothing_to_show() {
                     "start": "2025-12-31T15:00:00Z", "end": "2026-12-31T15:00:00Z",
                     "pv_wh": null, "house_wh": null, "bought_wh": null, "sold_wh": null,
                     "charged_wh": null, "discharged_wh": null, "soc_last": null,
-                    "has_data": false, "samples": 0, "gap_from": null, "resets": 0, "implausible": 0
+                    "has_data": false, "samples": 0, "restrained": 0, "faulty": 0,
+                    "fault_code": null, "gap_from": null, "resets": 0, "implausible": 0
                 }])
             );
+            let summary = "summary?from=2026-12-23&to=2026-12-24";
+            let mut summary = ask(server, home.site, cookie, summary).await;
+            assert_eq!(summary["energy"].take()["has_data"], json!(false));
+            assert_eq!(
+                summary,
+                json!({
+                    "energy": null, "energy_until": null, "expected_samples": 0,
+                    "is_partial": false, "soc_min": null, "soc_max": null, "empty_minutes": 0,
+                    "pv_power_max": null, "house_power_max": null, "discharge_capacity_wh": null,
+                    "efficiency_percent": null
+                })
+            );
+            let periods = "periods?from=2026-12-23&to=2026-12-25";
+            let periods = ask(server, home.site, cookie, periods).await;
+            assert_eq!(periods, json!({"periods": [], "truncated": []}));
+            let extent = ask(server, home.site, cookie, "extent").await;
+            assert_eq!(extent, json!({"first_day": null, "last_day": null}));
         },
     )
     .await;
@@ -606,7 +627,14 @@ async fn data_of_another_site_changes_nothing() {
                 move |minute: i64| {
                     let values = Values {
                         pv_power: 600 * factor as u16,
+                        house_power: 700 * factor as i32,
                         soc: Some(10 * factor as u8),
+                        restraint: Some(if factor == 3 { 0x41 } else { 0x44 }),
+                        fault: Some(factor == 3),
+                        fault_code: Some(factor as u16),
+                        dischargeable: Some(3 - factor),
+                        mode: Some(factor as u8),
+                        discharge_capacity: Some(factor),
                         ..Values::counters(1000 + 10 * factor * minute as u32)
                     };
                     values.at(day + minutes(minute))
@@ -663,6 +691,11 @@ async fn data_of_another_site_changes_nothing() {
                     let power = ask(server, home.site, cookie, &question).await;
                     assert_eq!(power["step_s"], json!(step), "{question}");
                     answers.push((question, power));
+                    for what in ["summary", "periods"] {
+                        let question = format!("{what}?{period}");
+                        let answer = ask(server, home.site, cookie, &question).await;
+                        answers.push((question, answer));
+                    }
                 }
             }
             for question in [
@@ -670,9 +703,12 @@ async fn data_of_another_site_changes_nothing() {
                 "energy?from=2026-03-10&to=2026-03-12&unit=day",
                 "energy?from=2026-03-01&to=2027-01-01&unit=month",
                 "energy?from=2026-01-01&to=2027-01-01&unit=year",
+                "summary?from=2020-01-01&to=2027-01-01",
+                "periods?from=2020-01-01&to=2027-01-01",
+                "extent",
             ] {
-                let energy = ask(server, home.site, cookie, question).await;
-                answers.push((question.to_owned(), energy));
+                let answer = ask(server, home.site, cookie, question).await;
+                answers.push((question.to_owned(), answer));
             }
         })
         .await;
@@ -773,6 +809,22 @@ async fn days_have_the_length_of_the_time_zone() {
                 assert_eq!(by_day.len(), 1);
                 assert_eq!(by_day[0]["pv_wh"], json!(17));
                 assert_eq!(by_day[0]["end"], json!(end.to_string()));
+
+                let summary = format!("summary?from={from}&to={to}");
+                let summary = ask(server, home.site, cookie, &summary).await;
+                assert_eq!(summary["energy"], by_day[0]);
+                // The site begins with the first two readings.
+                assert_eq!(summary["expected_samples"], json!((hours - 1) * 60 + 2));
+                assert_eq!(summary["energy_until"], json!(end.to_string()));
+                let periods = format!("periods?from={from}&to={to}");
+                let periods = ask(server, home.site, cookie, &periods).await;
+                let missing = json!([{
+                    "kind": "missing", "start": (start + minutes(2)).to_string(),
+                    "end": end.to_string(), "mode": null, "code": null
+                }]);
+                assert_eq!(periods["periods"], missing);
+                let extent = ask(server, home.site, cookie, "extent").await;
+                assert_eq!(extent, json!({"first_day": from, "last_day": to}));
             },
         )
         .await;
@@ -821,7 +873,7 @@ async fn energy_is_given_for_every_hour_up_to_the_present() {
                     "start": "2026-12-23T15:00:00Z", "end": "2026-12-23T16:00:00Z",
                     "pv_wh": 10, "house_wh": -10, "bought_wh": 20, "sold_wh": 30, "charged_wh": 40,
                     "discharged_wh": 50, "soc_last": 45, "has_data": true, "samples": 2,
-                    "gap_from": null, "resets": 0, "implausible": 0
+                    "restrained": 0, "faulty": 0, "fault_code": null, "gap_from": null, "resets": 0, "implausible": 0
                 })
             );
             let column = |name: &str| -> Vec<Value> {
@@ -934,6 +986,157 @@ async fn energy_adds_up_to_days_months_and_years() {
     .await;
 }
 
+/// Without a fault, a code means nothing, whatever else the period has.
+#[tokio::test]
+async fn a_code_without_a_fault_is_not_given() {
+    with_home(
+        "2026-12-31T03:00:00Z",
+        "Asia/Tokyo",
+        async |server, storage, cookie, home| {
+            for (ts, fault, code) in [
+                ("2026-12-10T03:00:00Z", Some(true), 5),
+                ("2026-12-11T03:00:00Z", Some(false), 7),
+                ("2026-12-12T03:00:00Z", None, 8),
+            ] {
+                let values = Values {
+                    fault,
+                    fault_code: Some(code),
+                    ..Values::default()
+                };
+                storage.store(&[values.at(at(ts))]).await;
+            }
+            storage.roll_up().await;
+            for (from, to, faulty, code) in [
+                ("2026-12-10", "2026-12-11", 1, json!(5)),
+                ("2026-12-11", "2026-12-12", 0, Value::Null),
+                ("2026-12-12", "2026-12-13", 0, Value::Null),
+                ("2026-12-01", "2027-01-01", 1, json!(5)),
+            ] {
+                let expected = (json!(faulty), code);
+                let marks = |item: &Value| (item["faulty"].clone(), item["fault_code"].clone());
+                let days = format!("from={from}&to={to}");
+                let summary = ask(server, home.site, cookie, &format!("summary?{days}")).await;
+                assert_eq!(marks(&summary["energy"]), expected, "{from}");
+                let hours = format!("energy?{days}&unit=hour");
+                let hours = ask(server, home.site, cookie, &hours).await;
+                let codes: Vec<_> = (hours["items"].as_array().unwrap().iter())
+                    .map(|hour| hour["fault_code"].clone())
+                    .filter(|code| !code.is_null())
+                    .collect();
+                assert_eq!(
+                    codes,
+                    Vec::from_iter((faulty > 0).then_some(json!(5))),
+                    "{from}"
+                );
+                let periods = format!("periods?{days}");
+                let periods = ask(server, home.site, cookie, &periods).await;
+                let codes: Vec<_> = (periods["periods"].as_array().unwrap().iter())
+                    .filter(|period| period["kind"] == "fault")
+                    .map(|period| period["code"].clone())
+                    .collect();
+                assert_eq!(
+                    codes,
+                    Vec::from_iter((faulty > 0).then_some(json!(5))),
+                    "{from}"
+                );
+            }
+            let month = "energy?from=2026-12-01&to=2027-01-01&unit=month";
+            let month = ask(server, home.site, cookie, month).await;
+            assert_eq!(month["items"][0]["fault_code"], json!(5));
+        },
+    )
+    .await;
+}
+
+/// The code of a longer time is the last one, not the highest.
+#[tokio::test]
+async fn restraint_and_faults_are_counted_for_every_unit() {
+    with_home(
+        "2026-03-02T03:00:00Z",
+        "Asia/Tokyo",
+        async |server, storage, cookie, home| {
+            for (ts, restraint, fault, code) in [
+                ("2025-12-31T14:59:00Z", 0x42, false, 0),
+                ("2025-12-31T15:00:00Z", 0x41, true, 900),
+                ("2026-01-10T03:00:00Z", 0x43, true, 7),
+                ("2026-01-10T03:01:00Z", 0x44, true, 5),
+                ("2026-01-10T04:00:00Z", 0x44, false, 0),
+                ("2026-02-10T03:00:00Z", 0x41, false, 0),
+            ] {
+                let values = Values {
+                    restraint: Some(restraint),
+                    fault: Some(fault),
+                    fault_code: Some(code),
+                    ..Values::default()
+                };
+                storage.store(&[values.at(at(ts))]).await;
+            }
+            storage.roll_up().await;
+            let marks = async |from: &str, to: &str, unit: &str| -> Vec<Value> {
+                let question = format!("energy?from={from}&to={to}&unit={unit}");
+                let energy = ask(server, home.site, cookie, &question).await;
+                let items = energy["items"].as_array().unwrap().iter();
+                items
+                    .map(|item| json!([item["restrained"], item["faulty"], item["fault_code"]]))
+                    .collect()
+            };
+            let hours = marks("2026-01-10", "2026-01-11", "hour").await;
+            assert_eq!(
+                hours[11..14],
+                [json!([0, 0, null]), json!([1, 2, 5]), json!([0, 0, null])]
+            );
+            let days = marks("2026-01-01", "2026-01-11", "day").await;
+            assert_eq!(
+                (&days[0], &days[9]),
+                (&json!([1, 1, 900]), &json!([1, 2, 5]))
+            );
+            assert_eq!(days[1], json!([0, 0, null]));
+            assert_eq!(
+                marks("2025-12-01", "2026-04-01", "month").await,
+                [
+                    json!([1, 0, null]),
+                    json!([2, 3, 5]),
+                    json!([1, 0, null]),
+                    json!([0, 0, null])
+                ]
+            );
+            assert_eq!(
+                marks("2025-01-01", "2027-01-01", "year").await,
+                [json!([1, 0, null]), json!([3, 3, 5])]
+            );
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn the_extent_goes_from_the_first_to_the_last_day_with_data() {
+    with_home(
+        "2026-12-24T03:00:00Z",
+        "Asia/Tokyo",
+        async |server, storage, cookie, home| {
+            let extent = async || {
+                let extent = ask(server, home.site, cookie, "extent").await;
+                (extent["first_day"].clone(), extent["last_day"].clone())
+            };
+            // Another home has data from before and after.
+            let other = Storage::new(server.pool.clone(), "Asia/Tokyo").await;
+            other.store_counters(at("2020-01-01T00:00:00Z"), 1).await;
+            other.store_counters(at("2026-12-24T00:00:00Z"), 1).await;
+            other.roll_up().await;
+            assert_eq!(extent().await, (Value::Null, Value::Null));
+            // The first moment of a day in Tokyo, and the last minute of another one.
+            storage.store_counters(at("2024-02-28T15:00:00Z"), 1).await;
+            storage.roll_up().await;
+            assert_eq!(extent().await, (json!("2024-02-29"), json!("2024-02-29")));
+            storage.store_counters(at("2026-12-23T14:59:00Z"), 2).await;
+            storage.roll_up().await;
+            assert_eq!(extent().await, (json!("2024-02-29"), json!("2026-12-23")));
+        },
+    )
+    .await;
+}
+
 #[tokio::test]
 async fn periods_that_are_too_long_or_do_not_fit_are_refused() {
     with_home(
@@ -961,6 +1164,14 @@ async fn periods_that_are_too_long_or_do_not_fit_are_refused() {
                 ("energy?from=2026-01-01&to=2027-02-01&unit=year", false),
                 ("energy?from=2026-01-01&to=2027-01-01&unit=week", false),
                 ("energy?from=2026-01-01&to=2027-01-01", false),
+                ("summary?from=1970-02-03&to=2070-02-03", true),
+                ("summary?from=1970-02-03&to=2070-02-04", false),
+                ("summary?from=2026-12-24&to=2026-12-24", false),
+                ("summary?from=2026-12-24", false),
+                ("periods?from=1970-02-03&to=2070-02-03", true),
+                ("periods?from=1970-02-03&to=2070-02-04", false),
+                ("periods?from=2026-12-24&to=2026-12-24", false),
+                ("periods", false),
             ] {
                 let answer = server.get(&site_path(home.site, question), cookie).await;
                 if is_accepted {
@@ -999,6 +1210,11 @@ async fn a_site_with_an_unusable_time_zone_can_still_be_seen() {
             )
             .await;
             assert_eq!(power["start"], json!("2026-12-24T00:00:00Z"));
+            let summary = "summary?from=2026-12-24&to=2026-12-25";
+            let summary = ask(server, home.site, cookie, summary).await;
+            assert_eq!(summary["energy"]["start"], power["start"]);
+            let periods = "periods?from=2026-12-24&to=2026-12-25";
+            ask(server, home.site, cookie, periods).await;
         },
     )
     .await;

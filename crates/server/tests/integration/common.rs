@@ -16,9 +16,9 @@ use nichikon_protocol::{
     PROTOCOL_VERSION, RawValues, Reject, Report, Sample, ServerMessage, Status,
     properties::{
         BATTERY, BATTERY_CHARGEABLE, BATTERY_CHARGED_AC, BATTERY_DISCHARGE_CAPACITY,
-        BATTERY_DISCHARGEABLE, BATTERY_DISCHARGED_AC, BATTERY_POWER, BATTERY_SOC, PCS,
-        PCS_ENERGY_IN, PCS_ENERGY_OUT, PCS_GRID_ENERGY, PCS_POWER_FLOW, SOLAR, SOLAR_GENERATED,
-        SOLAR_POWER, SOLAR_RESTRAINT,
+        BATTERY_DISCHARGEABLE, BATTERY_DISCHARGED_AC, BATTERY_MODE, BATTERY_POWER, BATTERY_SOC,
+        FAULT_CODE, FAULT_STATUS, PCS, PCS_ENERGY_IN, PCS_ENERGY_OUT, PCS_GRID_ENERGY,
+        PCS_POWER_FLOW, SOLAR, SOLAR_GENERATED, SOLAR_POWER, SOLAR_RESTRAINT,
     },
 };
 use nichikon_server::{
@@ -479,6 +479,11 @@ pub struct Values {
     pub pcs_out: Option<u32>,
     pub restraint: Option<u8>,
     pub discharge_capacity: Option<u32>,
+    /// Whether the battery reports a fault. The other parts say that they have none.
+    pub fault: Option<bool>,
+    pub fault_code: Option<u16>,
+    pub dischargeable: Option<u32>,
+    pub mode: Option<u8>,
 }
 
 impl Default for Values {
@@ -498,6 +503,10 @@ impl Default for Values {
             pcs_out: Some(0),
             restraint: None,
             discharge_capacity: None,
+            fault: None,
+            fault_code: None,
+            dischargeable: None,
+            mode: None,
         }
     }
 }
@@ -544,12 +553,26 @@ impl Values {
             self.discharge_capacity
                 .map(|wh| (BATTERY_DISCHARGE_CAPACITY, bytes(&wh.to_be_bytes()))),
         );
+        battery.extend(
+            self.dischargeable
+                .map(|wh| (BATTERY_DISCHARGEABLE, bytes(&wh.to_be_bytes()))),
+        );
+        battery.extend(self.mode.map(|code| (BATTERY_MODE, bytes(&[code]))));
+        battery.extend(
+            self.fault_code
+                .map(|code| (FAULT_CODE, bytes(&code.to_be_bytes()))),
+        );
         let mut pcs = vec![
             (PCS_POWER_FLOW, bytes(flow.as_flattened())),
             (PCS_GRID_ENERGY, bytes(grid.as_flattened())),
         ];
         for (epc, wh) in [(PCS_ENERGY_IN, self.pcs_in), (PCS_ENERGY_OUT, self.pcs_out)] {
             pcs.extend(wh.map(|wh| (epc, bytes(&wh.to_be_bytes()))));
+        }
+        if let Some(fault) = self.fault {
+            battery.push((FAULT_STATUS, bytes(&[if fault { 0x41 } else { 0x42 }])));
+            solar.push((FAULT_STATUS, bytes(&[0x42])));
+            pcs.push((FAULT_STATUS, bytes(&[0x42])));
         }
         RawValues::from([
             (BATTERY.instance(1), battery.into_iter().collect()),
@@ -684,6 +707,28 @@ impl Storage {
     /// tiers.
     pub async fn restraint_and_capacity(&self) -> [Vec<(i32, Option<i32>)>; 3] {
         self.rows("restrained, discharge_capacity_wh").await
+    }
+
+    /// Readings with a fault and with an empty battery, and the last fault code, of all buckets in
+    /// order of time, for each of the three tiers.
+    pub async fn faults_and_empty(&self) -> [Vec<(i32, i32, Option<i32>)>; 3] {
+        self.rows("faulty, empty, fault_code_last").await
+    }
+
+    /// The last mode and the highest power generated and used in an hour.
+    pub async fn hour_mode_and_peaks(
+        &self,
+        start: Timestamp,
+    ) -> (Option<i16>, Option<i32>, Option<i32>) {
+        sqlx::query_as(
+            "SELECT mode_last, pv_power_max, house_power_max FROM rollup_1h
+             WHERE site_id = $1 AND bucket_start = $2",
+        )
+        .bind(self.site.0)
+        .bind(start.to_sqlx())
+        .fetch_one(&self.pool)
+        .await
+        .unwrap()
     }
 
     /// The last charge of an hour.

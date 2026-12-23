@@ -1287,6 +1287,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "nichikon-history"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "jiff",
+ "nichikon-decoder",
+ "nichikon-protocol",
+ "nichikon-server",
+ "sqlx",
+ "tokio",
+ "url",
+]
+
+[[package]]
 name = "nichikon-protocol"
 version = "0.1.0"
 dependencies = [
@@ -1314,6 +1329,7 @@ dependencies = [
  "jiff",
  "jiff-sqlx",
  "nichikon-decoder",
+ "nichikon-history",
  "nichikon-protocol",
  "rpassword",
  "serde",

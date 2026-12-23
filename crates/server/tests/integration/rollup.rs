@@ -467,6 +467,132 @@ async fn restraint_and_capacity_add_up_over_smaller_buckets() {
     .await;
 }
 
+/// As for restraint, the reading at midnight in Tokyo counts for the later buckets only.
+#[tokio::test]
+async fn faults_and_empty_belong_to_the_bucket_that_a_reading_starts() {
+    with_database(async |pool| {
+        let storage = Storage::new(pool, "Asia/Tokyo").await;
+        let midnight = at("2026-12-10T15:00:00Z");
+        let store = async |minute, fault, fault_code, dischargeable| {
+            let values = Values {
+                fault,
+                fault_code,
+                dischargeable,
+                ..Values::default()
+            };
+            storage
+                .store(&[values.at(midnight + minutes(minute))])
+                .await;
+            storage.roll_up().await;
+            storage.faults_and_empty().await
+        };
+        let all_tiers = |buckets: &[(i32, i32, Option<i32>)]| [(); 3].map(|()| buckets.to_vec());
+
+        let before = store(-3, Some(true), Some(7), Some(0)).await;
+        assert_eq!(before, all_tiers(&[(1, 1, Some(7))]));
+        let closed = store(0, Some(true), Some(9), Some(0)).await;
+        assert_eq!(closed, all_tiers(&[(1, 1, Some(7)), (1, 1, Some(9))]));
+
+        // A little is left, and there is no fault any more. The code stays the last one.
+        let later = store(-1, Some(false), Some(0), Some(1)).await;
+        assert_eq!(later, closed);
+        // Late ones: one before the last code, and one after it.
+        store(-4, Some(true), Some(5), None).await;
+        let late = store(-2, None, Some(8), Some(0)).await;
+        assert_eq!(late, all_tiers(&[(2, 2, Some(8)), (1, 1, Some(9))]));
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn faults_and_empty_add_up_over_smaller_buckets() {
+    with_database(async |pool| {
+        let storage = Storage::new(pool, "Asia/Tokyo").await;
+        let samples = [
+            (0, true, 3, 0),
+            (1, true, 4, 0),
+            (20, false, 0, 0),
+            // The highest code is not the last one.
+            (40, true, 9, 100),
+            (45, true, 6, 100),
+            (60, true, 0, 0),
+            (75, false, 0, 100),
+        ]
+        .map(|(minute, fault, fault_code, dischargeable)| {
+            let values = Values {
+                fault: Some(fault),
+                fault_code: Some(fault_code),
+                dischargeable: Some(dischargeable),
+                ..Values::default()
+            };
+            values.at(at("2026-12-10T10:00:00Z") + minutes(minute))
+        });
+        storage.store(&samples).await;
+        storage.roll_up().await;
+        let [quarters, hours, days] = storage.faults_and_empty().await;
+        assert_eq!(
+            quarters,
+            [
+                (2, 2, Some(4)),
+                (0, 1, None),
+                (1, 0, Some(9)),
+                (1, 0, Some(6)),
+                (1, 1, None),
+                (0, 0, None)
+            ]
+        );
+        assert_eq!(hours, [(4, 3, Some(6)), (1, 1, None)]);
+        // The last hour has no code.
+        assert_eq!(days, [(5, 4, Some(6))]);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn an_hour_has_its_last_mode_and_its_highest_power() {
+    with_database(async |pool| {
+        let storage = Storage::new(pool, "Asia/Tokyo").await;
+        let start = at("2026-12-10T10:00:00Z");
+        let after = async |minute, mode, pv_power, house_power| {
+            let values = Values {
+                mode,
+                pv_power,
+                house_power,
+                ..Values::default()
+            };
+            storage.store(&[values.at(start + minutes(minute))]).await;
+            storage.roll_up().await;
+            storage.hour_mode_and_peaks(start).await
+        };
+        assert_eq!(after(5, None, 0, 100).await, (None, Some(0), Some(100)));
+        assert_eq!(
+            after(20, Some(3), 700, 90).await,
+            (Some(3), Some(700), Some(100))
+        );
+        assert_eq!(
+            after(35, Some(1), 600, 900).await,
+            (Some(1), Some(700), Some(900))
+        );
+        // The last quarter has readings, but no mode.
+        assert_eq!(after(50, None, 1, 2).await, (Some(1), Some(700), Some(900)));
+        // Belongs to the next hour.
+        assert_eq!(
+            after(60, Some(2), 5000, 5000).await,
+            (Some(1), Some(700), Some(900))
+        );
+        // Late ones: before the last mode, and after it.
+        assert_eq!(
+            after(34, Some(2), 1000, 1).await,
+            (Some(1), Some(1000), Some(900))
+        );
+        assert_eq!(
+            after(36, Some(2), 1, 1000).await,
+            (Some(2), Some(1000), Some(1000))
+        );
+    })
+    .await;
+}
+
 /// The values go up and down, so that the last one is neither the highest nor the lowest.
 #[tokio::test]
 async fn the_last_charge_of_an_hour_comes_from_the_last_quarter_that_has_one() {

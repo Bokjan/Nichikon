@@ -11,6 +11,9 @@ pub const PCS: ObjectClass = ObjectClass::new(0x02, 0xA5);
 
 /// Fault status; the same in every class.
 pub const FAULT_STATUS: Epc = Epc::literal(0x88);
+/// Fault code, 0 if there is no fault; the same in every class. Not required, so only the readings of
+/// every full minute have it.
+pub const FAULT_CODE: Epc = Epc::literal(0x89);
 
 /// Identification number; the same in every class.
 pub const UNIQUE_ID: Epc = Epc::literal(0x83);
@@ -67,8 +70,10 @@ pub const PCS_POWER_FLOW: Epc = Epc::literal(0xF5);
 /// PCS, vendor specific: cumulative bought and sold energy in Wh.
 pub const PCS_GRID_ENERGY: Epc = Epc::literal(0xF6);
 
-/// What the server uses, grouped by object class. The collector reads these first and tries hard to
-/// get them. It then adds whatever else the device gives.
+/// What the server needs in every reading: for the present state, for the energy, and to compare
+/// with. Grouped by object class. The collector reads these first and tries hard to get them. Once a
+/// minute, it then adds whatever else the device gives. The server uses some of that as well, such as
+/// [`FAULT_CODE`], but can do without.
 ///
 /// The collector reads these from each instance of the class that the device lists, and leaves out
 /// what the device does not answer.

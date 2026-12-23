@@ -1,0 +1,124 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT b.start AS \"start!\", sum(d.samples)::bigint AS \"samples!\",\n                  sum(d.restrained)::bigint AS \"restrained!\", sum(d.faulty)::bigint AS \"faulty!\",\n                  (array_agg(d.fault_code_last ORDER BY d.day DESC)\n                      FILTER (WHERE d.fault_code_last IS NOT NULL AND d.faulty > 0))[1] AS fault_code,\n                  sum(d.pv_wh)::bigint AS pv_wh, sum(d.house_wh)::bigint AS house_wh,\n                  sum(d.bought_wh)::bigint AS bought_wh, sum(d.sold_wh)::bigint AS sold_wh,\n                  sum(d.charged_wh)::bigint AS charged_wh,\n                  sum(d.discharged_wh)::bigint AS discharged_wh, NULL::smallint AS soc_last,\n                  sum(d.resets)::bigint AS \"resets!\", sum(d.implausible)::bigint AS \"implausible!\",\n                  min(d.gap_from) FILTER (WHERE d.gap_from < b.start) AS gap_from\n           FROM unnest($2::date[], $3::date[], $4::timestamptz[]) b (first, next, start)\n           JOIN rollup_1d d ON d.site_id = $1 AND d.day >= b.first AND d.day < b.next\n           GROUP BY b.start",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "start!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "samples!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "restrained!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "faulty!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "fault_code",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "pv_wh",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "house_wh",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "bought_wh",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "sold_wh",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "charged_wh",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 10,
+        "name": "discharged_wh",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 11,
+        "name": "soc_last",
+        "type_info": "Int2",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 12,
+        "name": "resets!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 13,
+        "name": "implausible!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 14,
+        "name": "gap_from",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "DateArray",
+        "DateArray",
+        "TimestamptzArray"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "3be9940c4466480700edf483f2e4b5b868200c9d196bd2a15dcb5bfbcd4eb83c"
+}

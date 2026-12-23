@@ -11,17 +11,18 @@ use super::{
     access::SiteAccess,
     error::{ApiError, ErrorBody, ErrorCode},
     period::Dates,
+    tier::{self, TOLERANCE, Tier},
 };
 use crate::{
     SiteId,
-    partitions::{self, ROLLUP_15M, SAMPLES_1M},
     rollup::calendar::{self, Span},
     server::AppState,
 };
 
 const MAX_DAYS: i32 = 31;
 
-/// Up to here, every minute is shown.
+/// Up to here, every minute is shown. Longer curves have more points than a screen, and would look
+/// the same with every minute.
 const MAX_DAYS_BY_MINUTE: i32 = 2;
 
 /// Power and charge at regular steps. The value at index `i` of each array belongs to the time
@@ -78,7 +79,12 @@ pub async fn get_power(
     let site = access.site;
     let zone = calendar::zone_of(site, &access.details(&app).await?.timezone);
     let (start, end) = dates.bounds(&zone)?;
-    let tier = choose_tier(&app.pool, site, dates.days(), start, end).await?;
+    let finest = if dates.days() <= MAX_DAYS_BY_MINUTE {
+        Tier::Minute
+    } else {
+        Tier::Quarter
+    };
+    let tier = tier::choose(&app.pool, site, finest, start, end).await?;
     let mut power = Power::new(tier, start, end, app.clock.now());
     match tier {
         Tier::Minute => power.read_minutes(&app.pool, site).await?,
@@ -88,82 +94,10 @@ pub async fn get_power(
     Ok(Json(power))
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Tier {
-    Minute,
-    Quarter,
-    Hour,
-}
-
-impl Tier {
-    fn step(self) -> SignedDuration {
-        SignedDuration::from_mins(match self {
-            Self::Minute => 1,
-            Self::Quarter => 15,
-            Self::Hour => 60,
-        })
-    }
-}
-
-/// The finest tier that suits the length of the period and has lost none of its data.
-async fn choose_tier(
-    pool: &PgPool,
-    site: SiteId,
-    days: i32,
-    start: Timestamp,
-    end: Timestamp,
-) -> sqlx::Result<Tier> {
-    if days <= MAX_DAYS_BY_MINUTE && !has_lost_data(pool, SAMPLES_1M, site, start, end).await? {
-        return Ok(Tier::Minute);
-    }
-    if !has_lost_data(pool, ROLLUP_15M, site, start, end).await? {
-        return Ok(Tier::Quarter);
-    }
-    Ok(Tier::Hour)
-}
-
-/// Whether the table had data of the site in this period that has been dropped.
-///
-/// The retention settings alone cannot tell. Data stays up to a month longer, since whole months
-/// are dropped, or even longer while rollups are pending. And if the settings have been raised,
-/// what was dropped before does not come back. So this looks at the partitions: they are dropped
-/// from the oldest one on, and what is before the oldest one that is left is gone.
-///
-/// But there may also have never been anything, if the server was set up later. A coarser tier would
-/// show nothing more then. The hourly rollups are never dropped, so they know.
-async fn has_lost_data(
-    pool: &PgPool,
-    table: &str,
-    site: SiteId,
-    start: Timestamp,
-    end: Timestamp,
-) -> sqlx::Result<bool> {
-    let oldest = partitions::oldest(pool, table).await?;
-    let end = oldest.map_or(end, |oldest| oldest.min(end));
-    if end <= start {
-        return Ok(false);
-    }
-    sqlx::query_scalar!(
-        r#"SELECT EXISTS (
-               SELECT FROM rollup_1h
-               WHERE site_id = $1 AND bucket_start >= $2 AND bucket_start < $3 AND samples > 0
-           ) AS "had_data!""#,
-        site.0,
-        start.to_sqlx(),
-        end.to_sqlx()
-    )
-    .fetch_one(pool)
-    .await
-}
-
-/// Up to this much of an hour may be missing, and as much may be added from before it. It is enough for
-/// the readings that are lost when a collector is started again or the network fails for a moment.
-/// What is measured in the rest speaks for the hour, and the power is wrong by a twentieth at most,
-/// because it is not known which readings are missing.
-const TOLERANCE: SignedDuration = SignedDuration::from_mins(3);
-
 /// The time in which the energy of a bucket has flowed. `None` if that is so different from the time
-/// of the bucket that its average would say something about another time.
+/// of the bucket that its average would say something about another time. Up to [`TOLERANCE`] of an
+/// hour may be missing or added from before it. What is measured in the rest speaks for the hour, and
+/// the power is wrong by a twentieth at most, because it is not known which readings are missing.
 ///
 /// Energy is known up to the last reading, and from the first one on, or from the last one before the
 /// bucket if the one at its start is missing. The number of readings, of which there is one a

@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n               SELECT FROM rollup_1h\n               WHERE site_id = $1 AND bucket_start >= coalesce($2, '-infinity'::timestamptz)\n                 AND bucket_start < $3 AND samples > 0\n           ) AS \"has_readings!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "has_readings!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "33ed1c30925b911d59e6cf51ef2fc279cdb357e629a886071e07661e9228c28a"
+}

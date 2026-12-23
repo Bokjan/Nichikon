@@ -1,0 +1,85 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH states AS (\n               SELECT ts, output_restraint AS restraint, fault, fault_code AS code,\n                      operation_mode AS mode\n               FROM samples_1m WHERE site_id = $1 AND ts >= $2 AND ts < $3\n           ), steps AS (\n               SELECT *, lag(ts) OVER w AS previous, lead(ts) OVER w AS next,\n                      ROW(restraint, fault, code, mode) IS DISTINCT FROM\n                          lag(ROW(restraint, fault, code, mode)) OVER w AS is_different\n               FROM states WINDOW w AS (ORDER BY ts)\n           )\n           SELECT ts AS \"ts!\", previous, restraint, fault, code, mode\n           FROM steps\n           WHERE is_different OR next IS NULL OR previous IS NULL\n              OR ts > previous + interval '1 minute'\n           ORDER BY ts",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "ts!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "samples_1m",
+            "name": "ts"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "previous",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "restraint",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "samples_1m",
+            "name": "output_restraint"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "fault",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "samples_1m",
+            "name": "fault"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "code",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "samples_1m",
+            "name": "fault_code"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "mode",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "samples_1m",
+            "name": "operation_mode"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "0f245cc5e768d7061f8ac77cff4270dc56e67d861a83d75504e21cc4c401111c"
+}

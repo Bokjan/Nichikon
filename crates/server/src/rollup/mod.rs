@@ -9,8 +9,8 @@
 //! before the readings are looked at. A sample that is stored meanwhile is either seen, or its
 //! transaction waits for this one and then marks the bucket again.
 //!
-//! A bucket has the power, the charge, the capacity and the restraint of the readings from its
-//! start up to, but not including, its end. Energy is different: what is counted between two
+//! A bucket has the power, the charge, the capacity and the states of the readings from its start
+//! up to, but not including, its end. Energy is different: what is counted between two
 //! readings has flowed before the second one, so the reading exactly at the end of a bucket still
 //! belongs to it, and the one at its start does not. The energy of a day is therefore the
 //! difference between the counters at the midnights around it.
@@ -20,14 +20,14 @@ pub(crate) mod calendar;
 
 use std::collections::HashMap;
 
-use jiff::{Timestamp, tz::TimeZone};
+use jiff::{Timestamp, civil::Date, tz::TimeZone};
 use jiff_sqlx::ToSqlx as _;
 use nichikon_decoder::OutputRestraint;
 use sqlx::{PgConnection, PgPool};
 
 use bucket::{COUNTERS, DeviceChange, Input, SERIES, Summary, context, is_in_series, summarize};
 
-use crate::{SiteId, db::column};
+use crate::{Reading, SiteId, db::column};
 
 /// Buckets calculated in one transaction. Collectors that send samples for one of these buckets
 /// have to wait for it, so it must not take long.
@@ -110,6 +110,87 @@ async fn run_batch(pool: &PgPool, tier: Tier) -> sqlx::Result<usize> {
     Ok(marks.len())
 }
 
+/// Calculates all buckets of some days from readings that are in memory instead of the database. See
+/// [`backfill`](crate::backfill). Returns the time that the days cover.
+pub(crate) async fn calculate_days(
+    connection: &mut PgConnection,
+    site: SiteId,
+    readings: &[Reading],
+    first: Date,
+    next: Date,
+) -> sqlx::Result<calendar::Span> {
+    let utc = TimeZone::UTC;
+    let zones = time_zones(connection, &[site.0]).await?;
+    let zone = zones.get(&site).unwrap_or(&utc);
+    let changes = device_changes(connection, site).await?;
+    let inputs: Vec<Input> = readings.iter().map(Input::from).collect();
+    let start_of = |date| calendar::start_of_day(date, zone).expect("within range");
+    let days = calendar::Span {
+        start: start_of(first),
+        end: start_of(next),
+    };
+
+    let mut start = days.start;
+    while start < days.end {
+        let quarter = calendar::quarter(start);
+        let (from, to) = context(quarter);
+        let from = inputs.partition_point(|input| input.ts < from);
+        let to = inputs.partition_point(|input| input.ts <= to);
+        let last = from.checked_sub(1).map(|last| &inputs[last]);
+        let before = std::array::from_fn(|_| last.cloned());
+        if let Some(summary) = summarize(quarter, &inputs[from..to], &before, &changes) {
+            write_quarter(connection, site, start, &summary).await?;
+        }
+        start = quarter.end;
+    }
+    let mut start = days.start;
+    while start < days.end {
+        let hour = calendar::hour(start, zone);
+        calculate_hour(connection, site, hour).await?;
+        start = hour.end;
+    }
+    let mut start = days.start;
+    while start < days.end {
+        let (date, day) = calendar::day(start, zone);
+        calculate_day(connection, site, date, day).await?;
+        start = day.end;
+    }
+    Ok(days)
+}
+
+impl From<&Reading> for Input {
+    fn from(reading: &Reading) -> Self {
+        let m = &reading.metrics;
+        // As in the database, where the type has room for all of them.
+        let energy = |value: Option<u32>| value.map(u32::cast_signed);
+        Self {
+            ts: reading.ts,
+            soc: m.soc_percent.map(i16::from),
+            battery_power: m.battery_power_w,
+            pv_power: m.pv_power_w,
+            grid_power: m.grid_power_w,
+            house_power: m.house_power_w,
+            is_restrained: m
+                .output_restraint
+                .is_some_and(OutputRestraint::is_restrained),
+            is_faulty: m.fault == Some(true),
+            fault_code: m.fault_code.map(i32::from),
+            is_empty: m.dischargeable_wh == Some(0),
+            mode: m.operation_mode.map(column::from_mode),
+            discharge_capacity: energy(m.discharge_capacity_wh),
+            counters: [
+                m.pv_total_wh,
+                m.bought_total_wh,
+                m.sold_total_wh,
+                m.charged_total_wh,
+                m.discharged_total_wh,
+                m.pcs_in_total_wh,
+                m.pcs_out_total_wh,
+            ],
+        }
+    }
+}
+
 async fn time_zones(
     connection: &mut PgConnection,
     sites: &[i64],
@@ -152,7 +233,8 @@ async fn calculate_quarter(
     let readings: Vec<Input> = sqlx::query!(
         "SELECT ts, soc_percent, battery_power_w, pv_power_w, grid_power_w, house_power_w,
                 pv_total_wh, bought_total_wh, sold_total_wh, charged_total_wh, discharged_total_wh,
-                pcs_in_total_wh, pcs_out_total_wh, discharge_capacity_wh, output_restraint
+                pcs_in_total_wh, pcs_out_total_wh, discharge_capacity_wh, output_restraint, fault,
+                fault_code, dischargeable_wh, operation_mode
          FROM samples_1m WHERE site_id = $1 AND ts >= $2 AND ts <= $3 ORDER BY ts",
         site.0,
         from.to_sqlx(),
@@ -169,6 +251,10 @@ async fn calculate_quarter(
             .output_restraint
             .and_then(column::to_restraint)
             .is_some_and(OutputRestraint::is_restrained),
+        is_faulty: row.fault == Some(true),
+        fault_code: row.fault_code,
+        is_empty: row.dischargeable_wh == Some(0),
+        mode: row.operation_mode,
         discharge_capacity: row.discharge_capacity_wh,
         counters: [
             counter(row.pv_total_wh),
@@ -315,24 +401,27 @@ async fn write_quarter(
     .await?;
     sqlx::query!(
         "INSERT INTO rollup_15m (
-             site_id, bucket_start, samples, restrained,
+             site_id, bucket_start, samples, restrained, faulty, empty, fault_code_last,
              battery_power_avg, battery_power_min, battery_power_max,
              pv_power_avg, pv_power_min, pv_power_max,
              grid_power_avg, grid_power_min, grid_power_max,
              house_power_avg, house_power_min, house_power_max,
-             soc_min, soc_max, soc_last, discharge_capacity_wh,
+             soc_min, soc_max, soc_last, mode_last, discharge_capacity_wh,
              pv_total_wh, bought_total_wh, sold_total_wh, charged_total_wh, discharged_total_wh,
              pcs_in_total_wh, pcs_out_total_wh,
              pv_wh, bought_wh, sold_wh, charged_wh, discharged_wh, pcs_in_wh, pcs_out_wh,
-             house_wh, resets, implausible, gap_from
+             house_wh, resets, implausible, gap_from, energy_until
          )
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18,
                  $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34,
-                 $35, $36, $37, $38)",
+                 $35, $36, $37, $38, $39, $40, $41, $42, $43)",
         site.0,
         start.to_sqlx(),
         s.samples,
         s.restrained,
+        s.faulty,
+        s.empty,
+        s.fault_code_last,
         s.battery_power.avg,
         s.battery_power.min,
         s.battery_power.max,
@@ -348,6 +437,7 @@ async fn write_quarter(
         s.soc_min,
         s.soc_max,
         s.soc_last,
+        s.mode_last,
         s.discharge_capacity,
         last[0],
         last[1],
@@ -367,6 +457,7 @@ async fn write_quarter(
         s.resets,
         s.implausible,
         s.gap_from.map(|ts| ts.to_sqlx()),
+        s.energy_until.map(|ts| ts.to_sqlx()),
     )
     .execute(connection)
     .await?;
@@ -376,8 +467,8 @@ async fn write_quarter(
 /// A gap that a smaller bucket has marked counts for the larger one only if it starts before it.
 /// Otherwise the energy is in the right place.
 ///
-/// The last quarter can lack a charge, or lack readings altogether. Then the last charge of the
-/// hour is that of an earlier one.
+/// The last quarter can lack a charge, a mode or a fault code, or lack readings altogether. Then the
+/// last one of the hour is that of an earlier quarter.
 async fn calculate_hour(
     connection: &mut PgConnection,
     site: SiteId,
@@ -385,32 +476,42 @@ async fn calculate_hour(
 ) -> sqlx::Result<()> {
     sqlx::query!(
         "INSERT INTO rollup_1h (
-             site_id, bucket_start, samples, restrained, soc_min, soc_max, soc_last,
+             site_id, bucket_start, samples, restrained, faulty, empty, fault_code_last,
+             pv_power_max, house_power_max, soc_min, soc_max, soc_last, mode_last,
              discharge_capacity_wh,
              pv_wh, bought_wh, sold_wh, charged_wh, discharged_wh, pcs_in_wh, pcs_out_wh,
-             house_wh, resets, implausible, gap_from
+             house_wh, resets, implausible, gap_from, energy_until
          )
-         SELECT $1, $2, sum(samples), sum(restrained), min(soc_min), max(soc_max),
+         SELECT $1, $2, sum(samples), sum(restrained), sum(faulty), sum(empty),
+                (array_agg(fault_code_last ORDER BY bucket_start DESC)
+                    FILTER (WHERE fault_code_last IS NOT NULL))[1],
+                max(pv_power_max), max(house_power_max), min(soc_min), max(soc_max),
                 (array_agg(soc_last ORDER BY bucket_start DESC)
                     FILTER (WHERE soc_last IS NOT NULL))[1],
+                (array_agg(mode_last ORDER BY bucket_start DESC)
+                    FILTER (WHERE mode_last IS NOT NULL))[1],
                 max(discharge_capacity_wh),
                 sum(pv_wh)::bigint, sum(bought_wh)::bigint, sum(sold_wh)::bigint,
                 sum(charged_wh)::bigint, sum(discharged_wh)::bigint,
                 sum(pcs_in_wh)::bigint, sum(pcs_out_wh)::bigint, sum(house_wh)::bigint,
-                sum(resets), sum(implausible), min(gap_from) FILTER (WHERE gap_from < $2)
+                sum(resets), sum(implausible), min(gap_from) FILTER (WHERE gap_from < $2),
+                max(energy_until)
          FROM rollup_15m WHERE site_id = $1 AND bucket_start >= $2 AND bucket_start < $3
          HAVING count(*) > 0
          ON CONFLICT (site_id, bucket_start) DO UPDATE SET
              samples = excluded.samples, restrained = excluded.restrained,
+             faulty = excluded.faulty, empty = excluded.empty,
+             fault_code_last = excluded.fault_code_last,
+             pv_power_max = excluded.pv_power_max, house_power_max = excluded.house_power_max,
              soc_min = excluded.soc_min, soc_max = excluded.soc_max,
-             soc_last = excluded.soc_last,
+             soc_last = excluded.soc_last, mode_last = excluded.mode_last,
              discharge_capacity_wh = excluded.discharge_capacity_wh,
              pv_wh = excluded.pv_wh, bought_wh = excluded.bought_wh, sold_wh = excluded.sold_wh,
              charged_wh = excluded.charged_wh, discharged_wh = excluded.discharged_wh,
              pcs_in_wh = excluded.pcs_in_wh, pcs_out_wh = excluded.pcs_out_wh,
              house_wh = excluded.house_wh,
              resets = excluded.resets, implausible = excluded.implausible,
-             gap_from = excluded.gap_from",
+             gap_from = excluded.gap_from, energy_until = excluded.energy_until",
         site.0,
         span.start.to_sqlx(),
         span.end.to_sqlx()
@@ -423,27 +524,32 @@ async fn calculate_hour(
 async fn calculate_day(
     connection: &mut PgConnection,
     site: SiteId,
-    date: jiff::civil::Date,
+    date: Date,
     span: calendar::Span,
 ) -> sqlx::Result<()> {
     sqlx::query!(
         "INSERT INTO rollup_1d (
-             site_id, day, day_start, day_end, samples, restrained, soc_min, soc_max,
-             discharge_capacity_wh,
+             site_id, day, day_start, day_end, samples, restrained, faulty, empty,
+             fault_code_last, soc_min, soc_max, discharge_capacity_wh,
              pv_wh, bought_wh, sold_wh, charged_wh, discharged_wh, pcs_in_wh, pcs_out_wh,
-             house_wh, resets, implausible, gap_from
+             house_wh, resets, implausible, gap_from, energy_until
          )
-         SELECT $1, $4, $2, $3, sum(samples), sum(restrained), min(soc_min), max(soc_max),
-                max(discharge_capacity_wh),
+         SELECT $1, $4, $2, $3, sum(samples), sum(restrained), sum(faulty), sum(empty),
+                (array_agg(fault_code_last ORDER BY bucket_start DESC)
+                    FILTER (WHERE fault_code_last IS NOT NULL))[1],
+                min(soc_min), max(soc_max), max(discharge_capacity_wh),
                 sum(pv_wh)::bigint, sum(bought_wh)::bigint, sum(sold_wh)::bigint,
                 sum(charged_wh)::bigint, sum(discharged_wh)::bigint,
                 sum(pcs_in_wh)::bigint, sum(pcs_out_wh)::bigint, sum(house_wh)::bigint,
-                sum(resets), sum(implausible), min(gap_from) FILTER (WHERE gap_from < $2)
+                sum(resets), sum(implausible), min(gap_from) FILTER (WHERE gap_from < $2),
+                max(energy_until)
          FROM rollup_1h WHERE site_id = $1 AND bucket_start >= $2 AND bucket_start < $3
          HAVING count(*) > 0
          ON CONFLICT (site_id, day) DO UPDATE SET
              day_start = excluded.day_start, day_end = excluded.day_end,
              samples = excluded.samples, restrained = excluded.restrained,
+             faulty = excluded.faulty, empty = excluded.empty,
+             fault_code_last = excluded.fault_code_last,
              soc_min = excluded.soc_min, soc_max = excluded.soc_max,
              discharge_capacity_wh = excluded.discharge_capacity_wh,
              pv_wh = excluded.pv_wh, bought_wh = excluded.bought_wh, sold_wh = excluded.sold_wh,
@@ -451,7 +557,7 @@ async fn calculate_day(
              pcs_in_wh = excluded.pcs_in_wh, pcs_out_wh = excluded.pcs_out_wh,
              house_wh = excluded.house_wh,
              resets = excluded.resets, implausible = excluded.implausible,
-             gap_from = excluded.gap_from",
+             gap_from = excluded.gap_from, energy_until = excluded.energy_until",
         site.0,
         span.start.to_sqlx(),
         span.end.to_sqlx(),

@@ -72,6 +72,7 @@ fn dump_metrics() -> Metrics {
         sold_total_wh: Some(4),
         operating_state: Some(OperatingState::Discharging),
         fault: Some(false),
+        fault_code: None,
         charged_dc_total_wh: Some(18_698),
         discharged_dc_total_wh: Some(17_443),
         pcs_in_total_wh: Some(9_900),
@@ -502,6 +503,43 @@ fn restraint_is_known_only_with_a_code_of_the_standard() {
         assert_eq!(problems, [problem], "{value}");
         assert_eq!(metrics, without("027901", "D1"), "{value}");
     }
+}
+
+#[test]
+fn the_fault_code_is_the_first_one_that_is_not_zero() {
+    let decode_with = |codes: [Option<&str>; 3]| {
+        let mut raw = dump();
+        for (object, code) in ["027D01", "027901", "02A501"].iter().zip(codes) {
+            if let Some(code) = code {
+                set(&mut raw, object, "89", code);
+            }
+        }
+        decode(&raw)
+    };
+    for (codes, expected) in [
+        ([Some("0001"), Some("0002"), Some("0003")], Some(1)),
+        ([Some("0000"), Some("0002"), Some("0003")], Some(2)),
+        ([Some("0000"), Some("0000"), Some("FFFF")], Some(0xFFFF)),
+        ([None, None, Some("0102")], Some(0x0102)),
+        ([Some("0000"), Some("0000"), Some("0000")], None),
+        // Live readings do not have it, which is not worth a message.
+        ([None, None, None], None),
+    ] {
+        let decoded = decode_with(codes);
+        assert_eq!(decoded.metrics.fault_code, expected, "{codes:?}");
+        // Whether there is a fault is told by another property.
+        assert_eq!(decoded.metrics.fault, Some(false));
+        assert_eq!(decoded.problems, [], "{codes:?}");
+    }
+    let decoded = decode_with([Some("01"), Some("0002"), None]);
+    assert_eq!(decoded.metrics.fault_code, Some(2));
+    let problem = Problem::Value {
+        metric: Metric::FaultCode,
+        class: properties::BATTERY,
+        epc: properties::FAULT_CODE,
+        kind: ProblemKind::Length(1),
+    };
+    assert_eq!(decoded.problems, [problem]);
 }
 
 #[test]

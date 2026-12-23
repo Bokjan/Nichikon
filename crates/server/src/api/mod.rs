@@ -24,14 +24,18 @@ mod current;
 mod energy;
 mod error;
 mod estimate;
+mod extent;
 mod live;
 mod origin;
 mod passwords;
 mod period;
+mod periods;
 mod power;
 mod session;
 mod sites;
 mod streams;
+mod summary;
+mod tier;
 
 use axum::{
     Router,
@@ -106,11 +110,12 @@ fn endpoints() -> OpenApiRouter<AppState> {
         .routes(routes!(sites::list_sites))
         .routes(routes!(current::get_current))
         .routes(routes!(live::get_live))
+        .routes(routes!(extent::get_extent))
         .merge(long_answers());
     OpenApiRouter::default().nest("/v1", v1)
 }
 
-/// Those whose answers can be long, up to 2 MB, and are compressed for that reason.
+/// Those whose answers can be long, more than 2 MB, and are compressed for that reason.
 ///
 /// From the length of a compressed answer, an attacker can guess what is in it (BREACH), if it
 /// contains both a secret and something from the request, and if the attacker can make the browser
@@ -123,6 +128,8 @@ fn long_answers() -> OpenApiRouter<AppState> {
     OpenApiRouter::default()
         .routes(routes!(power::get_power))
         .routes(routes!(energy::get_energy))
+        .routes(routes!(summary::get_summary))
+        .routes(routes!(periods::get_periods))
         .layer(CompressionLayer::new().compress_when(worthwhile))
 }
 

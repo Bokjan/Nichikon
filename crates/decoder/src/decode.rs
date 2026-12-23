@@ -1,12 +1,12 @@
 use nichikon_protocol::{
-    Epc, ObjectClass, RawValues,
+    Epc, HexBytes, ObjectClass, RawValues,
     properties::{
         BATTERY, BATTERY_CHARGEABLE, BATTERY_CHARGED_AC, BATTERY_CHARGED_DC,
         BATTERY_DISCHARGE_CAPACITY, BATTERY_DISCHARGEABLE, BATTERY_DISCHARGED_AC,
         BATTERY_DISCHARGED_DC, BATTERY_MODE, BATTERY_MODE_SCHEDULE, BATTERY_POWER, BATTERY_SOC,
-        BATTERY_STATE, FAULT_STATUS, PCS, PCS_ENERGY_IN, PCS_ENERGY_OUT, PCS_GRID_ENERGY,
-        PCS_POWER, PCS_POWER_FLOW, SOLAR, SOLAR_GENERATED, SOLAR_POWER, SOLAR_RESTRAINT,
-        SOLAR_SOLD,
+        BATTERY_STATE, FAULT_CODE, FAULT_STATUS, PCS, PCS_ENERGY_IN, PCS_ENERGY_OUT,
+        PCS_GRID_ENERGY, PCS_POWER, PCS_POWER_FLOW, SOLAR, SOLAR_GENERATED, SOLAR_POWER,
+        SOLAR_RESTRAINT, SOLAR_SOLD,
     },
 };
 
@@ -71,6 +71,7 @@ pub fn decode(raw: &RawValues) -> Decoded {
         sold_total_wh: reader.get(M::SoldTotalWh, PCS, PCS_GRID_ENERGY, |v| grid_counter(v, 1)),
         operating_state: reader.get(M::OperatingState, BATTERY, BATTERY_STATE, state),
         fault: reader.fault(),
+        fault_code: reader.fault_code(),
         charged_dc_total_wh: reader.get(M::ChargedDcTotalWh, BATTERY, BATTERY_CHARGED_DC, counter),
         discharged_dc_total_wh: reader.get(
             M::DischargedDcTotalWh,
@@ -119,6 +120,10 @@ impl Reader<'_> {
         }
     }
 
+    fn value(&self, class: ObjectClass, epc: Epc) -> Option<&HexBytes> {
+        self.raw.get(&class.instance(INSTANCE))?.get(&epc)
+    }
+
     fn get<T>(
         &mut self,
         metric: Metric,
@@ -126,9 +131,7 @@ impl Reader<'_> {
         epc: Epc,
         decode: impl FnOnce(&[u8]) -> Result<T, ProblemKind>,
     ) -> Option<T> {
-        self.raw
-            .get(&class.instance(INSTANCE))
-            .and_then(|values| values.get(&epc))
+        self.value(class, epc)
             .ok_or(ProblemKind::Missing)
             .and_then(|value| decode(value.as_bytes()))
             .map_err(|kind| {
@@ -152,6 +155,19 @@ impl Reader<'_> {
         } else {
             Some(false)
         }
+    }
+
+    /// The first code that is not 0. That there is no code is not a problem: the property is not
+    /// required, so live readings do not have it.
+    fn fault_code(&mut self) -> Option<u16> {
+        let mut first = None;
+        for class in [BATTERY, SOLAR, PCS] {
+            if self.value(class, FAULT_CODE).is_some() {
+                let code = self.get(Metric::FaultCode, class, FAULT_CODE, fault_code);
+                first = first.or(code.filter(|code| *code != 0));
+            }
+        }
+        first
     }
 }
 
@@ -239,6 +255,10 @@ fn mode(value: &[u8]) -> Result<OperationMode, ProblemKind> {
 fn restraint(value: &[u8]) -> Result<OutputRestraint, ProblemKind> {
     let [code] = exact(value)?;
     code.try_into()
+}
+
+fn fault_code(value: &[u8]) -> Result<u16, ProblemKind> {
+    Ok(u16::from_be_bytes(exact(value)?))
 }
 
 fn fault_status(value: &[u8]) -> Result<bool, ProblemKind> {

@@ -1,0 +1,22 @@
+[package]
+name = "nichikon-history"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = "1.0.104"
+clap = { version = "4.6.10", features = ["derive"] }
+jiff = "1.1.1"
+nichikon-decoder = { version = "0.1.0", path = "../decoder" }
+nichikon-protocol = { version = "0.1.0", path = "../protocol" }
+nichikon-server = { version = "0.1.0", path = "../server" }
+sqlx = { version = "0.9.1", default-features = false, features = ["postgres", "runtime-tokio"] }
+tokio = { version = "1.55.0", features = ["macros", "rt-multi-thread"] }
+url = "2.5.9"

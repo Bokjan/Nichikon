@@ -31,6 +31,10 @@ pub struct Metrics {
     /// `true` if any of the three objects reports a fault, `false` if all of them report none.
     /// `None` if no fault is known but an object did not say.
     pub fault: Option<bool>,
+    /// Number of the fault, as the device gives it: the first one that is not 0 of the battery, the
+    /// solar panels and the PCS. What the numbers mean is not public. `None` if there is none, and
+    /// in live readings, which do not ask for it.
+    pub fault_code: Option<u16>,
 
     /// Cumulative energy the PCS converted from AC to DC in Wh.
     pub pcs_in_total_wh: Option<u32>,
@@ -308,6 +312,7 @@ pub enum Metric {
     SoldTotalWh,
     OperatingState,
     Fault,
+    FaultCode,
     ChargedDcTotalWh,
     DischargedDcTotalWh,
     PcsInTotalWh,
@@ -338,6 +343,7 @@ impl Metric {
             Self::SoldTotalWh => "sold_total_wh",
             Self::OperatingState => "operating_state",
             Self::Fault => "fault",
+            Self::FaultCode => "fault_code",
             Self::ChargedDcTotalWh => "charged_dc_total_wh",
             Self::DischargedDcTotalWh => "discharged_dc_total_wh",
             Self::PcsInTotalWh => "pcs_in_total_wh",

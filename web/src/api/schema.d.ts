@@ -122,6 +122,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sites/{id}/extent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The first and the last day with data */
+        get: operations["get_extent"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sites/{id}/live": {
         parameters: {
             query?: never;
@@ -154,6 +171,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sites/{id}/periods": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Times of restraint, faults and missing readings, and of each operation mode
+         * @description For up to 100 years. The times are as exact as the data that is left: to the minute for up to 31
+         *     days, and to 15 minutes or an hour for more or older ones. There, restraint and a fault take up the
+         *     whole step in which they occurred, the mode is the last one of the step, and readings count as
+         *     missing if there are less than half of them.
+         *
+         *     Up to 3 minutes without readings are not listed, and do not end the other periods.
+         */
+        get: operations["get_periods"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sites/{id}/power": {
         parameters: {
             query?: never;
@@ -171,6 +213,27 @@ export interface paths {
          *     minutes of it are missing. The last minute can be `null` because its reading is still on the way.
          */
         get: operations["get_power"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sites/{id}/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Totals and extremes of a period
+         * @description For up to 100 years. The shares of the energy, such as how much of what was used was not bought, can
+         *     be calculated from the amounts.
+         */
+        get: operations["get_summary"];
         put?: never;
         post?: never;
         delete?: never;
@@ -234,7 +297,7 @@ export interface components {
             items: components["schemas"]["EnergyItem"][];
         };
         /**
-         * @description Energy in one hour, day, month or year. An amount is `null` if nothing is known about it.
+         * @description Energy in some time, such as an hour, a day or a month. An amount is `null` if nothing is known about it.
          *
          *     It is the difference between the counters of the device at the start and at the end. If the
          *     device could not be read for some time, all the energy of that time is in the item in which it
@@ -252,6 +315,17 @@ export interface components {
              * @description If this is in the future, the item has what has been measured so far.
              */
             end: string;
+            /**
+             * Format: int32
+             * @description Code of the last fault, as the device gives it. What the codes mean is not public. `null` if
+             *     there was no fault, even if the device gave a code, or if it gave none.
+             */
+            fault_code: number | null;
+            /**
+             * Format: int64
+             * @description Number of readings in which any part of the device reported a fault.
+             */
+            faulty: number;
             /**
              * Format: date-time
              * @description Set if the energy includes some from before the start, because readings were missing there:
@@ -285,6 +359,11 @@ export interface components {
              *     missing then.
              */
             resets: number;
+            /**
+             * Format: int64
+             * @description Number of readings in which the output of the solar panels was restrained, for whatever reason.
+             */
+            restrained: number;
             /**
              * Format: int64
              * @description Number of readings. There is one every minute if nothing is missing.
@@ -329,6 +408,19 @@ export interface components {
          * @enum {string}
          */
         EstimateKind: "empty" | "full";
+        /** @description The days between which there is data. There can be days without any in between. */
+        Extent: {
+            /**
+             * Format: date
+             * @description In the time zone of the site. `null` if there is no data yet.
+             */
+            first_day: string | null;
+            /**
+             * Format: date
+             * @description `null` if there is no data yet.
+             */
+            last_day: string | null;
+        };
         /** @description An event of the stream. `event` is its name, and `data` is sent as JSON. */
         LiveEvent: {
             data: components["schemas"]["LiveState"];
@@ -360,6 +452,55 @@ export interface components {
          * @enum {string}
          */
         Mode: "green" | "selling" | "manual_charging" | "other";
+        /** @description The highest power among the readings of every minute. What happened in between is not known. */
+        Peak: {
+            /**
+             * Format: date-time
+             * @description It was measured within `step_s` seconds from here on, for the first time if it was more often.
+             */
+            at: string;
+            /** Format: int32 */
+            power_w: number;
+            /**
+             * Format: int64
+             * @description 60 if the minute is still known, otherwise 900 or 3600.
+             */
+            step_s: number;
+        };
+        /**
+         * @description A time in which something was the case without a break. It is cut off where the time that was
+         *     asked for starts and ends, and at the last full minute before the present.
+         */
+        Period: {
+            /**
+             * Format: int32
+             * @description Only for the kind `fault`: the code that the device gives. What the codes mean is not public.
+             *     `null` also if the device gave none.
+             */
+            code: number | null;
+            /** Format: date-time */
+            end: string;
+            kind: components["schemas"]["PeriodKind"];
+            mode: components["schemas"]["Mode"] | null;
+            /** Format: date-time */
+            start: string;
+        };
+        /**
+         * @description `restraint`: the output of the solar panels was restrained. `fault`: the device reported a fault.
+         *     `mode`: which operation mode was selected. `missing`: there are no readings.
+         * @enum {string}
+         */
+        PeriodKind: "restraint" | "fault" | "mode" | "missing";
+        /** @description When something was different from usual. */
+        Periods: {
+            /** @description In order of their start. Those of different kinds can overlap. */
+            periods: components["schemas"]["Period"][];
+            /**
+             * @description Kinds that have more periods than fit into an answer. Only the newest 500 of each are listed.
+             *     Shorter periods of time have all.
+             */
+            truncated: components["schemas"]["PeriodKind"][];
+        };
         /** @description Says only that the connection works. */
         Ping: Record<string, never>;
         /**
@@ -470,6 +611,59 @@ export interface components {
         Sites: {
             /** @description In the order of their numbers. */
             sites: components["schemas"]["Site"][];
+        };
+        /** @description What can be said about a period as a whole. If it is not over, this is about the time so far. */
+        Summary: {
+            /**
+             * Format: int32
+             * @description Energy in Wh that a full battery could discharge at most, as calculated by the device.
+             */
+            discharge_capacity_wh: number | null;
+            /**
+             * Format: double
+             * @description Share of the charged energy that came out of the battery again or is still in it. Only to see
+             *     how it changes. `null` if that cannot be told: if too little has been charged, if a counter
+             *     started again or had an impossible value, or if the device was replaced.
+             */
+            efficiency_percent: number | null;
+            /**
+             * Format: int64
+             * @description Minutes in which the battery was empty, not counting those without a reading.
+             */
+            empty_minutes: number;
+            /** @description The energy and what is to be known about it, as for a single day. `soc_last` is `null`. */
+            energy: components["schemas"]["EnergyItem"];
+            /**
+             * Format: date-time
+             * @description Up to when the energy is known. If that is well before the end of the period, or well before the
+             *     present while the period is not over, readings are missing there. The newest one is always a
+             *     minute or two old, so up to 3 minutes do not mean anything. The energy since then is not
+             *     included: it counts for the time in which it is known again. `null` if no energy is known.
+             */
+            energy_until: string | null;
+            /**
+             * Format: int64
+             * @description Number of readings if none were missing: from the first one of the site on, and up to the
+             *     present if the period is not over.
+             */
+            expected_samples: number;
+            house_power_max: components["schemas"]["Peak"] | null;
+            /**
+             * @description Whether so many readings are missing that the charge, the time without charge and the highest
+             *     power may be wrong. The energy does not suffer from that.
+             */
+            is_partial: boolean;
+            pv_power_max: components["schemas"]["Peak"] | null;
+            /**
+             * Format: int32
+             * @description Highest charge of the battery in percent.
+             */
+            soc_max: number | null;
+            /**
+             * Format: int32
+             * @description Lowest charge of the battery in percent.
+             */
+            soc_min: number | null;
         };
     };
     responses: never;
@@ -861,6 +1055,65 @@ export interface operations {
             };
         };
     };
+    get_extent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Number of the site */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The days */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Extent"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `not_found`, also if the user may not see the site */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `internal` */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unavailable` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     get_live: {
         parameters: {
             query?: never;
@@ -929,6 +1182,85 @@ export interface operations {
             };
         };
     };
+    get_periods: {
+        parameters: {
+            query: {
+                /**
+                 * @description First day, in the time zone of the site
+                 * @example 2026-12-24
+                 */
+                from: string;
+                /**
+                 * @description Day after the last one
+                 * @example 2026-12-25
+                 */
+                to: string;
+            };
+            header?: never;
+            path: {
+                /** @description Number of the site */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The periods */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Periods"];
+                };
+            };
+            /** @description `invalid_request`, also if the time is too long */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `not_found`, also if the user may not see the site */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `internal` */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unavailable` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     get_power: {
         parameters: {
             query: {
@@ -959,6 +1291,85 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Power"];
+                };
+            };
+            /** @description `invalid_request`, also if the period is too long */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `not_found`, also if the user may not see the site */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `internal` */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unavailable` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_summary: {
+        parameters: {
+            query: {
+                /**
+                 * @description First day, in the time zone of the site
+                 * @example 2026-12-24
+                 */
+                from: string;
+                /**
+                 * @description Day after the last one
+                 * @example 2026-12-25
+                 */
+                to: string;
+            };
+            header?: never;
+            path: {
+                /** @description Number of the site */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The summary */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Summary"];
                 };
             };
             /** @description `invalid_request`, also if the period is too long */

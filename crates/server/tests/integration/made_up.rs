@@ -1,0 +1,319 @@
+//! The history that `nichikon-history` makes up for development.
+
+use jiff::Timestamp;
+use jiff_sqlx::ToSqlx as _;
+use nichikon_history::{Options, fill, open};
+use nichikon_server::{Retention, SiteId, db, partitions, rollup};
+use sqlx::{AssertSqlSafe, PgPool, Row as _};
+
+use crate::common::{Storage, at, minutes, with_database, with_database_url};
+
+/// Short enough for a test, and with all three tiers all the same.
+const OPTIONS: Options = Options {
+    seed: 1,
+    days: 100,
+    // 12:00 in Tokyo.
+    now: Timestamp::constant(1_796_871_630, 0),
+    retention: Retention {
+        samples_1m_days: 8,
+        samples_raw_days: 8,
+        rollup_15m_days: 40,
+    },
+};
+
+/// Everything about a site in a table, in a form that can be compared.
+async fn rows(pool: &PgPool, table: &str, site: SiteId, key: &str) -> Vec<String> {
+    let query = format!(
+        "SELECT (to_jsonb(t) - 'site_id')::text FROM {table} t WHERE site_id = $1 ORDER BY {key}"
+    );
+    sqlx::query_scalar(AssertSqlSafe(query))
+        .bind(site.0)
+        .fetch_all(pool)
+        .await
+        .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn it_is_believable_and_what_the_server_would_have_left() {
+    with_database(async |pool| {
+        let site = Storage::new(pool.clone(), "Asia/Tokyo").await.site;
+        fill(&pool, site, &OPTIONS).await.unwrap();
+        check_tiers(&pool, site).await;
+        check_energy(&pool, site).await;
+        check_events(&pool, site).await;
+        calculate_again(&pool, site).await;
+    })
+    .await;
+}
+
+/// Each tier begins where the server would have dropped what is older. The oldest month of the finer
+/// ones is there as a whole.
+async fn check_tiers(pool: &PgPool, site: SiteId) {
+    assert_eq!(rollup::run_pending(pool).await.unwrap(), 0);
+    for (table, key, first) in [
+        // Its month begins within a gap, so the energy after that needs what was kept of November.
+        ("samples_1m", "ts", "2026-12-01T02:50:00Z"),
+        ("rollup_15m", "bucket_start", "2026-10-01T00:00:00Z"),
+        ("rollup_1h", "bucket_start", "2026-08-31T15:00:00Z"),
+        ("rollup_1d", "day_start", "2026-08-31T15:00:00Z"),
+    ] {
+        let query = format!("SELECT min({key}) FROM {table} WHERE site_id = $1");
+        let ts: jiff_sqlx::Timestamp = sqlx::query_scalar(AssertSqlSafe(query))
+            .bind(site.0)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+        assert_eq!(ts.to_jiff(), at(first), "{table}");
+    }
+    let dropped = partitions::drop_expired(pool, OPTIONS.now, OPTIONS.retention).await;
+    assert_eq!(dropped.unwrap(), [""; 0]);
+
+    // It goes up to the present, and no further.
+    let latest = db::latest(pool, site).await.unwrap().unwrap();
+    let age = OPTIONS.now.duration_since(latest.reading.ts);
+    assert!(!age.is_negative() && age < minutes(10), "{age}");
+}
+
+/// The energy of a day is the difference of the counters at its ends, and the sum of its hours.
+async fn check_energy(pool: &PgPool, site: SiteId) {
+    let days = sqlx::query(
+        "WITH ends AS (
+             SELECT (bucket_start AT TIME ZONE 'Asia/Tokyo')::date AS day,
+                    (array_agg(pv_total_wh ORDER BY bucket_start DESC)
+                        FILTER (WHERE pv_total_wh IS NOT NULL))[1] AS last
+             FROM rollup_15m WHERE site_id = $1 GROUP BY 1
+         ), steps AS (
+             SELECT day, last - lag(last) OVER (ORDER BY day) AS counted FROM ends
+             WHERE last IS NOT NULL
+         ), hours AS (
+             SELECT (bucket_start AT TIME ZONE 'Asia/Tokyo')::date AS day,
+                    sum(pv_wh)::bigint AS pv, sum(house_wh)::bigint AS house,
+                    sum(samples)::bigint AS samples
+             FROM rollup_1h WHERE site_id = $1 GROUP BY 1
+         )
+         SELECT d.day, d.pv_wh, d.house_wh, d.samples::bigint AS samples,
+                s.counted::bigint AS counted, h.pv, h.house, h.samples AS hour_samples,
+                d.resets > 0 OR EXISTS (
+                    SELECT FROM devices WHERE site_id = $1
+                      AND bound_at >= d.day_start AND bound_at < d.day_end
+                ) AS is_interrupted
+         FROM rollup_1d d JOIN hours h USING (day) LEFT JOIN steps s USING (day)
+         WHERE d.site_id = $1 ORDER BY d.day",
+    )
+    .bind(site.0)
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    assert!(days.len() > 95, "{}", days.len());
+    let mut compared = 0;
+    for row in &days {
+        let day = row.get::<jiff_sqlx::Date, _>("day").to_jiff();
+        let value = |name: &str| row.get::<Option<i64>, _>(name);
+        assert_eq!(value("pv_wh"), value("pv"), "{day}");
+        assert_eq!(value("house_wh"), value("house"), "{day}");
+        assert_eq!(value("samples"), value("hour_samples"), "{day}");
+        // Of the first day with quarters, the counter before is not known any more.
+        if !row.get::<bool, _>("is_interrupted") && value("counted").is_some() {
+            assert_eq!(value("pv_wh"), value("counted"), "{day}");
+            compared += 1;
+        }
+    }
+    assert!(compared > 60, "{compared}");
+}
+
+async fn check_events(pool: &PgPool, site: SiteId) {
+    for (query, expected) in [
+        (
+            "SELECT sum(restrained) FROM rollup_1h WHERE site_id = $1",
+            90..,
+        ),
+        ("SELECT sum(faulty) FROM rollup_1h WHERE site_id = $1", 40..),
+        ("SELECT sum(empty) FROM rollup_1h WHERE site_id = $1", 100..),
+        ("SELECT sum(resets) FROM rollup_1h WHERE site_id = $1", 7..),
+        (
+            "SELECT count(DISTINCT mode_last) FROM rollup_1h WHERE site_id = $1",
+            3..,
+        ),
+        (
+            "SELECT count(gap_from) FROM rollup_1h WHERE site_id = $1",
+            5..,
+        ),
+        (
+            "SELECT count(released_at) FROM devices WHERE site_id = $1",
+            2..,
+        ),
+        (
+            "SELECT count(*) FROM samples_raw WHERE site_id = $1",
+            1_440..,
+        ),
+        (
+            "SELECT max(fault_code_last)::bigint FROM rollup_1d WHERE site_id = $1",
+            101..,
+        ),
+        (
+            "SELECT 1 - sum(implausible) FROM rollup_1h WHERE site_id = $1",
+            1..,
+        ),
+    ] {
+        let found: i64 = sqlx::query_scalar(query)
+            .bind(site.0)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+        assert!(expected.contains(&found), "{query}: {found}");
+    }
+}
+
+/// Nothing changes if the server calculates everything again for which it still has the readings.
+async fn calculate_again(pool: &PgPool, site: SiteId) {
+    let tables = [
+        ("rollup_15m", "bucket_start"),
+        ("rollup_1h", "bucket_start"),
+        ("rollup_1d", "day"),
+    ];
+    let mut before = Vec::new();
+    for (table, key) in tables {
+        before.push(rows(pool, table, site, key).await);
+    }
+    let marked = sqlx::query(
+        "INSERT INTO rollup_dirty (tier, site_id, bucket_start)
+         SELECT '15m', site_id, bucket_start FROM rollup_15m
+         WHERE site_id = $1 AND bucket_start >= '2026-12-01T00:00:00Z'",
+    )
+    .bind(site.0)
+    .execute(pool)
+    .await
+    .unwrap();
+    assert!(marked.rows_affected() > 800, "{}", marked.rows_affected());
+    rollup::run_pending(pool).await.unwrap();
+    for ((table, key), before) in tables.into_iter().zip(before) {
+        let after = rows(pool, table, site, key).await;
+        let mut changed = before.iter().zip(&after).filter(|(old, new)| old != new);
+        assert_eq!(changed.next(), None, "{table}");
+        assert_eq!(before.len(), after.len(), "{table}");
+    }
+}
+
+/// All tables and columns, the migrations, and the content of each table.
+async fn everything(pool: &PgPool) -> Vec<String> {
+    let mut everything: Vec<String> = sqlx::query_scalar(
+        "SELECT concat_ws(' ', c.oid, c.relname, c.relkind, a.attname, a.atttypid)
+         FROM pg_class c LEFT JOIN pg_attribute a ON a.attrelid = c.oid
+         WHERE c.relnamespace = 'public'::regnamespace ORDER BY 1",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    let tables: Vec<String> = sqlx::query_scalar(
+        "SELECT relname::text FROM pg_class
+         WHERE relnamespace = 'public'::regnamespace AND relkind IN ('r', 'p') ORDER BY 1",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    for table in tables {
+        let query = format!("SELECT '{table} ' || to_jsonb(t)::text FROM {table} t ORDER BY 1");
+        let rows = sqlx::query_scalar(AssertSqlSafe(query)).fetch_all(pool);
+        everything.extend(rows.await.unwrap() as Vec<String>);
+    }
+    everything
+}
+
+/// Dropping what is too old concerns all homes, so another home with data, old or new, or with a device
+/// is reason enough. Nothing is changed then, not even by a migration that is due.
+#[tokio::test]
+async fn a_database_in_use_is_refused_and_left_alone() {
+    // Each leaves only the tables behind that it names, as after a long time or an interrupted start.
+    for kept in [
+        &["devices"][..],
+        &["site_latest"],
+        &["samples_1m"],
+        &["samples_raw"],
+        &["energy_baselines"],
+        &["rollup_15m"],
+        &["rollup_1h"],
+        &["rollup_1d"],
+        // As usual.
+        &[
+            "devices",
+            "site_latest",
+            "samples_1m",
+            "samples_raw",
+            "rollup_15m",
+            "rollup_1h",
+            "rollup_1d",
+        ],
+    ] {
+        with_database_url(async |url| {
+            let pool = db::connect(&url).await.unwrap();
+            let old = at("2020-05-05T03:00:00Z");
+            partitions::create_upcoming(&pool, old).await.unwrap();
+            let in_use = Storage::new(pool.clone(), "Asia/Tokyo").await;
+            in_use.bind(old, 1).await;
+            in_use.store_counters(old, 1).await;
+            in_use.store_counters(old + minutes(1), 2).await;
+            in_use.roll_up().await;
+            sqlx::query(
+                "INSERT INTO energy_baselines (site_id, series, ts, pv_total_wh)
+                 VALUES ($1, 'pv', $2, 1)",
+            )
+            .bind(in_use.site.0)
+            .bind(old.to_sqlx())
+            .execute(&pool)
+            .await
+            .unwrap();
+            for table in [
+                "devices",
+                "site_latest",
+                "samples_1m",
+                "samples_raw",
+                "energy_baselines",
+                "rollup_15m",
+                "rollup_1h",
+                "rollup_1d",
+            ] {
+                if !kept.contains(&table) {
+                    let deleted = sqlx::query(AssertSqlSafe(format!("DELETE FROM {table}")));
+                    let deleted = deleted.execute(&pool).await.unwrap();
+                    assert!(deleted.rows_affected() > 0, "{table}");
+                }
+            }
+            let new = Storage::new(pool.clone(), "Asia/Tokyo").await.site;
+
+            let check = async |what: &str| {
+                let before = everything(&pool).await;
+                let error = fill(&pool, new, &OPTIONS).await.unwrap_err().to_string();
+                assert!(error.contains("is in use"), "{what} {kept:?}: {error}");
+                let error = open(&url).await.unwrap_err().to_string();
+                assert!(error.contains("is in use"), "{what} {kept:?}: {error}");
+                assert!(before == everything(&pool).await, "{what} {kept:?}");
+            };
+            check("present version").await;
+            // The tables of an older version: the last migration would be applied now, or fail.
+            sqlx::raw_sql(
+                "DELETE FROM _sqlx_migrations
+                 WHERE version = (SELECT max(version) FROM _sqlx_migrations)",
+            )
+            .execute(&pool)
+            .await
+            .unwrap();
+            check("older version").await;
+            pool.close().await;
+        })
+        .await;
+    }
+}
+
+#[tokio::test]
+async fn an_empty_database_gets_its_tables() {
+    with_database_url(async |url| {
+        let pool = open(&url).await.unwrap();
+        assert!(!everything(&pool).await.is_empty());
+        let error = fill(&pool, SiteId(1), &OPTIONS).await.unwrap_err();
+        assert_eq!(error.to_string(), "there is no site 1");
+        pool.close().await;
+        // Now they are there, but still without content.
+        open(&url).await.unwrap().close().await;
+    })
+    .await;
+}

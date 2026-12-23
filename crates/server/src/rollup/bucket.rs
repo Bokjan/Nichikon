@@ -93,6 +93,12 @@ pub struct Input {
     pub grid_power: Option<i32>,
     pub house_power: Option<i32>,
     pub is_restrained: bool,
+    pub is_faulty: bool,
+    /// Never 0.
+    pub fault_code: Option<i32>,
+    pub is_empty: bool,
+    /// The code of the device.
+    pub mode: Option<i16>,
     pub discharge_capacity: Option<i32>,
     pub counters: PerCounter<u32>,
 }
@@ -111,6 +117,11 @@ pub struct Summary {
     pub samples: i32,
     /// Readings in which the solar output was restrained.
     pub restrained: i32,
+    /// Readings in which the device reported a fault.
+    pub faulty: i32,
+    /// Readings in which the battery was empty.
+    pub empty: i32,
+    pub fault_code_last: Option<i32>,
     pub battery_power: Range,
     pub pv_power: Range,
     pub grid_power: Range,
@@ -118,6 +129,7 @@ pub struct Summary {
     pub soc_min: Option<i16>,
     pub soc_max: Option<i16>,
     pub soc_last: Option<i16>,
+    pub mode_last: Option<i16>,
     /// The highest one.
     pub discharge_capacity: Option<i32>,
     pub counters_last: PerCounter<u32>,
@@ -130,6 +142,8 @@ pub struct Summary {
     pub resets: i32,
     pub implausible: i32,
     pub gap_from: Option<Timestamp>,
+    /// End of the last step whose energy is counted here, for any of the counters.
+    pub energy_until: Option<Timestamp>,
 }
 
 /// Summarizes a bucket. Returns `None` if the readings say nothing about it.
@@ -146,10 +160,14 @@ pub fn summarize(
     let first = readings.partition_point(|reading| reading.ts < bucket.start);
     let end = readings.partition_point(|reading| reading.ts < bucket.end);
     let moments = &readings[first..end];
+    let count = |has: fn(&Input) -> bool| moments.iter().filter(|r| has(r)).count() as i32;
 
     let mut summary = Summary {
         samples: moments.len() as i32,
-        restrained: moments.iter().filter(|r| r.is_restrained).count() as i32,
+        restrained: count(|r| r.is_restrained),
+        faulty: count(|r| r.is_faulty),
+        empty: count(|r| r.is_empty),
+        fault_code_last: moments.iter().rev().find_map(|r| r.fault_code),
         battery_power: range(moments.iter().filter_map(|r| r.battery_power)),
         pv_power: range(moments.iter().filter_map(|r| r.pv_power)),
         grid_power: range(moments.iter().filter_map(|r| r.grid_power)),
@@ -157,6 +175,7 @@ pub fn summarize(
         soc_min: moments.iter().filter_map(|r| r.soc).min(),
         soc_max: moments.iter().filter_map(|r| r.soc).max(),
         soc_last: moments.iter().rev().find_map(|r| r.soc),
+        mode_last: moments.iter().rev().find_map(|r| r.mode),
         discharge_capacity: moments.iter().filter_map(|r| r.discharge_capacity).max(),
         ..Summary::default()
     };
@@ -171,7 +190,9 @@ pub fn summarize(
             }
             summary.counters_last[counter] = Some(series.readings[index].wh[0]);
             if let Some(step) = series.step_to(index) {
-                summary.add_step(counter, &step);
+                if summary.add_step(counter, &step) {
+                    summary.note_end(series.readings[index].ts);
+                }
                 summary.note_gap(bucket, step.from);
                 has_steps = true;
             }
@@ -266,13 +287,15 @@ impl<'a, const N: usize> Series<'a, N> {
 }
 
 impl Summary {
-    fn add_step(&mut self, counter: usize, step: &Step<1>) {
+    /// Returns whether the energy of the step is known.
+    fn add_step(&mut self, counter: usize, step: &Step<1>) -> bool {
         let [delta] = step.deltas;
         if let Some(wh) = delta.wh() {
             *self.energy[counter].get_or_insert(0) += i64::from(wh);
         }
         self.resets += i32::from(delta.is_reset());
         self.implausible += i32::from(matches!(delta, EnergyDelta::Implausible { .. }));
+        delta.wh().is_some()
     }
 
     /// A reset does not count here: how much flowed before it is not known, and the balance would
@@ -285,6 +308,10 @@ impl Summary {
         if let [Some(bought), Some(sold), Some(pcs_in), Some(pcs_out)] = wh {
             *self.house.get_or_insert(0) += bought - sold + pcs_out - pcs_in;
         }
+    }
+
+    fn note_end(&mut self, end: Timestamp) {
+        self.energy_until = self.energy_until.max(Some(end));
     }
 
     /// There is a reading for every full minute, and buckets start at one. If a step does not
@@ -358,6 +385,7 @@ mod tests {
         let summary = summarize_pv(Some((0, 110)), &readings);
         assert_eq!(summary.energy, only_pv(Some(90)));
         assert_eq!(summary.counters_last[0], Some(200));
+        assert_eq!(summary.energy_until, Some(minute(15)));
         assert_eq!(
             summary.samples, 3,
             "the last one counts for the next bucket"
@@ -369,6 +397,7 @@ mod tests {
     fn a_reading_at_the_start_ends_no_step_here() {
         let summary = summarize_pv(Some((0, 110)), &[(0, Some(110))]);
         assert_eq!((summary.samples, summary.energy[0]), (1, None));
+        assert_eq!(summary.energy_until, None);
         assert_eq!(summary.counters_last[0], None);
     }
 
@@ -391,6 +420,19 @@ mod tests {
         let summary = summarize_pv(Some((0, 100)), &[(0, Some(100)), (14, Some(200))]);
         assert_eq!(summary.energy[0], Some(100));
         assert_eq!(summary.gap_from, None);
+    }
+
+    #[test]
+    fn energy_is_known_up_to_the_last_step_that_counts() {
+        let summary = summarize_pv(
+            Some((-1, 100)),
+            &[(3, Some(110)), (9, Some(120)), (12, None)],
+        );
+        assert_eq!(summary.energy_until, Some(minute(9)));
+        // Far more than possible.
+        let summary = summarize_pv(Some((-1, 100)), &[(3, Some(110)), (9, Some(9_000_000))]);
+        assert_eq!((summary.energy[0], summary.implausible), (Some(10), 1));
+        assert_eq!(summary.energy_until, Some(minute(3)));
     }
 
     #[test]

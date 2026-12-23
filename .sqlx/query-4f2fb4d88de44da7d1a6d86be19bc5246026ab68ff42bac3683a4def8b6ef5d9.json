@@ -1,0 +1,58 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH first AS (\n               SELECT bucket_start, soc_last FROM (\n                   (SELECT bucket_start, soc_last FROM rollup_1h\n                    WHERE site_id = $1 AND bucket_start < $2 AND soc_last IS NOT NULL\n                    ORDER BY bucket_start DESC LIMIT 1)\n                   UNION ALL\n                   (SELECT bucket_start, soc_last FROM rollup_1h\n                    WHERE site_id = $1 AND bucket_start >= $2 AND bucket_start < $3\n                      AND soc_last IS NOT NULL\n                    ORDER BY bucket_start LIMIT 1)\n               ) known ORDER BY bucket_start LIMIT 1\n           ), last AS (\n               SELECT soc_last FROM rollup_1h\n               WHERE site_id = $1 AND bucket_start >= $2 AND bucket_start < $3\n                 AND soc_last IS NOT NULL\n               ORDER BY bucket_start DESC LIMIT 1\n           )\n           SELECT first.soc_last AS \"soc_before!\", last.soc_last AS \"soc_after!\",\n                  coalesce(sum(h.charged_wh), 0)::bigint AS \"charged_wh!\",\n                  coalesce(sum(h.discharged_wh), 0)::bigint AS \"discharged_wh!\",\n                  sum(h.resets + h.implausible) > 0 OR EXISTS (\n                      SELECT FROM devices WHERE site_id = $1\n                        AND previous_until >= first.bucket_start AND previous_until < $3\n                  ) AS \"is_disturbed!\"\n           FROM first CROSS JOIN last\n           JOIN rollup_1h h ON h.site_id = $1 AND h.bucket_start > first.bucket_start\n               AND h.bucket_start >= $2 AND h.bucket_start < $3\n           GROUP BY first.bucket_start, first.soc_last, last.soc_last",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "soc_before!",
+        "type_info": "Int2",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "soc_after!",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "rollup_1h",
+            "name": "soc_last"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "charged_wh!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "discharged_wh!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "is_disturbed!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      null,
+      true,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "4f2fb4d88de44da7d1a6d86be19bc5246026ab68ff42bac3683a4def8b6ef5d9"
+}

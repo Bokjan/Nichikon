@@ -478,11 +478,11 @@ async fn every_metric_survives_storage() {
         let storage = Storage::new(pool, "Asia/Tokyo").await;
         let raw = serde_json::from_str(
             r#"{
-                "027D01": {"88": "42", "CF": "43", "D3": "FFFFFF14", "E4": "22", "A8": "00000064",
+                "027D01": {"88": "42", "89": "0000", "CF": "43", "D3": "FFFFFF14", "E4": "22", "A8": "00000064",
                            "A9": "00000065", "D6": "00000066", "D8": "00000067", "A3": "0000006E",
                            "A4": "0000006F", "A5": "00000070", "F0": "03",
                            "F8": "010203040506070809"},
-                "027901": {"88": "42", "E0": "0123", "E1": "00000068", "E3": "00000069",
+                "027901": {"88": "42", "89": "FFFE", "E0": "0123", "E1": "00000068", "E3": "00000069",
                            "D1": "42"},
                 "02A501": {"88": "42", "E0": "0000006A", "E3": "0000006B", "E7": "FFFFFF00",
                            "F5": "FFFFFFE10000010B000000007FFFFFFF",
@@ -504,6 +504,12 @@ async fn every_metric_survives_storage() {
             .reading;
         assert_eq!(latest.metrics, decoded.metrics);
         assert!(latest.metrics.mode_schedule.is_some());
+        assert_eq!(latest.metrics.fault_code, Some(0xFFFE));
+        let code: Option<i32> = sqlx::query_scalar("SELECT fault_code FROM samples_1m")
+            .fetch_one(&storage.pool)
+            .await
+            .unwrap();
+        assert_eq!(code, Some(0xFFFE));
 
         let stored: sqlx::types::Json<nichikon_protocol::RawValues> =
             sqlx::query_scalar("SELECT raw FROM samples_raw WHERE site_id = $1")
@@ -568,6 +574,7 @@ async fn unknown_modes_and_missing_values_survive_storage() {
             (
                 0,
                 r#"{"027D01": {"A3": "00000001", "A4": "00000002", "A5": "00000003", "F0": "FE",
+                               "89": "0001",
                                "F8": "FD0000173B173B0000"},
                     "027901": {"D1": "44"}}"#,
                 true,
@@ -575,6 +582,7 @@ async fn unknown_modes_and_missing_values_survive_storage() {
             (
                 1,
                 r#"{"027D01": {"A4": "FFFFFFFF", "A5": "FFFFFFFF", "F0": "0101",
+                               "89": "0000",
                                "F8": "021800010101020032"},
                     "027901": {"D1": "45"}}"#,
                 false,
@@ -600,8 +608,9 @@ async fn unknown_modes_and_missing_values_survive_storage() {
                 m.operation_mode.is_some(),
                 m.mode_schedule.is_some(),
                 m.output_restraint.is_some(),
+                m.fault_code.is_some(),
             ];
-            assert_eq!(known, [is_known; 6]);
+            assert_eq!(known, [is_known; 7]);
         }
     })
     .await;

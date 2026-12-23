@@ -475,6 +475,76 @@
         }
       }
     },
+    "/api/v1/sites/{id}/extent": {
+      "get": {
+        "summary": "The first and the last day with data",
+        "operationId": "get_extent",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Number of the site",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The days",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Extent"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`, also if the user may not see the site",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`unavailable`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/sites/{id}/live": {
       "get": {
         "summary": "Watch a site",
@@ -556,6 +626,109 @@
         }
       }
     },
+    "/api/v1/sites/{id}/periods": {
+      "get": {
+        "summary": "Times of restraint, faults and missing readings, and of each operation mode",
+        "description": "For up to 100 years. The times are as exact as the data that is left: to the minute for up to 31\ndays, and to 15 minutes or an hour for more or older ones. There, restraint and a fault take up the\nwhole step in which they occurred, the mode is the last one of the step, and readings count as\nmissing if there are less than half of them.\n\nUp to 3 minutes without readings are not listed, and do not end the other periods.",
+        "operationId": "get_periods",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Number of the site",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "First day, in the time zone of the site",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-12-24"
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "Day after the last one",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-12-25"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The periods",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Periods"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`, also if the time is too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`, also if the user may not see the site",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`unavailable`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/sites/{id}/power": {
       "get": {
         "summary": "Power and charge over time",
@@ -602,6 +775,109 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Power"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`, also if the period is too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`, also if the user may not see the site",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`unavailable`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sites/{id}/summary": {
+      "get": {
+        "summary": "Totals and extremes of a period",
+        "description": "For up to 100 years. The shares of the energy, such as how much of what was used was not bought, can\nbe calculated from the amounts.",
+        "operationId": "get_summary",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Number of the site",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "First day, in the time zone of the site",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-12-24"
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "Day after the last one",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-12-25"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The summary",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Summary"
                 }
               }
             }
@@ -795,7 +1071,7 @@
       },
       "EnergyItem": {
         "type": "object",
-        "description": "Energy in one hour, day, month or year. An amount is `null` if nothing is known about it.\n\nIt is the difference between the counters of the device at the start and at the end. If the\ndevice could not be read for some time, all the energy of that time is in the item in which it\ncould be read again.",
+        "description": "Energy in some time, such as an hour, a day or a month. An amount is `null` if nothing is known about it.\n\nIt is the difference between the counters of the device at the start and at the end. If the\ndevice could not be read for some time, all the energy of that time is in the item in which it\ncould be read again.",
         "required": [
           "start",
           "end",
@@ -808,6 +1084,9 @@
           "soc_last",
           "has_data",
           "samples",
+          "restrained",
+          "faulty",
+          "fault_code",
           "gap_from",
           "resets",
           "implausible"
@@ -838,6 +1117,19 @@
             "type": "string",
             "format": "date-time",
             "description": "If this is in the future, the item has what has been measured so far."
+          },
+          "fault_code": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Code of the last fault, as the device gives it. What the codes mean is not public. `null` if\nthere was no fault, even if the device gave a code, or if it gave none."
+          },
+          "faulty": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Number of readings in which any part of the device reported a fault."
           },
           "gap_from": {
             "type": [
@@ -876,6 +1168,11 @@
             "type": "integer",
             "format": "int64",
             "description": "How often a counter of the device started again from a lower value. Some energy may be\nmissing then."
+          },
+          "restrained": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Number of readings in which the output of the solar panels was restrained, for whatever reason."
           },
           "samples": {
             "type": "integer",
@@ -972,6 +1269,32 @@
           "empty",
           "full"
         ]
+      },
+      "Extent": {
+        "type": "object",
+        "description": "The days between which there is data. There can be days without any in between.",
+        "required": [
+          "first_day",
+          "last_day"
+        ],
+        "properties": {
+          "first_day": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "In the time zone of the site. `null` if there is no data yet."
+          },
+          "last_day": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "`null` if there is no data yet."
+          }
+        }
       },
       "LiveEvent": {
         "oneOf": [
@@ -1083,6 +1406,108 @@
           "manual_charging",
           "other"
         ]
+      },
+      "Peak": {
+        "type": "object",
+        "description": "The highest power among the readings of every minute. What happened in between is not known.",
+        "required": [
+          "power_w",
+          "at",
+          "step_s"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "It was measured within `step_s` seconds from here on, for the first time if it was more often."
+          },
+          "power_w": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "step_s": {
+            "type": "integer",
+            "format": "int64",
+            "description": "60 if the minute is still known, otherwise 900 or 3600."
+          }
+        }
+      },
+      "Period": {
+        "type": "object",
+        "description": "A time in which something was the case without a break. It is cut off where the time that was\nasked for starts and ends, and at the last full minute before the present.",
+        "required": [
+          "kind",
+          "start",
+          "end",
+          "mode",
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Only for the kind `fault`: the code that the device gives. What the codes mean is not public.\n`null` also if the device gave none."
+          },
+          "end": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PeriodKind"
+          },
+          "mode": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Mode",
+                "description": "Only for the kind `mode`, otherwise `null`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "start": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "PeriodKind": {
+        "type": "string",
+        "description": "`restraint`: the output of the solar panels was restrained. `fault`: the device reported a fault.\n`mode`: which operation mode was selected. `missing`: there are no readings.",
+        "enum": [
+          "restraint",
+          "fault",
+          "mode",
+          "missing"
+        ]
+      },
+      "Periods": {
+        "type": "object",
+        "description": "When something was different from usual.",
+        "required": [
+          "periods",
+          "truncated"
+        ],
+        "properties": {
+          "periods": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Period"
+            },
+            "description": "In order of their start. Those of different kinds can overlap."
+          },
+          "truncated": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PeriodKind"
+            },
+            "description": "Kinds that have more periods than fit into an answer. Only the newest 500 of each are listed.\nShorter periods of time have all."
+          }
+        }
       },
       "Ping": {
         "type": "object",
@@ -1382,6 +1807,109 @@
               "$ref": "#/components/schemas/Site"
             },
             "description": "In the order of their numbers."
+          }
+        }
+      },
+      "Summary": {
+        "type": "object",
+        "description": "What can be said about a period as a whole. If it is not over, this is about the time so far.",
+        "required": [
+          "energy",
+          "energy_until",
+          "expected_samples",
+          "is_partial",
+          "soc_min",
+          "soc_max",
+          "empty_minutes",
+          "pv_power_max",
+          "house_power_max",
+          "discharge_capacity_wh",
+          "efficiency_percent"
+        ],
+        "properties": {
+          "discharge_capacity_wh": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Energy in Wh that a full battery could discharge at most, as calculated by the device."
+          },
+          "efficiency_percent": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Share of the charged energy that came out of the battery again or is still in it. Only to see\nhow it changes. `null` if that cannot be told: if too little has been charged, if a counter\nstarted again or had an impossible value, or if the device was replaced."
+          },
+          "empty_minutes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Minutes in which the battery was empty, not counting those without a reading."
+          },
+          "energy": {
+            "$ref": "#/components/schemas/EnergyItem",
+            "description": "The energy and what is to be known about it, as for a single day. `soc_last` is `null`."
+          },
+          "energy_until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Up to when the energy is known. If that is well before the end of the period, or well before the\npresent while the period is not over, readings are missing there. The newest one is always a\nminute or two old, so up to 3 minutes do not mean anything. The energy since then is not\nincluded: it counts for the time in which it is known again. `null` if no energy is known."
+          },
+          "expected_samples": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Number of readings if none were missing: from the first one of the site on, and up to the\npresent if the period is not over."
+          },
+          "house_power_max": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Peak",
+                "description": "Highest power that the house has used."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "is_partial": {
+            "type": "boolean",
+            "description": "Whether so many readings are missing that the charge, the time without charge and the highest\npower may be wrong. The energy does not suffer from that."
+          },
+          "pv_power_max": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Peak",
+                "description": "Highest power of the solar panels. 0 W, at the first reading, if there was no generation at all."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "soc_max": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Highest charge of the battery in percent.",
+            "maximum": 100,
+            "minimum": 0
+          },
+          "soc_min": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Lowest charge of the battery in percent.",
+            "maximum": 100,
+            "minimum": 0
           }
         }
       }

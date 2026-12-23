@@ -3,8 +3,15 @@
 --                Power and charge are taken from the same readings.
 --   restrained   number of those readings in which the output of the solar panels was restrained,
 --                for whatever reason. A reading that does not tell is not counted.
+--   faulty       number of those readings in which any part of the device reported a fault.
+--   empty        number of those readings in which nothing could be discharged from the battery.
+--   fault_code_last
+--                code in the last of those readings that has one other than 0; NULL if none has.
 --   soc_last     charge in the last of those readings that has one; NULL if none has. Days do not
 --                have this column: the last hour of the day that has a value tells the same.
+--   mode_last    operation mode in the last of those readings that has one, as for soc_last.
+--   *_power_max  highest power in those readings. Hours have it only for what is generated and used,
+--                and days not at all: the hour with the highest one tells when that was.
 --   discharge_capacity_wh
 --                highest capacity of the battery in those readings; NULL if none has it.
 --                Not an amount that has flowed, so what follows does not apply to it.
@@ -19,6 +26,8 @@
 --   gap_from     set if the reading at the start is missing or wrong: time of the last one before
 --                it. The energy since then is all in this bucket, although part of it belongs to
 --                earlier ones.
+--   energy_until end of the last step whose energy is in the row, for any of the counters; NULL if
+--                there is none. Up to there, the row tells what has flowed.
 --   house_wh     what the house used, for which the device has no counter: bought - sold +
 --                pcs_out - pcs_in. Balanced on the AC side of the PCS, where nothing is lost in
 --                between. The counters of the battery would not do: with them, about 5 % of the
@@ -34,6 +43,9 @@ CREATE TABLE rollup_15m (
     bucket_start          timestamptz NOT NULL,
     samples               integer NOT NULL,
     restrained            integer NOT NULL,
+    faulty                integer NOT NULL,
+    empty                 integer NOT NULL,
+    fault_code_last       integer,
     battery_power_avg     double precision,
     battery_power_min     integer,
     battery_power_max     integer,
@@ -49,6 +61,7 @@ CREATE TABLE rollup_15m (
     soc_min               smallint,
     soc_max               smallint,
     soc_last              smallint,
+    mode_last             smallint,
     discharge_capacity_wh integer,
     -- Last values of the counters after the start and up to the end, like the energy.
     pv_total_wh           integer,
@@ -69,6 +82,7 @@ CREATE TABLE rollup_15m (
     resets                integer NOT NULL,
     implausible           integer NOT NULL,
     gap_from              timestamptz,
+    energy_until          timestamptz,
     PRIMARY KEY (site_id, bucket_start)
 ) PARTITION BY RANGE (bucket_start);
 
@@ -78,9 +92,15 @@ CREATE TABLE rollup_1h (
     bucket_start          timestamptz NOT NULL,
     samples               integer NOT NULL,
     restrained            integer NOT NULL,
+    faulty                integer NOT NULL,
+    empty                 integer NOT NULL,
+    fault_code_last       integer,
+    pv_power_max          integer,
+    house_power_max       integer,
     soc_min               smallint,
     soc_max               smallint,
     soc_last              smallint,
+    mode_last             smallint,
     discharge_capacity_wh integer,
     pv_wh                 bigint,
     bought_wh             bigint,
@@ -93,6 +113,7 @@ CREATE TABLE rollup_1h (
     resets                integer NOT NULL,
     implausible           integer NOT NULL,
     gap_from              timestamptz,
+    energy_until          timestamptz,
     PRIMARY KEY (site_id, bucket_start)
 );
 
@@ -104,6 +125,9 @@ CREATE TABLE rollup_1d (
     day_end               timestamptz NOT NULL,
     samples               integer NOT NULL,
     restrained            integer NOT NULL,
+    faulty                integer NOT NULL,
+    empty                 integer NOT NULL,
+    fault_code_last       integer,
     soc_min               smallint,
     soc_max               smallint,
     discharge_capacity_wh integer,
@@ -118,6 +142,7 @@ CREATE TABLE rollup_1d (
     resets                integer NOT NULL,
     implausible           integer NOT NULL,
     gap_from              timestamptz,
+    energy_until          timestamptz,
     PRIMARY KEY (site_id, day)
 );
 

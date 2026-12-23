@@ -75,11 +75,11 @@ fn milliseconds(duration: Duration) -> String {
 pub(crate) mod column {
     use super::{ModeSchedule, OperationMode, OutputRestraint};
 
-    pub(super) fn from_mode(mode: OperationMode) -> i16 {
+    pub(crate) fn from_mode(mode: OperationMode) -> i16 {
         mode.code().into()
     }
 
-    pub(super) fn to_mode(column: i16) -> OperationMode {
+    pub(crate) fn to_mode(column: i16) -> OperationMode {
         (column as u8).into()
     }
 
@@ -135,6 +135,7 @@ pub async fn latest(pool: &PgPool, site: SiteId) -> sqlx::Result<Option<Latest>>
                 sold_total_wh: row.sold_total_wh.map(i32::cast_unsigned),
                 operating_state: row.operating_state.map(|v| (v as u8).into()),
                 fault: row.fault,
+                fault_code: row.fault_code.map(|v| v as u16),
                 charged_dc_total_wh: row.charged_dc_total_wh.map(i32::cast_unsigned),
                 discharged_dc_total_wh: row.discharged_dc_total_wh.map(i32::cast_unsigned),
                 pcs_in_total_wh: row.pcs_in_total_wh.map(i32::cast_unsigned),
@@ -165,13 +166,13 @@ pub(crate) async fn insert_reading(
         "INSERT INTO samples_1m (
              site_id, ts, soc_percent, battery_power_w, pv_power_w, grid_power_w, house_power_w,
              pv_total_wh, charged_total_wh, discharged_total_wh, bought_total_wh, sold_total_wh,
-             operating_state, fault, charged_dc_total_wh,
+             operating_state, fault, fault_code, charged_dc_total_wh,
              discharged_dc_total_wh, pcs_in_total_wh, pcs_out_total_wh,
              pcs_power_w, pv_sold_total_wh, discharge_capacity_wh, chargeable_wh,
              dischargeable_wh, operation_mode, mode_schedule, output_restraint
          )
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18,
-                 $19, $20, $21, $22, $23, $24, $25, $26)
+                 $19, $20, $21, $22, $23, $24, $25, $26, $27)
          ON CONFLICT DO NOTHING",
         site.0,
         reading.ts.to_sqlx(),
@@ -187,6 +188,7 @@ pub(crate) async fn insert_reading(
         energy(m.sold_total_wh),
         m.operating_state.map(|state| i16::from(state.code())),
         m.fault,
+        m.fault_code.map(i32::from),
         energy(m.charged_dc_total_wh),
         energy(m.discharged_dc_total_wh),
         energy(m.pcs_in_total_wh),

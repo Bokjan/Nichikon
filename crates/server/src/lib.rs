@@ -5,6 +5,7 @@
 //! * [`collector`] is the WebSocket endpoint that collectors connect to.
 //! * [`ingest`] stores samples and marks what has to be summarized again.
 //! * [`rollup`] calculates the 15-minute, hourly and daily summaries.
+//! * [`backfill`] stores a long past at once, for the made-up history of development.
 //! * [`partitions`] creates monthly partitions and drops expired ones.
 //! * [`hub`] keeps the live state in memory: viewers, collectors, and live mode.
 //! * [`accounts`] manages users, sites and collector tokens.
@@ -18,6 +19,7 @@
 
 pub mod accounts;
 mod api;
+pub mod backfill;
 pub mod collector;
 mod config;
 pub mod db;
