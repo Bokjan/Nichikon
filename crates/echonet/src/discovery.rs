@@ -1,0 +1,338 @@
+use std::collections::{HashMap, HashSet};
+use std::net::SocketAddrV4;
+use std::time::Duration;
+
+use socket2::SockRef;
+use tokio::time::Instant;
+
+use crate::client::{Client, Error, GetReply};
+use crate::frame::GetRequest;
+use crate::types::{Eoj, Epc, UniqueId};
+
+const NODE_PROFILE_CLASS: u16 = 0x0EF0;
+const NICHICON: [u8; 3] = [0x00, 0x00, 0x6C];
+/// Residential solar power generation, storage battery and multiple input PCS.
+const ESS_CLASSES: [u16; 3] = [0x0279, 0x027D, 0x02A5];
+const NODE_EPCS: [Epc; 3] = [Epc::INSTANCE_LIST, Epc::MANUFACTURER, Epc::UNIQUE_ID];
+const MULTICAST_ROUNDS: usize = 2;
+
+/// What to look for and where.
+#[derive(Debug, Clone)]
+pub struct DiscoverOptions {
+    /// Unique ID of the wanted device. The search stops as soon as it is found.
+    pub known_id: Option<UniqueId>,
+    /// Where the device was last seen. Asked first.
+    pub last_addr: Option<SocketAddrV4>,
+    /// Addresses to ask one by one if multicast is not enough;
+    /// see [`sweep_candidates`](crate::sweep_candidates).
+    pub candidates: Vec<SocketAddrV4>,
+    /// Multicast destination, or `None` to skip this step. Tests use a loopback address.
+    pub multicast: Option<SocketAddrV4>,
+    /// How long to collect answers after each of the two multicast requests.
+    pub multicast_wait: Duration,
+    /// Pause between the requests to `candidates`, during which answers are read. Going below the
+    /// default risks losing requests: most addresses are unused, and the system keeps only about
+    /// a thousand unresolved ones at a time.
+    pub sweep_delay: Duration,
+    /// How long to collect answers after the last request to `candidates`.
+    pub sweep_wait: Duration,
+}
+
+impl Default for DiscoverOptions {
+    fn default() -> Self {
+        Self {
+            known_id: None,
+            last_addr: None,
+            candidates: Vec::new(),
+            multicast: Some(SocketAddrV4::new(crate::MULTICAST_ADDR, crate::PORT)),
+            multicast_wait: Duration::from_secs(2),
+            sweep_delay: Duration::from_millis(5),
+            sweep_wait: Duration::from_secs(3),
+        }
+    }
+}
+
+/// An ECHONET Lite node that answered.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Node {
+    /// Where to send requests.
+    pub addr: SocketAddrV4,
+    /// Unique ID, if the node discloses one.
+    pub unique_id: Option<UniqueId>,
+    /// Manufacturer code, if the node discloses one.
+    pub manufacturer: Option<[u8; 3]>,
+    /// Objects in this node.
+    pub instances: Vec<Eoj>,
+}
+
+impl Node {
+    fn new(addr: SocketAddrV4, reply: &GetReply) -> Self {
+        let list = reply.get(Epc::INSTANCE_LIST).unwrap_or_default();
+        let (count, objects) = list.split_first().map_or((0, list), |(n, rest)| (*n, rest));
+        Self {
+            addr,
+            unique_id: reply.get(Epc::UNIQUE_ID).map(UniqueId::new),
+            manufacturer: reply
+                .get(Epc::MANUFACTURER)
+                .and_then(|code| code.try_into().ok()),
+            instances: objects
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .take(count.into())
+                .map(|bytes| Eoj::from_bytes(*bytes))
+                .collect(),
+        }
+    }
+
+    /// Whether this is a Nichicon energy storage system.
+    pub fn is_nichicon_ess(&self) -> bool {
+        self.manufacturer == Some(NICHICON)
+            && self
+                .instances
+                .iter()
+                .any(|eoj| ESS_CLASSES.contains(&eoj.class()))
+    }
+}
+
+/// Conclusion of a search.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Outcome {
+    /// The known device, or without a known ID the only Nichicon ESS.
+    Found(Node),
+    /// The known device did not answer, but these other Nichicon ESS did. Using one of them
+    /// instead is a decision for the user.
+    DifferentDevice(Vec<Node>),
+    /// No ID was given and several Nichicon ESS answered.
+    Ambiguous(Vec<Node>),
+    /// No Nichicon ESS answered.
+    NotFound,
+}
+
+/// Result of [`Client::discover`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Discovery {
+    /// Conclusion about the wanted device.
+    pub outcome: Outcome,
+    /// Every node that answered before the search ended, of any manufacturer.
+    pub nodes: Vec<Node>,
+}
+
+/// Nodes found so far and the requests they may still be answering.
+struct Search {
+    known_id: Option<UniqueId>,
+    /// Transaction ID and the address asked, or `None` for multicast.
+    pending: HashMap<u16, Option<SocketAddrV4>>,
+    nodes: Vec<Node>,
+}
+
+impl Search {
+    fn add(&mut self, node: Node) {
+        if self.nodes.iter().all(|known| known.addr != node.addr) {
+            tracing::debug!(addr = %node.addr, ess = node.is_nichicon_ess(), "node answered");
+            self.nodes.push(node);
+        }
+    }
+
+    fn known_node(&self) -> Option<&Node> {
+        let id = self.known_id.as_ref()?;
+        self.nodes.iter().find(|n| n.unique_id.as_ref() == Some(id))
+    }
+
+    fn finish(self) -> Discovery {
+        let outcome = if let Some(node) = self.known_node() {
+            Outcome::Found(node.clone())
+        } else {
+            // One device can have two addresses, for example on Wi-Fi and Ethernet.
+            let mut ids = HashSet::new();
+            let mut ess: Vec<Node> = self
+                .nodes
+                .iter()
+                .filter(|node| node.is_nichicon_ess())
+                .filter(|node| node.unique_id.as_ref().is_none_or(|id| ids.insert(id)))
+                .cloned()
+                .collect();
+            match (ess.len(), &self.known_id) {
+                (0, _) => Outcome::NotFound,
+                (_, Some(_)) => Outcome::DifferentDevice(ess),
+                (1, None) => Outcome::Found(ess.remove(0)),
+                (_, None) => Outcome::Ambiguous(ess),
+            }
+        };
+        Discovery {
+            outcome,
+            nodes: self.nodes,
+        }
+    }
+}
+
+impl Client {
+    /// Asks one address which device it is. `Ok(None)` means that nothing answered.
+    pub async fn identify(&self, addr: SocketAddrV4) -> Result<Option<Node>, Error> {
+        let reply = self.get(addr, Eoj::NODE, &NODE_EPCS).await?;
+        Ok(reply.map(|reply| Node::new(addr, &reply)))
+    }
+
+    /// Searches for devices: last address, then multicast twice, then `candidates` one by one.
+    ///
+    /// With a known ID the search ends as soon as that device answers. Without one it always runs
+    /// to the end, so that several devices are noticed. Other requests on this client wait until
+    /// the search is over. Unreachable addresses are not errors.
+    pub async fn discover(&self, options: DiscoverOptions) -> Result<Discovery, Error> {
+        let _turn = self.turn.lock().await;
+        let mut search = Search {
+            known_id: options.known_id,
+            pending: HashMap::new(),
+            nodes: Vec::new(),
+        };
+
+        if let Some(addr) = options.last_addr {
+            match self.request(addr, Eoj::NODE, &NODE_EPCS, 0).await {
+                Ok(Some(reply)) => search.add(Node::new(addr, &reply)),
+                Ok(None) => {}
+                // The address may belong to a network this host has left; keep searching.
+                Err(error) => tracing::debug!(%addr, %error, "cannot ask the last address"),
+            }
+        }
+
+        if let Some(group) = options.multicast {
+            for _ in 0..MULTICAST_ROUNDS {
+                if search.known_node().is_some() {
+                    return Ok(search.finish());
+                }
+                match self.prepare_multicast(group) {
+                    Ok(()) => self.ask(&mut search, group, None).await?,
+                    Err(error) => {
+                        tracing::warn!(%error, "no usable network interface for multicast");
+                        break;
+                    }
+                }
+                let deadline = Instant::now() + options.multicast_wait;
+                self.collect(&mut search, deadline).await?;
+            }
+        }
+
+        let mut swept = false;
+        for addr in options.candidates {
+            if search.known_node().is_some() {
+                return Ok(search.finish());
+            }
+            if search.nodes.iter().any(|node| node.addr == addr) {
+                continue;
+            }
+            self.ask(&mut search, addr, Some(addr)).await?;
+            swept = true;
+            let deadline = Instant::now() + options.sweep_delay;
+            self.collect(&mut search, deadline).await?;
+        }
+        if swept {
+            let deadline = Instant::now() + options.sweep_wait;
+            self.collect(&mut search, deadline).await?;
+        }
+        Ok(search.finish())
+    }
+
+    fn prepare_multicast(&self, group: SocketAddrV4) -> std::io::Result<()> {
+        if !group.ip().is_multicast() {
+            return Ok(());
+        }
+        let socket = SockRef::from(&self.socket);
+        socket.set_multicast_if_v4(&self.interface_ip()?)?;
+        socket.set_multicast_ttl_v4(1)
+    }
+
+    async fn ask(
+        &self,
+        search: &mut Search,
+        to: SocketAddrV4,
+        asked: Option<SocketAddrV4>,
+    ) -> Result<(), Error> {
+        let tid = self.next_tid();
+        let request = GetRequest::new(tid, Eoj::NODE, &NODE_EPCS)?;
+        search.pending.insert(tid, asked);
+        // One failed address says nothing about the others.
+        if let Err(error) = self.send(&request, to).await {
+            tracing::debug!(%to, %error, "cannot send discovery request");
+        }
+        Ok(())
+    }
+
+    async fn collect(&self, search: &mut Search, deadline: Instant) -> Result<(), Error> {
+        while search.known_node().is_none()
+            && let Some((frame, from)) = self.receive(deadline).await?
+        {
+            if frame.seoj.class() != NODE_PROFILE_CLASS || !frame.esv.is_get_answer() {
+                continue;
+            }
+            let addr = match search.pending.get(&frame.tid) {
+                Some(Some(asked)) if asked.ip() == from.ip() => *asked,
+                Some(None) => self.device_addr(*from.ip()),
+                _ => continue,
+            };
+            search.add(Node::new(addr, &GetReply::new(&NODE_EPCS, frame)));
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::Ipv4Addr;
+
+    fn node(host: u8, id: Option<u8>, manufacturer: [u8; 3], class: u16) -> Node {
+        Node {
+            addr: SocketAddrV4::new(Ipv4Addr::new(192, 0, 2, host), crate::PORT),
+            unique_id: id.map(|id| UniqueId::new([id])),
+            manufacturer: Some(manufacturer),
+            instances: vec![Eoj::new(class, 1)],
+        }
+    }
+
+    fn outcome(known_id: Option<u8>, nodes: &[Node]) -> Outcome {
+        let search = Search {
+            known_id: known_id.map(|id| UniqueId::new([id])),
+            pending: HashMap::new(),
+            nodes: nodes.to_vec(),
+        };
+        search.finish().outcome
+    }
+
+    #[test]
+    fn other_equipment_is_not_an_ess() {
+        assert!(node(1, None, NICHICON, 0x027D).is_nichicon_ess());
+        assert!(!node(1, None, NICHICON, 0x0130).is_nichicon_ess());
+        assert!(!node(1, None, [0, 0, 1], 0x027D).is_nichicon_ess());
+        assert_eq!(
+            outcome(None, &[node(1, None, [0, 0, 1], 0x027D)]),
+            Outcome::NotFound
+        );
+    }
+
+    #[test]
+    fn one_device_with_two_addresses_is_not_ambiguous() {
+        let nodes = [
+            node(1, Some(7), NICHICON, 0x027D),
+            node(2, Some(7), NICHICON, 0x027D),
+        ];
+        assert_eq!(outcome(None, &nodes), Outcome::Found(nodes[0].clone()));
+        assert_eq!(outcome(Some(7), &nodes), Outcome::Found(nodes[0].clone()));
+        assert_eq!(
+            outcome(Some(8), &nodes),
+            Outcome::DifferentDevice(vec![nodes[0].clone()])
+        );
+    }
+
+    #[test]
+    fn instance_list_tolerates_a_wrong_count() {
+        let reply = |list: &[u8]| GetReply {
+            values: [(Epc::INSTANCE_LIST, list.to_vec())].into(),
+            refused: Vec::new(),
+        };
+        let addr = SocketAddrV4::new(Ipv4Addr::LOCALHOST, 1);
+        let instances = |list: &[u8]| Node::new(addr, &reply(list)).instances;
+        assert_eq!(instances(&[1, 2, 0x7D, 1]), [Eoj::new(0x027D, 1)]);
+        assert_eq!(instances(&[9, 2, 0x7D, 1, 2]), [Eoj::new(0x027D, 1)]);
+        assert!(instances(&[]).is_empty());
+    }
+}

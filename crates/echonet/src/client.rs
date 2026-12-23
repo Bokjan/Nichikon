@@ -1,0 +1,366 @@
+use std::collections::BTreeMap;
+use std::io;
+use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
+use std::sync::atomic::{AtomicU16, Ordering};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use tokio::net::UdpSocket;
+use tokio::sync::Mutex;
+use tokio::time::{Instant, sleep, sleep_until, timeout_at};
+
+use crate::frame::{Frame, GetRequest, RequestError};
+use crate::net::local_ip_towards;
+use crate::types::{Eoj, Epc};
+
+const MAX_DATAGRAM: usize = 4096;
+/// Pause after a failed send, which returns at once and would make retries pointless.
+const SEND_ERROR_PAUSE: Duration = Duration::from_millis(200);
+
+/// Settings of a [`Client`].
+#[derive(Debug, Clone)]
+pub struct ClientConfig {
+    /// Address to bind. Devices usually answer to port 3610 whatever the source port of the
+    /// request was, so another port only works with a simulator.
+    pub local: SocketAddrV4,
+    /// Port that devices listen on.
+    pub device_port: u16,
+    /// How long to wait for the answer to one attempt.
+    pub timeout: Duration,
+    /// Additional attempts after the first one.
+    pub retries: u32,
+    /// Address of the interface to use for multicast. By default this is the address in `local`,
+    /// or the one that the routing table selects for the multicast group if `local` is `0.0.0.0`.
+    pub interface: Option<Ipv4Addr>,
+}
+
+impl Default for ClientConfig {
+    fn default() -> Self {
+        Self {
+            local: SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, crate::PORT),
+            device_port: crate::PORT,
+            timeout: Duration::from_secs(3),
+            retries: 1,
+            interface: None,
+        }
+    }
+}
+
+/// A failure on this side. A device that does not answer is not an error.
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    /// The local address cannot be used, typically because another ECHONET Lite program has it.
+    #[error("cannot bind UDP {addr}")]
+    Bind {
+        /// The address that was requested.
+        addr: SocketAddrV4,
+        /// The underlying error.
+        source: io::Error,
+    },
+    /// Sending or receiving failed for a reason other than an unreachable device.
+    #[error("UDP socket error")]
+    Io(#[from] io::Error),
+    /// The request names no property or too many.
+    #[error(transparent)]
+    Request(#[from] RequestError),
+}
+
+/// Properties of one object, as answered by the device.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GetReply {
+    /// Raw values of the properties that could be read.
+    pub values: BTreeMap<Epc, Vec<u8>>,
+    /// Requested properties for which the device returned no value.
+    pub refused: Vec<Epc>,
+}
+
+impl GetReply {
+    pub(crate) fn new(requested: &[Epc], frame: Frame) -> Self {
+        let mut values: BTreeMap<_, _> = frame
+            .properties
+            .into_iter()
+            .filter(|p| !p.edt.is_empty())
+            .map(|p| (p.epc, p.edt))
+            .collect();
+        values.retain(|epc, _| requested.contains(epc));
+        let mut refused = requested.to_vec();
+        refused.retain(|epc| !values.contains_key(epc));
+        Self { values, refused }
+    }
+
+    /// Value of one property, if it could be read.
+    pub fn get(&self, epc: Epc) -> Option<&[u8]> {
+        self.values.get(&epc).map(Vec::as_slice)
+    }
+}
+
+/// ECHONET Lite client that can only read.
+///
+/// Operations on one client run one after another, so a device never sees parallel requests.
+#[derive(Debug)]
+pub struct Client {
+    pub(crate) socket: UdpSocket,
+    pub(crate) config: ClientConfig,
+    pub(crate) turn: Mutex<()>,
+    next_tid: AtomicU16,
+}
+
+impl Client {
+    /// Binds the local address. Must be called within a tokio runtime.
+    pub async fn bind(config: ClientConfig) -> Result<Self, Error> {
+        let socket = UdpSocket::bind(config.local)
+            .await
+            .map_err(|source| Error::Bind {
+                addr: config.local,
+                source,
+            })?;
+        // A varying start keeps late answers to a previous process from matching.
+        let seed = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.subsec_micros() as u16);
+        Ok(Self {
+            socket,
+            config,
+            turn: Mutex::new(()),
+            next_tid: AtomicU16::new(seed),
+        })
+    }
+
+    /// The address actually bound.
+    pub fn local_addr(&self) -> io::Result<SocketAddr> {
+        self.socket.local_addr()
+    }
+
+    /// The address of a device at `ip`, using the configured device port.
+    pub fn device_addr(&self, ip: Ipv4Addr) -> SocketAddrV4 {
+        SocketAddrV4::new(ip, self.config.device_port)
+    }
+
+    /// Address of the interface facing the home network; see [`ClientConfig::interface`].
+    pub fn interface_ip(&self) -> io::Result<Ipv4Addr> {
+        match self.config.interface {
+            Some(ip) => Ok(ip),
+            None if !self.config.local.ip().is_unspecified() => Ok(*self.config.local.ip()),
+            None => local_ip_towards(crate::MULTICAST_ADDR),
+        }
+    }
+
+    /// Reads several properties of one object with a single request.
+    ///
+    /// `Ok(None)` means that the device did not answer any attempt, including when the system
+    /// reports it as unreachable. Properties the device refuses are listed in the reply.
+    pub async fn get(
+        &self,
+        device: SocketAddrV4,
+        eoj: Eoj,
+        epcs: &[Epc],
+    ) -> Result<Option<GetReply>, Error> {
+        let _turn = self.turn.lock().await;
+        self.request(device, eoj, epcs, self.config.retries).await
+    }
+
+    pub(crate) async fn request(
+        &self,
+        device: SocketAddrV4,
+        eoj: Eoj,
+        epcs: &[Epc],
+        retries: u32,
+    ) -> Result<Option<GetReply>, Error> {
+        let mut tids = Vec::new();
+        let mut failure = None;
+        for _ in 0..=retries {
+            let tid = self.next_tid();
+            let request = GetRequest::new(tid, eoj, epcs)?;
+            let mut deadline = Instant::now() + self.config.timeout;
+            match self.send(&request, device).await {
+                Ok(true) => tids.push(tid),
+                Ok(false) => deadline = deadline.min(Instant::now() + SEND_ERROR_PAUSE),
+                Err(error) => {
+                    failure = Some(error);
+                    deadline = deadline.min(Instant::now() + SEND_ERROR_PAUSE);
+                }
+            }
+            if tids.is_empty() {
+                sleep_until(deadline).await;
+                continue;
+            }
+            // Answers to earlier attempts are accepted too: a slow device is not an absent one.
+            while let Some((frame, from)) = self.receive(deadline).await? {
+                if from.ip() == device.ip()
+                    && tids.contains(&frame.tid)
+                    && frame.seoj == eoj
+                    && frame.esv.is_get_answer()
+                {
+                    return Ok(Some(GetReply::new(epcs, frame)));
+                }
+            }
+        }
+        match failure {
+            Some(error) if tids.is_empty() => Err(error.into()),
+            _ => Ok(None),
+        }
+    }
+
+    pub(crate) fn next_tid(&self) -> u16 {
+        self.next_tid.fetch_add(1, Ordering::Relaxed)
+    }
+
+    /// Returns `false` if the system already knows that the destination is unreachable.
+    pub(crate) async fn send(&self, request: &GetRequest, to: SocketAddrV4) -> io::Result<bool> {
+        sent_or_unreachable(self.socket.send_to(&request.encode(), to).await)
+    }
+
+    /// Waits for the next well-formed frame from anyone, or returns `None` at the deadline.
+    pub(crate) async fn receive(
+        &self,
+        deadline: Instant,
+    ) -> io::Result<Option<(Frame, SocketAddrV4)>> {
+        let mut buffer = [0; MAX_DATAGRAM];
+        // A steady stream of datagrams would keep `timeout_at` from ever firing.
+        while Instant::now() < deadline {
+            let (len, from) = match timeout_at(deadline, self.socket.recv_from(&mut buffer)).await {
+                Ok(Ok((len, SocketAddr::V4(from)))) => (len, from),
+                Ok(Ok(_)) => continue,
+                Ok(Err(error)) if is_unreachable(&error) => {
+                    // An ICMP error for an earlier packet; pause in case the state persists.
+                    sleep(Duration::from_millis(10)).await;
+                    continue;
+                }
+                Ok(Err(error)) => return Err(error),
+                Err(_) => break,
+            };
+            match Frame::decode(&buffer[..len]) {
+                Ok(frame) => return Ok(Some((frame, from))),
+                Err(error) => tracing::warn!(%from, %error, "ignoring malformed datagram"),
+            }
+        }
+        Ok(None)
+    }
+}
+
+fn sent_or_unreachable(result: io::Result<usize>) -> io::Result<bool> {
+    match result {
+        Ok(_) => Ok(true),
+        Err(error) if is_unreachable(&error) => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
+/// Errors that mean "the other side is not there", not "this program or host is broken".
+fn is_unreachable(error: &io::Error) -> bool {
+    // EHOSTDOWN has no stable `ErrorKind`. macOS reports it when ARP resolution fails.
+    const EHOSTDOWN: i32 = if cfg!(target_os = "linux") { 112 } else { 64 };
+    matches!(
+        error.kind(),
+        io::ErrorKind::HostUnreachable
+            | io::ErrorKind::NetworkUnreachable
+            | io::ErrorKind::NetworkDown
+            | io::ErrorKind::ConnectionRefused
+            | io::ErrorKind::ConnectionReset
+    ) || error.raw_os_error() == Some(EHOSTDOWN)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LOOPBACK: SocketAddrV4 = SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0);
+
+    fn config() -> ClientConfig {
+        ClientConfig {
+            local: LOOPBACK,
+            timeout: Duration::from_millis(100),
+            ..ClientConfig::default()
+        }
+    }
+
+    #[test]
+    fn unreachable_errors_are_recognised() {
+        // EHOSTUNREACH, ENETUNREACH and EHOSTDOWN.
+        let codes = if cfg!(target_os = "linux") {
+            [113, 101, 112]
+        } else {
+            [65, 51, 64]
+        };
+        for code in codes {
+            assert!(
+                is_unreachable(&io::Error::from_raw_os_error(code)),
+                "{code}"
+            );
+        }
+        assert!(!is_unreachable(&io::ErrorKind::PermissionDenied.into()));
+    }
+
+    #[tokio::test]
+    async fn empty_request_is_an_error() {
+        let client = Client::bind(config()).await.unwrap();
+        let result = client.get(LOOPBACK, Eoj::NODE, &[]).await;
+        assert!(matches!(result, Err(Error::Request(_))), "{result:?}");
+    }
+
+    #[tokio::test]
+    async fn occupied_port_is_reported() {
+        let first = Client::bind(config()).await.unwrap();
+        let SocketAddr::V4(local) = first.local_addr().unwrap() else {
+            unreachable!()
+        };
+        let second = Client::bind(ClientConfig { local, ..config() }).await;
+        assert!(matches!(second, Err(Error::Bind { addr, .. }) if addr == local));
+    }
+
+    #[tokio::test]
+    async fn only_matching_answers_are_accepted() {
+        let client = Client::bind(config()).await.unwrap();
+        let device = UdpSocket::bind(LOOPBACK).await.unwrap();
+        let SocketAddr::V4(addr) = device.local_addr().unwrap() else {
+            unreachable!()
+        };
+        let battery = Eoj::new(0x027D, 1);
+        let answers = async {
+            let mut buffer = [0; 64];
+            let (_, from) = device.recv_from(&mut buffer).await.unwrap();
+            let [hi, lo] = [buffer[2], buffer[3]];
+            let good = [
+                0x10, 0x81, hi, lo, 0x02, 0x7D, 0x01, 0x05, 0xFF, 0x01, 0x72, 1, 0xE4, 1, 0x22,
+            ];
+            let variant = |index: usize, value: u8| {
+                let mut bytes = good;
+                bytes[index] = value;
+                bytes[14] = 0xEE;
+                bytes
+            };
+            // Wrong transaction, wrong object, a request instead of an answer, wrong length.
+            for bytes in [
+                variant(3, lo.wrapping_sub(1)),
+                variant(5, 0x79),
+                variant(10, 0x62),
+                variant(13, 9),
+                good,
+            ] {
+                device.send_to(&bytes, from).await.unwrap();
+            }
+        };
+        let request = client.get(addr, battery, &[Epc(0xE4)]);
+        let (reply, ()) = tokio::join!(request, answers);
+        assert_eq!(reply.unwrap().unwrap().get(Epc(0xE4)), Some(&[0x22][..]));
+    }
+
+    #[tokio::test]
+    async fn late_answer_to_an_earlier_attempt_is_accepted() {
+        let client = Client::bind(config()).await.unwrap();
+        let device = UdpSocket::bind(LOOPBACK).await.unwrap();
+        let SocketAddr::V4(addr) = device.local_addr().unwrap() else {
+            unreachable!()
+        };
+        let answers = async {
+            let mut first = [0; 64];
+            let (_, from) = device.recv_from(&mut first).await.unwrap();
+            device.recv_from(&mut [0; 64]).await.unwrap();
+            let mut answer = hex::decode("108100000EF00105FF0172018A0300006C").unwrap();
+            answer[2..4].copy_from_slice(&first[2..4]);
+            device.send_to(&answer, from).await.unwrap();
+        };
+        let request = client.get(addr, Eoj::NODE, &[Epc::MANUFACTURER]);
+        let (reply, ()) = tokio::join!(request, answers);
+        assert!(reply.unwrap().is_some());
+    }
+}
