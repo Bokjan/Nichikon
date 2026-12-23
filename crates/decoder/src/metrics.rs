@@ -186,12 +186,12 @@ pub enum Problem {
         /// What is wrong.
         kind: ProblemKind,
     },
-    /// The sample has several objects of one class. Only `used` was decoded.
-    #[error("{count} objects of class {}, only {used} is used", used.class())]
-    SeveralInstances {
-        /// The object that was decoded.
+    /// The sample has other objects of a class than the one that is decoded.
+    #[error("{count} object(s) of class {} ignored, only {used} is used", used.class())]
+    UnusedInstances {
+        /// The object that is decoded, whether or not the sample has it.
         used: ObjectCode,
-        /// Number of objects of this class.
+        /// Number of objects that were ignored.
         count: usize,
     },
 }

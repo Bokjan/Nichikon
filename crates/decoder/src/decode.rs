@@ -20,21 +20,25 @@ const COUNTER_MAX: u32 = 999_999_999;
 /// house can have from the grid, so a value beyond it is a code or in an unknown format.
 const POWER_MAX: u32 = 100_000;
 
+/// Instance number of the objects that are decoded. Numbers start at 1, and the known device has
+/// one object of each class.
+const INSTANCE: u8 = 1;
+
 /// Decodes one sample.
 ///
 /// Never fails: a value that is missing or unusable leaves its metric `None` and adds a
 /// [`Problem`].
 ///
-/// Objects are found by class, whatever their instance number. If a class has several instances,
-/// the lowest number is used and [`Problem::SeveralInstances`] is reported. They are not added up,
-/// because a sum of counters would jump whenever one of them fails to answer. For the same reason,
-/// a value missing from the first instance is not taken from another one.
+/// Of each class, only the object with instance number [`INSTANCE`] is used, and any other one is
+/// reported as [`Problem::UnusedInstances`]. A sample cannot tell whether an object does not exist
+/// or just did not answer. So if another one took its place, or if they were added up, the
+/// counters would jump whenever one of them fails to answer, and that would look like energy.
 pub fn decode(raw: &RawValues) -> Decoded {
     let mut reader = Reader {
         raw,
         problems: Vec::new(),
     };
-    reader.report_several_instances();
+    reader.report_unused_instances();
 
     use Metric as M;
     let metrics = Metrics {
@@ -83,15 +87,13 @@ struct Reader<'a> {
 }
 
 impl Reader<'_> {
-    fn report_several_instances(&mut self) {
+    fn report_unused_instances(&mut self) {
         for class in [BATTERY, SOLAR, PCS] {
-            let mut objects = self.raw.range(class.instance(0)..=class.instance(0xFF));
-            if let Some((used, _)) = objects.next() {
-                let count = 1 + objects.count();
-                if count > 1 {
-                    self.problems
-                        .push(Problem::SeveralInstances { used: *used, count });
-                }
+            let used = class.instance(INSTANCE);
+            let objects = self.raw.range(class.instance(0)..=class.instance(0xFF));
+            let count = objects.filter(|(object, _)| **object != used).count();
+            if count > 0 {
+                self.problems.push(Problem::UnusedInstances { used, count });
             }
         }
     }
@@ -104,9 +106,8 @@ impl Reader<'_> {
         decode: impl FnOnce(&[u8]) -> Result<T, ProblemKind>,
     ) -> Option<T> {
         self.raw
-            .range(class.instance(0)..=class.instance(0xFF))
-            .next()
-            .and_then(|(_, values)| values.get(&epc))
+            .get(&class.instance(INSTANCE))
+            .and_then(|values| values.get(&epc))
             .ok_or(ProblemKind::Missing)
             .and_then(|value| decode(value.as_bytes()))
             .map_err(|kind| {

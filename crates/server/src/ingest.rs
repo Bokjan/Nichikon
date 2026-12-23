@@ -2,12 +2,12 @@
 
 use jiff::{SignedDuration, Timestamp};
 use jiff_sqlx::ToSqlx as _;
-use nichikon_decoder::decode;
+use nichikon_decoder::{Problem, decode};
 use nichikon_protocol::{
     MAX_BACKFILL, MAX_CLOCK_SKEW, NORMAL_INTERVAL, RawValues, RejectCode, Sample,
 };
 use sqlx::{PgConnection, PgPool, types::Json};
-use tracing::debug;
+use tracing::{debug, warn};
 
 use crate::{CollectorId, Reading, SiteId, db, partitions};
 
@@ -102,10 +102,14 @@ pub async fn store(
     if valid.rows_affected() == 0 {
         return Err(StoreError::Revoked);
     }
+    let mut unused = None;
     for sample in accepted {
         let decoded = decode(&sample.raw);
         for problem in &decoded.problems {
             debug!(site = site.0, ts = %sample.ts, %problem, "incomplete sample");
+            if matches!(problem, Problem::UnusedInstances { .. }) {
+                unused = Some(*problem);
+            }
         }
         let reading = Reading {
             ts: sample.ts,
@@ -121,6 +125,10 @@ pub async fn store(
         update_latest(&mut tx, site, newest.ts).await?;
     }
     tx.commit().await?;
+    // Other problems pass, but this one means that a part of the system is never recorded.
+    if let Some(problem) = unused {
+        warn!(site = site.0, %problem, "the device is only partly supported");
+    }
     Ok(stored)
 }
 

@@ -360,31 +360,20 @@ fn operating_states_keep_their_code() {
 }
 
 #[test]
-fn any_instance_number_works() {
-    let raw = dump()
-        .into_iter()
-        .map(|(object, values)| (object.class().instance(0x1F), values))
-        .collect();
-    let decoded = decode(&raw);
-    assert_eq!(decoded.metrics, dump_metrics());
-    assert_eq!(decoded.problems, []);
-}
-
-#[test]
-fn the_lowest_of_several_instances_is_used() {
+fn only_the_first_instance_is_used() {
     let mut raw = dump();
     set(&mut raw, "027D02", "E4", "50");
     set(&mut raw, "027D02", "D3", "00000064");
     let decoded = decode(&raw);
     assert_eq!(decoded.metrics, dump_metrics());
-    let expected = [Problem::SeveralInstances {
+    let unused = Problem::UnusedInstances {
         used: properties::BATTERY.instance(1),
-        count: 2,
-    }];
-    assert_eq!(decoded.problems, expected);
+        count: 1,
+    };
+    assert_eq!(decoded.problems, [unused]);
     assert_eq!(
-        decoded.problems[0].to_string(),
-        "2 objects of class 027D, only 027D01 is used"
+        unused.to_string(),
+        "1 object(s) of class 027D ignored, only 027D01 is used"
     );
 
     // A gap in the first one is not filled from the second.
@@ -392,6 +381,14 @@ fn the_lowest_of_several_instances_is_used() {
         .unwrap()
         .remove(&properties::BATTERY_SOC);
     assert_eq!(decode(&raw).metrics.soc_percent, None);
+
+    // Nor does the second one take its place when it does not answer at all.
+    raw.remove(&"027D01".parse().unwrap());
+    let decoded = decode(&raw);
+    let mut without_battery = dump();
+    without_battery.remove(&"027D01".parse().unwrap());
+    assert_eq!(decoded.metrics, decode(&without_battery).metrics);
+    assert_eq!(decoded.problems[0], unused);
 }
 
 #[test]
