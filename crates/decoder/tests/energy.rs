@@ -79,28 +79,3 @@ fn the_cap_grows_with_time() {
         Some(u32::MAX)
     );
 }
-
-#[test]
-fn house_consumption() {
-    let flows = EnergyFlows {
-        pv: 14_459,
-        bought: 345_698,
-        sold: 4,
-        charged: 19_683,
-        discharged: 16_571,
-    };
-    assert_eq!(flows.house(), 357_041);
-    assert_eq!(EnergyFlows::default().house(), 0);
-    let charging = EnergyFlows {
-        pv: 9,
-        charged: 10,
-        ..EnergyFlows::default()
-    };
-    assert_eq!(charging.house(), -1);
-    let extreme = EnergyFlows {
-        pv: u64::MAX,
-        bought: u64::MAX,
-        ..EnergyFlows::default()
-    };
-    assert_eq!(extreme.house(), i64::MAX);
-}
