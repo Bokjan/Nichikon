@@ -115,7 +115,7 @@ async fn a_month_stays_until_its_last_bucket_is_closed() {
     .await;
 }
 
-/// Without a reading at the boundary, the step from March ends in April, and then the reading in
+/// Without a reading around the boundary, the step from March ends in April, and then the reading in
 /// March is needed only as a baseline.
 #[tokio::test]
 async fn a_pending_bucket_of_the_next_month_uses_the_baseline() {
@@ -124,7 +124,7 @@ async fn a_pending_bucket_of_the_next_month_uses_the_baseline() {
         let midnight = at("2026-04-01T00:00:00Z");
         storage.store_counters(midnight - minutes(1), 100).await;
         storage.roll_up().await;
-        storage.store_counters(midnight + minutes(1), 107).await;
+        storage.store_counters(midnight + minutes(31), 107).await;
         let dropped =
             partitions::drop_expired(&storage.pool, at("2026-07-15T00:00:00Z"), RETENTION)
                 .await
@@ -136,11 +136,47 @@ async fn a_pending_bucket_of_the_next_month_uses_the_baseline() {
         );
         storage.roll_up().await;
         assert_eq!(
-            storage.quarter(midnight).await,
+            storage.quarter(midnight + minutes(30)).await,
             Some(Bucket {
                 gap_from: Some(midnight - minutes(1)),
                 ..Bucket::plain(1, 7).unwrap()
             })
+        );
+    })
+    .await;
+}
+
+/// Whether the last reading of March is wrong can only be told with the one before it.
+#[tokio::test]
+async fn a_month_stays_while_the_start_of_the_next_one_is_pending() {
+    with_database(async |pool| {
+        let storage = Storage::new(pool, "Asia/Tokyo").await;
+        let midnight = at("2026-04-01T00:00:00Z");
+        storage.store_counters(midnight - minutes(2), 100).await;
+        storage.store_counters(midnight - minutes(1), 0).await;
+        storage.roll_up().await;
+        storage.store_counters(midnight + minutes(1), 107).await;
+        // The bucket at the end of March is pending too, but not in this test.
+        sqlx::query("DELETE FROM rollup_dirty WHERE bucket_start < $1::text::timestamptz")
+            .bind(midnight.to_string())
+            .execute(&storage.pool)
+            .await
+            .unwrap();
+        let drop_march = async || {
+            partitions::drop_expired(&storage.pool, at("2026-06-30T00:00:00Z"), RETENTION)
+                .await
+                .unwrap()
+        };
+        assert_eq!(drop_march().await, [""; 0]);
+        storage.roll_up().await;
+        assert_eq!(storage.quarter(midnight).await.unwrap().pv, Some(7));
+        assert_eq!(
+            drop_march().await,
+            [
+                "samples_1m_2026_03",
+                "samples_raw_2026_03",
+                "samples_raw_2026_04"
+            ]
         );
     })
     .await;

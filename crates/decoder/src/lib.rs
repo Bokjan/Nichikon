@@ -8,5 +8,8 @@ mod energy;
 mod metrics;
 
 pub use decode::decode;
-pub use energy::{EnergyDelta, MAX_PLAUSIBLE_POWER_W, PLAUSIBLE_ALLOWANCE_WH, energy_delta};
+pub use energy::{
+    EnergyDelta, MAX_PLAUSIBLE_POWER_W, OUTLIER_WINDOW, PLAUSIBLE_ALLOWANCE_WH, energy_delta,
+    is_outlier,
+};
 pub use metrics::{Decoded, Metric, Metrics, OperatingState, Problem, ProblemKind};

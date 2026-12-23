@@ -2,6 +2,7 @@
 
 use jiff::{SignedDuration, Span, Timestamp, civil::Date, tz::TimeZone};
 use jiff_sqlx::ToSqlx as _;
+use nichikon_decoder::OUTLIER_WINDOW;
 use sqlx::{AssertSqlSafe, PgPool};
 use tracing::{info, warn};
 
@@ -39,8 +40,10 @@ pub async fn create_upcoming(pool: &PgPool, now: Timestamp) -> sqlx::Result<()> 
 ///
 /// A partition stays as long as any rollup up to its end is still to be calculated. That includes
 /// its last bucket, which the reading at the first moment of the next month closes: storing that
-/// reading marks the bucket, and it cannot arrive any more once the month has expired. The last
-/// readings of the counters are kept in `energy_baselines`, from where the next reading counts on.
+/// reading marks the bucket, and it cannot arrive any more once the month has expired. The first
+/// buckets of the next month count too, since they need several readings before them, to tell
+/// whether the last one is wrong. All later buckets need only the last reading of each counter.
+/// That is kept in `energy_baselines`, from where the next reading counts on.
 pub async fn drop_expired(
     pool: &PgPool,
     now: Timestamp,
@@ -87,7 +90,7 @@ async fn drop_partition(
         .await?;
     let pending = sqlx::query_scalar!(
         r#"SELECT EXISTS (SELECT FROM rollup_dirty WHERE bucket_start < $1) AS "pending!""#,
-        end.to_sqlx()
+        (end + 2 * OUTLIER_WINDOW).to_sqlx()
     )
     .fetch_one(&mut *tx)
     .await?;

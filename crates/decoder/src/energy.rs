@@ -11,6 +11,12 @@ pub const MAX_PLAUSIBLE_POWER_W: u32 = 30_000;
 /// like a jump between two readings a minute apart.
 pub const PLAUSIBLE_ALLOWANCE_WH: u32 = 5_000;
 
+/// A reading is judged by its neighbours only if they are at most this far apart.
+///
+/// Over a longer time they say little: a counter that was reset can have reached its old value
+/// again. The limit also decides how far the effect of a late reading reaches.
+pub const OUTLIER_WINDOW: Duration = Duration::from_secs(15 * 60);
+
 /// Energy counted between two readings of a cumulative counter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EnergyDelta {
@@ -53,11 +59,14 @@ impl EnergyDelta {
 /// and [`PLAUSIBLE_ALLOWANCE_WH`]), and is refused rather than cut down to the cap if it is more:
 /// a gap that is marked is better than invented energy.
 ///
-/// The caller always goes on from `current_wh`, also after a refused amount. Then a wrong reading
-/// costs only the two steps next to it, and a replaced device is followed from its second reading.
+/// The cap cannot recognise a wrong reading of a counter that is still low: after 4900, 0, 4900 the
+/// last step would add 4.9 kWh. So the caller leaves out readings that are an [outlier](is_outlier)
+/// and compares those around them. It goes on from `current_wh`, also after a refused amount, so
+/// that a counter which has really changed is followed from its second reading.
 ///
-/// Both readings must be consecutive stored ones. Across a longer span with a reset inside, the
-/// energy before the reset would be lost, so longer periods are sums of these deltas.
+/// Apart from outliers, both readings must be consecutive stored ones. Across a longer span with a
+/// reset inside, the energy before the reset would be lost, so longer periods are sums of these
+/// deltas.
 pub fn energy_delta(previous_wh: u32, current_wh: u32, elapsed: Duration) -> EnergyDelta {
     let (wh, reset) = match current_wh.checked_sub(previous_wh) {
         Some(difference) => (difference, false),
@@ -74,4 +83,20 @@ pub fn energy_delta(previous_wh: u32, current_wh: u32, elapsed: Duration) -> Ene
     } else {
         EnergyDelta::Normal(wh)
     }
+}
+
+/// Whether a reading is wrong because the ones directly before and after it, `elapsed` apart, agree
+/// with each other but not with it.
+///
+/// They agree if the counter can have gone from the one to the other, and then a true reading lies
+/// between them. After a real reset the counter does not come back, so the reading after it does
+/// not agree with the one before. Two wrong readings in succession are not recognised if they
+/// agree with each other: they look like a reset, and only the cap of [`energy_delta`] is left.
+pub fn is_outlier(before_wh: u32, wh: u32, after_wh: u32, elapsed: Duration) -> bool {
+    elapsed <= OUTLIER_WINDOW
+        && matches!(
+            energy_delta(before_wh, after_wh, elapsed),
+            EnergyDelta::Normal(_)
+        )
+        && !(before_wh..=after_wh).contains(&wh)
 }

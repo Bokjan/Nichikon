@@ -252,14 +252,54 @@ async fn resets_and_implausible_readings_are_flagged_in_all_tiers() {
         assert_eq!(first.pv, Some(10 + 4 + 6 + 10));
         assert_eq!((first.resets, first.implausible), (1, 0));
         let second = storage.quarter(start + minutes(15)).await.unwrap();
-        assert_eq!(second.pv, Some(22 + 3));
-        assert_eq!((second.resets, second.implausible), (1, 1));
+        assert_eq!(second.pv, Some(2 + 3));
+        assert_eq!((second.resets, second.implausible), (0, 1));
         for total in [storage.hour(start).await, storage.day("2026-12-10").await] {
             let total = total.unwrap();
-            assert_eq!(total.pv, Some(30 + 25));
-            assert_eq!((total.resets, total.implausible), (2, 1));
+            assert_eq!(total.pv, Some(30 + 5));
+            assert_eq!((total.resets, total.implausible), (1, 1));
             assert_eq!(total.gap_from, None, "the gap lies within this bucket");
         }
+    })
+    .await;
+}
+
+/// A wrong reading is counted as a reset until the next one contradicts it. That one lies in another
+/// bucket, and the one that arrives last of all does not follow it directly.
+#[tokio::test]
+async fn a_wrong_reading_is_corrected_by_the_next_one() {
+    with_database(async |pool| {
+        let storage = Storage::new(pool, "Asia/Tokyo").await;
+        let start = at("2026-12-10T10:00:00Z");
+        let next = start + minutes(15);
+        for (minute, wh) in [(0, 4900), (14, 4903), (15, 2)] {
+            storage.store_counters(start + minutes(minute), wh).await;
+        }
+        storage.roll_up().await;
+        let first = storage.quarter(start).await.unwrap();
+        // Seven counters, all wrong.
+        assert_eq!((first.pv, first.resets, first.implausible), (Some(5), 7, 0));
+
+        storage.store_counters(start + minutes(17), 4910).await;
+        storage.roll_up().await;
+        let first = storage.quarter(start).await.unwrap();
+        assert_eq!((first.pv, first.resets, first.implausible), (Some(3), 0, 7));
+        assert_eq!(
+            storage.quarter(next).await,
+            Some(Bucket {
+                gap_from: Some(start + minutes(14)),
+                ..Bucket::plain(2, 7).unwrap()
+            })
+        );
+        assert_eq!(storage.house().await[0], [Some(0), Some(0)]);
+
+        // Now the low reading has a neighbour that agrees with it, and is a reset after all.
+        storage.store_counters(start + minutes(16), 3).await;
+        storage.roll_up().await;
+        let first = storage.quarter(start).await.unwrap();
+        assert_eq!((first.pv, first.resets, first.implausible), (Some(5), 7, 0));
+        let second = storage.quarter(next).await.unwrap();
+        assert_eq!((second.pv, second.gap_from), (Some(1 + 4907), None));
     })
     .await;
 }

@@ -28,17 +28,36 @@ fn a_reset_counts_from_the_new_value() {
 }
 
 #[test]
-fn a_single_wrong_reading_adds_no_energy() {
-    for wrong in [0, 200_000, 345_600, 900_000] {
-        let readings = [345_690, 345_694, wrong, 345_700, 345_704];
-        let total: u32 = readings
-            .windows(2)
-            .filter_map(|pair| energy_delta(pair[0], pair[1], MINUTE).wh())
-            .sum();
-        // The true amount is 14. A wrong reading close to the true one cannot be recognised, so
-        // the 100 Wh by which 345600 is too low are counted.
-        assert!(total <= 14 + 100, "{wrong}: {total}");
+fn a_single_wrong_reading_is_an_outlier() {
+    for (before, after) in [(345_694, 345_700), (4900, 4900), (5, 5), (0, 3)] {
+        for wrong in [0, 4, 4899, 4901, 345_600, 345_701, 900_000] {
+            let expected = !(before..=after).contains(&wrong);
+            assert_eq!(
+                is_outlier(before, wrong, after, MINUTE * 2),
+                expected,
+                "{before} {wrong} {after}"
+            );
+        }
     }
+}
+
+#[test]
+fn a_reading_is_no_outlier_if_its_neighbours_do_not_agree() {
+    // A reset, seen from the readings before, at and after it.
+    assert!(!is_outlier(4890, 4900, 0, MINUTE * 2));
+    assert!(!is_outlier(4900, 0, 3, MINUTE * 2));
+    assert!(!is_outlier(0, 3, 6, MINUTE * 2));
+    // More than can have flowed.
+    assert!(!is_outlier(100, 0, 50_000, MINUTE * 2));
+    // The neighbours of a wrong reading are judged by it, and must not be condemned.
+    assert!(!is_outlier(4900, 4901, 0, MINUTE * 2));
+    assert!(!is_outlier(0, 4901, 4902, MINUTE * 2));
+}
+
+#[test]
+fn distant_neighbours_do_not_decide() {
+    assert!(is_outlier(100, 0, 200, OUTLIER_WINDOW));
+    assert!(!is_outlier(100, 0, 200, OUTLIER_WINDOW + MINUTE));
 }
 
 #[test]

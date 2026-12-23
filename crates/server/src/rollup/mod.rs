@@ -25,7 +25,7 @@ use jiff_sqlx::ToSqlx as _;
 use sqlx::{PgConnection, PgPool};
 use tracing::error;
 
-use bucket::{COUNTERS, Input, SERIES, Summary, is_in_series, summarize};
+use bucket::{COUNTERS, Input, SERIES, Summary, context, is_in_series, summarize};
 
 use crate::SiteId;
 
@@ -155,14 +155,15 @@ async fn calculate_quarter(
     start: Timestamp,
 ) -> sqlx::Result<()> {
     let span = calendar::quarter(start);
+    let (from, to) = context(span);
     let readings: Vec<Input> = sqlx::query!(
         "SELECT ts, soc_percent, battery_power_w, pv_power_w, grid_power_w, house_power_w,
                 pv_total_wh, bought_total_wh, sold_total_wh, charged_total_wh, discharged_total_wh,
                 pcs_in_total_wh, pcs_out_total_wh
          FROM samples_1m WHERE site_id = $1 AND ts >= $2 AND ts <= $3 ORDER BY ts",
         site.0,
-        span.start.to_sqlx(),
-        span.end.to_sqlx()
+        from.to_sqlx(),
+        to.to_sqlx()
     )
     .map(|row| Input {
         ts: row.ts.to_jiff(),
@@ -183,7 +184,7 @@ async fn calculate_quarter(
     })
     .fetch_all(&mut *connection)
     .await?;
-    let before = readings_before(connection, site, start, &readings).await?;
+    let before = readings_before(connection, site, span, &readings).await?;
     match summarize(span, &readings, &before) {
         Some(summary) => write_quarter(connection, site, start, &summary).await,
         // Marked only because the first reading ever lies at its end.
@@ -201,23 +202,31 @@ fn series_name(series: usize) -> &'static str {
     COUNTERS.get(series).copied().unwrap_or("house")
 }
 
-/// For each series that has a reading after the start of the bucket, the last one up to the start,
-/// included.
+/// The last reading up to the start of the bucket for each series that needs one: those that have a
+/// reading in the bucket, and none of the given ones before it.
 async fn readings_before(
     connection: &mut PgConnection,
     site: SiteId,
-    start: Timestamp,
+    bucket: calendar::Span,
     readings: &[Input],
 ) -> sqlx::Result<[Option<Input>; SERIES]> {
     // The others are left out not only because they are not needed. For a site without solar
     // panels, say, the search would go through all its readings each time and find nothing.
+    // Mostly there is a reading just before the bucket, and then nothing has to be searched.
     let wanted: Vec<String> = (0..SERIES)
         .filter(|series| {
-            let mut after_start = readings.iter().filter(|r| r.ts > start);
-            after_start.any(|r| is_in_series(*series, &r.counters))
+            let mut series = readings
+                .iter()
+                .filter(|r| is_in_series(*series, &r.counters));
+            series
+                .next()
+                .is_some_and(|first| bucket.start < first.ts && first.ts <= bucket.end)
         })
         .map(|series| series_name(series).to_owned())
         .collect();
+    if wanted.is_empty() {
+        return Ok([const { None }; SERIES]);
+    }
     let rows = sqlx::query!(
         r#"SELECT wanted.series AS "series!", before.ts AS "ts!",
                   before.pv_total_wh, before.bought_total_wh, before.sold_total_wh,
@@ -248,7 +257,7 @@ async fn readings_before(
                ORDER BY ts DESC LIMIT 1
            ) before"#,
         site.0,
-        start.to_sqlx(),
+        bucket.start.to_sqlx(),
         &wanted
     )
     .fetch_all(connection)

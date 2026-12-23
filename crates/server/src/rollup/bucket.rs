@@ -5,8 +5,10 @@
 //! counted since the reading before it flowed earlier, so that counts for the bucket that ends
 //! there.
 
+use std::{array, ops};
+
 use jiff::Timestamp;
-use nichikon_decoder::{EnergyDelta, energy_delta};
+use nichikon_decoder::{EnergyDelta, OUTLIER_WINDOW, energy_delta, is_outlier};
 
 use super::calendar::Span;
 
@@ -41,6 +43,18 @@ pub fn is_in_series(series: usize, counters: &PerCounter<u32>) -> bool {
         Some(counter) => counter.is_some(),
         None => HOUSE_COUNTERS.iter().all(|c| counters[*c].is_some()),
     }
+}
+
+/// The time from which and up to which, both included, [`summarize`] needs the readings.
+///
+/// The last step can end with a reading that the next one shows to be wrong. The first step starts
+/// up to two readings before the one at its end, and the reading before those decides whether they
+/// are wrong. Readings that are further apart than the window do not judge each other.
+pub fn context(bucket: Span) -> (Timestamp, Timestamp) {
+    (
+        bucket.start - 2 * OUTLIER_WINDOW,
+        bucket.end + OUTLIER_WINDOW,
+    )
 }
 
 /// What one reading contributes to a bucket.
@@ -88,15 +102,16 @@ pub struct Summary {
 
 /// Summarizes a bucket. Returns `None` if the readings say nothing about it.
 ///
-/// `readings` are those from the start to the end of the bucket, both included, in order of time.
-/// `before` has, for each series, its last reading up to the start, included.
+/// `readings` are those of the [`context`], in order of time. `before` has, for each series without
+/// a reading from there up to the start of the bucket, the last one before.
 pub fn summarize(
     bucket: Span,
     readings: &[Input],
     before: &[Option<Input>; SERIES],
 ) -> Option<Summary> {
-    let before_end = readings.partition_point(|reading| reading.ts < bucket.end);
-    let moments = &readings[..before_end];
+    let first = readings.partition_point(|reading| reading.ts < bucket.start);
+    let end = readings.partition_point(|reading| reading.ts < bucket.end);
+    let moments = &readings[first..end];
 
     let mut summary = Summary {
         samples: moments.len() as i32,
@@ -112,74 +127,89 @@ pub fn summarize(
     let (house_before, counters_before) = before.split_last().expect("SERIES is not 0");
     let mut has_steps = false;
     for (counter, before) in counters_before.iter().enumerate() {
-        let series = series(before.as_ref(), readings, [counter]);
-        for step in steps(&series, bucket) {
-            summary.add_step(counter, &step);
-            summary.note_gap(bucket, step.from);
-            has_steps = true;
+        let series = Series::new(before.as_ref(), readings, [counter]);
+        for index in series.ending_in(bucket) {
+            if series.is_outlier(index) {
+                summary.implausible += 1;
+                continue;
+            }
+            summary.counters_last[counter] = Some(series.0[index].wh[0]);
+            if let Some(step) = series.step_to(index) {
+                summary.add_step(counter, &step);
+                summary.note_gap(bucket, step.from);
+                has_steps = true;
+            }
         }
-        let last = series.last().filter(|reading| reading.ts > bucket.start);
-        summary.counters_last[counter] = last.map(|reading| reading.wh[0]);
     }
-    let series = series(house_before.as_ref(), readings, HOUSE_COUNTERS);
-    for step in steps(&series, bucket) {
-        summary.add_house_step(&step);
-        summary.note_gap(bucket, step.from);
+    let series = Series::new(house_before.as_ref(), readings, HOUSE_COUNTERS);
+    for index in series.ending_in(bucket) {
+        if let Some(step) = series.step_to(index) {
+            summary.add_house_step(&step);
+            summary.note_gap(bucket, step.from);
+        }
     }
     (summary.samples > 0 || has_steps).then_some(summary)
 }
 
-/// What one reading says about the counters of a series.
+/// The readings that have all of `N` counters, in order of time.
+struct Series<const N: usize>(Vec<CounterReading<N>>);
+
 struct CounterReading<const N: usize> {
     ts: Timestamp,
     wh: [u32; N],
 }
 
-/// From one reading of a series to the next.
+/// From one reading of a series to a later one.
 struct Step<const N: usize> {
     from: Timestamp,
     deltas: [EnergyDelta; N],
 }
 
-/// The readings that have all the given counters, in order of time.
-fn series<const N: usize>(
-    before: Option<&Input>,
-    readings: &[Input],
-    counters: [usize; N],
-) -> Vec<CounterReading<N>> {
-    // It can be the reading at the start, which is in both.
-    let after_before = readings
-        .iter()
-        .filter(|reading| before.is_none_or(|before| reading.ts > before.ts));
-    before
-        .into_iter()
-        .chain(after_before)
-        .filter_map(|reading| {
+impl<const N: usize> Series<N> {
+    fn new(before: Option<&Input>, readings: &[Input], counters: [usize; N]) -> Self {
+        let complete = before.into_iter().chain(readings).filter_map(|reading| {
             let values = counters.map(|counter| reading.counters[counter]);
             values.iter().all(Option::is_some).then(|| CounterReading {
                 ts: reading.ts,
                 wh: values.map(Option::unwrap_or_default),
             })
-        })
-        .collect()
-}
+        });
+        Self(complete.collect())
+    }
 
-/// The steps that end in the bucket.
-fn steps<const N: usize>(
-    series: &[CounterReading<N>],
-    bucket: Span,
-) -> impl Iterator<Item = Step<N>> {
-    series
-        .windows(2)
-        .map(|pair| (&pair[0], &pair[1]))
-        .filter(move |(_, to)| to.ts > bucket.start)
-        .map(|(from, to)| {
-            let elapsed = to.ts.duration_since(from.ts).unsigned_abs();
-            Step {
-                from: from.ts,
-                deltas: std::array::from_fn(|i| energy_delta(from.wh[i], to.wh[i], elapsed)),
-            }
+    /// The readings at which steps end that belong to the bucket.
+    fn ending_in(&self, bucket: Span) -> ops::Range<usize> {
+        let up_to = |ts| self.0.partition_point(|reading| reading.ts <= ts);
+        up_to(bucket.start)..up_to(bucket.end)
+    }
+
+    /// Whether a reading is wrong. If one of its counters is, none is used.
+    fn is_outlier(&self, index: usize) -> bool {
+        let before = index.checked_sub(1).map(|before| &self.0[before]);
+        let (Some(before), Some(after)) = (before, self.0.get(index + 1)) else {
+            return false;
+        };
+        let elapsed = after.ts.duration_since(before.ts).unsigned_abs();
+        let wh = &self.0[index].wh;
+        (0..N).any(|i| is_outlier(before.wh[i], wh[i], after.wh[i], elapsed))
+    }
+
+    /// The step to a reading from the last one that is not wrong. `None` if there is none, if the
+    /// reading itself is wrong, or if the two before it are. Then it is not known which readings
+    /// can be trusted, and to go back further would have no limit.
+    fn step_to(&self, index: usize) -> Option<Step<N>> {
+        if self.is_outlier(index) {
+            return None;
+        }
+        let mut candidates = (index.saturating_sub(2)..index).rev();
+        let from = &self.0[candidates.find(|candidate| !self.is_outlier(*candidate))?];
+        let to = &self.0[index];
+        let elapsed = to.ts.duration_since(from.ts).unsigned_abs();
+        Some(Step {
+            from: from.ts,
+            deltas: array::from_fn(|i| energy_delta(from.wh[i], to.wh[i], elapsed)),
         })
+    }
 }
 
 impl Summary {
@@ -205,7 +235,7 @@ impl Summary {
     }
 
     /// There is a reading for every full minute, and buckets start at one. If a step does not
-    /// start in the bucket, at least the reading at its start is missing.
+    /// start in the bucket, at least the reading at its start is missing or wrong.
     fn note_gap(&mut self, bucket: Span, from: Timestamp) {
         if from < bucket.start {
             self.gap_from = Some(self.gap_from.map_or(from, |gap| gap.min(from)));
@@ -258,6 +288,8 @@ mod tests {
 
     fn summarize_pv(before: Option<(i64, u32)>, readings: &[(i64, Option<u32>)]) -> Summary {
         let mut last = NOTHING_BEFORE;
+        // Not if it is also the first of the readings.
+        let before = before.filter(|(at, _)| *at < readings[0].0);
         last[0] = before.and_then(|(at, wh)| pv(&[(at, Some(wh))]).pop());
         summarize(bucket(), &pv(readings), &last).unwrap()
     }
@@ -334,8 +366,60 @@ mod tests {
                 (4, Some(345_702)),
             ],
         );
-        assert_eq!(summary.energy[0], Some(8 + 2));
-        assert_eq!((summary.resets, summary.implausible), (1, 1));
+        assert_eq!(summary.energy[0], Some(8 + 2 + 2));
+        assert_eq!((summary.resets, summary.implausible), (0, 1));
+
+        // Too much for a minute, but the reading after it does not contradict it.
+        let summary = summarize_pv(
+            Some((0, 500)),
+            &[(1, Some(510)), (2, Some(90_000)), (3, Some(90_004))],
+        );
+        assert_eq!(summary.energy[0], Some(10 + 4));
+        assert_eq!((summary.resets, summary.implausible), (0, 1));
+    }
+
+    #[test]
+    fn a_wrong_reading_of_a_low_counter_adds_nothing() {
+        for wrong in [0, 4899, 4903, 9000] {
+            let readings: Vec<_> = (0..=15)
+                .map(|at| (at, Some(if at == 7 { wrong } else { 4900 + at as u32 / 4 })))
+                .collect();
+            let summary = summarize_pv(None, &readings);
+            assert_eq!(summary.energy[0], Some(3), "{wrong}");
+            assert_eq!((summary.resets, summary.implausible), (0, 1), "{wrong}");
+        }
+    }
+
+    #[test]
+    fn a_wrong_reading_at_an_edge_is_recognised_from_the_other_bucket() {
+        // At the end: the energy up to there is not known, and counts for the next bucket.
+        let readings = [
+            (13, Some(4900)),
+            (14, Some(4901)),
+            (15, Some(0)),
+            (16, Some(4903)),
+        ];
+        let summary = summarize_pv(None, &readings);
+        assert_eq!(summary.energy[0], Some(1));
+        assert_eq!((summary.resets, summary.implausible), (0, 1));
+        assert_eq!(summary.counters_last[0], Some(4901));
+
+        // At the start.
+        let readings = readings.map(|(at, wh)| (at - 15, wh));
+        let summary = summarize_pv(None, &readings);
+        assert_eq!(summary.energy[0], Some(2));
+        assert_eq!((summary.resets, summary.implausible), (0, 0));
+        assert_eq!(summary.gap_from, Some(minute(-1)));
+    }
+
+    /// It cannot be told which of them are wrong, so the step after them is left out.
+    #[test]
+    fn nothing_is_counted_after_two_outliers() {
+        let readings = [4900, 0, 4901, 0, 4902, 4905];
+        let readings = [0, 1, 2, 3, 4, 5].map(|at| (at, Some(readings[at as usize])));
+        let summary = summarize_pv(None, &readings);
+        assert_eq!(summary.energy[0], Some(3));
+        assert_eq!((summary.resets, summary.implausible), (0, 3));
     }
 
     /// Readings with the four counters bought, sold, into the PCS and out of it.
@@ -388,6 +472,18 @@ mod tests {
             let readings = house(&readings.map(|(at, wh)| (at, wh.map(Some))));
             let summary = summarize(bucket(), &readings, &NOTHING_BEFORE).unwrap();
             assert_eq!(summary.house, Some(3), "{counter} {value}");
+        }
+    }
+
+    #[test]
+    fn household_energy_skips_a_reading_with_one_wrong_counter() {
+        for counter in 0..4 {
+            let mut readings = [(0, [2000; 4]), (1, [2001; 4]), (2, [2002; 4])];
+            readings[1].1[counter] = 0;
+            readings[2].1[0] += 5;
+            let readings = house(&readings.map(|(at, wh)| (at, wh.map(Some))));
+            let summary = summarize(bucket(), &readings, &NOTHING_BEFORE).unwrap();
+            assert_eq!(summary.house, Some(5), "{counter}");
         }
     }
 

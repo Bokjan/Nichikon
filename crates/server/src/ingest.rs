@@ -2,7 +2,7 @@
 
 use jiff::{SignedDuration, Timestamp};
 use jiff_sqlx::ToSqlx as _;
-use nichikon_decoder::{Problem, decode};
+use nichikon_decoder::{OUTLIER_WINDOW, Problem, decode};
 use nichikon_protocol::{
     MAX_BACKFILL, MAX_CLOCK_SKEW, NORMAL_INTERVAL, RawValues, RejectCode, Sample,
 };
@@ -226,26 +226,39 @@ async fn insert_raw(
 ///
 /// That is the bucket that has its power, the bucket that has the energy counted up to it, and the
 /// one that has the energy counted from it to the reading that follows. The first two differ if
-/// the reading lies exactly between them; see [`rollup`](crate::rollup). The reading that follows
-/// is found for each counter separately, since readings without a value for a counter are skipped
-/// when energy is calculated. For the energy of the house, all those are skipped that lack one of
-/// its four counters.
+/// the reading lies exactly between them; see [`rollup`](crate::rollup).
+///
+/// A reading also decides whether the ones next to it are wrong, and with that it affects the steps
+/// that end at them or go past them. The one before it lies at most [`OUTLIER_WINDOW`] back. The
+/// one after it can lie as far ahead, and so can the one after that, up to which the step can then
+/// reach. All steps that end in this time are taken, because this is simpler than to find out
+/// which ones are affected, and calculating a bucket again does no harm.
+///
+/// Farther ahead there is only the step to the reading that follows. That one is found for each
+/// counter separately, since readings without a value for a counter are skipped when energy is
+/// calculated. For the energy of the house, all those are skipped that lack one of its four
+/// counters.
 async fn mark_dirty(
     connection: &mut PgConnection,
     site: SiteId,
     new: &[Reading],
 ) -> sqlx::Result<()> {
-    let times: Vec<jiff_sqlx::Timestamp> = new.iter().map(|reading| reading.ts.to_sqlx()).collect();
+    let times = |moved: fn(Timestamp) -> Timestamp| -> Vec<jiff_sqlx::Timestamp> {
+        let times = new.iter().map(|reading| moved(reading.ts).to_sqlx());
+        times.collect()
+    };
     // Sorted, so that all transactions lock the marks in the same order.
     sqlx::query!(
         "INSERT INTO rollup_dirty (tier, site_id, bucket_start)
          SELECT DISTINCT '15m', $1::bigint, date_bin('15 minutes', affected.moment, 'epoch')
-         FROM samples_1m new
+         FROM unnest($2::timestamptz[], $3::timestamptz[], $4::timestamptz[]) near (ts, first, last)
+         JOIN samples_1m new ON new.site_id = $1 AND new.ts = near.ts
          CROSS JOIN LATERAL (
              SELECT new.ts AS moment
              UNION ALL
              SELECT step.ends_at - interval '1 microsecond' FROM (
-                 SELECT new.ts AS ends_at
+                 SELECT ts AS ends_at FROM samples_1m
+                 WHERE site_id = $1 AND ts BETWEEN near.first AND near.last
                  UNION ALL
                  (SELECT ts FROM samples_1m
                   WHERE site_id = $1 AND ts > new.ts
@@ -291,11 +304,12 @@ async fn mark_dirty(
                   ORDER BY ts LIMIT 1)
              ) step
          ) affected
-         WHERE new.site_id = $1 AND new.ts = ANY($2)
          ORDER BY 3
          ON CONFLICT (tier, site_id, bucket_start) DO UPDATE SET marked_at = now()",
         site.0,
-        &times as _
+        &times(|ts| ts) as _,
+        &times(|ts| ts - OUTLIER_WINDOW) as _,
+        &times(|ts| ts + 2 * OUTLIER_WINDOW) as _
     )
     .execute(connection)
     .await?;
