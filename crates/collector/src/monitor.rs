@@ -45,6 +45,10 @@ pub(crate) struct Monitor<'a, C, D> {
     is_saved: bool,
     /// Attempts to make it so that failed.
     failures: u32,
+    /// Whether the file names the device in `known`, even if with an old address.
+    is_certain: bool,
+    /// What the uplink was told last.
+    announced: Option<DeviceInfo>,
     product_code: Option<String>,
     link: Link,
     status: Option<Status>,
@@ -64,6 +68,8 @@ impl<'a, C: Clock, D: Device> Monitor<'a, C, D> {
             device,
             file,
             is_saved: known.is_some(),
+            is_certain: known.is_some(),
+            announced: None,
             known,
             failures: 0,
             product_code: None,
@@ -80,10 +86,35 @@ impl<'a, C: Clock, D: Device> Monitor<'a, C, D> {
         matches!(self.link, Link::Up(_))
     }
 
+    /// The unique ID of the device in use.
+    pub(crate) fn device_id(&self) -> Option<HexBytes> {
+        self.known.as_ref().and_then(device_id)
+    }
+
+    /// Tells the uplink which device is in use, and whether that is certain.
+    async fn announce(&mut self) {
+        let Some(id) = self.device_id() else {
+            return;
+        };
+        let info = DeviceInfo {
+            id,
+            product_code: self.product_code.clone(),
+            is_certain: self.is_certain,
+        };
+        if self.announced.as_ref() != Some(&info) {
+            self.announced = Some(info.clone());
+            // The receiver only disappears when the program ends.
+            let _ = self.events.send(Event::Device(info)).await;
+        }
+    }
+
     /// Tries to reach a device that is not up: a full search if one is due, otherwise a single
     /// question to the last address.
     pub(crate) async fn reconnect(&mut self) {
-        self.save();
+        if !self.is_saved {
+            self.save();
+            self.announce().await;
+        }
         let Link::Down { search_at, pause } = self.link else {
             return;
         };
@@ -213,16 +244,16 @@ impl<'a, C: Clock, D: Device> Monitor<'a, C, D> {
         status.device_id = device_id(&device);
         status.product_code.clone_from(&self.product_code);
         status.ip = Some(IpAddr::V4(*device.addr.ip()));
-        if let Some(id) = status.device_id.clone() {
-            let product_code = self.product_code.clone();
-            let info = DeviceInfo { id, product_code };
-            // The receiver only disappears when the program ends.
-            let _ = self.events.send(Event::Device(info)).await;
-        }
+        let is_same = self.known.as_ref().is_some_and(|k| k.id == device.id);
+        self.is_certain &= is_same;
         self.is_saved &= self.known.as_ref() == Some(&device);
         self.known = Some(device);
         self.save();
-        self.report(status).await;
+        self.announce().await;
+        // Not if the file has just become readable and names another device.
+        if self.is_up() {
+            self.report(status).await;
+        }
         true
     }
 
@@ -231,7 +262,11 @@ impl<'a, C: Clock, D: Device> Monitor<'a, C, D> {
         if self.is_saved {
             return;
         }
-        let result = match (self.file.load(), &self.known) {
+        let saved = self.file.load();
+        if let (Ok(Some(saved)), Some(known)) = (&saved, &self.known) {
+            self.is_certain = saved.id == known.id;
+        }
+        let result = match (saved, &self.known) {
             // Somebody may have decided for this one before the file became unreadable.
             (Ok(Some(saved)), Some(known)) if saved.id != known.id => {
                 tracing::error!(
@@ -260,6 +295,7 @@ impl<'a, C: Clock, D: Device> Monitor<'a, C, D> {
         match result {
             Ok(is_saved) => {
                 self.is_saved = is_saved;
+                self.is_certain = is_saved;
                 self.failures = 0;
             }
             Err(error) => {

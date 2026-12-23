@@ -447,6 +447,42 @@ async fn samples_older_than_a_confirmed_time_are_known_to_be_wrong() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn that_also_holds_if_the_power_cut_comes_during_an_outage() {
+    check(async {
+        let mut world = World::new().await;
+        let collector = world.start();
+        world.clock.wait_until(3, 5).await;
+        world.server.stop();
+        world.clock.wait_until(7, 5).await;
+        collector.stop().await;
+        world.clock.wait_until(17, 30).await;
+        let collector = world.start();
+        world.clock.wait_until(27, 5).await;
+        collector.kill().await;
+
+        // The clock resumes in the gap, long after the last contact with the server.
+        world.clock = world.clock.rebooted();
+        world.clock.wait_until(37, 20).await;
+        world.clock.set_error(-26 * 60);
+        let collector = world.start();
+        world.clock.wait_until(40, 20).await;
+        collector.kill().await;
+        world.clock = world.clock.rebooted();
+        world.clock.set_error(0);
+        let collector = world.start();
+        world.clock.wait_until(42, 5).await;
+        world.server.start();
+        world.clock.wait_until(50, 5).await;
+        let expected = world.minutes((1..=7).chain(18..=27).chain(41..=50));
+        assert_eq!(world.server.received(), expected);
+        assert_eq!(world.spool_files(), []);
+        collector.stop().await;
+        vec![world.simulator]
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
 async fn samples_from_the_future_are_known_to_be_wrong() {
     check(async {
         let mut world = World::new().await;
@@ -637,6 +673,7 @@ fn write_spool(world: &World, raws: impl IntoIterator<Item = nichikon_protocol::
         serde_json::to_string(&Stored {
             sample,
             too_early: false,
+            device: None,
             clock: None,
         })
         .unwrap()

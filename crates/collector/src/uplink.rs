@@ -2,7 +2,7 @@
 //!
 //! # Where a sample is until it is stored by the server
 //!
-//! * **Connected:** in memory, until the report that carries it is acked. Nothing is written to
+//! * **Connected:** in memory, until the report that carries it is acked. No sample is written to
 //!   disk, which spares the SD card.
 //! * **Not connected:** in the [`Spool`] on disk. When a connection is lost, the samples that were
 //!   not acked are written there at once.
@@ -64,6 +64,9 @@ pub struct DeviceInfo {
     pub id: HexBytes,
     /// Product code, if the device told it.
     pub product_code: Option<String>,
+    /// Whether the file with the device to use names this one. If not, it is only used for want of
+    /// a better one, because the file cannot be read or written.
+    pub is_certain: bool,
 }
 
 /// What the reading side passes on.
@@ -75,7 +78,7 @@ pub(crate) enum Event {
     Live(Sample),
     /// The state of the device has changed.
     Status(Status),
-    /// The device was found.
+    /// The device was found, or there is news about which one is to be used.
     Device(DeviceInfo),
 }
 
@@ -316,26 +319,22 @@ impl<'a, C: Clock, N: Network> Uplink<'a, C, N> {
     fn note(&mut self, event: Event) -> Option<Sample> {
         match event {
             Event::Sample(mut stored) => {
+                let found = self.spool.take_confirmed_time();
+                if let Some(time) = found {
+                    self.evidence.learn_of(time);
+                }
                 stored.too_early = self.evidence.contradicts(stored.sample.ts);
                 self.held.push_back(stored);
-            }
-            Event::Status(status) => self.status = Some(status),
-            Event::Device(device) => {
-                let previous = self.device.replace(device);
-                let id = |device: &Option<DeviceInfo>| device.as_ref().map(|d| d.id.clone());
-                if previous.is_some() && id(&previous) != id(&self.device) {
-                    // Only happens if the file with the device to use was unreadable at first, so
-                    // everything since the start is from the other one.
-                    let samples = self.held.len() + self.spool.remove_new();
-                    self.held.clear();
-                    if samples > 0 {
-                        tracing::error!(
-                            samples,
-                            "dropped samples of the device that should not have been used"
-                        );
+                if found.is_some() {
+                    // The disk was not readable at first, but the samples on it were there before
+                    // any of these was taken.
+                    for held in &mut self.held {
+                        held.too_early |= self.evidence.contradicts(held.sample.ts);
                     }
                 }
             }
+            Event::Status(status) => self.status = Some(status),
+            Event::Device(device) => self.device = Some(device),
             Event::Live(sample) => return Some(sample),
         }
         None
@@ -362,6 +361,10 @@ impl<'a, C: Clock, N: Network> Uplink<'a, C, N> {
             let is_in_doubt = |clock: &ClockStamp| evidence.judge(clock, None) != Verdict::Right;
             stored.clock = stored.clock.take().filter(is_in_doubt);
             stored.too_early &= stored.clock.is_some();
+            // The same goes for the device.
+            let certain = self.device.as_ref().filter(|device| device.is_certain);
+            let is_in_doubt = |id: &HexBytes| certain.is_none_or(|device| device.id != *id);
+            stored.device = stored.device.take().filter(is_in_doubt);
         }
         match self.spool.append(&mut self.held) {
             Ok(()) => {
@@ -671,12 +674,16 @@ impl<'a, C: Clock, N: Network> Uplink<'a, C, N> {
 
     /// Decides which samples can be sent on this connection.
     ///
+    /// Samples of a device that turned out to be the wrong one are not sent. This can only happen
+    /// if the file with the device to use was unreadable for a while.
+    ///
     /// Samples of a boot about which nothing is known are sent. Their time may be wrong if the
     /// computer has no battery-backed clock, but most likely it is right, and up to seven days
     /// would be lost otherwise. The damage is small if it is wrong: such a clock is slow, so the
     /// samples end up in the time of the power cut, where the counters in them still add up. Among
-    /// older samples they would not, but those are recognised, except in the last hour before the
-    /// power cut: see [`Evidence::contradicts`].
+    /// older samples they would not, but those are recognised, see [`Evidence::contradicts`]. There
+    /// are two exceptions: older samples whose own time was never confirmed, and those of the last
+    /// hour in which the server was in reach, unless later ones with a right time are on the disk.
     fn sort_out(&self, session: &Session<N::Stream>, samples: Vec<Stored>) -> Sorted {
         let now = self.clock.now();
         let distance = |limit: Duration| SignedDuration::try_from(limit).unwrap_or_default();
@@ -686,8 +693,20 @@ impl<'a, C: Clock, N: Network> Uplink<'a, C, N> {
         let newest = now.checked_add(ahead).unwrap_or(Timestamp::MAX);
 
         let mut sorted = Sorted::default();
+        let device = self.device.as_ref();
         for stored in samples {
             let ts = stored.sample.ts;
+            let is_same = |id: &HexBytes| device.is_some_and(|device| device.id == *id);
+            if !stored.device.as_ref().is_none_or(is_same) {
+                if device.is_some_and(|device| device.is_certain) {
+                    sorted.useless.foreign += 1;
+                    sorted.useless.samples.push(stored);
+                } else {
+                    // This one may be the right device, and the one in use the wrong one.
+                    sorted.early.push(stored);
+                }
+                continue;
+            }
             let clock = stored.clock.as_ref();
             let verdict = clock.map_or(Verdict::Right, |clock| {
                 self.evidence.judge(clock, Some(&session.clock))
@@ -718,21 +737,29 @@ struct Sorted {
     usable: Vec<Stored>,
     /// How many of the usable ones may have a wrong time.
     uncertain: usize,
-    /// Their time has not come yet, because the clock was set back. The server would refuse them.
+    /// They have to wait: until their time has come, because the clock was set back and the server
+    /// would refuse them, or until it is known which device is the right one.
     early: Vec<Stored>,
     useless: Useless,
 }
 
-/// Samples that are of no use if our clock is right.
+/// Samples that are of no use if the server accepts our clock and our device.
 #[derive(Default)]
 struct Useless {
     samples: Vec<Stored>,
+    foreign: usize,
     wrong: usize,
     old: usize,
 }
 
 impl Useless {
     fn explain(&self, action: &str) {
+        if self.foreign > 0 {
+            tracing::error!(
+                samples = self.foreign,
+                "{action} samples of a device that should not have been used"
+            );
+        }
         if self.wrong > 0 {
             tracing::warn!(
                 samples = self.wrong,

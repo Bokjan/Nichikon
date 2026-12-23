@@ -114,6 +114,7 @@ pub async fn run<C: Clock, D: Device, N: Network>(
         Some(DeviceInfo {
             id: monitor::device_id(device)?,
             product_code: None,
+            is_certain: true,
         })
     });
 

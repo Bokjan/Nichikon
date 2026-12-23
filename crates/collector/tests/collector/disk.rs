@@ -3,12 +3,12 @@
 
 use std::fs::{self, Permissions};
 use std::os::unix::fs::PermissionsExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::common::{Home, World, check, simulator};
 use nichikon_protocol::DeviceState;
-use nichikon_simulator::made_up_id;
+use nichikon_simulator::{Simulator, made_up_id};
 
 fn spool_dir(world: &World) -> PathBuf {
     world.dir.path().join("spool")
@@ -138,44 +138,216 @@ async fn an_unreadable_file_costs_only_its_own_samples() {
 
 #[tokio::test(start_paused = true)]
 async fn an_unreadable_identity_is_neither_overwritten_nor_ignored() {
-    check(async {
-        let own = simulator(b"DEVICE-A-0001").await;
-        let other = simulator(b"DEVICE-B-0001").await;
-        let home = Arc::new(Home::new(&[&own, &other]).await);
+    for restarts in [false, true] {
+        check(use_the_wrong_device_for_a_while(restarts)).await;
+    }
+}
+
+/// The file with the device to use becomes readable again while the collector is running, or
+/// between two runs.
+async fn use_the_wrong_device_for_a_while(restarts: bool) -> Vec<Arc<Simulator>> {
+    let (world, other) = two_devices().await;
+    // The file cannot be read, and only the device of somebody else is there.
+    let file = device_file(&world);
+    let content = fs::read(&file).unwrap();
+    set_mode(&file, 0o000);
+    world.simulator.set_online(false);
+    other.set_online(true);
+    let mut collector = world.start();
+    world.clock.wait_until(5, 5).await;
+    assert_eq!(world.spooled(), 4);
+    if restarts {
+        // As long as it is not known which device is the right one, only the sample from before is
+        // sent.
+        collector.stop().await;
         other.set_online(false);
-        let world = World::with(Arc::clone(&own), home);
+        world.server.start();
+        collector = world.start();
+        world.clock.wait_until(8, 5).await;
+        assert_eq!(world.server.state().hellos.last().unwrap().device_id, None);
+        assert_eq!(world.server.stored(), world.minutes([1, 2]));
+        assert_eq!(world.spooled(), 3);
+        world.server.stop();
+        collector.stop().await;
+        set_mode(&file, 0o600);
+        world.simulator.set_online(true);
+        collector = world.start();
+    } else {
+        set_mode(&file, 0o600);
+        world.simulator.set_online(true);
+    }
+    assert_eq!(fs::read(&file).unwrap(), content);
+
+    // When it can be read again, it counts, and what the other device said does not.
+    world.clock.wait_until(10, 5).await;
+    world.server.start();
+    world.clock.wait_until(25, 5).await;
+    let status = world.server.state().statuses.last().unwrap().clone();
+    assert_eq!(status.state, DeviceState::Found);
+    let id = made_up_id(b"DEVICE-A-0001");
+    assert_eq!(status.device_id.unwrap().as_bytes(), id.as_bytes());
+    let first = if restarts { 9 } else { 6 };
+    let expected = world.minutes([1, 2].into_iter().chain(first..=25));
+    assert_eq!(world.server.stored(), expected);
+    assert_eq!(world.spool_files(), []);
+    collector.stop().await;
+    vec![world.simulator, other]
+}
+
+/// The own device, which has delivered minute 1, has minute 2 on the disk and is remembered, and
+/// another one that is off.
+async fn two_devices() -> (World, Arc<Simulator>) {
+    let own = simulator(b"DEVICE-A-0001").await;
+    let other = simulator(b"DEVICE-B-0001").await;
+    let home = Arc::new(Home::new(&[&own, &other]).await);
+    other.set_online(false);
+    let world = World::with(own, home);
+    let collector = world.start();
+    world.clock.wait_until(1, 5).await;
+    world.server.stop();
+    world.clock.wait_until(2, 5).await;
+    collector.stop().await;
+    (world, other)
+}
+
+fn device_file(world: &World) -> PathBuf {
+    world.dir.path().join("device.json")
+}
+
+fn set_mode(path: &Path, mode: u32) {
+    fs::set_permissions(path, Permissions::from_mode(mode)).unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn samples_of_the_own_device_outlast_the_use_of_another_one() {
+    check(async {
+        let (world, other) = two_devices().await;
+        let file = device_file(&world);
+        // It is read without knowing that it is the right one.
+        set_mode(&file, 0o000);
         let collector = world.start();
-        world.clock.wait_until(1, 5).await;
+        world.clock.wait_until(6, 5).await;
+        collector.stop().await;
+        assert_eq!(world.spooled(), 5);
+        world.simulator.set_online(false);
+        other.set_online(true);
+        world.server.start();
+        let collector = world.start();
+        world.clock.wait_until(10, 5).await;
+        // Samples of both are accepted here, so that this server does not hide a mistake.
+        assert!(world.server.stored().contains(&world.clock.minute(10)));
+        assert_eq!(world.spooled(), 4);
         collector.stop().await;
 
-        // The file cannot be read, and only the device of somebody else is there.
-        let file = world.dir.path().join("device.json");
-        let content = fs::read(&file).unwrap();
-        let allow = |mode| fs::set_permissions(&file, Permissions::from_mode(mode)).unwrap();
-        allow(0o000);
-        own.set_online(false);
-        other.set_online(true);
-        world.server.state().down = true;
+        set_mode(&file, 0o600);
+        world.simulator.set_online(true);
         let collector = world.start();
-        world.clock.wait_until(4, 5).await;
-        assert_ne!(world.spool_files(), []);
-        allow(0o600);
-        assert_eq!(fs::read(&file).unwrap(), content);
+        world.clock.wait_until(12, 5).await;
+        assert_eq!(world.server.stored(), world.minutes(1..=12));
+        assert_eq!(world.spool_files(), []);
+        collector.stop().await;
+        vec![world.simulator, other]
+    })
+    .await;
+}
 
-        // When it can be read again, it counts, and what the other device said does not.
-        own.set_online(true);
-        world.clock.wait_until(6, 5).await;
+#[tokio::test(start_paused = true)]
+async fn the_file_counts_even_if_its_device_is_away() {
+    check(async {
+        let (world, other) = two_devices().await;
+        let file = device_file(&world);
+        set_mode(&file, 0o000);
+        world.simulator.set_online(false);
+        other.set_online(true);
+        let collector = world.start();
+        world.clock.wait_until(5, 5).await;
+        set_mode(&file, 0o600);
+        world.clock.wait_until(7, 5).await;
         world.server.start();
         world.clock.wait_until(20, 5).await;
+        let own = made_up_id(b"DEVICE-A-0001");
+        let id = world
+            .server
+            .state()
+            .hellos
+            .last()
+            .unwrap()
+            .device_id
+            .clone();
+        assert_eq!(id.unwrap().as_bytes(), own.as_bytes());
         let status = world.server.state().statuses.last().unwrap().clone();
-        assert_eq!(status.state, DeviceState::Found);
-        let id = made_up_id(b"DEVICE-A-0001");
-        assert_eq!(status.device_id.unwrap().as_bytes(), id.as_bytes());
-        assert_eq!(world.server.stored(), {
-            world.minutes([1].into_iter().chain(5..=20))
-        });
+        assert_eq!(status.state, DeviceState::OtherDeviceFound);
+        assert_eq!(world.server.stored(), world.minutes([1, 2]));
         collector.stop().await;
-        vec![own, other]
+        vec![world.simulator, other]
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn samples_of_a_device_that_was_replaced_are_delivered() {
+    check(async {
+        let (world, other) = two_devices().await;
+        // The file names the device all the time, but its new address cannot be written.
+        let file = device_file(&world);
+        let port = world.simulator.addr().port().to_string();
+        let content = fs::read_to_string(&file).unwrap().replace(&port, "9");
+        fs::write(&file, &content).unwrap();
+        let obstacle = world.dir.path().join("device.tmp");
+        fs::create_dir(&obstacle).unwrap();
+        let collector = world.start();
+        world.clock.wait_until(6, 5).await;
+        collector.stop().await;
+        assert_eq!(fs::read_to_string(&file).unwrap(), content);
+
+        fs::remove_file(&file).unwrap();
+        fs::remove_dir(&obstacle).unwrap();
+        world.simulator.set_online(false);
+        other.set_online(true);
+        world.server.start();
+        let collector = world.start();
+        world.clock.wait_until(12, 5).await;
+        assert_eq!(world.server.stored(), world.minutes(1..=12));
+        collector.stop().await;
+        vec![world.simulator, other]
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_slow_clock_is_recognised_even_if_the_disk_is_late() {
+    check(async {
+        let mut world = World::new().await;
+        let collector = world.start();
+        world.clock.wait_until(3, 5).await;
+        world.server.stop();
+        world.clock.wait_until(7, 5).await;
+        collector.stop().await;
+        world.clock.wait_until(17, 30).await;
+        let collector = world.start();
+        world.clock.wait_until(27, 5).await;
+        collector.kill().await;
+
+        // After a power cut, the clock resumes in the gap, and the disk is not ready yet.
+        world.clock = world.clock.rebooted();
+        world.clock.wait_until(37, 20).await;
+        world.clock.set_error(-26 * 60);
+        block_spool(&world);
+        let collector = world.start();
+        world.clock.wait_until(39, 20).await;
+        unblock_spool(&world);
+        world.clock.wait_until(42, 20).await;
+        collector.kill().await;
+        world.clock = world.clock.rebooted();
+        world.clock.set_error(0);
+        let collector = world.start();
+        world.clock.wait_until(44, 5).await;
+        world.server.start();
+        world.clock.wait_until(50, 5).await;
+        let expected = world.minutes((1..=7).chain(18..=27).chain(43..=50));
+        assert_eq!(world.server.stored(), expected);
+        collector.stop().await;
+        vec![world.simulator]
     })
     .await;
 }

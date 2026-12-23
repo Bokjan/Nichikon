@@ -85,7 +85,7 @@ pub(crate) struct Evidence {
 struct Known {
     /// Settings that are known to be right.
     right: Vec<ClockStamp>,
-    /// The time when the server last confirmed the clock.
+    /// The latest time that is known to have been right.
     time: Option<Timestamp>,
 }
 
@@ -141,6 +141,12 @@ impl Evidence {
         }
     }
 
+    /// Notes that a time was right which was found with a stored sample. While the server is out of
+    /// reach these samples are the only trace of it, since then nothing else is written.
+    pub(crate) fn learn_of(&mut self, time: Timestamp) {
+        self.known.time = self.known.time.max(Some(time));
+    }
+
     /// Whether the time of a sample that has just been taken is certainly too early, because a
     /// later time had already been confirmed.
     ///
@@ -171,7 +177,7 @@ impl Evidence {
         }
     }
 
-    /// Writes anything new to the disk. This is only worth it while samples are waiting there.
+    /// Writes anything new to the disk.
     pub(crate) fn save(&mut self) {
         if self.is_saved {
             return;
@@ -420,5 +426,10 @@ mod tests {
         // The time before turned out to be wrong.
         evidence.confirm_time(time(20));
         assert!(!on_disk().contradicts(time(19)));
+        // Stored samples can only show that it is later.
+        evidence.learn_of(time(10));
+        assert!(evidence.contradicts(time(18)));
+        evidence.learn_of(time(30));
+        assert!(evidence.contradicts(time(28)));
     }
 }

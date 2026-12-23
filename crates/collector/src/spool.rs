@@ -16,7 +16,8 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use nichikon_protocol::{MAX_BACKFILL, MAX_SAMPLES_PER_REPORT, NORMAL_INTERVAL, Sample};
+use jiff::Timestamp;
+use nichikon_protocol::{HexBytes, MAX_BACKFILL, MAX_SAMPLES_PER_REPORT, NORMAL_INTERVAL, Sample};
 use serde::{Deserialize, Serialize};
 
 use crate::clock::ClockStamp;
@@ -45,6 +46,10 @@ pub struct Stored {
     /// then, unless the server confirms the setting of the clock after all.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub too_early: bool,
+    /// The device that gave the sample, unless it is certain that it is the one to use. While that
+    /// is in doubt, the sample must not be sent as coming from another one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<HexBytes>,
 }
 
 #[derive(Debug)]
@@ -74,9 +79,8 @@ pub struct Spool {
     /// Number of the next file. None is used twice, so that a file that could not be deleted is
     /// never taken for a new one.
     next: u64,
-    /// The first number of this run. Older files are not added to, so that it stays known which
-    /// samples are new.
-    first_new: u64,
+    /// The latest time that is known to be right among the samples found on the disk.
+    confirmed_time: Option<Timestamp>,
     /// Makes every write stop half-way.
     #[cfg(test)]
     broken: bool,
@@ -92,7 +96,7 @@ impl Spool {
             segments: VecDeque::new(),
             garbage: Vec::new(),
             next: 1,
-            first_new: 1,
+            confirmed_time: None,
             #[cfg(test)]
             broken: false,
         }
@@ -126,6 +130,7 @@ impl Spool {
         }
         fs::create_dir_all(&self.dir)?;
         let mut segments = Vec::new();
+        let mut confirmed_time = None;
         for entry in fs::read_dir(&self.dir)? {
             let path = match entry {
                 Ok(entry) => entry.path(),
@@ -141,6 +146,7 @@ impl Spool {
                 Ok(content) => {
                     let lines = content.iter().filter(|byte| **byte == b'\n').count();
                     let torn = content.last().is_some_and(|byte| *byte != b'\n');
+                    confirmed_time = confirmed_time.max(latest_confirmed_time(&content));
                     Segment {
                         number,
                         lines: lines + usize::from(torn),
@@ -167,10 +173,18 @@ impl Spool {
         }
         segments.sort_by_key(|segment| segment.number);
         self.next = segments.last().map_or(1, |last| last.number + 1);
-        self.first_new = self.next;
+        self.confirmed_time = confirmed_time;
         self.segments = segments.into();
         self.loaded = true;
         Ok(())
+    }
+
+    /// The latest time that was right for certain when an earlier run stored a sample. Given only
+    /// once, as soon as the content of the directory can be read.
+    pub(crate) fn take_confirmed_time(&mut self) -> Option<Timestamp> {
+        // Whoever needs the disk reports errors.
+        let _ = self.load();
+        self.confirmed_time.take()
     }
 
     /// Number of samples waiting on disk, including any that turn out to be unreadable.
@@ -330,19 +344,8 @@ impl Spool {
     /// be sent again in any case.
     pub fn reopen(&mut self) {
         if let Some(newest) = self.segments.back_mut() {
-            newest.open = !newest.damaged && newest.number >= self.first_new;
+            newest.open = !newest.damaged;
         }
-    }
-
-    /// Deletes everything that was stored since the program started. Returns how many samples.
-    pub fn remove_new(&mut self) -> usize {
-        let is_new = |number: &u64| *number >= self.first_new;
-        let numbers: Vec<_> = self.segments().into_iter().filter(is_new).collect();
-        let before = self.len();
-        for number in numbers {
-            self.remove(number);
-        }
-        before - self.len()
     }
 
     /// Deletes a file whose samples were delivered or refused.
@@ -407,6 +410,15 @@ fn segment_number(path: &Path) -> Option<u64> {
     path.file_stem()?.to_str()?.parse().ok()
 }
 
+/// The time of the last sample in a file whose clock was not in doubt.
+fn latest_confirmed_time(content: &[u8]) -> Option<Timestamp> {
+    content
+        .rsplit(|byte| *byte == b'\n')
+        .filter_map(|line| serde_json::from_slice::<Stored>(line).ok())
+        .find(|stored| stored.clock.is_none())
+        .map(|stored| stored.sample.ts)
+}
+
 fn delete(dir: &Path, number: u64) -> io::Result<()> {
     match fs::remove_file(segment_path(dir, number)) {
         Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
@@ -417,8 +429,7 @@ fn delete(dir: &Path, number: u64) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use jiff::{SignedDuration, Timestamp};
-    use nichikon_protocol::HexBytes;
+    use jiff::SignedDuration;
     use nichikon_protocol::properties::{BATTERY, BATTERY_SOC};
 
     fn sample(minute: i64) -> Stored {
@@ -433,6 +444,7 @@ mod tests {
                 offset_ms: minute,
             }),
             too_early: minute % 3 == 0,
+            device: (minute % 5 == 0).then(|| HexBytes::new([1, 2]).unwrap()),
         }
     }
 
@@ -475,16 +487,20 @@ mod tests {
     }
 
     #[test]
-    fn samples_of_this_run_can_be_removed() {
+    fn the_latest_time_without_doubt_is_found_again() {
         let dir = tempfile::tempdir().unwrap();
-        append(&mut open(dir.path()), samples(0..5)).unwrap();
         let mut spool = open(dir.path());
-        assert_eq!(spool.remove_new(), 0);
-        spool.reopen();
-        append(&mut spool, samples(5..200)).unwrap();
-        assert_eq!(spool.remove_new(), 195);
-        assert_eq!(content(&spool), samples(0..5));
-        assert_eq!(content(&open(dir.path())), samples(0..5));
+        assert_eq!(spool.take_confirmed_time(), None);
+        // Of these, the ones with an odd number were timed by a clock that was known to be right.
+        append(&mut spool, samples(0..200)).unwrap();
+        let doubtful = (200..230).step_by(2).map(sample).collect();
+        append(&mut spool, doubtful).unwrap();
+        let newest = segment_path(dir.path(), 2);
+        let torn = [&fs::read(&newest).unwrap(), &b"{\"sample\""[..]].concat();
+        fs::write(&newest, torn).unwrap();
+        let mut spool = open(dir.path());
+        assert_eq!(spool.take_confirmed_time(), Some(sample(199).sample.ts));
+        assert_eq!(spool.take_confirmed_time(), None);
     }
 
     #[test]
