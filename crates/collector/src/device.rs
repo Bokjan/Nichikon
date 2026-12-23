@@ -87,10 +87,13 @@ impl EchonetDevice {
                 ..DiscoverOptions::default()
             },
             Reach::Network => {
-                let around = self.client.interface_ips().unwrap_or_else(|error| {
+                let mut around = self.client.interface_ips().unwrap_or_else(|error| {
                     tracing::warn!(%error, "no usable network interface");
                     Vec::new()
                 });
+                // In a large network, only the surroundings of these are searched. A device that
+                // got a new address is most likely to be close to the old one.
+                around.extend(last_addr.map(|addr| *addr.ip()));
                 let port = self.client.device_addr([0, 0, 0, 0].into()).port();
                 DiscoverOptions {
                     known_id,
@@ -130,4 +133,62 @@ fn logged<T>(result: Result<T, Error>) -> Option<T> {
             tracing::warn!(%error, cause, "cannot use the home network");
         })
         .ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::net::Ipv4Addr;
+
+    use nichikon_echonet::{ClientConfig, MULTICAST_ADDR, PORT};
+
+    use super::*;
+
+    async fn device(reach: Reach) -> EchonetDevice {
+        // Bound to loopback, so nothing could leave this computer even by mistake.
+        let config = ClientConfig {
+            local: SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0),
+            ..ClientConfig::default()
+        };
+        EchonetDevice::new(Client::bind(config).await.unwrap(), reach)
+    }
+
+    #[tokio::test]
+    async fn a_search_covers_the_surroundings_of_the_last_address_too() {
+        let device = device(Reach::Network).await;
+        let id = UniqueId::new([1]);
+        let last: SocketAddrV4 = "192.0.2.77:3610".parse().unwrap();
+        assert!(device.allows(last));
+        let options = device.search_options(Some(id.clone()), Some(last)).await;
+        assert_eq!(options.known_id, Some(id));
+        assert_eq!(options.last_addr, Some(last));
+        assert_eq!(
+            options.multicast,
+            Some(SocketAddrV4::new(MULTICAST_ADDR, PORT))
+        );
+        let includes = |options: &DiscoverOptions, ip: [u8; 4]| {
+            let addr = SocketAddrV4::new(ip.into(), PORT);
+            options.candidates.contains(&addr)
+        };
+        // Close to the last address, and close to this computer.
+        assert!(includes(&options, [192, 0, 2, 1]));
+        assert!(includes(&options, [192, 0, 2, 254]));
+        assert!(includes(&options, [127, 0, 0, 200]));
+
+        let options = device.search_options(None, None).await;
+        assert!(!includes(&options, [192, 0, 2, 1]));
+        assert!(includes(&options, [127, 0, 0, 200]));
+    }
+
+    #[tokio::test]
+    async fn a_search_can_be_limited_to_given_addresses() {
+        let only: SocketAddrV4 = "192.0.2.1:3610".parse().unwrap();
+        let other: SocketAddrV4 = "192.0.2.77:3610".parse().unwrap();
+        let device = device(Reach::Only(vec![only])).await;
+        let options = device.search_options(None, Some(other)).await;
+        assert_eq!(options.candidates, [only]);
+        assert_eq!((options.last_addr, options.multicast), (None, None));
+        // These return without sending anything.
+        assert_eq!(device.identify(other).await, None);
+        assert_eq!(device.get(other, Eoj::NODE, &[Epc(0x80)]).await, None);
+    }
 }
