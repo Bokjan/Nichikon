@@ -1,0 +1,109 @@
+//! The real program with real sockets and signals, on loopback.
+
+use std::net::{Ipv4Addr, UdpSocket};
+use std::process::{Command, Output, Stdio};
+use std::time::Duration;
+
+use futures_util::StreamExt;
+use nichikon_protocol::{CollectorMessage, DeviceState};
+use nichikon_simulator::{Simulator, SimulatorConfig};
+use tokio::net::TcpListener;
+use tokio::time::timeout;
+use tokio_tungstenite::accept_async;
+
+use crate::common::TOKEN;
+
+fn program(server_port: u16, device_port: u16, local_port: u16, data_dir: &str) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_nichikon-collector"));
+    command
+        .env_clear()
+        .env("SERVER_URL", format!("http://127.0.0.1:{server_port}"))
+        .env("COLLECTOR_TOKEN", TOKEN)
+        .env("DATA_DIR", data_dir)
+        .env("DEVICE_IP", "127.0.0.1")
+        .env("DEVICE_PORT", device_port.to_string())
+        .env("LOCAL_PORT", local_port.to_string())
+        .env("LOG_LEVEL", "trace")
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+    command
+}
+
+fn log(output: &Output) -> String {
+    String::from_utf8(output.stderr.clone()).unwrap()
+}
+
+#[tokio::test]
+async fn it_runs_and_stops_on_a_signal_without_logging_secrets() {
+    for signal in ["-TERM", "-INT"] {
+        let simulator = Simulator::start(SimulatorConfig::default()).await.unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().to_str().unwrap();
+        let child = program(port, simulator.addr().port(), 0, path)
+            .spawn()
+            .unwrap();
+
+        let session = async {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut socket = accept_async(stream).await.unwrap();
+            let mut next = async || {
+                let message = socket.next().await.unwrap().unwrap();
+                CollectorMessage::from_json(message.to_text().unwrap()).unwrap()
+            };
+            assert!(matches!(next().await, CollectorMessage::Hello(_)));
+            let CollectorMessage::Status(status) = next().await else {
+                panic!("expected a status");
+            };
+            assert_eq!(status.state, DeviceState::Found);
+            Command::new("/bin/kill")
+                .args([signal, &child.id().to_string()])
+                .status()
+                .unwrap();
+            // The connection is closed in an orderly way, perhaps after a sample.
+            while let Some(message) = socket.next().await {
+                message.unwrap();
+            }
+        };
+        timeout(Duration::from_secs(20), session).await.unwrap();
+
+        let output = child.wait_with_output().unwrap();
+        let log = log(&output);
+        assert!(output.status.success(), "{log}");
+        assert!(log.contains("connected to the server"), "{log}");
+        let id = std::fs::read_to_string(dir.path().join("device.json")).unwrap();
+        let id = id.split('"').nth(3).unwrap();
+        assert_eq!(id.len(), 34);
+        for secret in [TOKEN, id, &id[8..]] {
+            let log = log.to_lowercase();
+            assert!(!log.contains(secret), "{log}");
+        }
+        assert_eq!(simulator.rejected(), []);
+    }
+}
+
+#[tokio::test]
+async fn it_says_why_it_cannot_start() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().to_str().unwrap();
+    let occupied = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let port = occupied.local_addr().unwrap().port();
+    let output = program(1, 1, port, path).output().unwrap();
+    assert!(!output.status.success());
+    let text = log(&output);
+    assert!(text.contains(&format!("UDP port {port}")), "{text}");
+
+    let output = program(1, 1, 0, "/dev/null/data").output().unwrap();
+    assert!(!output.status.success());
+    let text = log(&output);
+    assert!(text.contains("/dev/null/data"), "{text}");
+
+    let output = program(1, 1, 0, path)
+        .env("SERVER_URL", "http://192.0.2.1")
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(log(&output).contains("https"), "{}", log(&output));
+    assert!(!log(&output).contains(TOKEN));
+}

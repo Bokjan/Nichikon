@@ -1,0 +1,649 @@
+//! Delivers samples to the server.
+//!
+//! # Where a sample is until it is stored by the server
+//!
+//! * **Connected:** in memory, until the report that carries it is acked. Nothing is written to
+//!   disk, which spares the SD card.
+//! * **Not connected:** in the [`Spool`] on disk. When a connection is lost, the samples that were
+//!   not acked are written there at once.
+//!
+//! A crash or power cut therefore only loses samples that were sent and not yet acked. Normally
+//! that is none, or one for a moment each minute. If the connection is dead without anybody
+//! noticing, it is what [`SILENCE_LIMIT`] and [`ACK_LIMIT`] allow: up to three.
+//!
+//! # Order
+//!
+//! New samples are sent as they come. The backlog is sent oldest first in between, one report at
+//! a time: the next one follows when the server has stored the last one. So neither a long
+//! backlog nor a slow server delays current data by more than one report.
+
+use std::collections::VecDeque;
+use std::convert::Infallible;
+use std::pin::pin;
+use std::time::Duration;
+
+use futures_util::{SinkExt, StreamExt};
+use jiff::{SignedDuration, Timestamp};
+use nichikon_protocol::{
+    CollectorMessage, Delivery, Hello, HexBytes, MAX_BACKFILL, MAX_SAMPLES_PER_REPORT,
+    MessageError, PROTOCOL_VERSION, Reject, RejectCode, Report, Sample, ServerMessage, Status,
+};
+use tokio::sync::{mpsc, watch};
+use tokio::time::{Instant, MissedTickBehavior, interval_at, sleep, timeout, timeout_at};
+use tokio_tungstenite::tungstenite::{self, Message};
+
+use crate::clock::{Clock, ClockStamp, random};
+use crate::link::{ConnectError, Network, Server, Socket};
+use crate::schedule::LiveMode;
+use crate::spool::{Spool, Stored};
+
+const PING_INTERVAL: Duration = Duration::from_secs(20);
+/// A connection on which nothing arrives for this long is dead: pings are not answered either.
+const SILENCE_LIMIT: Duration = Duration::from_secs(60);
+/// How long the server may take to store a report. After that, the samples are safer on disk.
+const ACK_LIMIT: Duration = Duration::from_secs(120);
+/// Limit for passing one message to the system. Short enough to save everything in the ten seconds
+/// that Docker allows for stopping, even if the connection hangs.
+const SEND_LIMIT: Duration = Duration::from_secs(7);
+/// Samples this close to the age limit are not sent any more, because the whole report would be
+/// refused if one of them became too old on the way.
+const AGE_MARGIN: Duration = Duration::from_secs(5 * 60);
+/// Samples held in memory at most while the disk cannot be written.
+const MAX_HELD: usize = 24 * 60;
+/// Longest sleep while waiting to reconnect, to notice a corrected clock soon.
+const NAP: Duration = Duration::from_secs(10);
+
+/// Identity of the device, for `hello`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeviceInfo {
+    /// Unique ID.
+    pub id: HexBytes,
+    /// Product code, if the device told it.
+    pub product_code: Option<String>,
+}
+
+/// What the reading side passes on.
+#[derive(Debug)]
+pub(crate) enum Event {
+    /// A sample for a full minute.
+    Sample(Stored),
+    /// A sample to show at once.
+    Live(Sample),
+    /// The state of the device has changed.
+    Status(Status),
+    /// The device was found.
+    Device(DeviceInfo),
+}
+
+/// Why a connection ended.
+#[derive(Debug)]
+enum End {
+    /// The program is stopping.
+    Shutdown,
+    Lost(String),
+    Refused(Reject),
+    /// The server has compared its clock with a setting of ours that is no longer in use.
+    ClockChanged,
+}
+
+impl From<tungstenite::Error> for End {
+    fn from(error: tungstenite::Error) -> Self {
+        Self::Lost(error.to_string())
+    }
+}
+
+/// A report that was sent and neither acked nor rejected.
+struct InFlight {
+    seq: u64,
+    sent: Instant,
+    content: Content,
+}
+
+enum Content {
+    Memory(Vec<Stored>),
+    /// The number of a file in the spool.
+    Spool(u64),
+}
+
+/// State of one connection.
+struct Session<S> {
+    socket: Socket<S>,
+    /// The setting of the clock that `hello` told the server.
+    clock: ClockStamp,
+    /// Whether the server has handled a report, which it only does if it accepted `hello`.
+    confirmed: bool,
+    seq: u64,
+    in_flight: VecDeque<InFlight>,
+    /// Whether nothing in the spool can be sent at the moment.
+    spool_done: bool,
+}
+
+pub(crate) struct Uplink<'a, C, N> {
+    clock: &'a C,
+    server: &'a Server<N>,
+    events: mpsc::Receiver<Event>,
+    live: watch::Sender<Option<LiveMode>>,
+    spool: Spool,
+    /// Samples that are neither sent nor on disk.
+    held: VecDeque<Stored>,
+    /// The last setting of the clock that the server accepted.
+    confirmed: Option<ClockStamp>,
+    device: Option<DeviceInfo>,
+    status: Option<Status>,
+}
+
+impl<'a, C: Clock, N: Network> Uplink<'a, C, N> {
+    pub(crate) fn new(
+        clock: &'a C,
+        server: &'a Server<N>,
+        events: mpsc::Receiver<Event>,
+        live: watch::Sender<Option<LiveMode>>,
+        spool: Spool,
+        device: Option<DeviceInfo>,
+    ) -> Self {
+        Self {
+            clock,
+            server,
+            events,
+            live,
+            spool,
+            held: VecDeque::new(),
+            confirmed: None,
+            device,
+            status: None,
+        }
+    }
+
+    /// Keeps connecting until the reading side is gone. Then everything undelivered is on disk.
+    pub(crate) async fn run(mut self) {
+        let mut backoff = Backoff::default();
+        loop {
+            let (clock, server) = (self.clock, self.server);
+            let stamp = clock.stamp();
+            let Some(result) = self.meanwhile(server.connect()).await else {
+                return;
+            };
+            let pause = match result {
+                Err(error @ ConnectError::Unauthorized(_)) => {
+                    let pause = backoff.next(Trouble::Unauthorized);
+                    tracing::error!(
+                        %error,
+                        ?pause,
+                        "check COLLECTOR_TOKEN; it may have been revoked. Data is kept on disk"
+                    );
+                    pause
+                }
+                Err(error) => {
+                    let pause = backoff.next(Trouble::Unreachable);
+                    tracing::warn!(%error, ?pause, "cannot connect to the server");
+                    pause
+                }
+                Ok(socket) => {
+                    tracing::info!("connected to the server");
+                    let (end, confirmed) = self.session(socket).await;
+                    if confirmed {
+                        backoff = Backoff::default();
+                    }
+                    match end {
+                        End::Shutdown => return,
+                        End::Lost(reason) => {
+                            let pause = backoff.next(Trouble::Unreachable);
+                            tracing::warn!(reason, ?pause, "lost the connection to the server");
+                            pause
+                        }
+                        End::Refused(reject) => {
+                            let pause = backoff.next(Trouble::Refused);
+                            self.explain(&reject, pause);
+                            pause
+                        }
+                        End::ClockChanged => {
+                            tracing::warn!("the clock was changed; connecting again to compare it");
+                            Duration::from_secs(1)
+                        }
+                    }
+                }
+            };
+            let waiting = async {
+                let end = Instant::now() + pause;
+                while Instant::now() < end {
+                    sleep(NAP.min(end - Instant::now())).await;
+                    // A wrong clock may have been the reason, also for a failed TLS handshake.
+                    if !clock.stamp().agrees_with(&stamp) {
+                        tracing::info!("the clock was changed; connecting again");
+                        break;
+                    }
+                }
+            };
+            if self.meanwhile(waiting).await.is_none() {
+                return;
+            }
+        }
+    }
+
+    fn explain(&self, reject: &Reject, pause: Duration) {
+        let detail = reject.detail.as_deref();
+        if reject.code == RejectCode::ClockSkew {
+            let here = self.clock.now();
+            let ahead_seconds = reject
+                .server_time
+                .map(|there| here.duration_since(there).as_secs());
+            tracing::error!(
+                %here,
+                server = reject.server_time.map(tracing::field::display),
+                ahead_seconds,
+                detail,
+                ?pause,
+                "the server refused the connection, because the clocks differ; check the time \
+                 synchronisation of this computer. Data is kept on disk"
+            );
+        } else {
+            let code = &reject.code;
+            tracing::error!(?code, detail, ?pause, "the server refused the connection");
+        }
+    }
+
+    /// Waits for something while there is no connection, and stores samples that arrive in the
+    /// meantime. `None` means that the program is stopping.
+    async fn meanwhile<F: Future>(&mut self, future: F) -> Option<F::Output> {
+        let mut future = pin!(future);
+        loop {
+            tokio::select! {
+                output = &mut future => return Some(output),
+                event = self.events.recv() => {
+                    // Live samples have no value without a connection.
+                    self.note(event?);
+                    self.persist();
+                }
+            }
+        }
+    }
+
+    /// Takes in an event and returns the live sample if it was one.
+    fn note(&mut self, event: Event) -> Option<Sample> {
+        match event {
+            Event::Sample(stored) => self.held.push_back(stored),
+            Event::Status(status) => self.status = Some(status),
+            Event::Device(device) => self.device = Some(device),
+            Event::Live(sample) => return Some(sample),
+        }
+        None
+    }
+
+    /// Moves samples from memory to disk.
+    fn persist(&mut self) {
+        if self.held.is_empty() {
+            return;
+        }
+        for stored in &mut self.held {
+            // A stamp only matters as long as the clock is in doubt.
+            if let (Some(clock), Some(confirmed)) = (&stored.clock, &self.confirmed)
+                && clock.agrees_with(confirmed)
+            {
+                stored.clock = None;
+            }
+        }
+        match self.spool.append(self.held.make_contiguous()) {
+            Ok(()) => {
+                tracing::debug!(waiting = self.spool.len(), "stored samples on disk");
+                self.held.clear();
+            }
+            Err(error) => {
+                tracing::error!(%error, "cannot store samples on disk; keeping them in memory");
+                let excess = self.held.len().saturating_sub(MAX_HELD);
+                self.held.drain(..excess);
+            }
+        }
+    }
+
+    /// Uses a connection until it ends. Also returns whether the server accepted it.
+    async fn session(&mut self, socket: Socket<N::Stream>) -> (End, bool) {
+        let mut session = Session {
+            socket,
+            clock: self.clock.stamp(),
+            confirmed: false,
+            seq: 0,
+            in_flight: VecDeque::new(),
+            spool_done: false,
+        };
+        let Err(end) = self.talk(&mut session).await;
+        // Nobody can receive live samples now.
+        self.live.send_replace(None);
+        for report in session.in_flight.into_iter().rev() {
+            if let Content::Memory(samples) = report.content {
+                for stored in samples.into_iter().rev() {
+                    self.held.push_front(stored);
+                }
+            }
+        }
+        self.spool.reopen();
+        self.persist();
+        if matches!(end, End::Shutdown) {
+            let _ = timeout(Duration::from_secs(1), session.socket.close(None)).await;
+        }
+        (end, session.confirmed)
+    }
+
+    async fn talk(&mut self, session: &mut Session<N::Stream>) -> Result<Infallible, End> {
+        let device = self.device.clone();
+        let hello = Hello {
+            protocol: PROTOCOL_VERSION,
+            version: env!("CARGO_PKG_VERSION").to_owned(),
+            time: self.clock.now(),
+            device_id: device.as_ref().map(|device| device.id.clone()),
+            product_code: device.and_then(|device| device.product_code),
+        };
+        session.send(&CollectorMessage::Hello(hello)).await?;
+        if let Some(status) = self.status.clone() {
+            session.send(&CollectorMessage::Status(status)).await?;
+        }
+        let mut ping = interval_at(Instant::now() + PING_INTERVAL, PING_INTERVAL);
+        ping.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        let mut heard = Instant::now();
+        loop {
+            self.send_held(session).await?;
+            self.send_backlog(session).await?;
+            tokio::select! {
+                event = self.events.recv() => {
+                    self.handle_event(session, event.ok_or(End::Shutdown)?).await?;
+                }
+                message = timeout_at(heard + SILENCE_LIMIT, session.socket.next()) => {
+                    heard = Instant::now();
+                    match message {
+                        Ok(Some(message)) => self.handle_message(session, message?)?,
+                        Ok(None) => return Err(End::Lost("closed".into())),
+                        Err(_) => return Err(End::Lost("nothing heard from the server".into())),
+                    }
+                }
+                _ = ping.tick() => {
+                    let oldest = session.in_flight.front();
+                    if oldest.is_some_and(|report| report.sent.elapsed() > ACK_LIMIT) {
+                        return Err(End::Lost("the server does not store reports".into()));
+                    }
+                    session.transmit(Message::Ping(Vec::new().into())).await?;
+                }
+            }
+        }
+    }
+
+    async fn handle_event(
+        &mut self,
+        session: &mut Session<N::Stream>,
+        event: Event,
+    ) -> Result<(), End> {
+        let status = match &event {
+            Event::Status(status) => Some(status.clone()),
+            _ => None,
+        };
+        if let Some(sample) = self.note(event) {
+            let report = Report {
+                delivery: Delivery::Live,
+                samples: vec![sample],
+            };
+            session.send(&CollectorMessage::Report(report)).await?;
+        }
+        if let Some(status) = status {
+            session.send(&CollectorMessage::Status(status)).await?;
+        }
+        if self.clock.stamp().agrees_with(&session.clock) {
+            Ok(())
+        } else {
+            Err(End::ClockChanged)
+        }
+    }
+
+    fn handle_message(
+        &mut self,
+        session: &mut Session<N::Stream>,
+        message: Message,
+    ) -> Result<(), End> {
+        let text = match message {
+            Message::Text(text) => text,
+            Message::Close(frame) => {
+                let reason = frame.map_or_else(String::new, |f| format!(" ({})", f.code));
+                return Err(End::Lost(format!("closed by the server{reason}")));
+            }
+            Message::Binary(_) => {
+                tracing::warn!("ignoring a binary message");
+                return Ok(());
+            }
+            Message::Ping(_) | Message::Pong(_) | Message::Frame(_) => return Ok(()),
+        };
+        match ServerMessage::from_json(&text) {
+            Ok(ServerMessage::Ack(ack)) => {
+                if ack.seq == 0 || ack.seq > session.seq {
+                    tracing::warn!(seq = ack.seq, "ignoring an ack for a report never sent");
+                    return Ok(());
+                }
+                self.confirm(session);
+                while let Some(report) = session.in_flight.pop_front_if(|r| r.seq <= ack.seq) {
+                    self.forget(report);
+                }
+            }
+            Ok(ServerMessage::Reject(reject)) => {
+                let Some(seq) = reject.seq else {
+                    return Err(End::Refused(reject));
+                };
+                self.confirm(session);
+                let position = session.in_flight.iter().position(|r| r.seq == seq);
+                if let Some(report) = position.and_then(|index| session.in_flight.remove(index)) {
+                    let (code, detail) = (&reject.code, reject.detail.as_deref());
+                    tracing::error!(?code, detail, "the server refused a report; dropping it");
+                    self.forget(report);
+                }
+            }
+            Ok(ServerMessage::Live(live)) => {
+                let mode = live.effective().map(|(interval, ttl)| LiveMode {
+                    interval,
+                    until: Instant::now() + ttl,
+                });
+                tracing::debug!(?mode, "live mode");
+                self.live.send_replace(mode);
+            }
+            Err(MessageError::UnknownType(name)) => {
+                tracing::debug!(name, "ignoring a message of an unknown type");
+            }
+            Err(error) => tracing::warn!(%error, "ignoring a message from the server"),
+        }
+        Ok(())
+    }
+
+    /// Notes that the server has accepted the clock.
+    fn confirm(&mut self, session: &mut Session<N::Stream>) {
+        if !session.confirmed {
+            session.confirmed = true;
+            session.spool_done = false;
+            self.confirmed = Some(session.clock.clone());
+        }
+    }
+
+    /// Drops the samples of a report that is done with.
+    fn forget(&mut self, report: InFlight) {
+        if let Content::Spool(number) = report.content {
+            self.spool.remove(number);
+            if self.spool.is_empty() {
+                tracing::info!("all stored samples were delivered");
+            }
+        }
+    }
+
+    /// Sends what is in memory: the current sample, or more if the disk could not be written.
+    async fn send_held(&mut self, session: &mut Session<N::Stream>) -> Result<(), End> {
+        while !self.held.is_empty() {
+            let count = self.held.len().min(MAX_SAMPLES_PER_REPORT);
+            let batch: Vec<_> = self.held.drain(..count).collect();
+            // Only if the disk cannot be written, samples from before a change of the clock can be
+            // among these. There is no place to keep them until it is certain that they are wrong.
+            let (batch, _) = self.sort_out(session, batch);
+            if !batch.is_empty() {
+                let samples = batch.iter().map(|stored| stored.sample.clone()).collect();
+                session.report(samples, Content::Memory(batch)).await?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Sends the oldest file of the spool, unless one is on the way already.
+    async fn send_backlog(&mut self, session: &mut Session<N::Stream>) -> Result<(), End> {
+        let is_backlog = |report: &InFlight| matches!(report.content, Content::Spool(_));
+        if session.spool_done || session.in_flight.iter().any(is_backlog) {
+            return Ok(());
+        }
+        for number in self.spool.segments() {
+            let stored = match self.spool.read(number) {
+                Ok(stored) => stored,
+                Err(error) => {
+                    tracing::error!(%error, "cannot read stored samples");
+                    continue;
+                }
+            };
+            let (usable, unusable) = self.sort_out(session, stored);
+            if usable.is_empty() {
+                // Until the server has accepted our clock, the samples may be right and the clock
+                // wrong. After that it is certain that they are of no use.
+                if session.confirmed {
+                    tracing::warn!(samples = unusable, "deleting stored samples");
+                    self.spool.remove(number);
+                }
+                continue;
+            }
+            let samples: Vec<_> = usable.into_iter().map(|stored| stored.sample).collect();
+            tracing::info!(samples = samples.len(), "sending stored samples");
+            self.spool.close(number);
+            return session.report(samples, Content::Spool(number)).await;
+        }
+        session.spool_done = true;
+        Ok(())
+    }
+
+    /// Leaves out samples that must not be sent on this connection, and counts them.
+    fn sort_out(&self, session: &Session<N::Stream>, samples: Vec<Stored>) -> (Vec<Stored>, usize) {
+        let total = samples.len();
+        let limit = SignedDuration::try_from(MAX_BACKFILL - AGE_MARGIN).unwrap_or_default();
+        let oldest = self
+            .clock
+            .now()
+            .checked_sub(limit)
+            .unwrap_or(Timestamp::MIN);
+        let is_timed_right = |stored: &Stored| {
+            let clock = stored.clock.as_ref();
+            clock.is_none_or(|clock| clock.agrees_with(&session.clock))
+        };
+        let (right, wrong): (Vec<_>, Vec<_>) = samples.into_iter().partition(is_timed_right);
+        if !wrong.is_empty() {
+            tracing::warn!(
+                samples = wrong.len(),
+                "not sending samples that were taken before the clock was corrected"
+            );
+        }
+        let timed_right = right.len();
+        let mut usable = right;
+        usable.retain(|stored| stored.sample.ts > oldest);
+        if usable.len() < timed_right {
+            tracing::warn!(
+                samples = timed_right - usable.len(),
+                "not sending samples that are older than seven days"
+            );
+        }
+        let unusable = total - usable.len();
+        (usable, unusable)
+    }
+}
+
+impl<S> Session<S>
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+{
+    async fn transmit(&mut self, message: Message) -> Result<(), End> {
+        match timeout(SEND_LIMIT, self.socket.send(message)).await {
+            Ok(result) => Ok(result?),
+            Err(_) => Err(End::Lost("the server does not read".into())),
+        }
+    }
+
+    async fn send(&mut self, message: &CollectorMessage) -> Result<(), End> {
+        match message.to_json() {
+            Ok(text) => self.transmit(Message::text(text)).await,
+            Err(error) => {
+                // Everything is built within the limits, so this is a mistake in this program.
+                tracing::error!(%error, "cannot send a message");
+                Ok(())
+            }
+        }
+    }
+
+    /// Sends samples to be stored.
+    async fn report(&mut self, samples: Vec<Sample>, content: Content) -> Result<(), End> {
+        self.seq += 1;
+        self.in_flight.push_back(InFlight {
+            seq: self.seq,
+            sent: Instant::now(),
+            content,
+        });
+        let report = Report {
+            delivery: Delivery::Stored { seq: self.seq },
+            samples,
+        };
+        self.send(&CollectorMessage::Report(report)).await
+    }
+}
+
+/// Kinds of failure that need different patience.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Trouble {
+    /// May be over at any moment.
+    Unreachable,
+    /// The server is there but does not want this collector as it is.
+    Refused,
+    /// Somebody has to change the configuration.
+    Unauthorized,
+}
+
+/// Growing pauses between attempts.
+#[derive(Debug, Default)]
+struct Backoff {
+    last: Option<Trouble>,
+    failures: u32,
+}
+
+impl Backoff {
+    fn next(&mut self, trouble: Trouble) -> Duration {
+        if self.last != Some(trouble) {
+            *self = Self {
+                last: Some(trouble),
+                failures: 0,
+            };
+        }
+        let (first, longest) = match trouble {
+            Trouble::Unreachable => (1, 5 * 60),
+            Trouble::Refused => (60, 15 * 60),
+            Trouble::Unauthorized => (5 * 60, 60 * 60),
+        };
+        let seconds = (first << self.failures.min(12)).min(longest);
+        self.failures += 1;
+        // Collectors must not all come back at the same moment after the server was restarted.
+        let jitter = 0.5 + (random() % 1000) as f64 / 2000.0;
+        Duration::from_secs(seconds).mul_f64(jitter)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pauses_grow_up_to_a_limit() {
+        let mut backoff = Backoff::default();
+        let mut pauses = |trouble, count| -> Vec<f64> {
+            (0..count)
+                .map(|_| backoff.next(trouble).as_secs_f64())
+                .collect()
+        };
+        for (index, pause) in pauses(Trouble::Unreachable, 40).into_iter().enumerate() {
+            let full = f64::from(1 << index.min(12)).min(300.0);
+            assert!((full / 2.0..=full).contains(&pause), "{index}: {pause}");
+        }
+        assert!((150.0..=300.0).contains(&pauses(Trouble::Unauthorized, 1)[0]));
+        assert!((1800.0..=3600.0).contains(&pauses(Trouble::Unauthorized, 9)[8]));
+        assert!((0.5..=1.0).contains(&pauses(Trouble::Unreachable, 1)[0]));
+    }
+}

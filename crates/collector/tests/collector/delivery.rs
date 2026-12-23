@@ -1,0 +1,433 @@
+//! Getting samples to the server whatever happens on the way.
+
+use std::collections::HashSet;
+use std::sync::Arc;
+use std::time::Duration;
+
+use crate::common::{World, check};
+use nichikon_protocol::DeviceState;
+use tokio::time::{Instant, sleep};
+
+fn sorted_without_repetition<T: Ord>(items: &[T]) -> bool {
+    items.is_sorted_by(|a, b| a < b)
+}
+
+#[tokio::test(start_paused = true)]
+async fn nothing_is_written_while_connected() {
+    check(async {
+        let world = World::new().await;
+        let collector = world.start();
+        for minute in 1..=30 {
+            world.clock.wait_until(minute, 5).await;
+            assert_eq!(world.spool_files(), []);
+        }
+        assert_eq!(world.server.received(), world.minutes(1..=30));
+        assert_eq!(world.server.state().hellos.len(), 1);
+        collector.stop().await;
+        assert_eq!(world.spool_files(), []);
+        vec![world.simulator]
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_hour_without_server_leaves_no_gap() {
+    check(async {
+        let world = World::new().await;
+        let collector = world.start();
+        world.clock.wait_until(5, 10).await;
+        world.server.stop();
+        world.clock.wait_until(35, 5).await;
+        assert_eq!(world.spooled(), 30);
+        world.clock.wait_until(65, 10).await;
+        assert_eq!(world.spooled(), 60);
+        world.server.start();
+        world.clock.wait_until(75, 5).await;
+
+        // In order, complete and without repetition.
+        assert_eq!(world.server.received(), world.minutes(1..=75));
+        assert_eq!(world.spool_files(), []);
+        // The state of the device is told again after connecting.
+        let states = world.server.state().statuses.len();
+        assert_eq!(states, 2);
+        // Attempts to connect became rare.
+        let dialed = world.server.state().dialed.len();
+        assert!((15..40).contains(&dialed), "{dialed}");
+        collector.stop().await;
+        vec![world.simulator]
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_long_backlog_does_not_delay_current_samples() {
+    check(async {
+        let world = World::new().await;
+        world.server.state().down = true;
+        let collector = world.start();
+        world.clock.wait_until(400, 30).await;
+        world.server.start();
+        world.clock.wait_until(407, 5).await;
+        assert_eq!(world.server.received(), world.minutes(1..=407));
+        let sizes: Vec<_> = {
+            let state = world.server.state();
+            state.reports.iter().map(|report| report.2.len()).collect()
+        };
+        assert_eq!(sizes[..3], [120, 120, 120]);
+
+        // If the server is slow, new samples are sent between the parts of the backlog.
+        world.server.stop();
+        world.clock.wait_until(800, 30).await;
+        world.server.state().delay = Duration::from_secs(25);
+        world.server.start();
+        world.clock.wait_until(815, 58).await;
+        assert_eq!(world.server.stored(), world.minutes(1..=815));
+        let reports = world.server.state().reports.clone();
+        let first = reports
+            .iter()
+            .position(|r| r.2[0].ts == world.clock.minute(408));
+        let sizes: Vec<_> = reports[first.unwrap()..]
+            .iter()
+            .map(|r| r.2.len())
+            .collect();
+        let last_part = sizes.iter().rposition(|size| *size > 1).unwrap();
+        assert!(sizes[..last_part].contains(&1), "{sizes:?}");
+        assert_eq!(world.spool_files(), []);
+        collector.stop().await;
+        vec![world.simulator]
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn samples_without_ack_are_sent_again() {
+    check(async {
+        let world = World::new().await;
+        let collector = world.start();
+        world.clock.wait_until(2, 10).await;
+        world.server.state().lose_acks = true;
+        world.clock.wait_until(3, 5).await;
+        assert_eq!(world.spool_files(), []);
+        // The connection breaks before the ack. The sample goes to disk at once.
+        world.server.stop();
+        sleep(Duration::from_millis(1)).await;
+        assert_eq!(world.spooled(), 1);
+        world.server.state().lose_acks = false;
+        world.server.start();
+        world.clock.wait_until(4, 5).await;
+
+        assert_eq!(world.server.received(), world.minutes([1, 2, 3, 3, 4]));
+        let reports = world.server.state().reports.clone();
+        let numbers: Vec<_> = reports.iter().map(|r| (r.0, r.1)).collect();
+        assert_eq!(numbers, [(0, 1), (0, 2), (0, 3), (1, 1), (1, 2)]);
+        assert_eq!(world.spool_files(), []);
+        collector.stop().await;
+        vec![world.simulator]
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_dead_connection_is_noticed() {
+    check(async {
+        let world = World::new().await;
+        let collector = world.start();
+        world.clock.wait_until(1, 10).await;
+        world.server.state().frozen = true;
+        world.clock.wait_until(2, 30).await;
+        assert!(world.server.state().dialed.len() > 1);
+        assert_eq!(world.spooled(), 1);
+        world.server.state().frozen = false;
+        world.clock.wait_until(6, 5).await;
+        assert_eq!(world.server.stored(), world.minutes(1..=6));
+
+        // A server that answers pings but does not store anything is no better.
+        world.server.state().ignore_reports = true;
+        world.clock.wait_until(9, 50).await;
+        assert!(world.spooled() >= 3, "{}", world.spooled());
+        world.server.state().ignore_reports = false;
+        world.clock.wait_until(16, 5).await;
+        assert_eq!(world.server.stored(), world.minutes(1..=16));
+        collector.stop().await;
+        vec![world.simulator]
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_torn_spool_file_loses_one_sample_only() {
+    check(async {
+        let world = World::new().await;
+        world.server.state().down = true;
+        let collector = world.start();
+        world.clock.wait_until(5, 5).await;
+        collector.kill().await;
+        let (name, text) = world.spool_files().remove(0);
+        let path = world.dir.path().join("spool").join(name);
+        std::fs::write(path, &text[..text.len() - 30]).unwrap();
+
+        let collector = world.start();
+        world.clock.wait_until(8, 5).await;
+        world.server.start();
+        world.clock.wait_until(14, 5).await;
+        assert_eq!(
+            world.server.received(),
+            world.minutes((1..=4).chain(6..=14))
+        );
+        assert_eq!(world.spool_files(), []);
+        collector.stop().await;
+        vec![world.simulator]
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn samples_older_than_seven_days_are_not_sent() {
+    check(async {
+        let world = World::new().await;
+        world.server.state().down = true;
+        let collector = world.start();
+        world.clock.wait_until(30, 5).await;
+        collector.stop().await;
+        assert_eq!(world.spooled(), 30);
+
+        // Minute 15 is exactly seven days old when the server is back.
+        const WEEK: i64 = 7 * 24 * 60;
+        world.clock.wait_until(WEEK + 15, 5).await;
+        world.server.start();
+        let collector = world.start();
+        world.clock.wait_until(WEEK + 17, 5).await;
+        // Some more are left out, because they could become too old on the way.
+        let expected = world.minutes((21..=30).chain([WEEK + 16, WEEK + 17]));
+        assert_eq!(world.server.received(), expected);
+        assert_eq!(world.spool_files(), []);
+        collector.stop().await;
+        vec![world.simulator]
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_refused_report_is_dropped_alone() {
+    check(async {
+        let world = World::new().await;
+        world.server.state().reject = HashSet::from([2]);
+        let collector = world.start();
+        world.clock.wait_until(4, 5).await;
+        assert_eq!(world.server.state().rejects_sent, 1);
+        assert_eq!(world.server.received(), world.minutes([1, 3, 4]));
+        assert_eq!(world.server.state().hellos.len(), 1);
+
+        // Also from the backlog, and it does not come back on the next connection.
+        world.server.stop();
+        world.clock.wait_until(8, 5).await;
+        world.server.state().reject = HashSet::from([1]);
+        world.server.start();
+        world.clock.wait_until(14, 5).await;
+        world.server.state().reject.clear();
+        world.server.cut();
+        world.clock.wait_until(16, 5).await;
+        assert_eq!(world.server.state().rejects_sent, 2);
+        let received = world.server.received();
+        assert!(!received.contains(&world.clock.minute(6)));
+        assert!(sorted_without_repetition(&received));
+        assert_eq!(received.last(), Some(&world.clock.minute(16)));
+        assert_eq!(world.spool_files(), []);
+        collector.stop().await;
+        vec![world.simulator]
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn samples_from_a_wrong_clock_are_not_uploaded() {
+    check(async {
+        let world = World::new().await;
+        // Two hours behind, as after a power cut without a battery-backed clock.
+        world.clock.set_error(-7200);
+        let collector = world.start();
+        world.clock.wait_until(20, 20).await;
+        assert_eq!(world.server.received(), []);
+        let refused = world.server.state().rejects_sent;
+        assert!((2..8).contains(&refused), "{refused}");
+        assert_eq!(world.spooled(), 20);
+
+        // The collector does not wait for the end of its pause.
+        world.clock.set_error(0);
+        world.clock.wait_until(21, 5).await;
+        assert_eq!(world.server.received(), world.minutes([21]));
+        assert_eq!(world.spool_files(), []);
+        world.clock.wait_until(23, 5).await;
+        assert_eq!(world.server.received(), world.minutes(21..=23));
+        collector.stop().await;
+        vec![world.simulator]
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_clock_corrected_while_offline_only_costs_the_wrong_samples() {
+    check(async {
+        let mut world = World::new().await;
+        let collector = world.start();
+        world.clock.wait_until(3, 5).await;
+        // These are known to be right, because the server has accepted the clock before.
+        world.server.stop();
+        world.clock.wait_until(6, 5).await;
+        collector.kill().await;
+
+        // Then the power fails, and the clock is wrong until NTP is reached.
+        world.clock = world.clock.rebooted();
+        world.clock.set_error(-600);
+        let collector = world.start();
+        world.clock.wait_until(16, 20).await;
+        world.clock.set_error(0);
+        world.clock.wait_until(20, 5).await;
+        // A restart of the program alone does not put its samples in doubt.
+        collector.stop().await;
+        let collector = world.start();
+        world.clock.wait_until(23, 5).await;
+        world.server.start();
+        world.clock.wait_until(30, 5).await;
+        let expected = world.minutes((1..=6).chain(17..=30));
+        assert_eq!(world.server.received(), expected);
+        assert_eq!(world.spool_files(), []);
+        collector.stop().await;
+        vec![world.simulator]
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_wrong_clock_of_the_server_loses_nothing() {
+    check(async {
+        let world = World::new().await;
+        let collector = world.start();
+        world.clock.wait_until(2, 5).await;
+        // Seen from the collector it makes no difference which clock is wrong. Here it stays the
+        // same, so when the server accepts it again, everything was right.
+        world.server.state().reject_clock = true;
+        world.server.cut();
+        world.clock.wait_until(12, 5).await;
+        assert_eq!(world.server.received(), world.minutes([1, 2]));
+        world.server.state().reject_clock = false;
+        world.clock.wait_until(30, 5).await;
+        assert_eq!(world.server.received(), world.minutes(1..=30));
+        collector.stop().await;
+        vec![world.simulator]
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_change_of_the_clock_leads_to_a_new_connection() {
+    check(async {
+        let world = World::new().await;
+        let collector = world.start();
+        world.clock.wait_until(2, 5).await;
+        world.clock.set_error(3600);
+        world.clock.wait_until(5, 5).await;
+        world.clock.set_error(0);
+        world.clock.wait_until(20, 5).await;
+        let received = world.server.received();
+        assert!(sorted_without_repetition(&received), "{received:?}");
+        assert!(received.iter().all(|ts| *ts <= world.clock.minute(20)));
+        assert_eq!(received.last(), Some(&world.clock.minute(20)));
+        assert!(received.len() >= 16, "{received:?}");
+        collector.stop().await;
+        vec![world.simulator]
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_impossible_clock_stops_everything_but_waiting() {
+    check(async {
+        let world = World::new().await;
+        world.clock.set_error(-20 * 365 * 86_400);
+        let collector = world.start();
+        world.clock.wait_until(10, 5).await;
+        assert_eq!(world.simulator.get_count(), 0);
+        assert_eq!(world.spool_files(), []);
+        world.clock.set_error(0);
+        world.clock.wait_until(12, 5).await;
+        assert_eq!(world.server.received(), world.minutes([11, 12]));
+        collector.stop().await;
+        vec![world.simulator]
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_refused_token_is_not_tried_often() {
+    check(async {
+        let world = World::new().await;
+        world.server.state().refuse = Some(401);
+        let collector = world.start();
+        world.clock.wait_until(240, 5).await;
+        let dialed = world.server.state().dialed.clone();
+        assert!((4..=12).contains(&dialed.len()), "{}", dialed.len());
+        assert!(dialed[1] - dialed[0] >= Duration::from_secs(150));
+        assert_eq!(world.spooled(), 240);
+
+        // Nothing is lost if the server accepts the token again.
+        world.server.state().refuse = None;
+        world.clock.wait_until(305, 5).await;
+        assert_eq!(world.server.received(), world.minutes(1..=305));
+        collector.stop().await;
+        vec![world.simulator]
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn shutdown_keeps_what_is_not_acked() {
+    check(async {
+        let world = World::new().await;
+        let collector = world.start();
+        world.clock.wait_until(1, 5).await;
+        world.server.state().ignore_reports = true;
+        world.clock.wait_until(2, 5).await;
+        assert_eq!(world.spool_files(), []);
+        let begin = Instant::now();
+        collector.stop().await;
+        assert!(begin.elapsed() < Duration::from_secs(5));
+        assert_eq!(world.spooled(), 1);
+
+        world.server.state().ignore_reports = false;
+        let collector = world.start();
+        world.clock.wait_until(3, 5).await;
+        assert_eq!(world.server.received(), world.minutes([1, 2, 3]));
+        assert_eq!(world.spool_files(), []);
+        collector.stop().await;
+        vec![world.simulator]
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn reading_goes_on_without_device_or_server() {
+    check(async {
+        let world = World::new().await;
+        world.simulator.set_online(false);
+        world.server.state().down = true;
+        let collector = world.start();
+        world.clock.wait_until(10, 5).await;
+        world.simulator.set_online(true);
+        world.clock.wait_until(40, 5).await;
+        world.server.start();
+        world.clock.wait_until(50, 5).await;
+        let received = world.server.received();
+        assert!(sorted_without_repetition(&received));
+        assert_eq!(received.last(), Some(&world.clock.minute(50)));
+        // Only the last of the states that nobody saw is told.
+        let states: Vec<_> = {
+            let state = world.server.state();
+            state.statuses.iter().map(|s| s.state.clone()).collect()
+        };
+        assert_eq!(states, [DeviceState::Found]);
+        collector.stop().await;
+        vec![Arc::clone(&world.simulator)]
+    })
+    .await;
+}
