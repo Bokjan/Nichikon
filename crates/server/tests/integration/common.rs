@@ -1,15 +1,6 @@
-use std::{
-    io::Write as _,
-    net::SocketAddr,
-    panic::{AssertUnwindSafe, resume_unwind},
-    sync::{
-        Once,
-        atomic::{AtomicU32, Ordering},
-    },
-    time::Duration,
-};
+use std::{io::Write as _, net::SocketAddr, sync::Once, time::Duration};
 
-use futures_util::{FutureExt as _, SinkExt as _, StreamExt as _};
+use futures_util::{SinkExt as _, StreamExt as _};
 use jiff::{SignedDuration, Timestamp};
 use jiff_sqlx::ToSqlx as _;
 use nichikon_protocol::{
@@ -31,7 +22,12 @@ use nichikon_server::{
     partitions,
 };
 use sqlx::{AssertSqlSafe, Connection as _, PgConnection, PgPool};
-use tokio::{net::TcpStream, sync::oneshot, task::JoinHandle, time::timeout};
+use tokio::{
+    net::TcpStream,
+    sync::{Semaphore, oneshot},
+    task::JoinHandle,
+    time::{sleep, timeout},
+};
 use tokio_tungstenite::{
     MaybeTlsStream, WebSocketStream, connect_async,
     tungstenite::{Error, Message, client::IntoClientRequest as _, http::StatusCode},
@@ -40,7 +36,10 @@ use tokio_tungstenite::{
 /// Long enough for a busy machine, and reached only if a test fails.
 pub const PATIENCE: Duration = Duration::from_secs(10);
 
-/// Runs a test in a new database, which is dropped also if the test fails.
+/// Databases that the tests share. As many tests run at the same time.
+const DATABASES: u32 = 4;
+
+/// Runs a test with an empty database.
 pub async fn with_database(test: impl AsyncFnOnce(PgPool)) {
     with_database_url(async |url| {
         let pool = db::connect(&url).await.unwrap();
@@ -54,7 +53,7 @@ pub async fn with_database(test: impl AsyncFnOnce(PgPool)) {
 }
 
 pub async fn with_database_url(test: impl AsyncFnOnce(String)) {
-    static NEXT: AtomicU32 = AtomicU32::new(0);
+    static FREE: Semaphore = Semaphore::const_new(DATABASES as usize);
 
     let Ok(server) = std::env::var("NICHIKON_TEST_DATABASE_URL") else {
         static SAY_ONCE: Once = Once::new();
@@ -67,24 +66,71 @@ pub async fn with_database_url(test: impl AsyncFnOnce(String)) {
         });
         return;
     };
-    let number = NEXT.fetch_add(1, Ordering::Relaxed);
-    let name = format!("nichikon_test_{}_{number}", std::process::id());
+    // Before connecting, so that the tests that wait do not use up the connections.
+    let _permit = FREE.acquire().await.unwrap();
     let mut admin = PgConnection::connect(&server).await.unwrap();
-    sqlx::query(AssertSqlSafe(format!("CREATE DATABASE {name}")))
-        .execute(&mut admin)
-        .await
-        .unwrap();
+    let name = borrow_database(&mut admin).await;
     let (base, _) = server.rsplit_once('/').unwrap();
-    let result = AssertUnwindSafe(test(format!("{base}/{name}")))
-        .catch_unwind()
-        .await;
-    sqlx::query(AssertSqlSafe(format!("DROP DATABASE {name} WITH (FORCE)")))
-        .execute(&mut admin)
+    let url = format!("{base}/{name}");
+    clear_database(&mut admin, &name, &url).await;
+    // The database is given back when `admin` is closed, also if the test fails.
+    test(url).await;
+}
+
+/// Reserves one of the databases for as long as the connection is open, and creates it if it does
+/// not exist yet.
+async fn borrow_database(admin: &mut PgConnection) -> String {
+    // Another run of the tests may have some of them.
+    let number = 'found: loop {
+        for number in 1..=DATABASES {
+            let is_free: bool =
+                sqlx::query_scalar("SELECT pg_try_advisory_lock(hashtext('nichikon_test'), $1)")
+                    .bind(number.cast_signed())
+                    .fetch_one(&mut *admin)
+                    .await
+                    .unwrap();
+            if is_free {
+                break 'found number;
+            }
+        }
+        sleep(Duration::from_millis(50)).await;
+    };
+    let name = format!("nichikon_test_{number}");
+    let exists: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT FROM pg_database WHERE datname = $1)")
+            .bind(&name)
+            .fetch_one(&mut *admin)
+            .await
+            .unwrap();
+    if !exists {
+        sqlx::query(AssertSqlSafe(format!("CREATE DATABASE {name}")))
+            .execute(admin)
+            .await
+            .unwrap();
+    }
+    name
+}
+
+/// Removes whatever the last test left behind: connections, tables, and the ban on connecting.
+async fn clear_database(admin: &mut PgConnection, name: &str, url: &str) {
+    sqlx::query(AssertSqlSafe(format!(
+        "ALTER DATABASE {name} ALLOW_CONNECTIONS true"
+    )))
+    .execute(&mut *admin)
+    .await
+    .unwrap();
+    // Waits for the end of each, because they may hold locks.
+    sqlx::query("SELECT pg_terminate_backend(pid, 5000) FROM pg_stat_activity WHERE datname = $1")
+        .bind(name)
+        .execute(admin)
         .await
         .unwrap();
-    if let Err(panic) = result {
-        resume_unwind(panic);
-    }
+    let mut connection = PgConnection::connect(url).await.unwrap();
+    sqlx::raw_sql("DROP SCHEMA public CASCADE; CREATE SCHEMA public")
+        .execute(&mut connection)
+        .await
+        .unwrap();
+    connection.close().await.unwrap();
 }
 
 /// Runs a test with a server. The rollup job runs only once at the start.

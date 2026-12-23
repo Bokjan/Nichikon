@@ -2,7 +2,11 @@
 //!
 //! Set NICHIKON_TEST_DATABASE_URL to a server on which databases can be created, for example
 //! `postgres://nichikon@127.0.0.1:54329/postgres` for the one of `scripts/dev-db.sh`. Without it,
-//! the tests are skipped. Each test has a database of its own, which is removed afterwards.
+//! the tests are skipped.
+//!
+//! The tests take turns with four databases, `nichikon_test_1` to `nichikon_test_4`, which are
+//! emptied before each test and stay for the next run. What needs no database belongs into the unit
+//! tests.
 
 mod access;
 mod common;
