@@ -96,13 +96,22 @@ impl From<tungstenite::Error> for End {
 struct InFlight {
     seq: u64,
     sent: Instant,
-    content: Content,
+    source: Source,
+    samples: Vec<Stored>,
 }
 
-enum Content {
-    Memory(Vec<Stored>),
-    /// The number of a file in the spool.
-    Spool(u64),
+/// Where samples come from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Source {
+    Memory,
+    /// They are still there.
+    Spool,
+}
+
+/// A file of the spool that is being sent, in several reports if it is too large for one.
+struct Sending {
+    number: u64,
+    rest: VecDeque<Stored>,
 }
 
 /// State of one connection.
@@ -114,6 +123,7 @@ struct Session<S> {
     confirmed: bool,
     seq: u64,
     in_flight: VecDeque<InFlight>,
+    file: Option<Sending>,
     /// Whether nothing in the spool can be sent at the moment.
     spool_done: bool,
 }
@@ -302,6 +312,16 @@ impl<'a, C: Clock, N: Network> Uplink<'a, C, N> {
         None
     }
 
+    /// Returns samples that were not delivered. They are older than those that are held.
+    fn put_back(
+        &mut self,
+        samples: impl IntoIterator<Item = Stored, IntoIter: DoubleEndedIterator>,
+    ) {
+        for stored in samples.into_iter().rev() {
+            self.held.push_front(stored);
+        }
+    }
+
     /// Moves samples from memory to disk.
     fn persist(&mut self) {
         if self.held.is_empty() {
@@ -333,16 +353,15 @@ impl<'a, C: Clock, N: Network> Uplink<'a, C, N> {
             confirmed: false,
             seq: 0,
             in_flight: VecDeque::new(),
+            file: None,
             spool_done: false,
         };
         let Err(end) = self.talk(&mut session).await;
         // Nobody can receive live samples now.
         self.live.send_replace(None);
         for report in session.in_flight.into_iter().rev() {
-            if let Content::Memory(samples) = report.content {
-                for stored in samples.into_iter().rev() {
-                    self.held.push_front(stored);
-                }
+            if report.source == Source::Memory {
+                self.put_back(report.samples);
             }
         }
         self.spool.reopen();
@@ -448,9 +467,11 @@ impl<'a, C: Clock, N: Network> Uplink<'a, C, N> {
                     return Ok(());
                 }
                 self.confirm(session);
-                while let Some(report) = session.in_flight.pop_front_if(|r| r.seq <= ack.seq) {
-                    self.forget(report);
-                }
+                while session
+                    .in_flight
+                    .pop_front_if(|report| report.seq <= ack.seq)
+                    .is_some()
+                {}
             }
             Ok(ServerMessage::Reject(reject)) => {
                 let Some(seq) = reject.seq else {
@@ -460,8 +481,13 @@ impl<'a, C: Clock, N: Network> Uplink<'a, C, N> {
                 let position = session.in_flight.iter().position(|r| r.seq == seq);
                 if let Some(report) = position.and_then(|index| session.in_flight.remove(index)) {
                     let (code, detail) = (&reject.code, reject.detail.as_deref());
-                    tracing::error!(?code, detail, "the server refused a report; dropping it");
-                    self.forget(report);
+                    let samples = report.samples.len();
+                    tracing::error!(
+                        ?code,
+                        detail,
+                        samples,
+                        "the server refused a report; dropping it"
+                    );
                 }
             }
             Ok(ServerMessage::Live(live)) => {
@@ -489,38 +515,55 @@ impl<'a, C: Clock, N: Network> Uplink<'a, C, N> {
         }
     }
 
-    /// Drops the samples of a report that is done with.
-    fn forget(&mut self, report: InFlight) {
-        if let Content::Spool(number) = report.content {
-            self.spool.remove(number);
-            if self.spool.is_empty() {
-                tracing::info!("all stored samples were delivered");
-            }
-        }
-    }
-
     /// Sends what is in memory: the current sample, or more if the disk could not be written.
     async fn send_held(&mut self, session: &mut Session<N::Stream>) -> Result<(), End> {
-        while !self.held.is_empty() {
-            let count = self.held.len().min(MAX_SAMPLES_PER_REPORT);
-            let batch: Vec<_> = self.held.drain(..count).collect();
-            // Only if the disk cannot be written, samples from before a change of the clock can be
-            // among these. There is no place to keep them until it is certain that they are wrong.
-            let (batch, _) = self.sort_out(session, batch);
-            if !batch.is_empty() {
-                let samples = batch.iter().map(|stored| stored.sample.clone()).collect();
-                session.report(samples, Content::Memory(batch)).await?;
+        if self.held.is_empty() {
+            return Ok(());
+        }
+        // Only if the disk cannot be written, samples from before a change of the clock can be
+        // among these. There is no place to keep them until it is certain that they are wrong.
+        let held = self.held.drain(..).collect();
+        let (usable, _) = self.sort_out(session, held);
+        let mut usable = usable.into();
+        loop {
+            match session.report(&mut usable, Source::Memory).await {
+                Ok(true) => {}
+                Ok(false) => return Ok(()),
+                Err(end) => {
+                    self.put_back(usable);
+                    return Err(end);
+                }
             }
         }
-        Ok(())
     }
 
-    /// Sends the oldest file of the spool, unless one is on the way already.
+    /// Sends the oldest file of the spool, unless a part of it is on the way already.
     async fn send_backlog(&mut self, session: &mut Session<N::Stream>) -> Result<(), End> {
-        let is_backlog = |report: &InFlight| matches!(report.content, Content::Spool(_));
+        let is_backlog = |report: &InFlight| report.source == Source::Spool;
         if session.spool_done || session.in_flight.iter().any(is_backlog) {
             return Ok(());
         }
+        loop {
+            if let Some(mut file) = session.file.take() {
+                if session.report(&mut file.rest, Source::Spool).await? {
+                    session.file = Some(file);
+                    return Ok(());
+                }
+                self.spool.remove(file.number);
+                if self.spool.is_empty() {
+                    tracing::info!("all stored samples were delivered");
+                }
+            }
+            session.file = self.next_file(session);
+            if session.file.is_none() {
+                session.spool_done = true;
+                return Ok(());
+            }
+        }
+    }
+
+    /// Finds the oldest file of the spool with samples that can be sent.
+    fn next_file(&mut self, session: &Session<N::Stream>) -> Option<Sending> {
         for number in self.spool.segments() {
             let stored = match self.spool.read(number) {
                 Ok(stored) => stored,
@@ -539,13 +582,12 @@ impl<'a, C: Clock, N: Network> Uplink<'a, C, N> {
                 }
                 continue;
             }
-            let samples: Vec<_> = usable.into_iter().map(|stored| stored.sample).collect();
-            tracing::info!(samples = samples.len(), "sending stored samples");
+            tracing::info!(samples = usable.len(), "sending stored samples");
             self.spool.close(number);
-            return session.report(samples, Content::Spool(number)).await;
+            let rest = usable.into();
+            return Some(Sending { number, rest });
         }
-        session.spool_done = true;
-        Ok(())
+        None
     }
 
     /// Leaves out samples that must not be sent on this connection, and counts them.
@@ -604,19 +646,47 @@ where
         }
     }
 
-    /// Sends samples to be stored.
-    async fn report(&mut self, samples: Vec<Sample>, content: Content) -> Result<(), End> {
-        self.seq += 1;
-        self.in_flight.push_back(InFlight {
-            seq: self.seq,
-            sent: Instant::now(),
-            content,
-        });
-        let report = Report {
-            delivery: Delivery::Stored { seq: self.seq },
-            samples,
-        };
-        self.send(&CollectorMessage::Report(report)).await
+    /// Moves samples into one report to be stored, as many as it can take, and sends it. `false`
+    /// means that there is nothing left to send.
+    async fn report(
+        &mut self,
+        samples: &mut VecDeque<Stored>,
+        source: Source,
+    ) -> Result<bool, End> {
+        // The server insists on numbers without a gap, so a number only counts as used once the
+        // message is complete.
+        let seq = self.seq + 1;
+        let mut count = samples.len().min(MAX_SAMPLES_PER_REPORT);
+        while count > 0 {
+            let report = Report {
+                delivery: Delivery::Stored { seq },
+                samples: samples
+                    .iter()
+                    .take(count)
+                    .map(|stored| stored.sample.clone())
+                    .collect(),
+            };
+            match CollectorMessage::Report(report).to_json() {
+                Ok(text) => {
+                    self.seq = seq;
+                    self.in_flight.push_back(InFlight {
+                        seq,
+                        sent: Instant::now(),
+                        source,
+                        samples: samples.drain(..count).collect(),
+                    });
+                    self.transmit(Message::text(text)).await?;
+                    return Ok(true);
+                }
+                Err(_) if count > 1 => count = count.div_ceil(2),
+                Err(error) => {
+                    tracing::error!(%error, "dropping a sample that cannot be sent");
+                    samples.pop_front();
+                    count = samples.len().min(MAX_SAMPLES_PER_REPORT);
+                }
+            }
+        }
+        Ok(false)
     }
 }
 

@@ -29,6 +29,9 @@ use crate::device::Device;
 const MAX_EXTRA_REQUESTS: usize = 8;
 /// No further request is made for a reading that has taken this long.
 const TIME_LIMIT: Duration = Duration::from_secs(20);
+/// Longest value that is accepted. The longest one that is needed has 32 bytes. Whatever sends more
+/// is not the device, or has a fault, and must not fill the disk and the reports.
+const MAX_VALUE_BYTES: usize = 64;
 /// How many readings in a row must need smaller requests before they are planned. With one packet
 /// in ten lost in each direction, this happens by chance about once in 20,000 readings of an object.
 const STRIKES: u32 = 3;
@@ -292,6 +295,10 @@ impl<D: Device> Reading<'_, D> {
         let mut got = Vec::new();
         let mut values = BTreeMap::new();
         for (epc, value) in reply.values {
+            if value.len() > MAX_VALUE_BYTES {
+                tracing::debug!(%eoj, %epc, bytes = value.len(), "ignoring an absurdly long value");
+                continue;
+            }
             // Refuses empty values, which stand for a property that cannot be read.
             if let (Ok(code), Ok(value)) = (protocol::Epc::new(epc.0), HexBytes::new(value)) {
                 values.insert(code, value);

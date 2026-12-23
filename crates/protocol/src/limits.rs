@@ -16,8 +16,9 @@ pub const MAX_MESSAGE_BYTES: usize = 1024 * 1024;
 
 /// Most samples in one report.
 ///
-/// Two hours of stored samples. A full report stays well below [`MAX_MESSAGE_BYTES`] even if a
-/// collector reads every property of the device.
+/// Two hours of stored samples. With the values that the known device gives, a full report stays
+/// well below [`MAX_MESSAGE_BYTES`], even if a collector reads every property. That is not certain
+/// for other values, so a sender has to be ready to split a report that turns out to be too large.
 pub const MAX_SAMPLES_PER_REPORT: usize = 120;
 
 /// Most device objects in one sample. The known device has three.

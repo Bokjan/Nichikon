@@ -5,7 +5,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::common::{World, check};
-use nichikon_protocol::DeviceState;
+use nichikon_collector::spool::Stored;
+use nichikon_echonet::Epc;
+use nichikon_protocol::{
+    DeviceState, HexBytes, MAX_OBJECTS_PER_SAMPLE, REQUIRED_PROPERTIES, Sample, properties,
+};
+use nichikon_simulator::SOLAR;
 use tokio::time::{Instant, sleep};
 
 fn sorted_without_repetition<T: Ord>(items: &[T]) -> bool {
@@ -428,6 +433,97 @@ async fn reading_goes_on_without_device_or_server() {
         assert_eq!(states, [DeviceState::Found]);
         collector.stop().await;
         vec![Arc::clone(&world.simulator)]
+    })
+    .await;
+}
+
+/// Writes the first file of the spool. Its samples are for the minutes from 1 on.
+fn write_spool(world: &World, raws: impl IntoIterator<Item = nichikon_protocol::RawValues>) {
+    let lines = (1..).zip(raws).map(|(minute, raw)| {
+        let ts = world.clock.minute(minute);
+        let sample = Sample { ts, raw };
+        serde_json::to_string(&Stored {
+            sample,
+            clock: None,
+        })
+        .unwrap()
+            + "\n"
+    });
+    let dir = world.dir.path().join("spool");
+    std::fs::create_dir(&dir).unwrap();
+    std::fs::write(dir.join("0000000001.jsonl"), lines.collect::<String>()).unwrap();
+}
+
+fn raw(bytes: usize) -> nichikon_protocol::RawValues {
+    let mut raw = nichikon_protocol::RawValues::new();
+    for (class, epc) in REQUIRED_PROPERTIES {
+        let value = HexBytes::new(vec![0xFF; bytes]).unwrap();
+        raw.entry(class.instance(1))
+            .or_default()
+            .insert(*epc, value);
+    }
+    raw
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_file_that_is_too_large_for_one_report_is_split() {
+    // Too many samples, or too many bytes. The first file is sent before anything else.
+    for (count, bytes, reports) in [(130, 4, 2), (120, 255, 2), (250, 255, 4)] {
+        check(async {
+            let world = World::new().await;
+            write_spool(&world, vec![raw(bytes); count]);
+            world.clock.wait_until(300, 30).await;
+            let collector = world.start();
+            world.clock.wait_until(301, 5).await;
+            let expected = world.minutes((1..=count as i64).chain([301]));
+            assert_eq!(world.server.stored(), expected);
+            assert_eq!(world.server.state().hellos.len(), 1);
+            assert_eq!(world.server.state().reports.len(), reports + 1);
+            assert_eq!(world.spool_files(), []);
+            collector.stop().await;
+            vec![world.simulator]
+        })
+        .await;
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_sample_that_fits_nowhere_is_dropped_alone() {
+    check(async {
+        let world = World::new().await;
+        let mut raws = vec![raw(4); 5];
+        for number in 1..=MAX_OBJECTS_PER_SAMPLE as u8 {
+            let object = properties::BATTERY.instance(number);
+            raws[2].insert(object, Default::default());
+        }
+        write_spool(&world, raws);
+        world.clock.wait_until(10, 30).await;
+        let collector = world.start();
+        world.clock.wait_until(12, 5).await;
+        assert_eq!(world.server.stored(), world.minutes([1, 2, 4, 5, 11, 12]));
+        assert_eq!(world.server.state().hellos.len(), 1);
+        assert_eq!(world.spool_files(), []);
+        collector.stop().await;
+        vec![world.simulator]
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn absurdly_long_values_are_not_taken() {
+    check(async {
+        let world = World::new().await;
+        world.simulator.set_property(SOLAR, Epc(0xE0), [0xFF; 255]);
+        let collector = world.start();
+        world.clock.wait_until(2, 5).await;
+        for (_, _, samples) in &world.server.state().reports {
+            let solar = &samples[0].raw[&properties::SOLAR.instance(1)];
+            assert!(!solar.contains_key(&properties::SOLAR_POWER));
+            assert_eq!(solar.len(), 3);
+        }
+        assert_eq!(world.server.received(), world.minutes([1, 2]));
+        collector.stop().await;
+        vec![world.simulator]
     })
     .await;
 }
