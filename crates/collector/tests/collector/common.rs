@@ -130,8 +130,6 @@ pub struct TestClock {
     /// The true time at the start.
     base: Timestamp,
     error_ms: Arc<AtomicI64>,
-    /// What the kernel says about the clock.
-    synchronized: Arc<Mutex<Option<bool>>>,
     boot: String,
 }
 
@@ -143,7 +141,6 @@ impl TestClock {
             start: Instant::now(),
             base: Timestamp::from_second(day * 86_400 + 5).unwrap(),
             error_ms: Arc::default(),
-            synchronized: Arc::default(),
             boot: "boot-1".into(),
         }
     }
@@ -159,11 +156,6 @@ impl TestClock {
     /// Makes the collector's clock wrong by this many seconds.
     pub fn set_error(&self, seconds: i64) {
         self.error_ms.store(seconds * 1000, Ordering::Relaxed);
-    }
-
-    /// Decides what the kernel says about the clock from now on.
-    pub fn set_synchronized(&self, value: Option<bool>) {
-        *self.synchronized.lock().unwrap() = value;
     }
 
     pub fn truth(&self) -> Timestamp {
@@ -194,7 +186,6 @@ impl Clock for TestClock {
         ClockStamp {
             boot: self.boot.clone(),
             offset_ms: self.now().as_millisecond() - steady,
-            synchronized: *self.synchronized.lock().unwrap(),
         }
     }
 }

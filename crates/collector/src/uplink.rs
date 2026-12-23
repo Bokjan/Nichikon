@@ -315,14 +315,7 @@ impl<'a, C: Clock, N: Network> Uplink<'a, C, N> {
     /// Takes in an event and returns the live sample if it was one.
     fn note(&mut self, event: Event) -> Option<Sample> {
         match event {
-            Event::Sample(stored) => {
-                if let Some(clock) = &stored.clock
-                    && clock.synchronized == Some(true)
-                {
-                    self.evidence.add(clock);
-                }
-                self.held.push_back(stored);
-            }
+            Event::Sample(stored) => self.held.push_back(stored),
             Event::Status(status) => self.status = Some(status),
             Event::Device(device) => {
                 let previous = self.device.replace(device);
@@ -654,8 +647,8 @@ impl<'a, C: Clock, N: Network> Uplink<'a, C, N> {
             if sorted.uncertain > 0 {
                 tracing::warn!(
                     samples = sorted.uncertain,
-                    "sending samples although their time may be wrong: the clock was not \
-                     synchronised when they were taken, and the computer was restarted since"
+                    "sending samples although nothing confirms their time: the computer was \
+                     restarted before the server could compare the clocks"
                 );
             }
             tracing::info!(samples = sorted.usable.len(), "sending stored samples");
@@ -699,9 +692,7 @@ impl<'a, C: Clock, N: Network> Uplink<'a, C, N> {
                 sorted.useless.old += 1;
                 sorted.useless.samples.push(stored);
             } else {
-                let synchronized = clock.and_then(|clock| clock.synchronized);
-                let is_uncertain = verdict == Verdict::Unknown && synchronized == Some(false);
-                sorted.uncertain += usize::from(is_uncertain);
+                sorted.uncertain += usize::from(verdict == Verdict::Unknown);
                 sorted.usable.push(stored);
             }
         }

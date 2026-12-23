@@ -404,7 +404,6 @@ mod tests {
             clock: (minute % 2 == 0).then(|| ClockStamp {
                 boot: "boot".into(),
                 offset_ms: minute,
-                synchronized: (minute % 4 == 0).then_some(minute % 8 == 0),
             }),
         }
     }

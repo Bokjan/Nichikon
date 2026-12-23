@@ -6,8 +6,8 @@ use jiff_sqlx::ToSqlx as _;
 use nichikon_decoder::decode;
 use nichikon_protocol::{
     Ack, CollectorMessage, Delivery, DeviceState, Hello, HexBytes, Live, MAX_CLOCK_SKEW,
-    MessageError, NORMAL_INTERVAL, PROTOCOL_VERSION, Reject, RejectCode, Report, Sample,
-    ServerMessage, Status, report_seq,
+    MessageError, NORMAL_INTERVAL, PROTOCOL_VERSION, REPLACED_REASON, Reject, RejectCode, Report,
+    Sample, ServerMessage, Status, report_seq,
 };
 use tokio::time::{Instant, MissedTickBehavior, interval, sleep, timeout};
 use tracing::{debug, error, info, warn};
@@ -478,7 +478,7 @@ const SHUTTING_DOWN: End = End::Closed(close_code::AWAY, "the server is shutting
 fn disconnected(reason: Option<Disconnect>) -> End {
     let reason = match reason {
         Some(Disconnect::Revoked) => "the token has been revoked",
-        Some(Disconnect::Replaced) | None => "replaced by a newer connection",
+        Some(Disconnect::Replaced) | None => REPLACED_REASON,
     };
     End::Closed(close_code::POLICY, reason)
 }

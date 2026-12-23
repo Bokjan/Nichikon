@@ -8,10 +8,9 @@
 //!
 //! Every sample therefore carries a [`ClockStamp`]: the difference between the wall clock and a
 //! clock that never jumps. Two samples with the same stamp were timed by the same setting of the
-//! wall clock. A setting is known to be right
-//!
-//! * if the kernel says that the clock is synchronised, or
-//! * if the server, which compares clocks at the start of every connection, accepted it.
+//! wall clock. A setting is known to be right if the server, which compares clocks at the start of
+//! every connection, has accepted it. The kernel could tell as well whether the clock is
+//! synchronised, but no widely used crate gives safe access to that.
 //!
 //! What is known is kept on disk as [`Evidence`], so that it outlasts a restart. It leads to a
 //! [`Verdict`] about each sample. Only a stamp that disagrees with a right one **of the same boot**
@@ -41,9 +40,6 @@ pub struct ClockStamp {
     pub boot: String,
     /// Wall clock minus steady clock, in milliseconds.
     pub offset_ms: i64,
-    /// Whether the kernel considers the clock synchronised, if it tells.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub synchronized: Option<bool>,
 }
 
 impl ClockStamp {
@@ -114,9 +110,7 @@ impl Evidence {
             .chain(assumed)
             .filter(|right| right.boot == stamp.boot)
             .peekable();
-        if stamp.synchronized == Some(true) {
-            Verdict::Right
-        } else if same_boot.peek().is_none() {
+        if same_boot.peek().is_none() {
             Verdict::Unknown
         } else if same_boot.any(|right| right.agrees_with(stamp)) {
             Verdict::Right
@@ -241,7 +235,6 @@ impl Clock for SystemClock {
         ClockStamp {
             boot: self.boot.clone(),
             offset_ms: self.now().as_millisecond().saturating_sub(self.steady_ms()),
-            synchronized: kernel_is_synchronized(),
         }
     }
 }
@@ -250,31 +243,6 @@ fn read_uptime(path: &Path) -> Option<i64> {
     let text = fs::read_to_string(path).ok()?;
     let seconds: f64 = text.split_whitespace().next()?.parse().ok()?;
     Some((seconds * 1000.0) as i64)
-}
-
-/// Asks the kernel, which every process may do, also in a container. `None` if it does not tell.
-#[cfg(all(target_os = "linux", target_pointer_width = "64"))]
-fn kernel_is_synchronized() -> Option<bool> {
-    // As long as `modes` is 0, this call changes nothing.
-    let mut state = rtime_clock::adjtime::Timex::new();
-    rtime_clock::adjtime::adjtimex(&mut state).ok()?;
-    Some(is_synchronized(state.0.maxerror))
-}
-
-/// There is no safe way to ask on 32-bit Linux yet. Only what the server confirms counts there.
-/// Other systems are only used for development.
-#[cfg(not(all(target_os = "linux", target_pointer_width = "64")))]
-fn kernel_is_synchronized() -> Option<bool> {
-    None
-}
-
-/// Judges by the largest possible error in microseconds, as `timedatectl` does. The kernel sets it
-/// to 16 seconds when it starts and when the clock is set by hand, and lets it grow up to that when
-/// no time server is reached any more. The flag for "not synchronised" says less, because chrony
-/// sets it all the time unless it is told to maintain the hardware clock.
-#[cfg(any(all(target_os = "linux", target_pointer_width = "64"), test))]
-fn is_synchronized(max_error_us: impl Into<i64>) -> bool {
-    max_error_us.into() < 16_000_000
 }
 
 /// A random number that is good enough for jitter and names, without another dependency.
@@ -290,7 +258,6 @@ mod tests {
         ClockStamp {
             boot: boot.into(),
             offset_ms,
-            synchronized: None,
         }
     }
 
@@ -302,8 +269,6 @@ mod tests {
         assert!(build_time() > Timestamp::from_second(1_700_000_000).unwrap());
         let before = clock.stamp();
         assert!(before.agrees_with(&clock.stamp()));
-        let tells = cfg!(all(target_os = "linux", target_pointer_width = "64"));
-        assert_eq!(before.synchronized.is_some(), tells);
     }
 
     #[test]
@@ -335,13 +300,6 @@ mod tests {
     }
 
     #[test]
-    fn the_largest_error_tells_whether_the_clock_is_synchronised() {
-        assert!(is_synchronized(35_000));
-        assert!(is_synchronized(15_999_999));
-        assert!(!is_synchronized(16_000_000));
-    }
-
-    #[test]
     fn stamps_differ_after_a_step_or_a_reboot() {
         let first = stamp("a", 1_000_000);
         assert!(first.agrees_with(&stamp("a", 1_004_000)));
@@ -369,14 +327,6 @@ mod tests {
         let assuming = |stamp: &ClockStamp| evidence.judge(stamp, Some(&assumed));
         assert_eq!(assuming(&stamp("b", 30_000)), Verdict::Wrong);
         assert_eq!(assuming(&stamp("b", 1_000)), Verdict::Right);
-
-        // The word of the kernel at that moment is the best evidence, the opposite is none.
-        let synchronized = |value| ClockStamp {
-            synchronized: Some(value),
-            ..stamp("a", 30_000)
-        };
-        assert_eq!(judge(&synchronized(true)), Verdict::Right);
-        assert_eq!(judge(&synchronized(false)), Verdict::Wrong);
     }
 
     #[test]

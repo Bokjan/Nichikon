@@ -26,12 +26,6 @@ tracing = "0.1.45"
 tracing-subscriber = { version = "0.3.24", default-features = false, features = ["ansi", "fmt", "std"] }
 webpki-roots = "1.0.12"
 
-# Only for `adjtimex`, which none of the widely used crates wraps. Pinned, because the rest of this
-# crate can set the clock; look at the code before changing the version. It does not compile for
-# 32-bit systems.
-[target.'cfg(all(target_os = "linux", target_pointer_width = "64"))'.dependencies]
-rtime-clock = "=0.17.0"
-
 [dev-dependencies]
 nichikon-simulator = { version = "0.1.0", path = "../simulator" }
 rcgen = { version = "0.14", default-features = false, features = ["ring"] }
