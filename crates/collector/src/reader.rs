@@ -47,7 +47,7 @@ pub(crate) async fn run<C: Clock, D: Device>(
             }
             Purpose::Live if monitor.is_up() => {
                 let ts = clock.now();
-                if let Some(raw) = monitor.read().await {
+                if let Some(raw) = monitor.read(purpose).await {
                     // A live sample that cannot be passed on at once is worthless.
                     let _ = events.try_send(Event::Live(Sample { ts, raw }));
                 }
@@ -74,7 +74,7 @@ async fn read_minute<C: Clock, D: Device>(
         tracing::debug!(minute = %ts, "skipping a minute, because the search took too long");
         return None;
     }
-    let raw = monitor.read().await?;
+    let raw = monitor.read(Purpose::Minute(ts)).await?;
     let stamp = clock.stamp();
     if !stamp.agrees_with(&before) {
         tracing::warn!(minute = %ts, "dropping a sample, because the clock was changed meanwhile");

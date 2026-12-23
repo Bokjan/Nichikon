@@ -12,6 +12,7 @@ use tokio::time::Instant;
 use crate::clock::Clock;
 use crate::device::Device;
 use crate::plan::Plan;
+use crate::schedule::Purpose;
 use crate::state::{Remembered, StateFile};
 use crate::uplink::{DeviceInfo, Event};
 
@@ -97,11 +98,11 @@ impl<'a, C: Clock, D: Device> Monitor<'a, C, D> {
     }
 
     /// Reads all values. `None` means that the device is not up, perhaps only since now.
-    pub(crate) async fn read(&mut self) -> Option<RawValues> {
+    pub(crate) async fn read(&mut self, purpose: Purpose) -> Option<RawValues> {
         let Link::Up(plan) = &mut self.link else {
             return None;
         };
-        let values = plan.read(self.device).await;
+        let values = plan.read(self.device, purpose).await;
         if values.is_empty() {
             tracing::warn!(addr = %plan.addr(), "the device does not answer");
             self.link = Link::Down {
