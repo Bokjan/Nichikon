@@ -301,7 +301,6 @@ async fn violations_end_the_connection() {
             let site = server.site().await;
             let skipped = stored_report(2, vec![]).to_json().unwrap();
             let no_number = r#"{"type":"report","samples":[]}"#.to_owned();
-            let too_large = " ".repeat(MAX_MESSAGE_BYTES + 1);
             let second_hello = hello(Some(1)).to_json().unwrap();
             for text in [skipped, no_number, second_hello] {
                 let mut client = server.connect_device(&site.token, 1).await;
@@ -318,9 +317,18 @@ async fn violations_end_the_connection() {
             client.socket.send(Message::binary(vec![1])).await.unwrap();
             assert_eq!(client.refused().await.code, RejectCode::InvalidMessage);
 
-            // The server does not wait for the rest of this one, so it may close the connection
-            // while the message is still being sent. The reason can get lost then.
+            // A message of an unknown type is skipped, so only its size can be wrong with this one.
+            let unknown = |bytes: usize| {
+                let (start, end) = (r#"{"type":"later","padding":""#, r#""}"#);
+                let padding = "x".repeat(bytes - start.len() - end.len());
+                format!("{start}{padding}{end}")
+            };
             let mut client = server.connect_device(&site.token, 1).await;
+            client.send_text(unknown(MAX_MESSAGE_BYTES)).await;
+            client.store(vec![]).await;
+            // The server does not wait for the rest of a message that is too large, so it may close
+            // the connection while it is still being sent. The reason can get lost then.
+            let too_large = unknown(MAX_MESSAGE_BYTES + 1);
             let _ = client.socket.send(Message::text(too_large)).await;
             let end = async { while let Some(Ok(_)) = client.socket.next().await {} };
             timeout(PATIENCE, end).await.expect("the connection ends");
