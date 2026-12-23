@@ -87,12 +87,20 @@ def release(b):
     return "%d.%d" % (b[0], b[1]), ""
 
 
+def schedule(b):
+    if len(b) != 9:
+        return b.hex().upper(), ""
+    t = ["%02d:%02d" % (b[i], b[i + 1]) for i in range(1, 9, 2)]
+    return "%s, charging %s-%s, discharging %s-%s" % (ESS_MODE(b[:1])[0], *t), ""
+
+
 ONOFF = enum({0x30: "on", 0x31: "off"})
 MODE = enum({0x40: "other", 0x41: "rapid charging", 0x42: "charging", 0x43: "discharging",
              0x44: "standby", 0x45: "test", 0x46: "automatic", 0x48: "restart",
              0x49: "recalculating capacity"})
 GRID = enum({0: "grid (reverse flow allowed)", 1: "stand-alone",
              2: "grid (reverse flow not allowed)", 3: "unknown"})
+ESS_MODE = enum({1: "selling mode", 2: "green mode", 3: "manual charging"})
 W, SIGNED_W, WH = uint(1, "W"), sint(1, "W"), uint(0.001, "kWh", 3)
 
 # Each property has one or more fields: name and decoder. See docs/protocol.md for the meaning.
@@ -131,7 +139,9 @@ PROPS = {
         0xE2: [("Remaining energy", WH)],
         0xE4: [("State of charge", uint(1, "%"))],
         0xE5: [("State of health", uint(1, "%"))],
+        0xF0: [("Operation mode", ESS_MODE)],
         0xF5: POWER_FLOW,
+        0xF8: [("Automatic operation", schedule)],
     },
     0x027E: {
         0xD3: [("Vehicle power (+charge/-discharge)", SIGNED_W)],
