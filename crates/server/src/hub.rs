@@ -10,6 +10,7 @@ use std::{
     pin::Pin,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
     task::{Context, Poll, ready},
+    time::Duration,
 };
 
 use futures_util::Stream;
@@ -19,12 +20,20 @@ use tokio::{
     time::Instant,
 };
 use tokio_stream::wrappers::BroadcastStream;
+use tracing::warn;
 
 use crate::{CollectorId, LiveTiming, Reading, SiteId};
 
 /// Readings kept for a viewer that is slow to take them. After that it misses the oldest ones,
 /// which costs nothing, because each reading replaces the one before.
 const VIEWER_BUFFER: usize = 16;
+
+/// Connections of one collector that may be replaced within [`REPLACEMENT_PERIOD`] before the log
+/// has a warning. A collector that has lost its connection replaces it now and then.
+const REPLACEMENT_LIMIT: u32 = 3;
+
+/// Period in which replaced connections are counted, and in which there is one warning at most.
+const REPLACEMENT_PERIOD: Duration = Duration::from_secs(60 * 60);
 
 /// Shared by all connections. Cloning gives another handle to the same state.
 #[derive(Debug, Clone)]
@@ -43,6 +52,7 @@ struct Shared {
 struct State {
     sites: HashMap<SiteId, SiteState>,
     collectors: HashMap<CollectorId, Connection>,
+    replacements: HashMap<CollectorId, Replacements>,
     last_connection: u64,
 }
 
@@ -76,6 +86,13 @@ struct Connection {
     site: SiteId,
     accepted: bool,
     disconnect: oneshot::Sender<Disconnect>,
+}
+
+/// How often connections of one collector have been replaced lately.
+#[derive(Debug, Clone, Copy)]
+struct Replacements {
+    since: Instant,
+    count: u32,
 }
 
 /// What the clock of a collector showed at a moment that the server knows by its own steady clock.
@@ -191,6 +208,7 @@ impl Hub {
         };
         if let Some(old) = state.collectors.insert(collector, connection) {
             let _ = old.disconnect.send(Disconnect::Replaced);
+            state.count_replacement(collector, site);
         }
         Session {
             hub: self.clone(),
@@ -244,6 +262,31 @@ impl Hub {
             .state
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl State {
+    /// Warns if a collector's connections are replaced again and again. Two collectors with the
+    /// same token do that to each other, and then neither of them works properly.
+    fn count_replacement(&mut self, collector: CollectorId, site: SiteId) {
+        let now = Instant::now();
+        let none = Replacements {
+            since: now,
+            count: 0,
+        };
+        let entry = self.replacements.entry(collector).or_insert(none);
+        if now.duration_since(entry.since) > REPLACEMENT_PERIOD {
+            *entry = none;
+        }
+        entry.count += 1;
+        if entry.count == REPLACEMENT_LIMIT {
+            warn!(
+                site = site.0,
+                collector = collector.0,
+                "connections of this collector are replaced again and again; is its token used by \
+                 two collectors, or is its network unreliable?"
+            );
+        }
     }
 }
 
@@ -316,10 +359,11 @@ impl Drop for Session {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
+    use std::io::Write;
 
     use futures_util::StreamExt as _;
     use tokio::time::{advance, sleep, timeout};
+    use tracing_subscriber::fmt::MakeWriter;
 
     use super::*;
 
@@ -464,5 +508,61 @@ mod tests {
         assert_eq!(new.disconnected.try_recv(), Ok(Disconnect::Revoked));
         assert!(!hub.is_online(A));
         assert!(!hub.is_online(B));
+    }
+    /// Keeps what is logged.
+    #[derive(Debug, Clone, Default)]
+    struct Log(Arc<Mutex<Vec<u8>>>);
+
+    impl Write for Log {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().write(bytes)
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl MakeWriter<'_> for Log {
+        type Writer = Self;
+
+        fn make_writer(&self) -> Self {
+            self.clone()
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn connections_that_keep_replacing_each_other_cause_one_warning_an_hour() {
+        let log = Log::default();
+        let subscriber = tracing_subscriber::fmt().with_writer(log.clone()).finish();
+        let _logging = tracing::subscriber::set_default(subscriber);
+        let warnings = || {
+            let log = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+            log.lines().filter(|line| line.contains("WARN")).count()
+        };
+        let hub = hub();
+        let mut session = hub.connect(COLLECTOR, A);
+        for _ in 0..2 {
+            session = hub.connect(COLLECTOR, A);
+        }
+        assert_eq!(warnings(), 0, "this happens when a connection gets lost");
+        for _ in 0..1000 {
+            advance(Duration::from_secs(1)).await;
+            session = hub.connect(COLLECTOR, A);
+        }
+        assert_eq!(warnings(), 1);
+        for _ in 0..3600 {
+            advance(Duration::from_secs(1)).await;
+            session = hub.connect(COLLECTOR, A);
+        }
+        assert_eq!(warnings(), 2);
+
+        // A connection that has ended before the next one is not replaced.
+        for _ in 0..10 {
+            advance(REPLACEMENT_PERIOD).await;
+            drop(session);
+            session = hub.connect(COLLECTOR, A);
+        }
+        assert_eq!(warnings(), 2);
     }
 }
