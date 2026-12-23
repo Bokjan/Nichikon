@@ -9,6 +9,7 @@ mod common;
 mod device;
 mod live;
 mod protocol;
+mod random;
 mod retention;
 mod rollup;
 mod storage;

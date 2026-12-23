@@ -304,6 +304,27 @@ async fn a_wrong_reading_is_corrected_by_the_next_one() {
     .await;
 }
 
+/// The late reading shows that the one after it is wrong. The next one is wrong as well, so this
+/// changes the step to the third one, which is more than 15 minutes ahead.
+#[tokio::test]
+async fn a_late_reading_reaches_past_two_wrong_ones() {
+    with_database(async |pool| {
+        let storage = Storage::new(pool, "Asia/Tokyo").await;
+        let start = at("2026-12-10T10:00:00Z");
+        for (minute, wh) in [(24, 50), (25, 110), (39, 105)] {
+            storage.store_counters(start + minutes(minute), wh).await;
+        }
+        storage.roll_up().await;
+        let third = start + minutes(30);
+        assert_eq!(storage.quarter(third).await.unwrap().pv, Some(55));
+
+        storage.store_counters(start + minutes(10), 100).await;
+        storage.roll_up().await;
+        assert_eq!(storage.quarter(third).await.unwrap().pv, None);
+    })
+    .await;
+}
+
 #[tokio::test]
 async fn energy_after_a_gap_goes_to_the_bucket_in_which_it_ends() {
     with_database(async |pool| {
