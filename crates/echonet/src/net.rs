@@ -86,7 +86,7 @@ fn is_virtual(name: &str) -> bool {
 ///
 /// A VPN that takes over the default route is selected too, so this does not find the home network;
 /// see [`Client::interface_ips`](crate::Client::interface_ips) for that.
-pub fn local_ip_towards(target: Ipv4Addr) -> io::Result<Ipv4Addr> {
+fn local_ip_towards(target: Ipv4Addr) -> io::Result<Ipv4Addr> {
     // Connecting a UDP socket only performs the route lookup.
     let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))?;
     socket.connect((target, crate::PORT))?;
@@ -97,7 +97,7 @@ pub fn local_ip_towards(target: Ipv4Addr) -> io::Result<Ipv4Addr> {
 }
 
 /// Every host address of the /24 networks around the given addresses, without duplicates.
-pub fn subnet_hosts(around: &[Ipv4Addr]) -> Vec<Ipv4Addr> {
+fn subnet_hosts(around: &[Ipv4Addr]) -> Vec<Ipv4Addr> {
     let hosts = around.iter().flat_map(|ip| {
         let [a, b, c, _] = ip.octets();
         (1..=254).map(move |d| Ipv4Addr::new(a, b, c, d))
@@ -203,7 +203,7 @@ fn unique(ips: impl Iterator<Item = Ipv4Addr>) -> Vec<Ipv4Addr> {
 /// Private addresses in the system's ARP table. Any failure gives an empty list.
 ///
 /// Only Linux is supported. macOS silently hides the table from programs that Apple did not sign.
-pub async fn arp_neighbours() -> Vec<Ipv4Addr> {
+async fn arp_neighbours() -> Vec<Ipv4Addr> {
     read_arp_table().await.unwrap_or_else(|error| {
         tracing::debug!(%error, "cannot read the ARP table");
         Vec::new()

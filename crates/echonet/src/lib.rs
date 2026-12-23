@@ -13,7 +13,7 @@ mod types;
 pub use client::{Client, ClientConfig, Error, GetReply};
 pub use discovery::{DiscoverOptions, Discovery, Node, Outcome};
 pub use frame::{Frame, FrameError, GetRequest, Property, RequestError};
-pub use net::{arp_neighbours, local_ip_towards, subnet_hosts, sweep_candidates};
+pub use net::sweep_candidates;
 pub use property_map::{PropertyMapError, decode_property_map};
 pub use types::{Eoj, Epc, Esv, ParseError, UniqueId};
 

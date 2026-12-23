@@ -146,11 +146,6 @@ impl Client {
         SocketAddrV4::new(ip, self.config.device_port)
     }
 
-    /// The first of [`interface_ips`](Self::interface_ips).
-    pub fn interface_ip(&self) -> io::Result<Ipv4Addr> {
-        self.interface_ips().map(|ips| ips[0])
-    }
-
     /// Own addresses on the interfaces facing the home network, the likeliest first and at least
     /// one; see [`ClientConfig::interface`]. A device may be behind any of them.
     pub fn interface_ips(&self) -> io::Result<Vec<Ipv4Addr>> {
@@ -353,7 +348,6 @@ mod tests {
             };
             let client = Client::bind(config).await.unwrap();
             assert_eq!(client.interface_ips().unwrap(), [expected]);
-            assert_eq!(client.interface_ip().unwrap(), expected);
         }
     }
 
