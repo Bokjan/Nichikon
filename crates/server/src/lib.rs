@@ -9,6 +9,7 @@
 //! * [`hub`] keeps the live state in memory: viewers, collectors, and live mode.
 //! * [`accounts`] manages users, sites and collector tokens.
 //! * `api` is what browsers talk to: login, sessions and the data for the screens.
+//! * `web` serves the pages themselves, if the program has been built with the feature `web`.
 //!
 //! # Queries
 //!
@@ -26,6 +27,8 @@ pub mod partitions;
 pub mod rollup;
 mod server;
 mod token;
+#[cfg(any(feature = "web", test))]
+mod web;
 
 pub use api::openapi;
 pub use config::{Clock, ConnectionLimits, LiveTiming, LoginLimits, Retention, ServerConfig};

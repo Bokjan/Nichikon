@@ -1,0 +1,40 @@
+.layout {
+  min-height: 100dvh;
+}
+
+.main {
+  max-width: 1100px;
+  padding: 12px calc(var(--gap) + var(--safe-right)) calc(var(--gap) + var(--safe-bottom))
+    calc(var(--gap) + var(--safe-left));
+}
+
+/* Only visible while it has the focus. */
+.skip {
+  position: fixed;
+  top: calc(8px + var(--safe-top));
+  left: calc(8px + var(--safe-left));
+  z-index: 1;
+  padding: 10px 16px;
+  border-radius: var(--radius);
+  background: var(--button);
+  color: var(--button-text);
+}
+
+.skip:not(:focus) {
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+}
+
+@media (min-width: 960px) {
+  .layout {
+    display: grid;
+    grid-template-columns: calc(240px + var(--safe-left)) minmax(0, 1fr);
+  }
+
+  .main {
+    padding: 24px calc(32px + var(--safe-right)) calc(24px + var(--safe-bottom)) 32px;
+  }
+}

@@ -41,6 +41,9 @@ use axum::{
     response::{IntoResponse as _, Response},
 };
 use tokio::time::timeout;
+use tower_http::compression::{
+    CompressionLayer, DefaultPredicate, Predicate as _, predicate::SizeAbove,
+};
 use tracing::error;
 use utoipa::{
     Modify, OpenApi,
@@ -60,6 +63,9 @@ use session::RenewedCookie;
 /// Largest body of a request. The longest user name and password fit even if JSON writes each byte
 /// as `\u0000`.
 const MAX_BODY_BYTES: usize = 16 * 1024;
+
+/// Shorter answers fit into one packet anyway.
+const MIN_COMPRESSED_BYTES: u64 = 1024;
 
 #[derive(OpenApi)]
 #[openapi(
@@ -100,9 +106,24 @@ fn endpoints() -> OpenApiRouter<AppState> {
         .routes(routes!(sites::list_sites))
         .routes(routes!(current::get_current))
         .routes(routes!(live::get_live))
-        .routes(routes!(power::get_power))
-        .routes(routes!(energy::get_energy));
+        .merge(long_answers());
     OpenApiRouter::default().nest("/v1", v1)
+}
+
+/// Those whose answers can be long, up to 2 MB, and are compressed for that reason.
+///
+/// From the length of a compressed answer, an attacker can guess what is in it (BREACH), if it
+/// contains both a secret and something from the request, and if the attacker can make the browser
+/// send many requests. Here none of it is true: the answers are numbers and times, and the cookie
+/// does not come with requests from other sites. The answers that name users and homes are short,
+/// so they are left out all the same. The stream has to stay out in any case: a compressor would
+/// hold its events back.
+fn long_answers() -> OpenApiRouter<AppState> {
+    let worthwhile = DefaultPredicate::new().and(SizeAbove::new(MIN_COMPRESSED_BYTES));
+    OpenApiRouter::default()
+        .routes(routes!(power::get_power))
+        .routes(routes!(energy::get_energy))
+        .layer(CompressionLayer::new().compress_when(worthwhile))
 }
 
 /// Everything below `/api`. To be added as a service, because [`Router::nest`] would leave `/api/` to

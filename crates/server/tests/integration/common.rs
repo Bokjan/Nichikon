@@ -7,7 +7,7 @@ use std::{
 
 use futures_util::{SinkExt as _, StreamExt as _};
 use http_body_util::BodyExt as _;
-use hyper::{HeaderMap, Request, client::conn::http1};
+use hyper::{HeaderMap, Request, client::conn::http1, http::response::Parts};
 use hyper_util::rt::TokioIo;
 use jiff::{SignedDuration, Timestamp};
 use jiff_sqlx::ToSqlx as _;
@@ -48,7 +48,8 @@ pub const PATIENCE: Duration = Duration::from_secs(10);
 /// Databases that the tests share. As many tests run at the same time.
 const DATABASES: u32 = 4;
 
-/// Runs a test with an empty database.
+/// Runs a test with an empty database. Without a server for it, nothing is run, so everything that
+/// is checked belongs into `test`. The same holds for the functions below.
 pub async fn with_database(test: impl AsyncFnOnce(PgPool)) {
     with_database_url(async |url| {
         let pool = db::connect(&url).await.unwrap();
@@ -255,8 +256,22 @@ pub struct Answer {
 }
 
 impl TestServer {
-    /// Sends a request on a connection of its own.
-    pub async fn request(&self, mut request: Request<String>) -> Answer {
+    /// Sends a request on a connection of its own. The answer has to be JSON.
+    pub async fn request(&self, request: Request<String>) -> Answer {
+        let (head, body) = self.request_bytes(request).await;
+        Answer {
+            status: head.status.as_u16(),
+            headers: head.headers,
+            body: if body.is_empty() {
+                serde_json::Value::Null
+            } else {
+                serde_json::from_slice(&body).expect("the body is JSON")
+            },
+        }
+    }
+
+    /// Like [`request`](Self::request), for an answer of any kind.
+    pub async fn request_bytes(&self, mut request: Request<String>) -> (Parts, Vec<u8>) {
         let host = self.addr.to_string().parse().unwrap();
         request.headers_mut().entry("host").or_insert(host);
         let stream = TcpStream::connect(self.addr).await.unwrap();
@@ -265,15 +280,7 @@ impl TestServer {
             let response = sender.send_request(request).await.unwrap();
             let (head, body) = response.into_parts();
             let body = body.collect().await.unwrap().to_bytes();
-            Answer {
-                status: head.status.as_u16(),
-                headers: head.headers,
-                body: if body.is_empty() {
-                    serde_json::Value::Null
-                } else {
-                    serde_json::from_slice(&body).expect("the body is JSON")
-                },
-            }
+            (head, body.to_vec())
         };
         let exchange = async {
             tokio::select! {

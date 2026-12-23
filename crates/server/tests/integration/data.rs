@@ -1001,3 +1001,40 @@ async fn a_site_with_an_unusable_time_zone_can_still_be_seen() {
     )
     .await;
 }
+
+#[tokio::test]
+async fn only_long_answers_about_the_past_are_compressed() {
+    with_server(
+        |_| {},
+        async |server| {
+            let (home, cookie) = server.home("alice", "Asia/Tokyo").await;
+            let ask = async |question: &str, encoding: &str| {
+                let request = get(&site_path(home.site, question))
+                    .header("cookie", &cookie)
+                    .header("accept-encoding", encoding)
+                    .body(String::new());
+                let (head, body) = server.request_bytes(request.unwrap()).await;
+                assert_eq!(head.status, 200);
+                let compressed = head.headers.get("content-encoding").cloned();
+                (head.headers, compressed, body)
+            };
+            let long = "energy?from=2024-01-01&to=2024-12-31&unit=hour";
+            for question in [long, "power?from=2024-01-01&to=2024-01-02"] {
+                let (_, compressed, plain) = ask(question, "identity").await;
+                assert_eq!(compressed, None);
+                let (headers, compressed, short) = ask(question, "gzip, deflate, br").await;
+                assert_eq!(compressed.unwrap(), "gzip");
+                assert_eq!(headers["vary"], "accept-encoding");
+                assert_eq!(headers["cache-control"], "no-store");
+                assert!(short.starts_with(&[0x1f, 0x8b]));
+                assert!(short.len() * 5 < plain.len(), "{}", short.len());
+            }
+            for question in ["energy?from=2024-01-01&to=2024-01-02&unit=day", "current"] {
+                let (_, compressed, body) = ask(question, "gzip, deflate, br").await;
+                assert_eq!(compressed, None, "{question}");
+                assert!(serde_json::from_slice::<Value>(&body).is_ok());
+            }
+        },
+    )
+    .await;
+}

@@ -1,0 +1,75 @@
+.page {
+  display: grid;
+  place-items: center;
+  min-height: 100dvh;
+  padding: calc(24px + var(--safe-top)) calc(16px + var(--safe-right))
+    calc(24px + var(--safe-bottom)) calc(16px + var(--safe-left));
+}
+
+.card {
+  display: grid;
+  gap: 16px;
+  width: 100%;
+  max-width: 360px;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.title {
+  font-size: 1.375rem;
+  line-height: 1.4;
+}
+
+.form,
+.field {
+  display: grid;
+}
+
+.form {
+  gap: 16px;
+}
+
+.field {
+  gap: 4px;
+  font-weight: 600;
+}
+
+.field input {
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 12px;
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius);
+  background: var(--background);
+  /* With less than 16 px, iOS would zoom in. */
+  font-size: 1rem;
+  font-weight: 400;
+}
+
+.error {
+  color: var(--text-error);
+}
+
+.error > p {
+  margin-bottom: 16px;
+}
+
+.submit {
+  width: 100%;
+  min-height: 48px;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--button);
+  color: var(--button-text);
+  font-weight: 600;
+}
+
+.submit:disabled {
+  opacity: 0.6;
+}

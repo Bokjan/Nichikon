@@ -469,7 +469,6 @@ async fn a_logout_while_a_stream_is_being_opened_is_not_missed() {
 #[tokio::test]
 async fn what_identifies_the_device_is_not_shown() {
     let log = Log::capture();
-    let mut answers = String::new();
     with_server(
         |_| {},
         async |server| {
@@ -482,6 +481,7 @@ async fn what_identifies_the_device_is_not_shown() {
             client.send(&CollectorMessage::Hello(hello)).await;
             client.store(vec![discharging(recent_minute(0))]).await;
             let mut events = server.watch(home.site, &cookie).await;
+            let mut answers = String::new();
             for _ in 0..2 {
                 answers += &events.next_text().await.unwrap();
             }
@@ -500,13 +500,14 @@ async fn what_identifies_the_device_is_not_shown() {
                 .await
                 .unwrap();
             assert_eq!(known.as_deref(), Some("MADE-UP-4711"));
+            for text in [answers, log.text()] {
+                let text = text.to_lowercase();
+                assert!(!text.is_empty());
+                assert!(!text.contains("made-up-4711") && !text.contains("abababababab"));
+            }
         },
     )
     .await;
-    for text in [answers, log.text()] {
-        let text = text.to_lowercase();
-        assert!(!text.contains("made-up-4711") && !text.contains("abababababab"));
-    }
 }
 
 /// Opens a stream over a connection that takes little, and reads nothing but the start.

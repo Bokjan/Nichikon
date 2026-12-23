@@ -1,0 +1,61 @@
+import { useQuery } from '@tanstack/react-query';
+import { Outlet, useLocation, useMatch, useOutletContext } from 'react-router';
+import { type Site, take } from '../api/client';
+import { messageFor } from '../api/messages';
+import { ErrorBoundary } from '../pages/ErrorBoundary';
+import { Message, Waiting } from '../pages/Message';
+import { useSession } from '../session/context';
+import styles from './Layout.module.css';
+import { Sidebar } from './Sidebar';
+import { findSite } from './sites';
+import { TopBar } from './TopBar';
+
+/**
+ * The frame around everything that is shown after the login. Which parts are visible depends on the
+ * width, and only CSS decides about that.
+ */
+export function Layout() {
+  const { api, signal, queries } = useSession();
+  const { pathname } = useLocation();
+  const query = useQuery({
+    queryKey: ['sites'],
+    queryFn: async () => (await take(api.GET('/api/v1/sites'))).sites,
+    // Goes on until it works. It pauses while the page is hidden.
+    retry: () => !signal.aborted,
+    retryDelay: (failures) => Math.min(1000 * 2 ** failures, 10_000),
+  });
+  const sites = query.data ?? [];
+  const site = findSite(sites, useMatch('/sites/:id/*')?.params.id);
+  return (
+    <div className={styles.layout}>
+      <a href="#main" className={styles.skip}>
+        本文へ移動
+      </a>
+      <TopBar sites={sites} site={site} />
+      <Sidebar sites={sites} site={site} />
+      <main id="main" tabIndex={-1} className={styles.main}>
+        {query.data ? (
+          <ErrorBoundary address={pathname}>
+            <Outlet context={query.data} />
+          </ErrorBoundary>
+        ) : query.failureCount > 1 ? (
+          <Message
+            title="家の一覧を表示できません"
+            text={`${messageFor(query.failureReason)}つながると自動で表示します。`}
+            action={{
+              label: 'もう一度試す',
+              run: () => void queries.resetQueries({ queryKey: ['sites'] }),
+            }}
+          />
+        ) : (
+          <Waiting />
+        )}
+      </main>
+    </div>
+  );
+}
+
+/** The sites that the user may see. For the screens inside of {@link Layout}. */
+export function useSites(): readonly Site[] {
+  return useOutletContext<readonly Site[]>();
+}

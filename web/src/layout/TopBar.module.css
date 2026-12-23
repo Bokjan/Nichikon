@@ -1,0 +1,39 @@
+.bar {
+  position: sticky;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: calc(4px + var(--safe-top)) calc(8px + var(--safe-right)) 4px
+    calc(8px + var(--safe-left));
+  border-bottom: 1px solid var(--border);
+  background: var(--background);
+}
+
+.site {
+  /* Lets a long name become shorter instead of pushing the menu away. */
+  min-width: 0;
+}
+
+.plain {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--target);
+  padding: 0 8px;
+}
+
+.name {
+  overflow: hidden;
+  font-size: 1.125rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (min-width: 960px) {
+  .bar {
+    display: none;
+  }
+}

@@ -1,0 +1,76 @@
+.button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: var(--target);
+  max-width: 100%;
+  min-height: var(--target);
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+}
+
+.button > svg {
+  flex: none;
+}
+
+.button:hover {
+  background: var(--surface-active);
+}
+
+.dialog {
+  width: 100%;
+  max-width: 560px;
+  max-height: 80dvh;
+  /* At the bottom, and in the middle of wider screens. */
+  margin: auto auto 0;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 0;
+  border-radius: 16px 16px 0 0;
+  background: var(--background);
+  color: var(--text);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dialog[open] {
+    animation: rise 160ms ease-out;
+  }
+}
+
+.dialog::backdrop {
+  background: var(--backdrop);
+}
+
+.content {
+  display: grid;
+  gap: 12px;
+  padding: 20px calc(12px + var(--safe-right)) calc(12px + var(--safe-bottom))
+    calc(12px + var(--safe-left));
+}
+
+.title {
+  padding: 0 12px;
+  font-size: 1rem;
+}
+
+.close {
+  min-height: var(--target);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius);
+  background: none;
+}
+
+.close:hover {
+  background: var(--surface-active);
+}
+
+@keyframes rise {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+}

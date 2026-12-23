@@ -1,0 +1,42 @@
+import type { components } from './schema';
+
+export type ErrorCode = components['schemas']['ErrorCode'];
+
+/**
+ * What goes wrong before there is an answer of the server:
+ *
+ * - `network`: nothing answers.
+ * - `unexpected`: something else answers, such as the login page of a hotel or a proxy whose server
+ *   is stopped.
+ */
+export type ClientErrorCode = 'network' | 'unexpected';
+
+/** A request that has failed. */
+export class ApiError extends Error {
+  /** A server that is newer than this page can have codes that are not listed here. */
+  readonly code: ErrorCode | ClientErrorCode | (string & {});
+  /** Seconds after which another attempt makes sense, if the server says so. */
+  readonly retryAfter: number | null;
+
+  constructor(code: ApiError['code'], retryAfter: number | null = null) {
+    super(code);
+    this.name = 'ApiError';
+    this.code = code;
+    this.retryAfter = retryAfter;
+  }
+
+  /** The error that an answer describes. */
+  static from(response: Response, body: unknown): ApiError {
+    const code =
+      typeof body === 'object' && body !== null && 'code' in body && typeof body.code === 'string'
+        ? body.code
+        : 'unexpected';
+    const seconds = Number.parseInt(response.headers.get('Retry-After') ?? '', 10);
+    return new ApiError(code, Number.isNaN(seconds) ? null : seconds);
+  }
+
+  /** Whether the same request can succeed a little later. */
+  get isTemporary(): boolean {
+    return ['network', 'unexpected', 'unavailable'].includes(this.code);
+  }
+}

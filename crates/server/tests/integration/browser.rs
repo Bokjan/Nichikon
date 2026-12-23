@@ -127,6 +127,8 @@ impl TestServer {
         let request = get(&site_path(site, "live"))
             .header("host", self.addr.to_string())
             .header("cookie", cookie)
+            // As all browsers do. The events have to come as they are anyway.
+            .header("accept-encoding", "gzip, br")
             .body(String::new());
         let response = sender.send_request(request.unwrap());
         let response = timeout(PATIENCE, response)

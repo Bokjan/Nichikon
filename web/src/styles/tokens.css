@@ -1,0 +1,64 @@
+/*
+ * Colours, sizes and fonts. Everything else refers to these.
+ *
+ * Each of the four colours stands for one thing on every screen, and for nothing else. They are for
+ * lines and areas: as text, they would not have enough contrast. So buttons and links are neutral.
+ */
+:root {
+  color-scheme: light dark;
+
+  --solar: #f47230;
+  --grid: #257de0;
+  --battery: #00b894;
+  --house: #6a4ce2;
+
+  --background: #ffffff;
+  --surface: #f4f5f6;
+  --surface-active: #e6e8ea;
+  --text: #1b1d1f;
+  --text-muted: #5a6067;
+  --text-error: #b3261e;
+  --border: #d5d8db;
+  /* Of what can be used, such as an input. Needs more contrast than a mere line. */
+  --border-control: #80868c;
+  --button: #1b1d1f;
+  --button-text: #ffffff;
+  --backdrop: rgb(0 0 0 / 45%);
+
+  /* The fonts for Japanese of macOS and iOS, Windows, Android and Linux. Nothing is downloaded. */
+  --font:
+    system-ui, -apple-system, "Hiragino Sans", "Yu Gothic UI", "Meiryo", "Noto Sans JP",
+    "Noto Sans CJK JP", sans-serif;
+
+  /* Large enough for a finger. */
+  --target: 44px;
+  --radius: 10px;
+  --gap: 16px;
+
+  /* What the screen of a phone covers: its notch, its corners and the bar at the bottom. */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --solar: #e76624;
+    --grid: #338ced;
+    --battery: #00a888;
+    --house: #9887ef;
+
+    --background: #191919;
+    --surface: #242526;
+    --surface-active: #333537;
+    --text: #f0f1f2;
+    --text-muted: #a9afb5;
+    --text-error: #ffb4ab;
+    --border: #3a3d40;
+    --border-control: #868c92;
+    --button: #f0f1f2;
+    --button-text: #191919;
+    --backdrop: rgb(0 0 0 / 65%);
+  }
+}

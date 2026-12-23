@@ -1,0 +1,8 @@
+# Exact versions, also in package.json.
+savePrefix: ""
+
+overrides:
+  # It uses the programming interface of TypeScript, which version 7 no longer has. Version 6 still
+  # has it, but openapi-typescript does not say so. As soon as it works with version 7, this goes
+  # and TypeScript is updated.
+  openapi-typescript>typescript:peer: ^6.0.0

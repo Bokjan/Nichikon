@@ -1,0 +1,58 @@
+import type { Site } from '../api/client';
+import { useSession } from '../session/context';
+import { ChevronDownIcon, MenuIcon } from './icons';
+import { LicencesLink } from './LicencesLink';
+import { LogoutButton } from './LogoutButton';
+import { Sheet } from './Sheet';
+import { SharedMark, SiteLinks } from './SiteLinks';
+import styles from './TopBar.module.css';
+
+interface Props {
+  sites: readonly Site[];
+  site: Site | undefined;
+}
+
+/** The top of the screen on a phone. */
+export function TopBar({ sites, site }: Props) {
+  const { account } = useSession();
+  const name = (
+    <>
+      <span className={styles.name}>{site?.name ?? 'Nichikon'}</span>
+      {site && <SharedMark site={site} />}
+    </>
+  );
+  return (
+    <header className={styles.bar}>
+      <div className={styles.site}>
+        {sites.length > 1 ? (
+          <Sheet
+            title="家の切り替え"
+            buttonLabel={site ? `${site.name}、家を切り替える` : '家を選ぶ'}
+            button={
+              <>
+                {name}
+                <ChevronDownIcon />
+              </>
+            }
+          >
+            {(close) => (
+              <nav aria-label="家">
+                <SiteLinks sites={sites} onSelect={close} />
+              </nav>
+            )}
+          </Sheet>
+        ) : (
+          <p className={styles.plain}>{name}</p>
+        )}
+      </div>
+      <Sheet title={account.username} buttonLabel="メニュー" button={<MenuIcon />}>
+        {() => (
+          <>
+            <LogoutButton />
+            <LicencesLink />
+          </>
+        )}
+      </Sheet>
+    </header>
+  );
+}

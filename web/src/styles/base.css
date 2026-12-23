@@ -1,0 +1,75 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  background: var(--background);
+  color: var(--text);
+  font-family: var(--font);
+  line-height: 1.6;
+  /* Phones would enlarge some of the text in landscape. */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  /* Long names without spaces must not make the page wider than the screen. */
+  overflow-wrap: anywhere;
+  /* Breaks Japanese lines between phrases, in browsers that can. */
+  word-break: auto-phrase;
+}
+
+h1,
+h2,
+p,
+ul,
+dl,
+dd {
+  margin: 0;
+  padding: 0;
+}
+
+ul {
+  list-style: none;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: default;
+}
+
+:focus-visible {
+  outline: 3px solid var(--text);
+  outline-offset: 2px;
+}
+
+/* They get the focus from the program and not from the user, to show where to read on. */
+h1:focus,
+main:focus {
+  outline: none;
+}
+
+/* In index.html, for the case that the program does not come. Usually it is quicker than this. */
+.start {
+  padding: calc(48px + var(--safe-top)) 24px;
+  text-align: center;
+  animation: start 0s 3s both;
+}
+
+@keyframes start {
+  from {
+    visibility: hidden;
+  }
+}

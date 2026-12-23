@@ -117,10 +117,10 @@ async fn cookies_can_work_over_plain_http() {
             let (cleared, _) = server.logout(&cookie).await.cookie();
             assert_eq!(cleared, "nichikon_session=");
             assert_eq!(server.get(ACCOUNT, &cookie).await.status, 401);
+            assert!(log.text().contains("cookies are also sent over plain HTTP"));
         },
     )
     .await;
-    assert!(log.text().contains("cookies are also sent over plain HTTP"));
 }
 
 #[tokio::test]
@@ -523,14 +523,14 @@ async fn every_login_calculates_a_hash() {
                     answer.assert_error(503, "unavailable");
                 }
             }
+            let text = log.text();
+            assert!(text.contains("too many at the same time"));
+            for secret in [PASSWORD, "typed into the name field", "xxxxxxxx"] {
+                assert!(!text.contains(secret), "{secret}");
+            }
         },
     )
     .await;
-    let text = log.text();
-    assert!(text.contains("too many at the same time"));
-    for secret in [PASSWORD, "typed into the name field", "xxxxxxxx"] {
-        assert!(!text.contains(secret), "{secret}");
-    }
 }
 
 #[tokio::test]
@@ -555,11 +555,11 @@ async fn a_mistake_in_the_server_is_no_reason_to_try_again() {
             assert_eq!(answer.cookie().0, cookie);
             let answer = server.login("alice", PASSWORD).await;
             answer.assert_error(500, "internal");
+            let text = log.text();
+            assert!(text.contains("timezone") && text.contains("cannot check a password"));
         },
     )
     .await;
-    let text = log.text();
-    assert!(text.contains("timezone") && text.contains("cannot check a password"));
 }
 
 #[tokio::test]
@@ -811,7 +811,6 @@ async fn a_body_that_never_ends_is_cut_off() {
 #[tokio::test]
 async fn no_secrets_get_into_the_log() {
     let log = Log::capture();
-    let mut secrets = vec![PASSWORD.to_owned()];
     with_server(
         |_| {},
         async |server| {
@@ -823,7 +822,6 @@ async fn no_secrets_get_into_the_log() {
             age_session(&server.pool, 2).await;
             let answer = server.get(SITES, &cookie).await;
             assert!(answer.header("set-cookie").is_some());
-            secrets.push(cookie.split_once('=').unwrap().1.to_owned());
 
             // The password in the wrong field, too often, and in a body that cannot be read.
             for _ in 0..11 {
@@ -838,13 +836,20 @@ async fn no_secrets_get_into_the_log() {
                 assert_eq!(server.request(request).await.status, 400);
             }
             assert_eq!(server.logout(&cookie).await.status, 204);
+
+            let session = cookie.split_once('=').unwrap().1;
+            let text = log.text();
+            assert!(text.contains("logged in") && text.contains("login refused"));
+            for secret in [
+                PASSWORD,
+                session,
+                "typed-into-the-name-field",
+                "wrong-one",
+                "4815162342",
+            ] {
+                assert!(!text.contains(secret), "{secret}");
+            }
         },
     )
     .await;
-    secrets.extend(["typed-into-the-name-field", "wrong-one", "4815162342"].map(str::to_owned));
-    let text = log.text();
-    assert!(text.contains("logged in") && text.contains("login refused"));
-    for secret in secrets {
-        assert!(!text.contains(&secret), "{secret}");
-    }
 }

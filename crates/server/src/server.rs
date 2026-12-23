@@ -153,6 +153,8 @@ impl Server {
             .route(COLLECTOR_PATH, any(collector::upgrade))
             .nest_service("/api", api::router(&app))
             .with_state(app.clone());
+        #[cfg(feature = "web")]
+        let router = router.fallback_service(crate::web::router(crate::web::FILES));
         tokio::select! {
             () = shutdown => {}
             never = accept(&listener, &router, &app) => match never {},

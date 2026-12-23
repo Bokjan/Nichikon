@@ -15,6 +15,7 @@ mod common;
 mod data;
 mod device;
 mod live;
+mod pages;
 mod protocol;
 mod random;
 mod retention;
