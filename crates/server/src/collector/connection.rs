@@ -314,6 +314,15 @@ impl Connection {
     }
 
     async fn status(&mut self, status: Status) -> Result<(), End> {
+        // Without a battery-backed clock, a collector can start in 1970, but not earlier. Times
+        // long before that do not even fit into the database.
+        if status.ts < Timestamp::UNIX_EPOCH {
+            warn!(
+                site = self.site.0,
+                "skipped a status with an impossible time"
+            );
+            return Ok(());
+        }
         let state = match &status.state {
             DeviceState::Found => "found",
             DeviceState::NotFound => "not_found",

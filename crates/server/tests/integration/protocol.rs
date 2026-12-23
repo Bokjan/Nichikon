@@ -214,6 +214,12 @@ async fn a_malformed_report_is_refused_by_its_number() {
                 .send_text(r#"{"type":"report","live":true,"samples":5}"#)
                 .await;
             client.send_text(r#"{"type":"status","state":5}"#).await;
+            let ts = "-009000-01-01T00:00:00Z";
+            client
+                .send_text(format!(
+                    r#"{{"type":"status","ts":"{ts}","state":"found"}}"#
+                ))
+                .await;
             client
                 .send_text(r#"{"type":"greeting","from":"the future"}"#)
                 .await;
