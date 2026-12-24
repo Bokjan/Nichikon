@@ -16,7 +16,7 @@ import type { Zoom } from './useZoom';
 const CLICK_PX = 4;
 const REST_PX = 8;
 /** After so long, a finger that rests does not want to move the charts, but to read them. */
-export const LONG_PRESS_MS = 400;
+export const LONG_PRESS_MS = 100;
 /** A wheel does not say when it has stopped. */
 export const WHEEL_END_MS = 200;
 /** Closer to each other, two fingers are too inexact to tell a distance. */
