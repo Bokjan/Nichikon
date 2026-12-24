@@ -68,5 +68,6 @@ else
 fi
 if [ -n "$healthy" ] && [ "$healthy" != "$version" ]; then
     echo "To go back: cd $PWD && ./start.sh $healthy"
+    echo "If this version has changed the database, a backup has to be restored too: docs/deployment.md"
 fi
 exit "${result:-0}"
