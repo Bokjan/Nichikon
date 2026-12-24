@@ -13,6 +13,7 @@ export type Power = components['schemas']['Power'];
 export type Reading = components['schemas']['Reading'];
 export type SiteSettings = components['schemas']['SiteSettings'];
 export type Credential = components['schemas']['Credential'];
+export type IssuedCredential = components['schemas']['IssuedCredential'];
 export type Site = components['schemas']['Site'];
 export type Summary = components['schemas']['Summary'];
 

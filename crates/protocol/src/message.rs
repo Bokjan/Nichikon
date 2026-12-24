@@ -30,6 +30,8 @@ pub enum ServerMessage {
     Live(Live),
     /// Something the collector sent was refused.
     Reject(Reject),
+    /// Read another device from now on. Only for collectors that say in `hello` that they can.
+    SwitchDevice(SwitchDevice),
 }
 
 /// First message on a connection.
@@ -54,6 +56,9 @@ pub struct Hello {
         skip_serializing_if = "Option::is_none"
     )]
     pub serial_number: Option<SerialNumber>,
+    /// Whether the collector knows [`ServerMessage::SwitchDevice`]. Older ones do not say.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub can_switch_device: bool,
 }
 
 /// One or more samples.
@@ -164,6 +169,22 @@ impl Live {
             Duration::from_secs(self.ttl_secs.into()).min(LIVE_TTL),
         )
     }
+}
+
+/// Tells the collector that its device has been replaced.
+///
+/// It forgets the old one, remembers the new one instead, and searches for it at once. This only changes
+/// what the collector remembers; nothing is written to a device. The message has no answer: the
+/// collector sends a [`Status`] as soon as it has found the new device.
+///
+/// It can arrive late or twice. A collector that does not remember the old device (any more) ignores
+/// it, so it can never lose the new one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SwitchDevice {
+    /// Identification number of the device to forget.
+    pub from: HexBytes,
+    /// Identification number of the device to read, as the collector has reported it.
+    pub to: HexBytes,
 }
 
 /// Tells the collector that something was refused, and why.
@@ -283,7 +304,7 @@ impl CollectorMessage {
 }
 
 impl ServerMessage {
-    const TYPES: &[&str] = &["ack", "live", "reject"];
+    const TYPES: &[&str] = &["ack", "live", "reject", "switch_device"];
 
     /// Reads a message and checks it against the limits.
     pub fn from_json(text: &str) -> Result<Self, MessageError> {
@@ -300,7 +321,7 @@ impl ServerMessage {
 
     fn validate(&self) -> Result<(), ValidationError> {
         match self {
-            Self::Ack(_) | Self::Live(_) => Ok(()),
+            Self::Ack(_) | Self::Live(_) | Self::SwitchDevice(_) => Ok(()),
             Self::Reject(reject) => {
                 if let RejectCode::Other(code) = &reject.code {
                     check_text("code", Some(code))?;

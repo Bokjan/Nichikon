@@ -154,7 +154,7 @@ async fn a_corrected_clock_shows_at_once() {
             for ahead in [55, 0].map(SignedDuration::from_secs) {
                 let mut client = server.connect(&site.token).await;
                 client
-                    .send(&hello_at(Timestamp::now() + ahead, Some(1)))
+                    .introduce(&hello_at(Timestamp::now() + ahead, Some(1)))
                     .await;
                 let ts = Timestamp::now() + ahead;
                 client

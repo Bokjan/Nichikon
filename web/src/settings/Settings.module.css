@@ -18,6 +18,11 @@
   max-width: 480px;
 }
 
+/* Always there for screen readers, but without a gap while it is empty. */
+.quiet:empty {
+  margin-top: -16px;
+}
+
 .muted {
   color: var(--text-muted);
   font-size: 0.875rem;
@@ -89,6 +94,33 @@
 }
 
 .confirm ol {
+  margin: 0;
+  padding-left: 1.5em;
+}
+
+.confirm ul {
+  display: grid;
+  gap: 6px;
+  padding-left: 1.25em;
+  list-style: disc;
+}
+
+/* Inside of the device or of a step. */
+.other {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.other h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.other > ol {
   margin: 0;
   padding-left: 1.5em;
 }

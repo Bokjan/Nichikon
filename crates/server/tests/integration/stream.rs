@@ -134,8 +134,13 @@ async fn the_state_follows_the_collector_and_the_device() {
                 let state = events.wait_for("state").await["collector"].clone();
                 (state["connection"].clone(), state["device"].clone())
             };
+            let connect = async |token| {
+                let mut client = server.connect(token).await;
+                client.send(&hello(Some(1))).await;
+                client
+            };
             assert_eq!(collector().await, (json!("offline"), json!("unknown")));
-            let mut client = server.connect_device(&home.token, 1).await;
+            let mut client = connect(&home.token).await;
             assert_eq!(collector().await, (json!("online"), json!("unknown")));
             for (state, shown) in [
                 (DeviceState::Found, "found"),
@@ -153,11 +158,11 @@ async fn the_state_follows_the_collector_and_the_device() {
             let lost = Instant::now();
             assert_eq!(collector().await, (json!("offline"), device()));
             assert!(lost.elapsed() < Duration::from_secs(2));
-            let mut client = server.connect_device(&home.token, 1).await;
+            let mut client = connect(&home.token).await;
             assert_eq!(collector().await, (json!("online"), device()));
             drop(client);
             assert_eq!(collector().await, (json!("connecting"), device()));
-            client = server.connect_device(&home.token, 1).await;
+            client = connect(&home.token).await;
             assert_eq!(collector().await, (json!("online"), device()));
             drop(client);
             assert_eq!(collector().await, (json!("connecting"), device()));
@@ -167,7 +172,7 @@ async fn the_state_follows_the_collector_and_the_device() {
             let (second, token) = create_collector(&server.pool, home.site, "second")
                 .await
                 .unwrap();
-            let mut client = server.connect_device(&token, 1).await;
+            let mut client = connect(&token).await;
             assert_eq!(collector().await, (json!("online"), json!("unknown")));
             client.send(&status(DeviceState::Found)).await;
             assert_eq!(collector().await, (json!("online"), json!("found")));
@@ -500,7 +505,7 @@ async fn what_identifies_the_device_is_not_shown() {
                 unreachable!()
             };
             hello.serial_number = SerialNumber::new(b"MADE-UP-4711");
-            client.send(&CollectorMessage::Hello(hello)).await;
+            client.introduce(&CollectorMessage::Hello(hello)).await;
             client.store(vec![discharging(recent_minute(0))]).await;
             let mut events = server.watch(home.site, &cookie).await;
             let mut answers = String::new();

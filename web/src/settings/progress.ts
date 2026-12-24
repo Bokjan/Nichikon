@@ -11,7 +11,9 @@ export type Problem =
   | 'collector_too_new'
   | 'clock_skew'
   | 'device_not_found'
-  | 'different_device'
+  | 'new_device'
+  | 'new_device_by_hand'
+  | 'device_in_use'
   | 'device_of_other_site'
   | 'device_of_this_site_differs';
 
@@ -22,6 +24,23 @@ export interface Progress {
   readonly problem: Problem | null;
 }
 
+/** What is wrong about which device the home has. */
+export function deviceProblem({ refused_device, other_device }: SiteSettings): Problem | null {
+  switch (other_device?.registration) {
+    case 'possible':
+      return 'new_device';
+    case 'by_hand':
+      return 'new_device_by_hand';
+    case 'device_in_use':
+      return 'device_in_use';
+    case 'other_site':
+      return 'device_of_other_site';
+  }
+  // Which one it was is forgotten when the server is restarted.
+  if (refused_device === 'other_site') return 'device_of_other_site';
+  return refused_device === 'other_device' ? 'device_of_this_site_differs' : null;
+}
+
 /**
  * How far the installation of a collector has come.
  *
@@ -29,21 +48,17 @@ export interface Progress {
  * it would seem as if it had never been there.
  */
 export function progressOf(settings: SiteSettings): Progress {
-  const { credentials, refused_device, refused_connection, has_reading } = settings;
+  const { credentials, refused_connection, has_reading } = settings;
   if (has_reading) return { step: null, problem: null };
   if (credentials.length === 0) return { step: 'credential', problem: null };
-  if (refused_device === 'other_site') return { step: 'device', problem: 'device_of_other_site' };
-  if (refused_device === 'other_device') {
-    return { step: 'device', problem: 'device_of_this_site_differs' };
-  }
+  const problem = deviceProblem(settings);
+  // Another collector reads the right one then, and goes on.
+  if (problem && problem !== 'device_in_use') return { step: 'device', problem };
   const online = credentials.filter(({ connection }) => connection === 'online');
   if (online.length === 0) {
     return { step: 'connection', problem: refused_connection?.reason ?? null };
   }
   if (online.some(({ device }) => device === 'found')) return { step: 'reading', problem: null };
-  if (online.some(({ device }) => device === 'other_device_found')) {
-    return { step: 'device', problem: 'different_device' };
-  }
   const isMissing = online.some(({ device }) => device === 'not_found');
   return { step: 'device', problem: isMissing ? 'device_not_found' : null };
 }
@@ -75,12 +90,21 @@ export const PROBLEMS: Record<Problem, ProblemText> = {
   },
   device_not_found: {
     title: '蓄電システムが見つかりません',
-    advice: `蓄電システムの電源と、collector と同じ家のネットワークにつながっていることを確認してください。collector を動かしているコンピューターのファイアウォールは、UDP ${withUnit(3610, '番')}の受信を許可してください。自動で探し続けますが、間隔はだんだん長くなります（最長 ${withUnit(1, '時間')}）。すぐに探すには、collector を起動し直してください。`,
+    advice: `蓄電システムの電源と、collector と同じ家のネットワークにつながっていることを確認してください。collector を動かしているコンピューターのファイアウォールは、UDP ${withUnit(3610, '番')}の受信を許可してください。自動で探し続けます。はじめて探すときは、最初の ${withUnit(15, '分')}は約 ${withUnit(1, '分')}ごとに、その後は間隔をだんだん長くします（最長 ${withUnit(1, '時間')}）。すぐに探すには、collector を起動し直してください。`,
   },
-  different_device: {
-    title: '前に使っていたものとは別の蓄電システムが見つかりました',
+  new_device: {
+    title: '新しい蓄電システムが見つかりました',
     advice:
-      '機器を交換したときは、collector を止め、データ用のフォルダーにある device.json を削除してから、起動し直してください。',
+      '機器を交換したときは、「新しい機器に切り替える」を押してください。交換していないときは、元の機器の電源と、家のネットワークへの接続を確認してください。',
+  },
+  new_device_by_hand: {
+    title: '新しい蓄電システムが見つかりました',
+    advice:
+      '機器を交換したときは、切り替えが必要です。手順は、見つかった機器の情報の下にあります。交換していないときは、元の機器の電源と、家のネットワークへの接続を確認してください。',
+  },
+  device_in_use: {
+    title: '登録とは別の蓄電システムが見つかりました',
+    advice: `登録されている機器は、もう一つの collector が読み取っています。${withUnit(1, '軒')}の家に登録できる機器は ${withUnit(1, '台')}だけです。別の機器を見つけた collector が要らなければ、止めてください。`,
   },
   device_of_other_site: {
     title: 'この蓄電システムは、別の家に登録されています',
@@ -90,6 +114,6 @@ export const PROBLEMS: Record<Problem, ProblemText> = {
   device_of_this_site_differs: {
     title: '登録とは別の蓄電システムが見つかりました',
     advice:
-      '機器を交換したときは、この家の設定で、登録されている機器を外してください。外した後、collector を起動し直すと、すぐにつながります。',
+      '機器を交換したときは、collector を起動し直してください。見つかった機器の情報がこの画面に表示され、切り替えられるようになります。',
   },
 };

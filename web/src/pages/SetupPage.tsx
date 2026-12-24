@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { type ReactNode, useState } from 'react';
+import type { ReactNode } from 'react';
 import { Link, Navigate } from 'react-router';
 import { type SiteSettings, take } from '../api/client';
 import { messageFor } from '../api/messages';
@@ -7,11 +7,14 @@ import { withUnit } from '../format';
 import { CheckIcon } from '../layout/icons';
 import { Notice } from '../present/Notice';
 import { useSession } from '../session/context';
+import { useDone } from '../settings/Done';
+import { OtherDevice } from '../settings/OtherDevice';
 import { PROBLEMS, progressOf, STEPS, type Step } from '../settings/progress';
 import { RunCollector } from '../settings/RunCollector';
 import styles from '../settings/Settings.module.css';
 import { SettingsFrame } from '../settings/SettingsFrame';
 import { useAction } from '../settings/useAction';
+import { useIssued } from '../settings/useIssued';
 import page from './AccountPage.module.css';
 import form from './Form.module.css';
 import { Heading } from './Heading';
@@ -23,7 +26,7 @@ const INTERVAL_MS = 2000;
 export function SetupPage() {
   return (
     <SettingsFrame intervalMs={INTERVAL_MS}>
-      {(settings) => <Steps settings={settings} />}
+      {(settings, updatedAt) => <Steps settings={settings} updatedAt={updatedAt} />}
     </SettingsFrame>
   );
 }
@@ -43,15 +46,21 @@ const NOW: Record<Step, string> = {
   reading: `蓄電システムが見つかりました。最初の測定値を待っています。ふつうは ${withUnit(1, '分')}以内に届きます。`,
 };
 
-function Steps({ settings }: { settings: SiteSettings }) {
+interface StepsProps {
+  settings: SiteSettings;
+  updatedAt: number;
+}
+
+function Steps({ settings, updatedAt }: StepsProps) {
   const { site, credentials } = settings;
   const { api } = useSession();
   const queries = useQueryClient();
   const issue = useAction();
-  // Only here, and gone with this screen.
-  const [token, setToken] = useState<string | null>(null);
+  const { done, say } = useDone();
+  const { token, isRevoked, keep } = useIssued(settings, updatedAt);
   const { step, problem } = progressOf(settings);
 
+  const refresh = () => queries.invalidateQueries({ queryKey: ['settings', site.id] });
   if (step === null && token === null) return <Navigate to={`/sites/${site.id}`} replace />;
 
   const issueCredential = () =>
@@ -62,7 +71,7 @@ function Steps({ settings }: { settings: SiteSettings }) {
         const issued = await take(
           api.POST('/api/v1/sites/{id}/collectors', { params: { path }, body }),
         );
-        setToken(issued.token);
+        await keep(issued);
         // Nobody has the ones before that were never used. If this fails, they are in the settings.
         for (const { id, last_seen_at } of credentials) {
           if (last_seen_at !== null) continue;
@@ -72,7 +81,7 @@ function Steps({ settings }: { settings: SiteSettings }) {
           );
         }
       })
-      .finally(() => queries.invalidateQueries({ queryKey: ['settings', site.id] }));
+      .finally(refresh);
 
   const issueError = (
     <p role="alert" className={page.error}>
@@ -103,7 +112,7 @@ function Steps({ settings }: { settings: SiteSettings }) {
         {token === null && (
           <>
             <p>
-              認証情報を控えていないときは、発行し直してください。まだ使っていない前のものは、失効します。
+              認証情報を控えていないときは、発行し直してください。まだ一度も使っていない前のものは、失効します。
             </p>
             <button
               type="button"
@@ -118,12 +127,22 @@ function Steps({ settings }: { settings: SiteSettings }) {
         {issueError}
       </>
     ),
+    device: settings.other_device && (
+      <OtherDevice
+        settings={settings}
+        onDone={(text) => {
+          say(text);
+          void refresh();
+        }}
+      />
+    ),
   };
   const position = step === null ? STEPS.length : STEPS.indexOf(step);
   return (
     <div className={styles.page}>
       <Heading title={`${site.name}の準備`} className={page.title} />
       <div className={styles.notices}>
+        {done}
         <div>
           <p role="status">
             {step === null
@@ -138,14 +157,20 @@ function Steps({ settings }: { settings: SiteSettings }) {
             </p>
           )}
         </div>
+        <p role="status" className={styles.quiet}>
+          {isRevoked &&
+            '発行した認証情報は、失効したため表示を消しました。ほかの画面で発行し直していたら、そちらを使ってください。'}
+        </p>
         <Notice kind="warning" text={problem && PROBLEMS[problem]} />
       </div>
       <ol className={styles.steps}>
         <StepItem number={1} title="家を追加する" state="done" />
         {STEPS.map((name, index) => {
           const state = index < position ? 'done' : index === position ? 'current' : 'open';
-          // The credential stays in sight until the user leaves, to be saved.
+          // The credential stays in sight until the user leaves, to be saved. Without it, the command
+          // is still there for whoever has closed the window in which it ran.
           const isShown = state === 'current' || (name === 'connection' && token !== null);
+          const isFolded = state === 'done' && name === 'connection' && token === null;
           return (
             <StepItem
               key={name}
@@ -155,12 +180,19 @@ function Steps({ settings }: { settings: SiteSettings }) {
               hasProblem={state === 'current' && problem !== null}
             >
               {isShown && body[name]}
+              {isFolded && (
+                <details className={styles.help}>
+                  <summary>コマンドをもう一度見る</summary>
+                  <div className={styles.run}>{body.connection}</div>
+                </details>
+              )}
             </StepItem>
           );
         })}
       </ol>
       <p className={styles.muted}>
-        この画面を閉じても、collector は動き続けます。続きは「設定」からいつでも開けます。
+        この案内の画面は閉じてもかまいません。collector
+        を動かしているウィンドウ（ターミナル）は、開いたままにしてください。続きは「設定」からいつでも開けます。
       </p>
     </div>
   );

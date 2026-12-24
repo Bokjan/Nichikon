@@ -41,7 +41,7 @@ use link::{Network, Server};
 use monitor::Monitor;
 use spool::Spool;
 use state::StateFile;
-use uplink::{DeviceInfo, Event, Uplink};
+use uplink::{Commands, DeviceInfo, Event, Uplink};
 
 /// Events that may wait for the uplink. It never blocks for more than half a minute.
 const EVENT_QUEUE: usize = 64;
@@ -129,14 +129,16 @@ pub async fn run<C: Clock, D: Device, N: Network>(
 
     let (events, received) = mpsc::channel(EVENT_QUEUE);
     let (live, live_mode) = watch::channel(None);
+    let (switch, wanted_device) = watch::channel(None);
     let monitor = Monitor::new(clock, device, file, known, events.clone());
     let evidence = Evidence::load(data_dir);
-    let uplink = Uplink::new(clock, server, received, live, spool, evidence, info);
+    let commands = Commands { live, switch };
+    let uplink = Uplink::new(clock, server, received, commands, spool, evidence, info);
     let reading = async move {
         let mut pending = None;
         tokio::select! {
             () = shutdown => tracing::info!("stopping"),
-            () = reader::run(clock, monitor, live_mode, events.clone(), &mut pending) => {}
+            () = reader::run(clock, monitor, live_mode, wanted_device, events.clone(), &mut pending) => {}
         }
         if let Some(stored) = pending {
             // The uplink is there until all senders are gone.

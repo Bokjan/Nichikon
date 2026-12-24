@@ -347,7 +347,7 @@ async fn backfill_reaches_into_last_month() {
         async |server| {
             let site = server.site().await;
             let mut client = server.connect(&site.token).await;
-            client.send(&hello_at(now, Some(1))).await;
+            client.introduce(&hello_at(now, Some(1))).await;
             let first = at("2026-12-31T23:50:00Z");
             let samples = (0..20)
                 .map(|n| Values::counters(1000 + n * 10).at(first + minutes(n.into())))

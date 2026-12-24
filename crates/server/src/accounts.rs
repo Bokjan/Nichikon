@@ -4,6 +4,10 @@ use std::fmt;
 
 use anyhow::Context as _;
 use argon2::{Argon2, PasswordHasher as _};
+use icu_properties::{
+    CodePointMapData, CodePointSetData,
+    props::{BidiControl, DefaultIgnorableCodePoint, GeneralCategory, GeneralCategoryGroup},
+};
 use jiff::{Timestamp, tz::TimeZone};
 use serde::Serialize;
 use sqlx::{PgConnection, PgExecutor, PgPool};
@@ -397,7 +401,7 @@ pub(crate) async fn add_site(
     let timezone = zone.iana_name().ok_or(SiteError::InvalidTimezone)?;
     let mut tx = pool.begin().await?;
     let others = lock_sites_of(&mut tx, owner).await?;
-    if others.iter().any(|(_, other)| other == name) {
+    if others.iter().any(|(_, other)| is_same_name(other, name)) {
         return Err(SiteError::NameTaken);
     }
     if others.len() >= MAX_SITES {
@@ -437,7 +441,7 @@ pub(crate) async fn rename_site(
     let name = check_name(name)?;
     let mut tx = pool.begin().await?;
     let mut others = lock_sites_of(&mut tx, owner).await?.into_iter();
-    if others.any(|(id, other)| id != site.0 && other == name) {
+    if others.any(|(id, other)| id != site.0 && is_same_name(&other, name)) {
         return Err(SiteError::NameTaken);
     }
     let timezone = sqlx::query_scalar!(
@@ -764,20 +768,41 @@ pub async fn list_collectors(pool: &PgPool) -> sqlx::Result<Vec<CollectorInfo>> 
 /// something to see. Characters that change the direction of the text are refused, because they would
 /// also turn around what follows the name on a screen.
 fn check_name(name: &str) -> Result<&str, SiteError> {
-    let is_direction = |c| matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+    let is_direction = CodePointSetData::new::<BidiControl>();
     let is_line_break = |c| matches!(c, '\u{2028}' | '\u{2029}');
-    let is_visible = |c: char| {
-        let is_blank = matches!(c, '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{2060}'..='\u{206f}'
-            | '\u{3164}' | '\u{feff}');
-        !c.is_whitespace() && !is_blank
-    };
     let name = name.trim();
-    let is_right = name.chars().any(is_visible)
+    let is_right = visible_part(name).any(is_visible)
         && name.chars().count() <= MAX_NAME_CHARS
         && !name
             .chars()
-            .any(|c| c.is_control() || is_direction(c) || is_line_break(c));
+            .any(|c| c.is_control() || is_direction.contains(c) || is_line_break(c));
     is_right.then_some(name).ok_or(SiteError::InvalidName)
+}
+
+/// A name without the characters that show nothing by themselves. Some are needed inside of a name, as
+/// in an emoji made of several, but none makes a difference that people could see.
+fn visible_part(name: &str) -> impl Iterator<Item = char> + '_ {
+    let is_ignorable = CodePointSetData::new::<DefaultIgnorableCodePoint>();
+    name.chars().filter(move |c| !is_ignorable.contains(*c))
+}
+
+/// Whether a character shows something even if it is alone.
+fn is_visible(c: char) -> bool {
+    // The only symbol without any ink.
+    const EMPTY_BRAILLE: char = '\u{2800}';
+    let group = CodePointMapData::<GeneralCategory>::new().get(c);
+    let shows = GeneralCategoryGroup::Letter
+        .union(GeneralCategoryGroup::Number)
+        .union(GeneralCategoryGroup::Punctuation)
+        .union(GeneralCategoryGroup::Symbol)
+        // For characters that are newer than these tables.
+        .union(GeneralCategoryGroup::Unassigned);
+    shows.contains(group) && c != EMPTY_BRAILLE
+}
+
+/// Whether two names look the same.
+fn is_same_name(a: &str, b: &str) -> bool {
+    visible_part(a).eq(visible_part(b))
 }
 
 #[cfg(test)]
@@ -811,6 +836,19 @@ mod tests {
             (" \u{3000}Home of Alice\n", "Home of Alice"),
             ("👨\u{200d}👩\u{200d}👧 の家", "👨\u{200d}👩\u{200d}👧 の家"),
             ("<b>'\"&", "<b>'\"&"),
+            // A country flag made of letters, one made of tags, a heart in colour, a digit in a box, and a
+            // kanji in one of its forms.
+            ("🇯🇵", "🇯🇵"),
+            (
+                "🏴\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f}",
+                "🏴\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f}",
+            ),
+            ("❤\u{fe0f}", "❤\u{fe0f}"),
+            ("1\u{fe0f}\u{20e3}", "1\u{fe0f}\u{20e3}"),
+            ("葛\u{e0100}城の家", "葛\u{e0100}城の家"),
+            ("か\u{3099}", "か\u{3099}"),
+            ("집", "집"),
+            ("!", "!"),
             (&"家".repeat(50), &"家".repeat(50)),
         ] {
             assert_eq!(check_name(name).unwrap(), expected);
@@ -820,17 +858,48 @@ mod tests {
             " \u{3000}\t",
             "\u{200b}",
             "\u{feff}\u{2060}",
+            "\u{2800}",
+            "\u{115f}",
+            "\u{1160}",
+            "\u{3164}",
+            "\u{ffa0}",
+            "\u{fe0f}",
+            "\u{34f}",
+            "\u{180e}",
+            "\u{e0020}",
+            "\u{200d}",
+            "\u{ad}",
+            "\u{301}",
+            "\u{3099}",
+            "\u{e000}",
             "a\nb",
             "a\tb",
             "a\0",
             "a\u{7f}",
             "a\u{85}b",
             "a\u{2028}b",
+            "a\u{2029}b",
             "a\u{202e}b",
+            "a\u{61c}b",
+            "a\u{200e}b",
+            "a\u{200f}b",
             "a\u{2067}b",
             &"家".repeat(51),
         ] {
             assert!(check_name(name).is_err(), "{name:?}");
+        }
+    }
+
+    #[test]
+    fn names_that_look_the_same_are_the_same() {
+        for same in ["家", "家\u{200b}", "\u{2060}家", "家\u{fe0f}", "\u{ad}家"] {
+            assert!(
+                is_same_name("家", same) && is_same_name(same, "家"),
+                "{same:?}"
+            );
+        }
+        for (a, b) in [("家", "家2"), ("Home", "home"), ("家", "宅"), ("a b", "ab")] {
+            assert!(!is_same_name(a, b), "{a} {b}");
         }
     }
 

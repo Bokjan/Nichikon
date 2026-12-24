@@ -80,6 +80,7 @@ fn hello() {
         device_id: None,
         product_code: None,
         serial_number: None,
+        can_switch_device: false,
     };
     collector_golden(
         CollectorMessage::Hello(bare.clone()),
@@ -90,12 +91,27 @@ fn hello() {
             device_id: Some(hex("FE00006C00112233445566778899AABBCC")),
             product_code: Some("ESS-T6XG1".into()),
             serial_number: SerialNumber::new(b"SIMULATED001"),
+            can_switch_device: true,
             ..bare
         }),
         json!({
             "type": "hello", "protocol": 1, "version": "0.1.0", "time": "2026-12-22T15:14:03.5Z",
             "device_id": "FE00006C00112233445566778899AABBCC", "product_code": "ESS-T6XG1",
-            "serial_number": "SIMULATED001",
+            "serial_number": "SIMULATED001", "can_switch_device": true,
+        }),
+    );
+}
+
+#[test]
+fn switch_device() {
+    server_golden(
+        ServerMessage::SwitchDevice(SwitchDevice {
+            from: hex("FE00006C00112233445566778899AABBCC"),
+            to: hex("FE00006C00112233445566778899AABBDD"),
+        }),
+        json!({
+            "type": "switch_device", "from": "FE00006C00112233445566778899AABBCC",
+            "to": "FE00006C00112233445566778899AABBDD",
         }),
     );
 }
@@ -404,6 +420,7 @@ fn limits_apply_in_both_directions() {
                 device_id: None,
                 product_code: None,
                 serial_number: None,
+                can_switch_device: false,
             }),
             ValidationError::Text("version"),
         );

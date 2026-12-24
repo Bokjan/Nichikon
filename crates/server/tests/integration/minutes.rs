@@ -157,7 +157,7 @@ async fn connect(
     since: SignedDuration,
 ) -> Client {
     let mut client = server.connect(token).await;
-    client.send(&hello_at(minute() + since, Some(1))).await;
+    client.introduce(&hello_at(minute() + since, Some(1))).await;
     client
 }
 

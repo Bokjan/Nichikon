@@ -7,6 +7,7 @@ use axum::{
 };
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest as _, Sha256};
 use tracing::info;
 use utoipa::ToSchema;
 
@@ -19,7 +20,8 @@ use super::{
 use crate::{
     CollectorId, SiteId,
     accounts::{self, Site},
-    hub::Refusal,
+    collector::device::{self, Switched},
+    hub::{self, Refusal, SeenDevice},
     server::AppState,
 };
 
@@ -35,6 +37,10 @@ pub struct SiteSettings {
     /// Set if the last device that a collector found does not become that of the home.
     #[schema(required)]
     refused_device: Option<RefusedDevice>,
+    /// A device that a collector has found instead of that of the home. Not kept when the server is
+    /// restarted, but collectors report it again.
+    #[schema(required)]
+    other_device: Option<OtherDevice>,
     /// The last connection that was refused, unless a collector has connected since. Not kept when the
     /// server is restarted, but collectors try again.
     #[schema(required)]
@@ -83,6 +89,45 @@ pub enum RefusedDevice {
     OtherDevice,
     /// It belongs to another home. It is not said to which one.
     OtherSite,
+}
+
+/// A device that a collector has found, but that is not that of the home.
+// Without `Debug`, because of the serial number.
+#[derive(Serialize, ToSchema)]
+pub struct OtherDevice {
+    /// Names it in a request to register it.
+    key: String,
+    #[schema(required)]
+    product_code: Option<String>,
+    #[schema(required)]
+    serial_number: Option<String>,
+    registration: Registration,
+}
+
+/// Whether the owner can have such a device registered in place of the present one.
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Registration {
+    Possible,
+    /// The collector is too old to be told, so what it remembers has to be deleted by hand.
+    ByHand,
+    /// Another collector still reads the present device.
+    DeviceInUse,
+    /// It belongs to another home. It is not said to which one.
+    OtherSite,
+}
+
+/// The device to register.
+#[derive(Deserialize, ToSchema)]
+pub struct NewDevice {
+    /// From `other_device` of the settings.
+    key: String,
+    /// Number of the device that it replaces, `null` if the home has none. If this is not true any
+    /// more, nothing happens.
+    // With this, leaving it out is an error and not the same as `null`.
+    #[serde(deserialize_with = "Option::deserialize")]
+    #[schema(required)]
+    replaces: Option<i64>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -154,10 +199,12 @@ pub async fn get_settings(
     OwnerAccess(access): OwnerAccess,
 ) -> Result<Json<SiteSettings>, ApiError> {
     let site = access.site;
-    let refusal = app.hub.last_refusal(site);
+    let refusal = app.hub.last_refusal(site, app.clock.now());
+    let credentials = credentials(&app, site).await?;
     Ok(Json(SiteSettings {
-        credentials: credentials(&app, site).await?,
-        device: device(&app, site).await?,
+        other_device: other_device(&app, site, &credentials).await?,
+        credentials,
+        device: registered_device(&app, site).await?,
         refused_device: refused_device(&app, site).await?,
         refused_connection: refusal.map(|(refusal, at)| RefusedConnection {
             reason: refusal.into(),
@@ -194,7 +241,7 @@ async fn credentials(app: &AppState, site: SiteId) -> sqlx::Result<Vec<Credentia
     Ok(credentials.collect())
 }
 
-async fn device(app: &AppState, site: SiteId) -> sqlx::Result<Option<Device>> {
+async fn registered_device(app: &AppState, site: SiteId) -> sqlx::Result<Option<Device>> {
     let row = sqlx::query!(
         "SELECT id, product_code, serial_number, bound_at FROM devices
          WHERE site_id = $1 AND released_at IS NULL",
@@ -228,6 +275,74 @@ async fn refused_device(app: &AppState, site: SiteId) -> sqlx::Result<Option<Ref
         row if row.has_device => Some(RefusedDevice::OtherDevice),
         _ => None,
     }))
+}
+
+/// What the collectors of a site have reported.
+struct Seen {
+    /// One that is connected reads the device of the site.
+    is_registered_in_use: bool,
+    /// The others, and whether the collector is connected.
+    others: Vec<(hub::OtherDevice, bool)>,
+}
+
+fn seen(app: &AppState, collectors: impl IntoIterator<Item = i64>) -> Seen {
+    let mut seen = Seen {
+        is_registered_in_use: false,
+        others: Vec::new(),
+    };
+    for id in collectors {
+        match app.hub.seen_device(CollectorId(id)) {
+            Some((SeenDevice::Registered, is_online)) => seen.is_registered_in_use |= is_online,
+            Some((SeenDevice::Other(other), is_online)) => seen.others.push((other, is_online)),
+            None => {}
+        }
+    }
+    seen
+}
+
+async fn other_device(
+    app: &AppState,
+    site: SiteId,
+    credentials: &[Credential],
+) -> sqlx::Result<Option<OtherDevice>> {
+    let seen = seen(app, credentials.iter().map(|credential| credential.id));
+    let mut found: Option<OtherDevice> = None;
+    for (other, is_online) in seen.others {
+        // One that waits for the former device can only be told while it is there. The other kind is
+        // refused until the device is registered, so it is never connected for long.
+        if !is_online && !other.is_read {
+            continue;
+        }
+        let owner = device::owner(&app.pool, &other.id).await?;
+        let registration = match owner {
+            // The collector only has to change to it.
+            Some(owner) if owner == site => continue,
+            Some(_) => Registration::OtherSite,
+            None if seen.is_registered_in_use => Registration::DeviceInUse,
+            None if other.is_read || other.can_switch => Registration::Possible,
+            None => Registration::ByHand,
+        };
+        if found.is_none() || registration == Registration::Possible {
+            found = Some(OtherDevice {
+                key: key_of(site, other.id.as_bytes()),
+                product_code: other.product_code,
+                serial_number: other.serial_number.map(|n| n.expose().to_owned()),
+                registration,
+            });
+        }
+        if registration == Registration::Possible {
+            break;
+        }
+    }
+    Ok(found)
+}
+
+/// Stands for the identification number of a device, which nobody needs to see.
+fn key_of(site: SiteId, unique_id: &[u8]) -> String {
+    let mut hash = Sha256::new();
+    hash.update(site.0.to_be_bytes());
+    hash.update(unique_id);
+    hex::encode(&hash.finalize()[..16])
 }
 
 /// Issue a credential for a collector
@@ -302,12 +417,82 @@ pub async fn revoke_credential(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// Register another device for a home
+///
+/// For a device that has been replaced: the one that a collector has found takes the place of the present
+/// one, and the collector is told to change to it. The readings of the old one stay. Nothing is ever
+/// written to a device.
+///
+/// Doing it twice is no error. If the collector is not connected any more, it is told when it is again.
+#[utoipa::path(
+    post,
+    path = "/sites/{id}/devices",
+    params(("id" = i64, Path, description = "Number of the site")),
+    request_body = NewDevice,
+    responses(
+        (status = 204, description = "Registered"),
+        (status = 400, description = "`invalid_request`", body = ErrorBody),
+        (status = 401, description = "`unauthenticated`", body = ErrorBody),
+        (status = 403, description = "`not_owner` or `forbidden_origin`", body = ErrorBody),
+        (status = 404, description = "`not_found`, also if the user may not see the site", body = ErrorBody),
+        (status = 409, description = "`device_changed`: no collector reports this device any more, the home has another one than the one to be replaced, or a collector still reads that; `device_elsewhere`: it belongs to another home", body = ErrorBody),
+        (status = 413, description = "`request_too_large`", body = ErrorBody),
+        (status = 415, description = "`unsupported_media_type`", body = ErrorBody),
+        (status = 500, description = "`internal`", body = ErrorBody),
+        (status = 503, description = "`unavailable`", body = ErrorBody),
+    )
+)]
+pub async fn register_device(
+    State(app): State<AppState>,
+    OwnerAccess(access): OwnerAccess,
+    Json(new): Json<NewDevice>,
+) -> Result<StatusCode, ApiError> {
+    let (app_, site) = (app.clone(), access.site);
+    access::change(&app, async move {
+        let app = app_;
+        let collectors: Vec<_> = sqlx::query_scalar!(
+            "SELECT id FROM collectors WHERE site_id = $1 AND revoked_at IS NULL ORDER BY id",
+            site.0
+        )
+        .fetch_all(&app.pool)
+        .await?;
+        let others = seen(&app, collectors.iter().copied()).others;
+        let is_wanted = |other: &hub::OtherDevice| key_of(site, other.id.as_bytes()) == new.key;
+        let can_be_used = |other: &hub::OtherDevice| other.is_read || other.can_switch;
+        // Also if its collector has lost the connection a moment ago. It is told when it is back.
+        let mut others = others.into_iter().map(|(other, _)| other);
+        let wanted = others.find(|other| is_wanted(other) && can_be_used(other));
+        let Some(wanted) = wanted else {
+            // The collector may have changed to it since the first time.
+            let present = device::of_site(&app.pool, site).await?;
+            return match present {
+                Some(id) if key_of(site, &id) == new.key => Ok(((), NOBODY)),
+                _ => Err(ErrorCode::DeviceChanged.into()),
+            };
+        };
+        let is_in_use = || seen(&app, collectors).is_registered_in_use;
+        let now = app.clock.now();
+        let switched = device::switch(&app.pool, now, site, new.replaces, &wanted, is_in_use);
+        match switched.await? {
+            Switched::Done => {}
+            Switched::NotAsExpected => return Err(ErrorCode::DeviceChanged.into()),
+            Switched::OtherSite => return Err(ErrorCode::DeviceElsewhere.into()),
+        }
+        info!(site = site.0, "device replaced");
+        app.hub.device_changed(site);
+        Ok(((), NOBODY))
+    })
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 /// Release the device of a home
 ///
 /// For a device that has been replaced or has moved. The next one that a collector finds becomes that of
 /// the home, and this one can become that of another home. The readings stay.
 ///
-/// Refused while a collector of the home is connected, because that would bind the same device again.
+/// Refused while a collector of the home is connected or connecting, because that could bind the same
+/// device again at once.
 /// Doing it twice is no error, and never concerns the device that has taken its place.
 #[utoipa::path(
     delete,
@@ -334,7 +519,7 @@ pub async fn release_device(
     let device = parse_number(&device).ok_or(ErrorCode::NotFound)?;
     let (app_, site) = (app.clone(), access.site);
     access::change(&app, async move {
-        let is_allowed = || !app_.hub.is_online(site);
+        let is_allowed = || !app_.hub.has_connection(site);
         if !accounts::release_device_of(&app_.pool, site, device, is_allowed).await? {
             return Err(ErrorCode::CollectorConnected.into());
         }

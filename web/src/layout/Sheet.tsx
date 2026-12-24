@@ -8,6 +8,12 @@ interface Props {
   button: ReactNode;
   /** For a button that does not look like one of the bar. */
   buttonClassName?: string | undefined;
+  /**
+   * Whether it asks something that has to be read first. The focus is then on the title, and not on the
+   * first button, which would be the one that cannot be undone.
+   */
+  isQuestion?: boolean;
+  onToggle?: (isOpen: boolean) => void;
   /** Gets a function that closes the sheet. */
   children: (close: () => void) => ReactNode;
 }
@@ -18,11 +24,23 @@ interface Props {
  * It is a modal `<dialog>`: the browser keeps the focus inside, closes it with Escape or the back
  * gesture, and gives the focus back to the button.
  */
-export function Sheet({ title, buttonLabel, button, buttonClassName, children }: Props) {
+export function Sheet(props: Props) {
+  const { title, buttonLabel, button, buttonClassName, isQuestion, onToggle, children } = props;
   const opener = useRef<HTMLButtonElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
   const titleId = useId();
-  const close = () => dialog.current?.close();
+  const open = () => {
+    dialog.current?.showModal();
+    onToggle?.(true);
+    // This also scrolls back if the browser has gone to a button further down.
+    if (isQuestion) heading.current?.focus();
+  };
+  const close = () => {
+    dialog.current?.close();
+    // The event comes a moment later.
+    onToggle?.(false);
+  };
   useEffect(() => {
     // When a tablet is turned, CSS can hide the button and the sheet with it. An open one would
     // then be invisible, but still keep the user from everything else.
@@ -44,7 +62,7 @@ export function Sheet({ title, buttonLabel, button, buttonClassName, children }:
         className={buttonClassName ?? styles.button}
         aria-haspopup="dialog"
         aria-label={buttonLabel}
-        onClick={() => dialog.current?.showModal()}
+        onClick={open}
       >
         {button}
       </button>
@@ -54,9 +72,15 @@ export function Sheet({ title, buttonLabel, button, buttonClassName, children }:
         className={styles.dialog}
         aria-labelledby={titleId}
         onClick={closeOutside}
+        onClose={() => onToggle?.(false)}
       >
         <div className={styles.content}>
-          <h2 id={titleId} className={styles.title}>
+          <h2
+            ref={heading}
+            id={titleId}
+            tabIndex={isQuestion ? -1 : undefined}
+            className={styles.title}
+          >
             {title}
           </h2>
           {children(close)}

@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import type { SiteSettings } from '../api/client';
 import { credentialOf, settingsOf } from '../test/server';
 import { type Problem, progressOf, type Step } from './progress';
 
@@ -7,6 +8,11 @@ const online = (device: 'found' | 'not_found' | 'other_device_found' | 'unknown'
 const refused = (reason: 'token_revoked' | 'clock_skew') => ({
   reason,
   at: '2026-12-24T00:00:00Z',
+});
+
+const other = (registration: NonNullable<SiteSettings['other_device']>['registration']) => ({
+  credentials: [online('other_device_found')],
+  other_device: { key: 'a1', product_code: null, serial_number: null, registration },
 });
 
 it.each<[string, Parameters<typeof settingsOf>[0], Step | null, Problem | null]>([
@@ -27,10 +33,37 @@ it.each<[string, Parameters<typeof settingsOf>[0], Step | null, Problem | null]>
   ['it searches', { credentials: [online('unknown')] }, 'device', null],
   ['it finds nothing', { credentials: [online('not_found')] }, 'device', 'device_not_found'],
   [
-    'it finds another one',
+    'it changes to the device of the home',
     { credentials: [online('other_device_found')] },
     'device',
-    'different_device',
+    null,
+  ],
+  ['it finds a new one', other('possible'), 'device', 'new_device'],
+  ['it is too old to change', other('by_hand'), 'device', 'new_device_by_hand'],
+  ['the new one is that of somebody else', other('other_site'), 'device', 'device_of_other_site'],
+  [
+    'the new one is known better than what was refused',
+    { ...other('possible'), refused_device: 'other_device' },
+    'device',
+    'new_device',
+  ],
+  [
+    'another collector reads the right one',
+    { ...other('device_in_use'), credentials: [online('other_device_found'), online('found')] },
+    'reading',
+    null,
+  ],
+  [
+    'the second of two finds it',
+    { credentials: [online('not_found'), online('found')] },
+    'reading',
+    null,
+  ],
+  [
+    'one of two has not looked yet',
+    { credentials: [online('unknown'), online('not_found')] },
+    'device',
+    'device_not_found',
   ],
   // The collector is disconnected then.
   [

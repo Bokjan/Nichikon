@@ -76,8 +76,11 @@ export function noticeText(notice: Cause | Reason, role: Site['role']): NoticeTe
     case 'collector':
       return {
         title: '家の収集機器（collector）と通信できません',
-        advice:
-          '家のインターネットと、収集機器の電源を確認してください。発電や蓄電池の故障とは限りません。',
+        advice: `家のインターネットと、収集機器の電源を確認してください。発電や蓄電池の故障とは限りません。${
+          isOwner
+            ? '収集機器を再起動した後は、collector をもう一度動かす必要があります。手順は設定にあります。'
+            : ''
+        }`,
         ...settings,
       };
     case 'device':

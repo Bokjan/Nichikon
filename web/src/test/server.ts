@@ -135,6 +135,7 @@ export const settingsOf = (change: Partial<SiteSettings> = {}): SiteSettings => 
   credentials: [],
   device: null,
   refused_device: null,
+  other_device: null,
   refused_connection: null,
   has_reading: false,
   ...change,
@@ -239,6 +240,16 @@ export class FakeServer {
     }
     if (method === 'GET') return json(settingsOf({ ...this.settings, site }));
     const credentials = this.settings.credentials ?? [];
+    if (method === 'POST' && what === 'devices') {
+      const { other_device, device } = this.settings;
+      if (other_device?.key !== body.key || (device?.id ?? null) !== body.replaces) {
+        return failure(409, 'device_changed');
+      }
+      const { product_code, serial_number } = other_device as NonNullable<typeof other_device>;
+      const added = { id: 30, product_code, serial_number, bound_at: '2026-12-24T00:00:00Z' };
+      this.settings = { ...this.settings, device: added, other_device: null };
+      return new Response(null, { status: 204 });
+    }
     if (method === 'POST') {
       const added = credentialOf({ id: 20 + credentials.length, name: body.name });
       this.settings = { ...this.settings, credentials: [...credentials, added] };

@@ -4,9 +4,9 @@ use std::io;
 use std::net::{IpAddr, SocketAddrV4};
 use std::time::Duration;
 
-use nichikon_echonet::{Eoj, Epc, Node, Outcome};
+use nichikon_echonet::{Eoj, Epc, Node, Outcome, UniqueId};
 use nichikon_protocol::{
-    DeviceState, HexBytes, ObjectCode, RawValues, SerialNumber, Status, properties,
+    DeviceState, HexBytes, ObjectCode, RawValues, SerialNumber, Status, SwitchDevice, properties,
 };
 use tokio::sync::mpsc;
 use tokio::time::{Instant, timeout, timeout_at};
@@ -19,10 +19,14 @@ use crate::schedule::Purpose;
 use crate::state::{Remembered, StateFile};
 use crate::uplink::{DeviceInfo, Event};
 
-/// Pause after the first search without success. It doubles each time.
+/// Pause after the first search without success. It doubles each time, for a device that has not been
+/// found yet only after [`EAGER`].
 const FIRST_PAUSE: Duration = Duration::from_secs(60);
 /// A device that is off for the night should not cause a sweep every few minutes.
 const LONGEST_PAUSE: Duration = Duration::from_secs(60 * 60);
+/// Time in which a new device is searched for without longer pauses. Somebody is probably installing it
+/// and waiting for it to appear.
+const EAGER: Duration = Duration::from_secs(15 * 60);
 /// A device that stops answering is only asked at its last address for this long, because it is
 /// more likely to be restarting than to have moved.
 const PATIENCE: Duration = Duration::from_secs(150);
@@ -44,6 +48,19 @@ enum Link {
     },
 }
 
+/// What a device tells about itself for people.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct Labels {
+    product_code: Option<String>,
+    serial_number: Option<SerialNumber>,
+}
+
+impl Labels {
+    fn are_complete(&self) -> bool {
+        self.product_code.is_some() && self.serial_number.is_some()
+    }
+}
+
 /// The device as the collector knows it.
 pub(crate) struct Monitor<'a, C, D> {
     clock: &'a C,
@@ -58,11 +75,15 @@ pub(crate) struct Monitor<'a, C, D> {
     is_certain: bool,
     /// What the uplink was told last.
     announced: Option<DeviceInfo>,
-    product_code: Option<String>,
-    serial_number: Option<SerialNumber>,
+    labels: Labels,
     /// When to ask for them again if one is missing.
     labels_at: Instant,
     link: Link,
+    /// Until when a device that has never been found is searched for without longer pauses. `None` for
+    /// one that was found before.
+    eager_until: Option<Instant>,
+    /// The last device that answered instead of the one in `known`.
+    other: Option<(Remembered, Labels)>,
     status: Option<Status>,
     events: mpsc::Sender<Event>,
 }
@@ -82,10 +103,11 @@ impl<'a, C: Clock, D: Device> Monitor<'a, C, D> {
             is_saved: known.is_some(),
             is_certain: known.is_some(),
             announced: None,
+            eager_until: known.is_none().then(|| Instant::now() + EAGER),
+            other: None,
             known,
             failures: 0,
-            product_code: None,
-            serial_number: None,
+            labels: Labels::default(),
             labels_at: Instant::now(),
             link: Link::Down {
                 search_at: Instant::now(),
@@ -112,8 +134,8 @@ impl<'a, C: Clock, D: Device> Monitor<'a, C, D> {
         };
         let info = DeviceInfo {
             id,
-            product_code: self.product_code.clone(),
-            serial_number: self.serial_number.clone(),
+            product_code: self.labels.product_code.clone(),
+            serial_number: self.labels.serial_number.clone(),
             is_certain: self.is_certain,
         };
         if self.announced.as_ref() != Some(&info) {
@@ -143,6 +165,53 @@ impl<'a, C: Clock, D: Device> Monitor<'a, C, D> {
         }
     }
 
+    /// Whether a new device should be searched for now, without waiting for the next full minute.
+    pub(crate) fn is_eager(&self) -> bool {
+        matches!(self.link, Link::Down { search_at, .. } if Instant::now() >= search_at)
+            && self.eager_until.is_some_and(|until| Instant::now() < until)
+    }
+
+    /// Replaces the device by another one, because its owner says so. Only the file is changed.
+    ///
+    /// Nothing happens if the device to forget is not the one in use: the message was late or came twice.
+    /// Nothing happens either if the file cannot be written. Otherwise the old device would come back
+    /// with the next start, and nobody would know why. The server asks again when it hears that the
+    /// other device is still not in use.
+    pub(crate) async fn switch(&mut self, switch: &SwitchDevice) {
+        let to = UniqueId::new(switch.to.as_bytes());
+        let Some(known) = &self.known else {
+            return;
+        };
+        if known.id.as_bytes() != switch.from.as_bytes() || known.id == to {
+            tracing::debug!("not changing the device: another one is in use");
+            return;
+        }
+        let other = self.other.take().filter(|(other, _)| other.id == to);
+        // Without a better idea, the search begins where the old one was.
+        let addr = other.map_or(known.addr, |(other, _)| other.addr);
+        let device = Remembered { id: to, addr };
+        if let Err(error) = self.file.save(&device) {
+            tracing::error!(
+                %error,
+                file = %self.file.path().display(),
+                "the device was replaced, but this cannot be stored; still waiting for the old one"
+            );
+            return;
+        }
+        tracing::warn!(old = ?known.id, new = ?device.id, "changing to another device");
+        self.known = Some(device);
+        self.is_saved = true;
+        self.is_certain = true;
+        self.failures = 0;
+        self.labels = Labels::default();
+        self.eager_until = Some(Instant::now() + EAGER);
+        self.link = Link::Down {
+            search_at: Instant::now(),
+            pause: FIRST_PAUSE,
+        };
+        self.announce().await;
+    }
+
     /// Reads the required values. `None` means that the device is not up, perhaps only since now.
     pub(crate) async fn read(&mut self, purpose: Purpose) -> Option<RawValues> {
         let Link::Up(plan) = &mut self.link else {
@@ -169,12 +238,14 @@ impl<'a, C: Clock, D: Device> Monitor<'a, C, D> {
         };
         plan.add_rest(self.device, deadline, values).await;
         let (addr, objects) = (plan.addr(), plan.objects());
-        if self.has_labels() || Instant::now() < self.labels_at || Instant::now() >= deadline {
+        let is_due = !self.labels.are_complete() && Instant::now() >= self.labels_at;
+        if !is_due || Instant::now() >= deadline {
             return;
         }
         // Set before asking, so that this also holds if there is no time for an answer.
         self.labels_at = Instant::now() + LABEL_PAUSE;
-        let _ = timeout_at(deadline, self.read_labels(addr, objects)).await;
+        let labels = read_labels(self.device, addr, objects, &mut self.labels);
+        let _ = timeout_at(deadline, labels).await;
     }
 
     /// Tells the server if the product code or the serial number has become known since the device
@@ -183,8 +254,7 @@ impl<'a, C: Clock, D: Device> Monitor<'a, C, D> {
         let Some(mut status) = self.status.clone().filter(|_| self.is_up()) else {
             return;
         };
-        status.product_code.clone_from(&self.product_code);
-        status.serial_number.clone_from(&self.serial_number);
+        add_labels(&mut status, &self.labels);
         if self.status.as_ref() != Some(&status) {
             self.announce().await;
             self.report(status).await;
@@ -204,9 +274,15 @@ impl<'a, C: Clock, D: Device> Monitor<'a, C, D> {
             self.explain(outcome).await;
         }
         tracing::info!(minutes = pause.as_secs() / 60, "next search after a pause");
+        let search_at = Instant::now() + pause;
+        let is_eager = self.eager_until.is_some_and(|until| search_at < until);
         self.link = Link::Down {
-            search_at: Instant::now() + pause,
-            pause: (pause * 2).min(LONGEST_PAUSE),
+            search_at,
+            pause: if is_eager {
+                pause
+            } else {
+                (pause * 2).min(LONGEST_PAUSE)
+            },
         };
     }
 
@@ -219,14 +295,25 @@ impl<'a, C: Clock, D: Device> Monitor<'a, C, D> {
                     addresses = addresses(&nodes),
                     file = %self.file.path().display(),
                     "the remembered device is missing, but another storage system answers; \
-                     if the device was replaced, delete the file and restart the collector"
+                     if the device was replaced, change to the new one in the settings of the home, \
+                     or delete the file and restart the collector"
                 );
-                let first = nodes.first();
                 status.state = DeviceState::OtherDeviceFound;
-                status.device_id = first
-                    .and_then(|node| node.unique_id.as_ref())
-                    .and_then(|id| HexBytes::new(id.as_bytes()).ok());
-                status.ip = first.map(|node| IpAddr::V4(*node.addr.ip()));
+                // The same one as before if there are several, so that it does not change while
+                // somebody is looking at it.
+                let is_last = |node: &&Node| {
+                    let last = self.other.as_ref().map(|(other, _)| &other.id);
+                    last.is_some() && node.unique_id.as_ref() == last
+                };
+                let node = nodes.iter().find(is_last).or(nodes.first());
+                if let Some(node) = node {
+                    status.ip = Some(IpAddr::V4(*node.addr.ip()));
+                    self.note_other(node).await;
+                }
+                if let Some((other, labels)) = &self.other {
+                    status.device_id = device_id(other);
+                    add_labels(&mut status, labels);
+                }
                 status.detail = Some(format!(
                     "another device answers at {}; delete {} to use it",
                     addresses(&nodes),
@@ -260,6 +347,22 @@ impl<'a, C: Clock, D: Device> Monitor<'a, C, D> {
         self.report(status).await;
     }
 
+    /// Remembers which device answers instead of the one in use, and asks what it is called, so that its
+    /// owner can recognise it.
+    async fn note_other(&mut self, node: &Node) {
+        let Some(id) = node.unique_id.clone() else {
+            return;
+        };
+        let last = self.other.take().filter(|(other, _)| other.id == id);
+        let mut labels = last.map(|(_, labels)| labels).unwrap_or_default();
+        if let Some(plan) = Plan::new(node.addr, id.clone(), &node.instances) {
+            let asking = read_labels(self.device, plan.addr(), plan.objects(), &mut labels);
+            let _ = timeout(LABEL_LIMIT, asking).await;
+        }
+        let addr = node.addr;
+        self.other = Some((Remembered { id, addr }, labels));
+    }
+
     /// Starts using a node. Returns `false` if it did not tell enough about itself.
     async fn adopt(&mut self, node: Node) -> bool {
         let Some(id) = node.unique_id else {
@@ -271,7 +374,8 @@ impl<'a, C: Clock, D: Device> Monitor<'a, C, D> {
             return false;
         };
         // What is still missing then is asked for again later.
-        let _ = timeout(LABEL_LIMIT, self.read_labels(plan.addr(), plan.objects())).await;
+        let asking = read_labels(self.device, plan.addr(), plan.objects(), &mut self.labels);
+        let _ = timeout(LABEL_LIMIT, asking).await;
         self.labels_at = Instant::now() + LABEL_PAUSE;
         let device = Remembered {
             id,
@@ -280,6 +384,8 @@ impl<'a, C: Clock, D: Device> Monitor<'a, C, D> {
         let moved = self.known.as_ref().is_some_and(|k| k.addr != device.addr);
         tracing::info!(addr = %device.addr, id = ?device.id, moved, "using the device");
         self.link = Link::Up(plan);
+        self.eager_until = None;
+        self.other = None;
 
         let state = if moved {
             DeviceState::IpChanged
@@ -288,8 +394,7 @@ impl<'a, C: Clock, D: Device> Monitor<'a, C, D> {
         };
         let mut status = self.new_status(state);
         status.device_id = device_id(&device);
-        status.product_code.clone_from(&self.product_code);
-        status.serial_number.clone_from(&self.serial_number);
+        add_labels(&mut status, &self.labels);
         status.ip = Some(IpAddr::V4(*device.addr.ip()));
         let is_same = self.known.as_ref().is_some_and(|k| k.id == device.id);
         self.is_certain &= is_same;
@@ -323,8 +428,7 @@ impl<'a, C: Clock, D: Device> Monitor<'a, C, D> {
                      the one in use; changing to it"
                 );
                 self.known = Some(saved);
-                self.product_code = None;
-                self.serial_number = None;
+                self.labels = Labels::default();
                 self.link = Link::Down {
                     search_at: Instant::now(),
                     pause: FIRST_PAUSE,
@@ -360,37 +464,6 @@ impl<'a, C: Clock, D: Device> Monitor<'a, C, D> {
         }
     }
 
-    /// Asks for the product code and the serial number, unless they are known. An object that does
-    /// not answer gets its second chance after the others, which may know them as well.
-    async fn read_labels(&mut self, addr: SocketAddrV4, objects: Vec<Eoj>) {
-        let objects = in_order_of_labels(objects);
-        let mut silent = Vec::new();
-        for (index, object) in objects.iter().chain(&objects).enumerate() {
-            if self.has_labels() {
-                return;
-            }
-            if index >= objects.len() && !silent.contains(object) {
-                continue;
-            }
-            let epcs = [PRODUCT_CODE, SERIAL_NUMBER];
-            let request = self.device.get_once(addr, *object, &epcs);
-            let Some(reply) = timeout(rest::REQUEST_LIMIT, request).await.ok().flatten() else {
-                silent.push(*object);
-                continue;
-            };
-            if self.product_code.is_none() {
-                self.product_code = reply.get(PRODUCT_CODE).and_then(product_code);
-            }
-            if self.serial_number.is_none() {
-                self.serial_number = reply.get(SERIAL_NUMBER).and_then(SerialNumber::new);
-            }
-        }
-    }
-
-    fn has_labels(&self) -> bool {
-        self.product_code.is_some() && self.serial_number.is_some()
-    }
-
     fn new_status(&self, state: DeviceState) -> Status {
         Status {
             ts: self.clock.now(),
@@ -423,6 +496,43 @@ impl<'a, C: Clock, D: Device> Monitor<'a, C, D> {
             let _ = self.events.send(Event::Status(status)).await;
         }
     }
+}
+
+/// Asks a device for its product code and serial number, unless they are known. An object that does not
+/// answer gets its second chance after the others, which may know them as well.
+async fn read_labels<D: Device>(
+    device: &D,
+    addr: SocketAddrV4,
+    objects: Vec<Eoj>,
+    labels: &mut Labels,
+) {
+    let objects = in_order_of_labels(objects);
+    let mut silent = Vec::new();
+    for (index, object) in objects.iter().chain(&objects).enumerate() {
+        if labels.are_complete() {
+            return;
+        }
+        if index >= objects.len() && !silent.contains(object) {
+            continue;
+        }
+        let epcs = [PRODUCT_CODE, SERIAL_NUMBER];
+        let request = device.get_once(addr, *object, &epcs);
+        let Some(reply) = timeout(rest::REQUEST_LIMIT, request).await.ok().flatten() else {
+            silent.push(*object);
+            continue;
+        };
+        if labels.product_code.is_none() {
+            labels.product_code = reply.get(PRODUCT_CODE).and_then(product_code);
+        }
+        if labels.serial_number.is_none() {
+            labels.serial_number = reply.get(SERIAL_NUMBER).and_then(SerialNumber::new);
+        }
+    }
+}
+
+fn add_labels(status: &mut Status, labels: &Labels) {
+    status.product_code.clone_from(&labels.product_code);
+    status.serial_number.clone_from(&labels.serial_number);
 }
 
 /// The PCS and the solar object have the serial number of the whole system. The battery has none of

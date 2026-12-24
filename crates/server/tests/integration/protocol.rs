@@ -4,7 +4,7 @@ use futures_util::{SinkExt as _, StreamExt as _};
 use jiff::{SignedDuration, Timestamp};
 use nichikon_protocol::{
     Ack, CollectorMessage, DeviceState, Epc, Hello, HexBytes, MAX_MESSAGE_BYTES, RawValues,
-    RejectCode, Sample, SerialNumber, ServerMessage, Status,
+    RejectCode, Sample, SerialNumber, ServerMessage,
     properties::{BATTERY, SOLAR},
 };
 use nichikon_server::accounts::release_device;
@@ -13,21 +13,9 @@ use tokio::time::{Instant, sleep, timeout};
 use tokio_tungstenite::tungstenite::Message;
 
 use crate::common::{
-    Client, Log, PATIENCE, Values, count, device_id, hello, hello_at, live_report, recent_minute,
-    stored_report, with_server,
+    Client, Log, PATIENCE, Values, count, device_status, hello, hello_at, live_report,
+    recent_minute, stored_report, with_server,
 };
-
-fn status(state: DeviceState, device: Option<u8>) -> CollectorMessage {
-    CollectorMessage::Status(Status {
-        ts: Timestamp::now(),
-        state,
-        device_id: device.map(device_id),
-        product_code: None,
-        serial_number: None,
-        ip: None,
-        detail: None,
-    })
-}
 
 #[tokio::test]
 async fn hello_is_checked() {
@@ -171,7 +159,9 @@ async fn a_site_accepts_only_its_own_device() {
 
             let mut client = server.connect(&a.token).await;
             client.send(&hello(None)).await;
-            client.send(&status(DeviceState::Found, Some(2))).await;
+            client
+                .send(&device_status(DeviceState::Found, Some(2)))
+                .await;
             assert_eq!(client.refused().await.code, RejectCode::DeviceMismatch);
         },
     )
@@ -203,6 +193,65 @@ async fn a_replaced_device_can_be_released() {
     .await;
 }
 
+/// A collector remembers its device in a file. That one may have been replaced or have moved, and must
+/// not come back only because the collector was started again.
+#[tokio::test]
+async fn hello_only_confirms_the_device_of_the_site() {
+    with_server(
+        |_| {},
+        async |server| {
+            let site = server.site().await;
+            let unknown = RejectCode::Other("device_unknown".to_owned());
+            let has_device = async || {
+                let query = "SELECT count(*) FROM devices WHERE released_at IS NULL";
+                let query = sqlx::query_scalar::<_, i64>(query);
+                query.fetch_one(&server.pool).await.unwrap() == 1
+            };
+            for _ in 0..2 {
+                let mut client = server.connect(&site.token).await;
+                client.send(&hello(Some(1))).await;
+                client
+                    .send(&device_status(DeviceState::NotFound, Some(1)))
+                    .await;
+                client.report(vec![]).await;
+                assert_eq!(client.refused().await.code, unknown);
+                assert!(!has_device().await);
+                // Once it has been found, hello is enough, also while it does not answer.
+                server
+                    .connect_device(&site.token, 1)
+                    .await
+                    .store(vec![])
+                    .await;
+                let mut client = server.connect(&site.token).await;
+                client.send(&hello(Some(1))).await;
+                client.store(vec![]).await;
+                assert!(has_device().await);
+                release_device(&server.pool, site.site).await.unwrap();
+            }
+            // With a different device than the site has, nothing is taken either.
+            server
+                .connect_device(&site.token, 2)
+                .await
+                .store(vec![])
+                .await;
+            let mut client = server.connect(&site.token).await;
+            client.send(&hello(Some(1))).await;
+            client.report(vec![]).await;
+            assert_eq!(client.refused().await.code, unknown);
+            // The new address is told instead of "found" if it has changed as well.
+            release_device(&server.pool, site.site).await.unwrap();
+            let mut client = server.connect(&site.token).await;
+            client.send(&hello(Some(1))).await;
+            client
+                .send(&device_status(DeviceState::IpChanged, Some(1)))
+                .await;
+            client.store(vec![]).await;
+            assert!(has_device().await);
+        },
+    )
+    .await;
+}
+
 #[tokio::test]
 async fn the_serial_number_is_kept_with_the_device_and_never_logged() {
     with_server(
@@ -229,15 +278,17 @@ async fn the_serial_number_is_kept_with_the_device_and_never_logged() {
             // With the first message about the device.
             let mut client = server.connect(&site.token).await;
             let message = with_number(hello(Some(1)), "MADE-UP-0001");
-            client.send(&message).await;
+            client.introduce(&message).await;
             client.store(vec![]).await;
             assert_eq!(numbers().await, [some("MADE-UP-0001")]);
             // A message without one does not remove it, one with another one replaces it.
             let mut client = server.connect_device(&site.token, 1).await;
-            client.send(&status(DeviceState::Found, Some(1))).await;
+            client
+                .send(&device_status(DeviceState::Found, Some(1)))
+                .await;
             client.store(vec![]).await;
             assert_eq!(numbers().await, [some("MADE-UP-0001")]);
-            let message = with_number(status(DeviceState::Found, Some(1)), "MADE-UP-0002");
+            let message = with_number(device_status(DeviceState::Found, Some(1)), "MADE-UP-0002");
             client.send(&message).await;
             client
                 .store(vec![Values::default().at(recent_minute(-1))])
@@ -248,7 +299,7 @@ async fn the_serial_number_is_kept_with_the_device_and_never_logged() {
             release_device(&server.pool, site.site).await.unwrap();
             let mut client = server.connect(&site.token).await;
             client.send(&hello(None)).await;
-            let message = with_number(status(DeviceState::Found, Some(2)), "MADE-UP-0003");
+            let message = with_number(device_status(DeviceState::Found, Some(2)), "MADE-UP-0003");
             client.send(&message).await;
             client.store(vec![]).await;
             let expected = [some("MADE-UP-0002"), some("MADE-UP-0003")];
@@ -257,7 +308,7 @@ async fn the_serial_number_is_kept_with_the_device_and_never_logged() {
             // Nothing about the messages is logged that contains it, whatever is wrong with them.
             let mut client = server.connect(&site.token).await;
             let message = with_number(hello(Some(9)), "MADE-UP-0009");
-            client.send(&message).await;
+            client.introduce(&message).await;
             assert_eq!(client.refused().await.code, RejectCode::DeviceMismatch);
             let broken = message
                 .to_json()
@@ -289,21 +340,27 @@ async fn hello_without_a_device() {
             };
 
             let mut client = connect().await;
-            client.send(&status(DeviceState::NotFound, None)).await;
             client
-                .send(&status(DeviceState::OtherDeviceFound, Some(9)))
+                .send(&device_status(DeviceState::NotFound, None))
+                .await;
+            client
+                .send(&device_status(DeviceState::OtherDeviceFound, Some(9)))
                 .await;
             client.report(samples()).await;
             let code = RejectCode::Other("device_unknown".to_owned());
             assert_eq!(client.refused().await.code, code);
 
             let mut client = connect().await;
-            client.send(&status(DeviceState::Found, Some(1))).await;
+            client
+                .send(&device_status(DeviceState::Found, Some(1)))
+                .await;
             client.store(samples()).await;
 
             // From now on the samples can only be from the known device.
             let mut client = connect().await;
-            client.send(&status(DeviceState::NotFound, None)).await;
+            client
+                .send(&device_status(DeviceState::NotFound, None))
+                .await;
             client
                 .store(vec![Values::default().at(recent_minute(-2))])
                 .await;

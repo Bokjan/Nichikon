@@ -7,7 +7,7 @@ use nichikon_decoder::decode;
 use nichikon_protocol::{
     Ack, CollectorMessage, Delivery, DeviceState, Hello, HexBytes, Live, MAX_CLOCK_SKEW,
     MessageError, NORMAL_INTERVAL, PROTOCOL_VERSION, REPLACED_REASON, Reject, RejectCode, Report,
-    Sample, SerialNumber, ServerMessage, Status, report_seq,
+    Sample, SerialNumber, ServerMessage, Status, SwitchDevice, report_seq,
 };
 use tokio::time::{Instant, MissedTickBehavior, interval, sleep, timeout};
 use tracing::{debug, error, info, warn};
@@ -15,7 +15,7 @@ use tracing::{debug, error, info, warn};
 use super::device;
 use crate::{
     CollectorId, ConnectionLimits, Reading, SiteId,
-    hub::{ClockReference, Disconnect, Refusal, Session},
+    hub::{ClockReference, Disconnect, OtherDevice, Refusal, SeenDevice, Session},
     ingest::{self, StoreError},
     server::AppState,
 };
@@ -50,6 +50,9 @@ pub async fn run(socket: WebSocket, app: AppState, collector: CollectorId, site:
         site,
         last_seq: 0,
         device_bound: false,
+        remembered: None,
+        other: None,
+        can_switch: false,
     };
     let Err(end) = connection.serve(session).await;
     info!(
@@ -73,6 +76,12 @@ struct Connection {
     last_seq: u64,
     /// Whether the site has a device and nothing says that the collector reads a different one.
     device_bound: bool,
+    /// The device that the collector reads or, if it is missing, waits for.
+    remembered: Option<HexBytes>,
+    /// The device that it has found instead of that one.
+    other: Option<HexBytes>,
+    /// Whether it can be told to change to another device.
+    can_switch: bool,
 }
 
 impl Connection {
@@ -101,6 +110,7 @@ impl Connection {
                 biased;
                 reason = &mut session.disconnected => return Err(disconnected(reason.ok())),
                 () = shutdown.cancelled() => return Err(SHUTTING_DOWN),
+                Ok(()) = session.device_changes.changed() => self.compare_devices().await?,
                 _ = renewal.tick(), if is_live => self.start_live().await?,
                 _ = ping.tick() => {
                     if last_heard.elapsed() > limits.idle_timeout {
@@ -161,16 +171,22 @@ impl Connection {
                 "the clocks of the collector and the server differ too much",
             ));
         }
-        match &hello.device_id {
+        self.can_switch = hello.can_switch_device;
+        let pool = self.app.pool.clone();
+        self.device_bound = match &hello.device_id {
+            // What it remembers may be gone, so this does not bind anything. If the device is there, a
+            // status says so.
             Some(id) => {
-                let (code, number) = (&hello.product_code, &hello.serial_number);
-                self.bind(id, code.as_deref(), number.as_ref()).await?;
+                let (code, number) = (hello.product_code.as_deref(), &hello.serial_number);
+                let confirming = device::confirm(&pool, self.site, id, code, number.as_ref());
+                self.database(confirming).await?
             }
             None => {
-                let pool = self.app.pool.clone();
-                self.device_bound = self.database(device::is_bound(&pool, self.site)).await?;
+                let present = self.database(device::of_site(&pool, self.site)).await?;
+                present.is_some()
             }
-        }
+        };
+        self.remembered.clone_from(&hello.device_id);
         // The token may have been revoked between the check of the request and the registration
         // of the connection, and then nobody has told this connection.
         let pool = self.app.pool.clone();
@@ -228,6 +244,61 @@ impl Connection {
                 "this site has a different device, or the device belongs to a different site",
             ))
         }
+    }
+
+    /// Finds out whether the collector reads the device of the site, and tells it to change if it has
+    /// found that one while it waits for another.
+    ///
+    /// That is the case after the owner has replaced the device. It is told each time that it reports
+    /// the device, so nothing is lost if a message is, or if it was not connected at that moment. This
+    /// also goes for a second collector.
+    async fn compare_devices(&mut self) -> Result<(), End> {
+        let pool = self.app.pool.clone();
+        let present = self.database(device::of_site(&pool, self.site)).await?;
+        let is_present = |id: &HexBytes| present.as_deref() == Some(id.as_bytes());
+        let is_right = self
+            .remembered
+            .as_ref()
+            .map_or(present.is_some(), is_present);
+        let switch = match (&self.remembered, &self.other) {
+            (Some(from), Some(to)) if self.can_switch && !is_right && is_present(to) => {
+                Some(SwitchDevice {
+                    from: from.clone(),
+                    to: to.clone(),
+                })
+            }
+            _ => None,
+        };
+        // What it still has of the old device belongs to the site as well, and is told apart by its
+        // time.
+        self.device_bound = is_right || switch.is_some();
+        let Some(switch) = switch else {
+            return Ok(());
+        };
+        info!(
+            site = self.site.0,
+            collector = self.collector.0,
+            "telling the collector that its device was replaced"
+        );
+        self.send_message(&ServerMessage::SwitchDevice(switch))
+            .await
+    }
+
+    /// Notes what the collector says about devices, for the owner of the site.
+    fn saw(&self, status: &Status, is_read: bool) {
+        let seen = match &status.device_id {
+            Some(_) if is_read && self.device_bound => Some(SeenDevice::Registered),
+            Some(id) => Some(SeenDevice::Other(OtherDevice {
+                id: id.clone(),
+                product_code: status.product_code.clone(),
+                serial_number: status.serial_number.clone(),
+                is_read,
+                can_switch: self.can_switch,
+            })),
+            None => None,
+        };
+        self.app.hub.saw_device(self.collector, seen);
+        self.app.hub.changed(self.site);
     }
 
     async fn handle(&mut self, message: Message) -> Result<(), End> {
@@ -381,16 +452,31 @@ impl Connection {
         )
         .execute(&pool);
         self.database(update).await?;
-        self.app.hub.changed(self.site);
 
-        // In the other states the number is that of a device which the collector does not read.
-        if let (DeviceState::Found | DeviceState::IpChanged, Some(id)) =
-            (&status.state, &status.device_id)
-        {
-            let (code, number) = (&status.product_code, &status.serial_number);
-            self.bind(id, code.as_deref(), number.as_ref()).await?;
+        self.other = None;
+        match (&status.state, &status.device_id) {
+            (DeviceState::Found | DeviceState::IpChanged, Some(id)) => {
+                self.remembered = Some(id.clone());
+                let (code, number) = (&status.product_code, &status.serial_number);
+                let bound = self.bind(id, code.as_deref(), number.as_ref()).await;
+                // Not if the database could not tell.
+                if matches!(bound, Ok(()) | Err(End::Refused(..))) {
+                    self.saw(&status, true);
+                }
+                bound
+            }
+            (DeviceState::OtherDeviceFound, Some(id)) => {
+                self.other = Some(id.clone());
+                self.saw(&status, false);
+                self.compare_devices().await
+            }
+            // In the other states the number is that of a device which is not there.
+            _ => {
+                self.app.hub.saw_device(self.collector, None);
+                self.app.hub.changed(self.site);
+                Ok(())
+            }
         }
-        Ok(())
     }
 
     fn check_seq(&mut self, seq: u64) -> Result<(), End> {

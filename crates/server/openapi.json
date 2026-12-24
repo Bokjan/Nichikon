@@ -1214,10 +1214,134 @@
         }
       }
     },
+    "/api/v1/sites/{id}/devices": {
+      "post": {
+        "summary": "Register another device for a home",
+        "description": "For a device that has been replaced: the one that a collector has found takes the place of the present\none, and the collector is told to change to it. The readings of the old one stay. Nothing is ever\nwritten to a device.\n\nDoing it twice is no error. If the collector is not connected any more, it is told when it is again.",
+        "operationId": "register_device",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Number of the site",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewDevice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Registered"
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`not_owner` or `forbidden_origin`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`, also if the user may not see the site",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`device_changed`: no collector reports this device any more, the home has another one than the one to be replaced, or a collector still reads that; `device_elsewhere`: it belongs to another home",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`request_too_large`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "`unsupported_media_type`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`unavailable`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/sites/{id}/devices/{device_id}": {
       "delete": {
         "summary": "Release the device of a home",
-        "description": "For a device that has been replaced or has moved. The next one that a collector finds becomes that of\nthe home, and this one can become that of another home. The readings stay.\n\nRefused while a collector of the home is connected, because that would bind the same device again.\nDoing it twice is no error, and never concerns the device that has taken its place.",
+        "description": "For a device that has been replaced or has moved. The next one that a collector finds becomes that of\nthe home, and this one can become that of another home. The readings stay.\n\nRefused while a collector of the home is connected or connecting, because that could bind the same\ndevice again at once.\nDoing it twice is no error, and never concerns the device that has taken its place.",
         "operationId": "release_device",
         "parameters": [
           {
@@ -2379,6 +2503,8 @@
           "too_many_sites",
           "too_many_collectors",
           "collector_connected",
+          "device_changed",
+          "device_elsewhere",
           "forbidden_origin",
           "not_found",
           "method_not_allowed",
@@ -2588,6 +2714,28 @@
           }
         }
       },
+      "NewDevice": {
+        "type": "object",
+        "description": "The device to register.",
+        "required": [
+          "key",
+          "replaces"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "From `other_device` of the settings."
+          },
+          "replaces": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Number of the device that it replaces, `null` if the home has none. If this is not true any\nmore, nothing happens."
+          }
+        }
+      },
       "NewSite": {
         "type": "object",
         "description": "A home to add.",
@@ -2606,6 +2754,37 @@
             "type": "string",
             "description": "IANA name of the time zone that decides where a day starts. Cannot be changed later.",
             "example": "Asia/Tokyo"
+          }
+        }
+      },
+      "OtherDevice": {
+        "type": "object",
+        "description": "A device that a collector has found, but that is not that of the home.",
+        "required": [
+          "key",
+          "product_code",
+          "serial_number",
+          "registration"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "Names it in a request to register it."
+          },
+          "product_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "registration": {
+            "$ref": "#/components/schemas/Registration"
+          },
+          "serial_number": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -3033,6 +3212,16 @@
           "other_site"
         ]
       },
+      "Registration": {
+        "type": "string",
+        "description": "Whether the owner can have such a device registered in place of the present one.",
+        "enum": [
+          "possible",
+          "by_hand",
+          "device_in_use",
+          "other_site"
+        ]
+      },
       "ResetLink": {
         "type": "object",
         "description": "What follows the `#` in a link for a new password.",
@@ -3145,6 +3334,7 @@
           "credentials",
           "device",
           "refused_device",
+          "other_device",
           "refused_connection",
           "has_reading"
         ],
@@ -3170,6 +3360,17 @@
           "has_reading": {
             "type": "boolean",
             "description": "Whether there is any reading of the home."
+          },
+          "other_device": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OtherDevice",
+                "description": "A device that a collector has found instead of that of the home. Not kept when the server is\nrestarted, but collectors report it again."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "refused_connection": {
             "oneOf": [

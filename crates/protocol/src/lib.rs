@@ -35,6 +35,16 @@
 //! again. The reading taken on the full minute is sent twice while live mode is on: at once as a
 //! live report, and as a stored one when everything else has been read.
 //!
+//! # Which device a site has
+//!
+//! The server takes samples once it knows that the collector reads the device of the site. The device in
+//! `hello` is what the collector remembers. It may be gone, so that only confirms a device that the
+//! site has already. A new one is taken from a [`Status`], which says that it has been found.
+//!
+//! If the owner of the site has it changed to a device that the collector has reported as
+//! [`DeviceState::OtherDeviceFound`], the server sends a [`SwitchDevice`]. It does so each time the
+//! collector reports that device while it remembers another one, so a lost message does no harm.
+//!
 //! # Compatibility
 //!
 //! Unknown fields are ignored. An unknown message type gives [`MessageError::UnknownType`], which
@@ -50,7 +60,7 @@ mod serial_number;
 pub use limits::*;
 pub use message::{
     Ack, CollectorMessage, Delivery, DeviceState, Hello, Live, MessageError, Reject, RejectCode,
-    Report, Sample, ServerMessage, Status, ValidationError, report_seq,
+    Report, Sample, ServerMessage, Status, SwitchDevice, ValidationError, report_seq,
 };
 pub use properties::REQUIRED_PROPERTIES;
 pub use raw::{Epc, HexBytes, HexError, ObjectClass, ObjectCode, RawValues, raw_size};

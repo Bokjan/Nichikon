@@ -6,18 +6,113 @@ use nichikon_protocol::{HexBytes, SerialNumber};
 use sqlx::{PgConnection, PgPool};
 use tracing::warn;
 
-use crate::{SiteId, ingest::lock_site};
+use crate::{SiteId, hub::OtherDevice, ingest::lock_site};
 
-/// Whether the site has a device.
-pub async fn is_bound(pool: &PgPool, site: SiteId) -> sqlx::Result<bool> {
+/// The identification number of the device that the site has.
+pub(crate) async fn of_site(pool: &PgPool, site: SiteId) -> sqlx::Result<Option<Vec<u8>>> {
+    // The lock waits for the end of a change that has already looked for connections.
     sqlx::query_scalar!(
-        r#"SELECT EXISTS (
-               SELECT FROM devices WHERE site_id = $1 AND released_at IS NULL
-           ) AS "bound!""#,
+        "SELECT unique_id FROM devices WHERE site_id = $1 AND released_at IS NULL FOR SHARE",
         site.0
     )
-    .fetch_one(pool)
+    .fetch_optional(pool)
     .await
+}
+
+/// The site that has a device.
+pub(crate) async fn owner(pool: &PgPool, unique_id: &HexBytes) -> sqlx::Result<Option<SiteId>> {
+    let owner = sqlx::query_scalar!(
+        "SELECT site_id FROM devices WHERE unique_id = $1 AND released_at IS NULL",
+        unique_id.as_bytes()
+    );
+    Ok(owner.fetch_optional(pool).await?.map(SiteId))
+}
+
+/// Whether the site has this device. If so, keeps what else is known about it.
+///
+/// Never binds it: that a collector remembers a device does not mean that it is still there.
+pub(crate) async fn confirm(
+    pool: &PgPool,
+    site: SiteId,
+    unique_id: &HexBytes,
+    product_code: Option<&str>,
+    serial_number: Option<&SerialNumber>,
+) -> sqlx::Result<bool> {
+    let known = sqlx::query!(
+        "UPDATE devices SET product_code = coalesce($3, product_code),
+                            serial_number = coalesce($4, serial_number)
+         WHERE site_id = $1 AND unique_id = $2 AND released_at IS NULL",
+        site.0,
+        unique_id.as_bytes(),
+        product_code,
+        serial_number.map(SerialNumber::expose)
+    )
+    .execute(pool)
+    .await?;
+    Ok(known.rows_affected() == 1)
+}
+
+/// How a change of the device by the owner of a site has ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Switched {
+    /// The site has the new device, perhaps already before.
+    Done,
+    /// The site has another device than the one to be replaced, or that one is still being read.
+    NotAsExpected,
+    /// The new device belongs to another site.
+    OtherSite,
+}
+
+/// Replaces the device of a site, given by its number in the table, by one that a collector has
+/// reported. `None` if the site has none.
+///
+/// `is_in_use` is asked whether the present device is still being read, while nobody else can bind one.
+pub(crate) async fn switch(
+    pool: &PgPool,
+    now: Timestamp,
+    site: SiteId,
+    from: Option<i64>,
+    to: &OtherDevice,
+    is_in_use: impl FnOnce() -> bool,
+) -> sqlx::Result<Switched> {
+    let mut tx = pool.begin().await?;
+    lock_site(&mut tx, site).await?;
+    let present = sqlx::query!(
+        "SELECT id, unique_id FROM devices WHERE site_id = $1 AND released_at IS NULL FOR UPDATE",
+        site.0
+    )
+    .fetch_optional(&mut *tx)
+    .await?;
+    if present
+        .as_ref()
+        .is_some_and(|d| d.unique_id == to.id.as_bytes())
+    {
+        return Ok(Switched::Done);
+    }
+    let present = present.map(|device| device.id);
+    if present != from || (present.is_some() && is_in_use()) {
+        return Ok(Switched::NotAsExpected);
+    }
+    sqlx::query!(
+        "UPDATE devices SET released_at = now() WHERE id = $1",
+        present
+    )
+    .execute(&mut *tx)
+    .await?;
+    let number = to.serial_number.as_ref().map(SerialNumber::expose);
+    let code = to.product_code.as_deref();
+    if !insert(&mut tx, now, site, &to.id, code, number).await? {
+        // Dropping the transaction keeps the old one.
+        return Ok(Switched::OtherSite);
+    }
+    sqlx::query!(
+        "UPDATE sites SET refused_device = NULL WHERE id = $1",
+        site.0
+    )
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(Switched::Done)
 }
 
 /// Binds the device to the site if neither is bound yet. Returns whether they belong together.

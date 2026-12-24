@@ -263,10 +263,10 @@ impl TestServer {
         }
     }
 
-    /// Connects and says hello for the device with the given number.
+    /// Connects as a collector that has found the device with the given number.
     pub async fn connect_device(&self, token: &Token, device: u8) -> Client {
         let mut client = self.connect(token).await;
-        client.send(&hello(Some(device))).await;
+        client.introduce(&hello(Some(device))).await;
         client
     }
 }
@@ -343,6 +343,21 @@ pub struct Client {
 impl Client {
     pub async fn send(&mut self, message: &CollectorMessage) {
         self.send_text(message.to_json().unwrap()).await;
+    }
+
+    /// Sends `hello`, and says that the device named there has been found.
+    pub async fn introduce(&mut self, hello: &CollectorMessage) {
+        self.send(hello).await;
+        let CollectorMessage::Hello(hello) = hello else {
+            panic!("not hello: {hello:?}");
+        };
+        let mut found = status(DeviceState::Found);
+        if let CollectorMessage::Status(status) = &mut found {
+            status.device_id.clone_from(&hello.device_id);
+            status.product_code.clone_from(&hello.product_code);
+            status.serial_number.clone_from(&hello.serial_number);
+        }
+        self.send(&found).await;
     }
 
     pub async fn send_text(&mut self, text: impl Into<String>) {
@@ -466,6 +481,7 @@ pub fn hello_at(time: Timestamp, device: Option<u8>) -> CollectorMessage {
         device_id: device.map(device_id),
         product_code: device.map(|_| "TEST".to_owned()),
         serial_number: None,
+        can_switch_device: false,
     })
 }
 
@@ -484,10 +500,14 @@ pub fn live_report(samples: Vec<Sample>) -> CollectorMessage {
 }
 
 pub fn status(state: DeviceState) -> CollectorMessage {
+    device_status(state, None)
+}
+
+pub fn device_status(state: DeviceState, device: Option<u8>) -> CollectorMessage {
     CollectorMessage::Status(Status {
         ts: Timestamp::now(),
         state,
-        device_id: None,
+        device_id: device.map(device_id),
         product_code: None,
         serial_number: None,
         ip: None,

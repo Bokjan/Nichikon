@@ -246,6 +246,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sites/{id}/devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Register another device for a home
+         * @description For a device that has been replaced: the one that a collector has found takes the place of the present
+         *     one, and the collector is told to change to it. The readings of the old one stay. Nothing is ever
+         *     written to a device.
+         *
+         *     Doing it twice is no error. If the collector is not connected any more, it is told when it is again.
+         */
+        post: operations["register_device"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sites/{id}/devices/{device_id}": {
         parameters: {
             query?: never;
@@ -261,7 +285,8 @@ export interface paths {
          * @description For a device that has been replaced or has moved. The next one that a collector finds becomes that of
          *     the home, and this one can become that of another home. The readings stay.
          *
-         *     Refused while a collector of the home is connected, because that would bind the same device again.
+         *     Refused while a collector of the home is connected or connecting, because that could bind the same
+         *     device again at once.
          *     Doing it twice is no error, and never concerns the device that has taken its place.
          */
         delete: operations["release_device"];
@@ -634,7 +659,7 @@ export interface components {
          * @description What went wrong, for programs. The codes stay the same, so clients can rely on them.
          * @enum {string}
          */
-        ErrorCode: "invalid_request" | "unauthenticated" | "invalid_credentials" | "wrong_password" | "password_too_short" | "password_too_long" | "password_too_simple" | "password_invalid_characters" | "invalid_link" | "not_owner" | "invalid_name" | "invalid_timezone" | "name_taken" | "too_many_sites" | "too_many_collectors" | "collector_connected" | "forbidden_origin" | "not_found" | "method_not_allowed" | "request_too_large" | "unsupported_media_type" | "too_many_attempts" | "too_many_streams" | "internal" | "unavailable";
+        ErrorCode: "invalid_request" | "unauthenticated" | "invalid_credentials" | "wrong_password" | "password_too_short" | "password_too_long" | "password_too_simple" | "password_invalid_characters" | "invalid_link" | "not_owner" | "invalid_name" | "invalid_timezone" | "name_taken" | "too_many_sites" | "too_many_collectors" | "collector_connected" | "device_changed" | "device_elsewhere" | "forbidden_origin" | "not_found" | "method_not_allowed" | "request_too_large" | "unsupported_media_type" | "too_many_attempts" | "too_many_streams" | "internal" | "unavailable";
         /** @description When the battery will be empty or full if it goes on as in the last 15 minutes. */
         Estimate: {
             kind: components["schemas"]["EstimateKind"];
@@ -706,6 +731,17 @@ export interface components {
             /** @description To tell it from others. Without the space around it. One line, with something to see. */
             name: string;
         };
+        /** @description The device to register. */
+        NewDevice: {
+            /** @description From `other_device` of the settings. */
+            key: string;
+            /**
+             * Format: int64
+             * @description Number of the device that it replaces, `null` if the home has none. If this is not true any
+             *     more, nothing happens.
+             */
+            replaces: number | null;
+        };
         /** @description A home to add. */
         NewSite: {
             /** @description Without the space around it. One line, with something to see. */
@@ -715,6 +751,14 @@ export interface components {
              * @example Asia/Tokyo
              */
             timezone: string;
+        };
+        /** @description A device that a collector has found, but that is not that of the home. */
+        OtherDevice: {
+            /** @description Names it in a request to register it. */
+            key: string;
+            product_code: string | null;
+            registration: components["schemas"]["Registration"];
+            serial_number: string | null;
         };
         /** @description The present password and the one that replaces it. */
         PasswordChange: {
@@ -884,6 +928,11 @@ export interface components {
          * @enum {string}
          */
         RefusedDevice: "other_device" | "other_site";
+        /**
+         * @description Whether the owner can have such a device registered in place of the present one.
+         * @enum {string}
+         */
+        Registration: "possible" | "by_hand" | "device_in_use" | "other_site";
         /** @description What follows the `#` in a link for a new password. */
         ResetLink: {
             /** Format: password */
@@ -937,6 +986,7 @@ export interface components {
             device: components["schemas"]["Device"] | null;
             /** @description Whether there is any reading of the home. */
             has_reading: boolean;
+            other_device: components["schemas"]["OtherDevice"] | null;
             refused_connection: components["schemas"]["RefusedConnection"] | null;
             refused_device: components["schemas"]["RefusedDevice"] | null;
             site: components["schemas"]["Site"];
@@ -1990,6 +2040,112 @@ export interface operations {
             };
             /** @description `not_found`, also if the user may not see the site */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `internal` */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unavailable` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    register_device: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Number of the site */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewDevice"];
+            };
+        };
+        responses: {
+            /** @description Registered */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `not_owner` or `forbidden_origin` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `not_found`, also if the user may not see the site */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `device_changed`: no collector reports this device any more, the home has another one than the one to be replaced, or a collector still reads that; `device_elsewhere`: it belongs to another home */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `request_too_large` */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unsupported_media_type` */
+            415: {
                 headers: {
                     [name: string]: unknown;
                 };

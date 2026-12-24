@@ -118,6 +118,7 @@ fn endpoints() -> OpenApiRouter<AppState> {
         .routes(routes!(settings::get_settings))
         .routes(routes!(settings::issue_credential))
         .routes(routes!(settings::revoke_credential))
+        .routes(routes!(settings::register_device))
         .routes(routes!(settings::release_device))
         .routes(routes!(current::get_current))
         .routes(routes!(live::get_live))

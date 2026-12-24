@@ -16,6 +16,8 @@ interface Props {
   labels: readonly [string, string];
   /** What to add if the server could not be reached, since it may have done it all the same. */
   doubt?: string;
+  /** What to say instead of an error, if more is known than the server has said. */
+  instead?: ReactNode;
   /** Other fields. */
   children?: ReactNode;
   /** Throws if it fails. */
@@ -23,7 +25,16 @@ interface Props {
 }
 
 /** Asks for the name of something. The server decides, but the common mistakes are found here. */
-export function NameForm({ label, hint, initial, labels, doubt = '', children, save }: Props) {
+export function NameForm({
+  label,
+  hint,
+  initial,
+  labels,
+  doubt = '',
+  instead,
+  children,
+  save,
+}: Props) {
   const { run, isPending, error, setError } = useAction();
   const input = useRef<HTMLInputElement>(null);
   const id = useId();
@@ -84,12 +95,13 @@ export function NameForm({ label, hint, initial, labels, doubt = '', children, s
       <div>
         {/* Always there, because screen readers only notice changes inside of it. */}
         <div id={`${id}error`} role="alert" className={styles.error}>
-          {error !== null && (
-            <p>
-              {messageFor(error)}
-              {isTemporary(error) && doubt}
-            </p>
-          )}
+          {error !== null &&
+            (instead ?? (
+              <p>
+                {messageFor(error)}
+                {isTemporary(error) && doubt}
+              </p>
+            ))}
         </div>
         <button type="submit" className={styles.submit} disabled={isPending}>
           {labels[isPending ? 1 : 0]}

@@ -49,6 +49,11 @@ pub enum ErrorCode {
     /// The device cannot be released, because a collector of the home is connected. It would bind the same
     /// device again.
     CollectorConnected,
+    /// The device cannot be registered: no collector reports it any more, or that of the home is not the
+    /// one that was to be replaced, or is still being read.
+    DeviceChanged,
+    /// The device belongs to another home. It is not said to which one.
+    DeviceElsewhere,
     /// The request comes from a different web site.
     ForbiddenOrigin,
     NotFound,
@@ -89,7 +94,9 @@ impl ErrorCode {
             Self::NameTaken
             | Self::TooManySites
             | Self::TooManyCollectors
-            | Self::CollectorConnected => StatusCode::CONFLICT,
+            | Self::CollectorConnected
+            | Self::DeviceChanged
+            | Self::DeviceElsewhere => StatusCode::CONFLICT,
             Self::MethodNotAllowed => StatusCode::METHOD_NOT_ALLOWED,
             Self::RequestTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
             Self::UnsupportedMediaType => StatusCode::UNSUPPORTED_MEDIA_TYPE,

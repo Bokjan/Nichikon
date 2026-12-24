@@ -367,7 +367,7 @@ async fn the_age_does_not_depend_on_the_clock_of_the_collector() {
                 let wrong = SignedDuration::from_secs(wrong);
                 let mut client = server.connect(&home.token).await;
                 client
-                    .send(&hello_at(Timestamp::now() + wrong, Some(number)))
+                    .introduce(&hello_at(Timestamp::now() + wrong, Some(number)))
                     .await;
                 // The last full minute of that clock.
                 let shown = Timestamp::now() + wrong;
@@ -792,7 +792,7 @@ async fn data_of_another_site_changes_nothing() {
                 let samples = (0..=240).chain(24 * 60..=26 * 60).map(sample(3));
                 other_storage.store(&samples.collect::<Vec<_>>()).await;
                 let mut client = server.connect(&other.token).await;
-                client.send(&hello_at(now, Some(2))).await;
+                client.introduce(&hello_at(now, Some(2))).await;
                 client.send(&status(DeviceState::NotFound)).await;
                 let samples = (-9..=0).map(|at| discharging(now + minutes(at)));
                 client.store(samples.collect()).await;
@@ -801,7 +801,7 @@ async fn data_of_another_site_changes_nothing() {
                 .store(&(0..=60).map(sample(1)).collect::<Vec<_>>())
                 .await;
             let mut client = server.connect(&home.token).await;
-            client.send(&hello_at(now, Some(1))).await;
+            client.introduce(&hello_at(now, Some(1))).await;
             // One too few for an estimate.
             let samples = (-9..0).map(|at| discharging(now + minutes(at)));
             client.store(samples.collect()).await;

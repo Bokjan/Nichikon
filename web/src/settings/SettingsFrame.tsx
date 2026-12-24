@@ -1,9 +1,11 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useEffect } from 'react';
 import { useParams } from 'react-router';
 import type { SiteSettings } from '../api/client';
 import { ApiError, isNotFound } from '../api/errors';
 import { messageFor } from '../api/messages';
-import { rememberSite } from '../layout/sites';
+import { useSites } from '../layout/Layout';
+import { findSite, rememberSite } from '../layout/sites';
 import { Message, Waiting } from '../pages/Message';
 import { SiteNotFoundPage } from '../pages/NotFoundPage';
 import styles from './Settings.module.css';
@@ -12,7 +14,8 @@ import { useSettings } from './useSettings';
 interface Props {
   /** How often to look for what has changed. */
   intervalMs: number;
-  children: (settings: SiteSettings) => ReactNode;
+  /** Also gets when the settings have arrived. */
+  children: (settings: SiteSettings, updatedAt: number) => ReactNode;
 }
 
 /** Loads the settings of the home in the address, and keeps them up to date. */
@@ -31,11 +34,19 @@ export function SettingsFrame({ intervalMs, children }: Props) {
 }
 
 function Loaded({ id, intervalMs, children }: Props & { id: number }) {
-  const { data, error, refetch } = useSettings(id, intervalMs);
+  const { data, error, refetch, dataUpdatedAt } = useSettings(id, intervalMs);
+  const queries = useQueryClient();
+  const listed = findSite(useSites(), String(id))?.name;
   const site = data?.site;
   useEffect(() => {
     if (site) rememberSite(site);
   }, [site]);
+  const name = site?.name;
+  // The list is not asked for as often. Only when the name here changes: after that, the list is newer.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: see above
+  useEffect(() => {
+    if (name && listed && name !== listed) void queries.invalidateQueries({ queryKey: ['sites'] });
+  }, [name]);
   if (isNotFound(error)) return <SiteNotFoundPage />;
   if (error instanceof ApiError && error.code === 'not_owner') {
     return (
@@ -56,7 +67,7 @@ function Loaded({ id, intervalMs, children }: Props & { id: number }) {
             </p>
           )}
         </div>
-        {children(data)}
+        {children(data, dataUpdatedAt)}
       </>
     );
   }

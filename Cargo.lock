@@ -1326,6 +1326,7 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "icu_properties",
  "jiff",
  "jiff-sqlx",
  "nichikon-decoder",

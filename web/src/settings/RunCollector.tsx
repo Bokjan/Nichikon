@@ -38,6 +38,10 @@ export function RunCollector({ siteId, token }: Props) {
           )}
         </li>
       </ol>
+      <p>
+        collector
+        が動くのは、コマンドを実行したウィンドウ（ターミナル）を開いている間だけです。ウィンドウを閉じたり、そのコンピューターを再起動したりした後は、もう一度コマンドを実行してください。
+      </p>
       {isLoopback(origin) && (
         <p>
           今のアドレス（{origin}

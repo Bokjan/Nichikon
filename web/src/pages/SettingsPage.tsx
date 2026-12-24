@@ -1,7 +1,13 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router';
-import { type Credential, type Site, type SiteSettings, take } from '../api/client';
+import {
+  type Credential,
+  type IssuedCredential,
+  type Site,
+  type SiteSettings,
+  take,
+} from '../api/client';
 import { dateIn, formatFullDay, formatMoment } from '../format';
 import { useMinute } from '../live/useMinute';
 import { useVisible } from '../live/useVisible';
@@ -9,11 +15,14 @@ import { Notice } from '../present/Notice';
 import { useSession } from '../session/context';
 import { Confirm } from '../settings/Confirm';
 import { dataDir } from '../settings/command';
+import { useDone } from '../settings/Done';
 import { NameForm } from '../settings/NameForm';
-import { PROBLEMS, type Problem } from '../settings/progress';
+import { DEVICE_CHANGED, OtherDevice } from '../settings/OtherDevice';
+import { deviceProblem, PROBLEMS, type Problem } from '../settings/progress';
 import { RunCollector } from '../settings/RunCollector';
 import styles from '../settings/Settings.module.css';
 import { SettingsFrame } from '../settings/SettingsFrame';
+import { useIssued } from '../settings/useIssued';
 import page from './AccountPage.module.css';
 import { Heading } from './Heading';
 
@@ -23,21 +32,25 @@ const INTERVAL_MS = 5000;
 export function SettingsPage() {
   return (
     <SettingsFrame intervalMs={INTERVAL_MS}>
-      {(settings) => <Settings settings={settings} />}
+      {(settings, updatedAt) => <Settings settings={settings} updatedAt={updatedAt} />}
     </SettingsFrame>
   );
 }
 
-function Settings({ settings }: { settings: SiteSettings }) {
+interface SettingsProps {
+  settings: SiteSettings;
+  updatedAt: number;
+}
+
+function Settings({ settings, updatedAt }: SettingsProps) {
   const { site, credentials, has_reading } = settings;
   const { clock } = useSession();
   const now = useMinute(clock, useVisible());
   const queries = useQueryClient();
-  /** What has just been done. The number makes the same thing done twice a new one. */
-  const [done, setDone] = useState({ text: '', count: 0 });
-  const [token, setToken] = useState<string | null>(null);
+  const { done, say } = useDone();
+  const { token, isRevoked, keep } = useIssued(settings, updatedAt);
   const finish = (text: string) => {
-    setDone(({ count }) => ({ text, count: count + 1 }));
+    say(text);
     void queries.invalidateQueries({ queryKey: ['settings', site.id] });
   };
   const problem = problemOf(settings);
@@ -45,8 +58,14 @@ function Settings({ settings }: { settings: SiteSettings }) {
     <div className={styles.page}>
       <Heading title={`${site.name}の設定`} className={page.title} />
       <div className={styles.notices}>
-        <Done key={done.count} text={done.text} />
-        {!has_reading && (
+        {done}
+        {/* Right here, where somebody on a phone is after it has been issued. */}
+        {token !== null && <RunCollector key={token} siteId={site.id} token={token} />}
+        <p role="status" className={styles.quiet}>
+          {isRevoked && '発行した認証情報は失効したため、表示を消しました。'}
+        </p>
+        {/* It leads away, and the credential would be lost. */}
+        {!has_reading && token === null && (
           <p>
             まだ測定値がありません。
             <Link to="setup" className={page.back}>
@@ -89,41 +108,27 @@ function Settings({ settings }: { settings: SiteSettings }) {
         )}
         <IssueForm
           site={site}
-          onIssued={(token) => {
-            setToken(token);
-            finish('認証情報を発行しました。collector を動かす手順は、この下にあります。');
+          onIssued={async (issued) => {
+            await keep(issued);
+            finish('認証情報を発行しました。次の手順で collector を動かしてください。');
           }}
         />
-        {token !== null && <RunCollector key={token} siteId={site.id} token={token} />}
+        {token === null && (
+          <details className={styles.help}>
+            <summary>collector を動かす手順</summary>
+            <RunCollector siteId={site.id} token={null} />
+          </details>
+        )}
       </section>
     </div>
   );
 }
 
 /** What is wrong right now. A refusal is no problem while another collector works. */
-function problemOf({
-  credentials,
-  refused_device,
-  refused_connection,
-}: SiteSettings): Problem | null {
-  if (refused_device === 'other_site') return 'device_of_other_site';
-  if (refused_device === 'other_device') return 'device_of_this_site_differs';
-  const online = credentials.filter(({ connection }) => connection === 'online');
-  if (online.length === 0) return refused_connection?.reason ?? null;
-  if (online.some(({ device }) => device === 'found')) return null;
-  return online.some(({ device }) => device === 'other_device_found') ? 'different_device' : null;
-}
-
-/** Gets the focus, since what was used for it may be gone. Screen readers then read it. */
-function Done({ text }: { text: string }) {
-  const message = useRef<HTMLParagraphElement>(null);
-  useEffect(() => message.current?.focus(), []);
-  if (!text) return null;
-  return (
-    <p ref={message} tabIndex={-1} className={styles.done}>
-      {text}
-    </p>
-  );
+function problemOf(settings: SiteSettings): Problem | null {
+  const isOnline = settings.credentials.some(({ connection }) => connection === 'online');
+  const refusal = isOnline ? null : settings.refused_connection;
+  return deviceProblem(settings) ?? refusal?.reason ?? null;
 }
 
 function Name({ site, onDone }: { site: Site; onDone: (text: string) => void }) {
@@ -168,6 +173,8 @@ interface DeviceProps {
 function Device({ settings, now, onDone }: DeviceProps) {
   const { api } = useSession();
   const { site, device, credentials } = settings;
+  const state = deviceState(settings);
+  const isChanging = device !== null && state === CHANGING;
   const isConnected = credentials.some(({ connection }) => connection === 'online');
   const seen = credentials
     .map(({ last_seen_at }) => last_seen_at ?? '')
@@ -185,7 +192,7 @@ function Device({ settings, now, onDone }: DeviceProps) {
         <>
           <dl className={styles.facts}>
             <dt>状態</dt>
-            <dd>{deviceState(credentials)}</dd>
+            <dd>{state}</dd>
             <dt>型番</dt>
             <dd>{device.product_code ?? '不明'}</dd>
             <dt>製造番号</dt>
@@ -201,8 +208,9 @@ function Device({ settings, now, onDone }: DeviceProps) {
           </dl>
           <div>
             <Confirm
+              key={device.id}
               title="蓄電システムを外しますか"
-              button="機器を交換する、外す…"
+              button="機器を外す…"
               labels={['この機器を外す', '外しています…']}
               obstacle={
                 isConnected
@@ -215,20 +223,23 @@ function Device({ settings, now, onDone }: DeviceProps) {
                   '蓄電システムを外しました。次に collector が見つけた機器が、この家に登録されます。',
                 )
               }
+              onVanish={() => onDone(DEVICE_CHANGED)}
             >
               <p>
-                これまでの測定値は、すべて残ります。次に見つかった機器が新しく登録され、履歴はそのまま続きます。交換の間に測れなかった分の電力量は、履歴に入りません。
+                機器を別の家へ移すときや、手放すときに使います。これまでの測定値は、すべて残ります。
+              </p>
+              <p>
+                交換したときは、外す必要はありません。新しい機器をネットワークにつないで、collector
+                を動かしておいてください。見つかると、この画面で切り替えられます。
               </p>
               <p>次の順に進めてください。</p>
               <ol>
                 <li>collector を止める（止められないときは、認証情報を失効させる）</li>
-                <li>
-                  collector のデータ用のフォルダー（案内のとおりなら、ホームフォルダーの{' '}
-                  {dataDir(site.id)}）にある device.json
-                  を削除する。残っていると、元の機器が登録し直されます
-                </li>
                 <li>下のボタンで、今の機器を外す</li>
-                <li>新しい機器がネットワークにつながったら、collector を起動する</li>
+                <li>
+                  この家で測定を続けるなら、次の機器がネットワークにつながってから、collector
+                  を起動する。元の機器が同じネットワークに残っていると、もう一度登録されます
+                </li>
               </ol>
             </Confirm>
           </div>
@@ -236,17 +247,28 @@ function Device({ settings, now, onDone }: DeviceProps) {
       ) : (
         <p>まだ登録されていません。collector が見つけた機器が、自動で登録されます。</p>
       )}
+      <OtherDevice settings={settings} onDone={onDone} />
+      {isChanging && (
+        <p className={styles.muted}>
+          数分たっても変わらないときは、collector
+          を止め、データ用のフォルダー（案内のとおりなら、ホームフォルダーの {dataDir(site.id)}
+          ）にある device.json を削除してから、起動し直してください。
+        </p>
+      )}
     </section>
   );
 }
 
+const CHANGING = 'collector が新しい機器に切り替わるのを待っています';
+
 /** The collector that is connected knows best. Without one, nobody knows. */
-function deviceState(credentials: readonly Credential[]): string {
+function deviceState({ credentials, other_device }: SiteSettings): string {
   const online = credentials.filter(({ connection }) => connection === 'online');
   if (online.length === 0) return '不明（collector がつながっていません）';
   if (online.some(({ device }) => device === 'found')) return '応答しています';
   if (online.some(({ device }) => device === 'other_device_found')) {
-    return '応答せず、別の機器が見つかりました';
+    // What it has found is that of the home by now, but it still waits for the former one.
+    return other_device ? '応答せず、別の機器が見つかりました' : CHANGING;
   }
   return online.some(({ device }) => device === 'not_found') ? '応答していません' : '探しています';
 }
@@ -301,6 +323,7 @@ function CredentialItem({ credential, site, now, onDone }: CredentialProps) {
         labels={['失効させる', '失効させています…']}
         run={revoke}
         onDone={() => onDone(`認証情報「${name}」（番号 ${id}）を失効させました。`)}
+        onVanish={() => onDone(`認証情報「${name}」（番号 ${id}）は、もう失効しています。`)}
       >
         <p>
           {connection === 'online'
@@ -313,7 +336,13 @@ function CredentialItem({ credential, site, now, onDone }: CredentialProps) {
   );
 }
 
-function IssueForm({ site, onIssued }: { site: Site; onIssued: (token: string) => void }) {
+function IssueForm({
+  site,
+  onIssued,
+}: {
+  site: Site;
+  onIssued: (issued: IssuedCredential) => Promise<void>;
+}) {
   const { api } = useSession();
   // Begins anew after each, with an empty field.
   const [count, setCount] = useState(0);
@@ -323,7 +352,7 @@ function IssueForm({ site, onIssued }: { site: Site; onIssued: (token: string) =
       api.POST('/api/v1/sites/{id}/collectors', { params: { path }, body: { name } }),
     );
     setCount(count + 1);
-    onIssued(issued.token);
+    await onIssued(issued);
   };
   return (
     <NameForm

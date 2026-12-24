@@ -8,7 +8,8 @@ use std::time::Duration;
 use crate::common::{Home, World, check, simulator, values_of};
 use nichikon_echonet::{Eoj, Epc, decode_property_map};
 use nichikon_protocol::{
-    DeviceState, ObjectClass, REQUIRED_PROPERTIES, Sample, SerialNumber, Status,
+    DeviceState, HexBytes, ObjectClass, REQUIRED_PROPERTIES, Sample, SerialNumber, ServerMessage,
+    Status, SwitchDevice,
     properties::{self, required_for},
 };
 use nichikon_simulator::{BATTERY, PCS, SOLAR, made_up_id};
@@ -296,6 +297,9 @@ async fn a_different_device_is_reported_but_not_read() {
         let status = last_status(&world);
         let other_id = status.device_id.unwrap();
         assert_ne!(other_id.as_bytes(), own_id);
+        // For the owner, who has to tell it from a device of the neighbours.
+        assert_eq!(status.product_code.as_deref(), Some("ESS-T6XG1"));
+        assert_eq!(status.serial_number.unwrap().expose(), "SIMULATED001");
         assert!(status.detail.unwrap().contains("device.json"));
 
         // A restart does not change that, removing the file does.
@@ -309,6 +313,167 @@ async fn a_different_device_is_reported_but_not_read() {
         world.clock.wait_until(33, 1).await;
         assert_eq!(world.server.received(), world.minutes([1, 33]));
         assert_eq!(last_status(&world).device_id, Some(other_id));
+        collector.stop().await;
+        vec![world.simulator]
+    })
+    .await;
+}
+
+fn id(name: &[u8; 13]) -> HexBytes {
+    HexBytes::new(made_up_id(name).as_bytes()).unwrap()
+}
+
+fn switch(from: &[u8; 13], to: &[u8; 13]) -> ServerMessage {
+    ServerMessage::SwitchDevice(SwitchDevice {
+        from: id(from),
+        to: id(to),
+    })
+}
+
+/// Number of searches so far.
+fn searches(world: &World) -> usize {
+    world.home.searches.load(Ordering::Relaxed)
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_owner_can_have_a_replaced_device_forgotten() {
+    check(async {
+        let old = simulator(b"DEVICE-A-0001").await;
+        let new = simulator(b"DEVICE-B-0001").await;
+        let neighbour = simulator(b"DEVICE-C-0001").await;
+        new.set_online(false);
+        neighbour.set_online(false);
+        let home = Arc::new(Home::new(&[&old, &neighbour, &new]).await);
+        let world = World::with(Arc::clone(&old), home);
+        let collector = world.start();
+        world.clock.wait_until(1, 1).await;
+
+        old.set_online(false);
+        new.set_online(true);
+        world.clock.wait_until(20, 30).await;
+        let status = last_status(&world);
+        assert_eq!(status.state, DeviceState::OtherDeviceFound);
+        assert_eq!(status.device_id, Some(id(b"DEVICE-B-0001")));
+        // Another one does not take its place while its owner may be looking at it.
+        neighbour.set_online(true);
+        world.clock.wait_until(60, 30).await;
+        let status = last_status(&world);
+        assert!(status.detail.unwrap().contains(", "), "both answer");
+        assert_eq!(status.device_id, Some(id(b"DEVICE-B-0001")));
+
+        // Without a file to delete, a restart, or a choice between several devices, and also if the old
+        // one is on again at that moment. The next search would be up to an hour later.
+        old.set_online(true);
+        let before = searches(&world);
+        world
+            .server
+            .send(switch(b"DEVICE-A-0001", b"DEVICE-B-0001"));
+        world.clock.wait_until(60, 45).await;
+        assert_eq!(searches(&world), before + 1);
+        let status = last_status(&world);
+        assert_eq!(status.state, DeviceState::Found);
+        assert_eq!(status.device_id, Some(id(b"DEVICE-B-0001")));
+        assert_eq!(status.serial_number.unwrap().expose(), "SIMULATED001");
+        world.clock.wait_until(62, 1).await;
+        assert_eq!(world.server.received(), world.minutes([1, 61, 62]));
+
+        // Late or repeated messages do not take the new one away.
+        for (minute, message) in [
+            (63, switch(b"DEVICE-A-0001", b"DEVICE-B-0001")),
+            (64, switch(b"DEVICE-A-0001", b"DEVICE-C-0001")),
+            (65, switch(b"DEVICE-B-0001", b"DEVICE-B-0001")),
+        ] {
+            world.server.send(message);
+            world.clock.wait_until(minute, 1).await;
+        }
+        assert_eq!(searches(&world), before + 1);
+        let expected = world.minutes([1].into_iter().chain(61..=65));
+        assert_eq!(world.server.received(), expected);
+
+        // It stays so after a restart, although the old one still answers.
+        collector.stop().await;
+        let collector = world.start();
+        world.clock.wait_until(66, 1).await;
+        let hello = world.server.state().hellos.last().unwrap().clone();
+        assert_eq!(hello.device_id, Some(id(b"DEVICE-B-0001")));
+        assert!(hello.can_switch_device);
+        assert_eq!(last_status(&world).device_id, Some(id(b"DEVICE-B-0001")));
+        collector.stop().await;
+        vec![old, new, neighbour]
+    })
+    .await;
+}
+
+/// Otherwise the old device would come back with the next start.
+#[tokio::test(start_paused = true)]
+async fn a_switch_that_cannot_be_stored_is_not_made() {
+    check(async {
+        let world = World::new().await;
+        let collector = world.start();
+        world.clock.wait_until(1, 1).await;
+        // The file is replaced by way of this one.
+        let temporary = world.dir.path().join("device.tmp");
+        std::fs::create_dir(&temporary).unwrap();
+        world
+            .server
+            .send(switch(b"DEVICE-A-0001", b"DEVICE-B-0001"));
+        world.clock.wait_until(3, 1).await;
+        assert_eq!(world.server.received(), world.minutes([1, 2, 3]));
+
+        std::fs::remove_dir(&temporary).unwrap();
+        world
+            .server
+            .send(switch(b"DEVICE-A-0001", b"DEVICE-B-0001"));
+        world.clock.wait_until(4, 1).await;
+        assert_eq!(world.server.received(), world.minutes([1, 2, 3]));
+        assert_eq!(last_status(&world).state, DeviceState::OtherDeviceFound);
+        // And back again.
+        world
+            .server
+            .send(switch(b"DEVICE-B-0001", b"DEVICE-A-0001"));
+        world.clock.wait_until(5, 1).await;
+        assert_eq!(world.server.received(), world.minutes([1, 2, 3, 5]));
+        collector.stop().await;
+        vec![world.simulator]
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_device_that_was_never_found_is_searched_for_every_minute_at_first() {
+    check(async {
+        let world = World::new().await;
+        world.simulator.set_online(false);
+        let collector = world.start();
+        // At once, and then each minute for a quarter of an hour. This counts from the start, which is
+        // five seconds after a full minute.
+        world.clock.wait_until(14, 50).await;
+        let eager = searches(&world);
+        assert!((14..=15).contains(&eager), "{eager}");
+        // After that 1, 2, 4, 8 and 16 minutes later, or up to one more.
+        world.clock.wait_until(50, 1).await;
+        let later = searches(&world) - eager;
+        assert!((4..=6).contains(&later), "{later}");
+        assert_eq!(states(&world), [DeviceState::NotFound]);
+
+        // After a change of the device, the same begins again. The new one is not there yet.
+        collector.stop().await;
+        world.simulator.set_online(true);
+        let collector = world.start();
+        world.clock.wait_until(51, 1).await;
+        world.simulator.set_online(false);
+        let before = searches(&world);
+        world
+            .server
+            .send(switch(b"DEVICE-A-0001", b"DEVICE-B-0001"));
+        world.clock.wait_until(61, 1).await;
+        let eager = searches(&world) - before;
+        assert!((9..=11).contains(&eager), "{eager}");
+        world.simulator.set_unique_id(made_up_id(b"DEVICE-B-0001"));
+        world.simulator.set_online(true);
+        world.clock.wait_until(63, 1).await;
+        let ts = world.minutes([62, 63]);
+        assert!(world.server.received().ends_with(&ts));
         collector.stop().await;
         vec![world.simulator]
     })
@@ -635,6 +800,10 @@ async fn a_missing_number_or_code_is_asked_for_every_hour() {
 async fn asking_for_the_number_does_not_cost_the_minute() {
     check(async {
         let world = World::new().await;
+        // One that is known is only looked for at the full minute, right before it is read.
+        let collector = world.start();
+        world.clock.wait_until(1, 1).await;
+        collector.stop().await;
         world.simulator.set_online(false);
         let others: Vec<_> = (1..=13).map(|number| Eoj::new(0x0130, number)).collect();
         for eoj in &others {
@@ -642,11 +811,14 @@ async fn asking_for_the_number_does_not_cost_the_minute() {
         }
         *world.home.silent_once.lock().unwrap() = [&others[..], &[BATTERY, SOLAR, PCS]].concat();
         let collector = world.start();
-        world.clock.wait_until(1, 55).await;
+        world.clock.wait_until(3, 55).await;
         world.simulator.set_online(true);
-        world.clock.wait_until(4, 30).await;
+        world.clock.wait_until(6, 30).await;
         let received = world.server.received();
-        assert!(received.starts_with(&world.minutes([2, 3])), "{received:?}");
+        assert!(
+            received.starts_with(&world.minutes([1, 4, 5])),
+            "{received:?}"
+        );
         collector.stop().await;
         vec![world.simulator]
     })

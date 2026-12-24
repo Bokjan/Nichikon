@@ -19,6 +19,7 @@ use tokio::{
 use tracing::warn;
 
 use crate::{CollectorId, LiveTiming, Reading, SiteId, UserId};
+use nichikon_protocol::{HexBytes, SerialNumber};
 
 /// Changes of access kept for a viewer that is busy. One that misses some looks at the database as
 /// if it had been meant.
@@ -27,6 +28,9 @@ const ACCESS_BUFFER: usize = 16;
 /// Connections of one collector that may be replaced within [`REPLACEMENT_PERIOD`] before the log
 /// has a warning. A collector that has lost its connection replaces it now and then.
 const REPLACEMENT_LIMIT: u32 = 3;
+
+/// Longer than the longest pause of a collector between two attempts.
+const REFUSAL_VALIDITY: SignedDuration = SignedDuration::from_mins(60 + 5);
 
 /// Period in which replaced connections are counted, and in which there is one warning at most.
 const REPLACEMENT_PERIOD: Duration = Duration::from_secs(60 * 60);
@@ -52,6 +56,9 @@ struct State {
     collectors: HashMap<CollectorId, Connection>,
     /// When collectors that are not connected have lost their last connection.
     lost: HashMap<CollectorId, Instant>,
+    /// The device that each collector has reported last, also of those that are not connected. One that
+    /// is not in use here is not in the database, so its owner can only be asked about it from here.
+    devices: HashMap<CollectorId, SeenDevice>,
     replacements: HashMap<CollectorId, Replacements>,
     last_connection: u64,
 }
@@ -63,8 +70,31 @@ struct SiteState {
     newest: watch::Sender<Option<Arc<TimedReading>>>,
     /// Whatever else viewers are shown has changed.
     changes: watch::Sender<()>,
+    /// The device of the site has been changed by its owner.
+    device: watch::Sender<()>,
     /// The last connection that was refused, unless one has been accepted since.
     refusal: Option<(Refusal, Timestamp)>,
+}
+
+/// What a collector has reported about devices.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum SeenDevice {
+    /// It reads the one that the site has.
+    Registered,
+    /// It has found another one.
+    Other(OtherDevice),
+}
+
+/// A device that the site does not have.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct OtherDevice {
+    pub id: HexBytes,
+    pub product_code: Option<String>,
+    pub serial_number: Option<SerialNumber>,
+    /// The collector reads this one. Otherwise it still remembers the former one, and has to be told.
+    pub is_read: bool,
+    /// Whether it can be told.
+    pub can_switch: bool,
 }
 
 /// Why a collector could not connect, for the owner of its site.
@@ -82,6 +112,7 @@ impl Default for SiteState {
         Self {
             newest: watch::Sender::new(None),
             changes: watch::Sender::new(()),
+            device: watch::Sender::new(()),
             refusal: None,
         }
     }
@@ -286,6 +317,39 @@ impl Hub {
         connections.any(|connection| connection.site == site && connection.accepted)
     }
 
+    /// Whether there is any connection of a collector of the site, also one that has not said hello yet.
+    /// It may be about to have a device bound.
+    pub(crate) fn has_connection(&self, site: SiteId) -> bool {
+        let state = self.state();
+        state.collectors.values().any(|c| c.site == site)
+    }
+
+    /// Notes which device a collector has reported. `None` if it has not found any.
+    pub(crate) fn saw_device(&self, collector: CollectorId, device: Option<SeenDevice>) {
+        let mut state = self.state();
+        match device {
+            Some(device) => state.devices.insert(collector, device),
+            None => state.devices.remove(&collector),
+        };
+    }
+
+    /// What this collector has reported about devices, unless it has not found any, and whether it is
+    /// connected now.
+    pub(crate) fn seen_device(&self, collector: CollectorId) -> Option<(SeenDevice, bool)> {
+        let state = self.state();
+        let connection = state.collectors.get(&collector);
+        let is_online = connection.is_some_and(|connection| connection.accepted);
+        Some((state.devices.get(&collector)?.clone(), is_online))
+    }
+
+    /// Has the collectors of a site compare their device with that of the site, once a change is
+    /// committed.
+    pub(crate) fn device_changed(&self, site: SiteId) {
+        let mut state = self.state();
+        state.sites.entry(site).or_default().device.send_replace(());
+        state.changed(site);
+    }
+
     /// Number of [`Readings`] of the site that there are, which is that of its viewers.
     pub fn viewers(&self, site: SiteId) -> usize {
         let state = self.state();
@@ -326,9 +390,15 @@ impl Hub {
         state.sites.entry(site).or_default().refusal = Some((refusal, now));
     }
 
-    /// Why and when a collector of the site was last refused, if none has been accepted since.
-    pub(crate) fn last_refusal(&self, site: SiteId) -> Option<(Refusal, Timestamp)> {
-        self.state().sites.get(&site)?.refusal
+    /// Why and when a collector of the site was last refused, if none has been accepted since. A collector
+    /// that is still running has tried again within an hour, so older ones are not worth a mention.
+    pub(crate) fn last_refusal(
+        &self,
+        site: SiteId,
+        now: Timestamp,
+    ) -> Option<(Refusal, Timestamp)> {
+        let last = self.state().sites.get(&site)?.refusal;
+        last.filter(|(_, at)| now.duration_since(*at) <= REFUSAL_VALIDITY)
     }
 
     /// Registers a connection. An older one of the same collector is told to end.
@@ -337,6 +407,7 @@ impl Hub {
         state.last_connection += 1;
         let number = state.last_connection;
         let (disconnect, disconnected) = oneshot::channel();
+        let device_changes = state.sites.entry(site).or_default().device.subscribe();
         let connection = Connection {
             number,
             site,
@@ -355,6 +426,7 @@ impl Hub {
             collector,
             number,
             disconnected,
+            device_changes,
         }
     }
 
@@ -365,6 +437,7 @@ impl Hub {
     /// Ends the connection of a collector whose token has been revoked.
     pub(crate) fn revoke(&self, collector: CollectorId) {
         let mut state = self.state();
+        state.devices.remove(&collector);
         if let Some(connection) = state.collectors.remove(&collector) {
             state.changed(connection.site);
             let _ = connection.disconnect.send(Disconnect::Revoked);
@@ -457,6 +530,8 @@ pub(crate) struct Session {
     number: u64,
     /// Fires when the connection has to end.
     pub disconnected: oneshot::Receiver<Disconnect>,
+    /// Fires when the owner of the site has changed its device.
+    pub device_changes: watch::Receiver<()>,
 }
 
 impl Session {
@@ -468,6 +543,10 @@ impl Session {
         {
             connection.accepted = true;
             let site = connection.site;
+            // It has to say so again: the device of the site may have been changed meanwhile.
+            if state.devices.get(&self.collector) == Some(&SeenDevice::Registered) {
+                state.devices.remove(&self.collector);
+            }
             state.lost.remove(&self.collector);
             state.sites.entry(site).or_default().refusal = None;
             state.changed(site);
@@ -778,6 +857,22 @@ mod tests {
         assert!(!hub.is_online(A));
         assert!(!hub.is_online(B));
     }
+
+    #[test]
+    fn an_old_refusal_says_nothing_about_now() {
+        let hub = hub();
+        let at: Timestamp = "2026-12-24T10:00:00Z".parse().unwrap();
+        hub.refused(A, Refusal::ClockSkew, at);
+        let shown = |minutes| hub.last_refusal(A, at + SignedDuration::from_mins(minutes));
+        assert_eq!(shown(0), Some((Refusal::ClockSkew, at)));
+        assert_eq!(shown(61), Some((Refusal::ClockSkew, at)));
+        assert_eq!(shown(70), None);
+        // The next attempt counts again.
+        hub.refused(A, Refusal::ClockSkew, at + SignedDuration::from_mins(69));
+        assert!(shown(70).is_some());
+        assert_eq!(hub.last_refusal(B, at), None);
+    }
+
     /// Keeps what is logged.
     #[derive(Debug, Clone, Default)]
     struct Log(Arc<Mutex<Vec<u8>>>);

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { type ReactNode, useEffect, useRef } from 'react';
 import { messageFor } from '../api/messages';
 import { Sheet } from '../layout/Sheet';
 import page from '../pages/AccountPage.module.css';
@@ -21,14 +21,39 @@ interface Props {
   run: () => Promise<void>;
   /** Once it is done and the question has gone. */
   onDone: () => void;
+  /**
+   * If the button goes away while the question is open: somebody else has done it, or it was done although
+   * the answer was lost. The question would be gone without a word.
+   */
+  onVanish: () => void;
 }
 
 /** A button for something that cannot be undone. It asks first, and says what will happen. */
 export function Confirm(props: Props) {
-  const { title, button, buttonLabel, labels, children, obstacle, run, onDone } = props;
+  const { title, button, buttonLabel, labels, children, obstacle, run } = props;
   const action = useAction();
+  const isOpen = useRef(false);
+  const last = useRef(props);
+  useEffect(() => {
+    last.current = props;
+  });
+  useEffect(
+    () => () => {
+      if (isOpen.current) last.current.onVanish();
+    },
+    [],
+  );
   return (
-    <Sheet title={title} button={button} buttonLabel={buttonLabel} buttonClassName={page.button}>
+    <Sheet
+      title={title}
+      button={button}
+      buttonLabel={buttonLabel}
+      buttonClassName={page.button}
+      isQuestion
+      onToggle={(open) => {
+        isOpen.current = open;
+      }}
+    >
       {(close) => (
         <div className={styles.confirm}>
           {children}
@@ -45,7 +70,7 @@ export function Confirm(props: Props) {
             onClick={async () => {
               if (!(await action.run(run))) return;
               close();
-              onDone();
+              props.onDone();
             }}
           >
             {labels[action.isPending ? 1 : 0]}

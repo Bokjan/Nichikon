@@ -4,7 +4,7 @@ use std::pin::pin;
 use std::time::Duration;
 
 use jiff::{SignedDuration, Timestamp};
-use nichikon_protocol::Sample;
+use nichikon_protocol::{Sample, SwitchDevice};
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep};
 
@@ -27,6 +27,7 @@ pub(crate) async fn run<C: Clock, D: Device>(
     clock: &C,
     mut monitor: Monitor<'_, C, D>,
     mut live: watch::Receiver<Option<LiveMode>>,
+    mut switch: watch::Receiver<Option<SwitchDevice>>,
     events: mpsc::Sender<Event>,
     pending: &mut Option<Stored>,
 ) {
@@ -39,6 +40,17 @@ pub(crate) async fn run<C: Clock, D: Device>(
             tokio::select! {
                 () = sleep(wait.min(NAP)) => {}
                 Ok(()) = live.changed() => {}
+                Ok(()) = switch.changed() => {
+                    let wanted = switch.borrow_and_update().clone();
+                    if let Some(wanted) = wanted {
+                        monitor.switch(&wanted).await;
+                    }
+                }
+            }
+            if monitor.is_eager() {
+                // This may take longer than the time that is left until the next reading, but then
+                // there would be nothing to read.
+                monitor.reconnect().await;
             }
             continue;
         }

@@ -27,7 +27,7 @@ use jiff::{SignedDuration, Timestamp};
 use nichikon_protocol::{
     CollectorMessage, Delivery, Hello, HexBytes, MAX_BACKFILL, MAX_CLOCK_SKEW, MAX_RECONNECT_PAUSE,
     MAX_SAMPLES_PER_REPORT, MessageError, PROTOCOL_VERSION, REPLACED_REASON, Reject, RejectCode,
-    Report, Sample, SerialNumber, ServerMessage, Status, raw_size,
+    Report, Sample, SerialNumber, ServerMessage, Status, SwitchDevice, raw_size,
 };
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, MissedTickBehavior, interval_at, sleep, timeout, timeout_at};
@@ -85,6 +85,13 @@ pub(crate) enum Event {
     Status(Status),
     /// The device was found, or there is news about which one is to be used.
     Device(DeviceInfo),
+}
+
+/// What the server wants the reading side to do.
+pub(crate) struct Commands {
+    pub(crate) live: watch::Sender<Option<LiveMode>>,
+    /// Only the last one matters.
+    pub(crate) switch: watch::Sender<Option<SwitchDevice>>,
 }
 
 /// Why a connection ended.
@@ -148,7 +155,7 @@ pub(crate) struct Uplink<'a, C, N> {
     clock: &'a C,
     server: &'a Server<N>,
     events: mpsc::Receiver<Event>,
-    live: watch::Sender<Option<LiveMode>>,
+    commands: Commands,
     spool: Spool,
     /// Checks of the disk that failed in a row.
     disk_failures: u32,
@@ -164,7 +171,7 @@ impl<'a, C: Clock, N: Network> Uplink<'a, C, N> {
         clock: &'a C,
         server: &'a Server<N>,
         events: mpsc::Receiver<Event>,
-        live: watch::Sender<Option<LiveMode>>,
+        commands: Commands,
         spool: Spool,
         evidence: Evidence,
         device: Option<DeviceInfo>,
@@ -173,7 +180,7 @@ impl<'a, C: Clock, N: Network> Uplink<'a, C, N> {
             clock,
             server,
             events,
-            live,
+            commands,
             spool,
             disk_failures: 0,
             held: VecDeque::new(),
@@ -397,7 +404,7 @@ impl<'a, C: Clock, N: Network> Uplink<'a, C, N> {
         };
         let Err(end) = self.talk(&mut session).await;
         // Nobody can receive live samples now.
-        self.live.send_replace(None);
+        self.commands.live.send_replace(None);
         for report in session.in_flight.into_iter().rev() {
             if report.source == Source::Memory {
                 self.put_back(report.samples);
@@ -420,6 +427,7 @@ impl<'a, C: Clock, N: Network> Uplink<'a, C, N> {
             device_id: device.as_ref().map(|device| device.id.clone()),
             product_code: device.as_ref().and_then(|d| d.product_code.clone()),
             serial_number: device.and_then(|device| device.serial_number),
+            can_switch_device: true,
         };
         session.send(&CollectorMessage::Hello(hello)).await?;
         if let Some(status) = self.status.clone() {
@@ -548,7 +556,12 @@ impl<'a, C: Clock, N: Network> Uplink<'a, C, N> {
                 let (interval, ttl) = live.effective();
                 let until = Instant::now() + ttl;
                 tracing::debug!(?interval, ?ttl, "live mode");
-                self.live.send_replace(Some(LiveMode { interval, until }));
+                self.commands
+                    .live
+                    .send_replace(Some(LiveMode { interval, until }));
+            }
+            Ok(ServerMessage::SwitchDevice(switch)) => {
+                self.commands.switch.send_replace(Some(switch));
             }
             Err(MessageError::UnknownType(name)) => {
                 tracing::debug!(name, "ignoring a message of an unknown type");
