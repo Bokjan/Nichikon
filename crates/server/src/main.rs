@@ -107,6 +107,7 @@ enum AdminCommand {
     /// A password needs at least 8 characters, and at least 3 of these: upper case letters, lower case
     /// letters, digits, symbols.
     CreateUser {
+        /// Kept as it is typed. Upper and lower case are different.
         username: String,
         /// Let the user invite others to this server, and issue links for a new password to all users.
         #[arg(long)]

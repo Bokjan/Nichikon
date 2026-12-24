@@ -79,15 +79,18 @@ describe('somebody without an account', () => {
       'username',
       'none',
     ]);
+    const hint = document.getElementById(name.getAttribute('aria-describedby') ?? '');
+    expect(hint?.textContent).toMatch(/大文字と小文字は区別されます/);
     for (const label of ['パスワード', 'パスワード（確認）']) {
       expect(field(label).autocomplete).toBe('new-password');
     }
-    await fill(user, 'dave ');
+    // Exactly as it is typed, except for the space of a keyboard's suggestion.
+    await fill(user, 'Dave ');
     await heading('山の家');
     expect(path()).toBe('/sites/5');
-    expect(server.users.dave?.password).toBe(PASSWORD);
+    expect(server.users.Dave?.password).toBe(PASSWORD);
     const state = store.getState();
-    expect(state.kind === 'in' && state.session.account.username).toBe('dave');
+    expect(state.kind === 'in' && state.session.account.username).toBe('Dave');
   });
 
   it('is led to adding a home if the invitation is only for the server', async () => {

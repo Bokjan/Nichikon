@@ -209,7 +209,9 @@ impl fmt::Display for CreateUserError {
                 "a user name consists of 1 to 254 letters, digits and the characters . _ @ + -",
             ),
             Self::UnfitPassword(reason) => reason.fmt(f),
-            Self::NameTaken => f.write_str("this user name is taken"),
+            Self::NameTaken => f.write_str(
+                "this user name is taken, or one that differs only in upper and lower case",
+            ),
             Self::Database(error) => error.fmt(f),
             Self::Hash(error) => error.fmt(f),
         }
@@ -224,7 +226,7 @@ impl From<sqlx::Error> for CreateUserError {
     }
 }
 
-/// Creates a user. Names are not case sensitive.
+/// Creates a user. The name is stored as it is given.
 ///
 /// For commands only, because it calculates the hash right here. A handler of the API has to wait for its
 /// turn (`api::passwords`) between [`check_new_user`] and [`insert_user`].
@@ -234,25 +236,24 @@ pub async fn create_user(
     password: &str,
     is_admin: bool,
 ) -> Result<UserId, CreateUserError> {
-    let username = check_new_user(username, password)?;
+    check_new_user(username, password)?;
     let hash = hash_password(password).map_err(CreateUserError::Hash)?;
-    insert_user(pool, &username, &hash, is_admin, None, Timestamp::now()).await
+    insert_user(pool, username, &hash, is_admin, None, Timestamp::now()).await
 }
 
-/// Whether there can be a user with this name and password. Returns the name as it is stored.
-pub(crate) fn check_new_user(username: &str, password: &str) -> Result<String, CreateUserError> {
-    let username = username.to_lowercase();
-    if !is_username(&username) {
+/// Whether there can be a user with this name and password.
+pub(crate) fn check_new_user(username: &str, password: &str) -> Result<(), CreateUserError> {
+    if !is_username(username) {
         return Err(CreateUserError::InvalidName);
     }
-    check_password(password).map_err(CreateUserError::UnfitPassword)?;
-    Ok(username)
+    check_password(password).map_err(CreateUserError::UnfitPassword)
 }
 
-/// Whether there is a user with this name, as it is stored. It saves a hash, but does not reserve the name.
+/// Whether nobody else can have this name, because there is a user with it or with one that differs only in
+/// case. It saves a hash, but does not reserve the name.
 pub(crate) async fn is_taken(pool: &PgPool, username: &str) -> sqlx::Result<bool> {
     sqlx::query_scalar!(
-        r#"SELECT EXISTS (SELECT FROM users WHERE username = $1) AS "is_taken!""#,
+        r#"SELECT EXISTS (SELECT FROM users WHERE lower(username) = lower($1)) AS "is_taken!""#,
         username
     )
     .fetch_one(pool)
@@ -298,7 +299,7 @@ pub(crate) struct Credentials {
     pub password_set_with_link: bool,
 }
 
-/// Finds a user by the name in lower case.
+/// Finds a user by exactly this name.
 pub(crate) async fn credentials(
     pool: &PgPool,
     username: &str,
@@ -310,7 +311,7 @@ pub(crate) async fn credentials(
     sqlx::query_as!(
         Credentials,
         "SELECT id, username, is_admin, password_hash, password_set_at, password_set_with_link
-         FROM users WHERE username = $1",
+         FROM users WHERE lower(username) = lower($1) AND username = $1",
         username
     )
     .fetch_optional(pool)
@@ -324,16 +325,46 @@ pub(crate) async fn password_hash(pool: &PgPool, user: UserId) -> sqlx::Result<O
         .await
 }
 
-/// Finds a user by the name, which is not case sensitive.
+/// There is no user with a name. For commands only: nobody else may learn which names exist.
+#[derive(Debug)]
+pub struct UnknownUser {
+    /// The name of a user that differs only in case.
+    similar: Option<String>,
+}
+
+impl fmt::Display for UnknownUser {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("there is no user with this name")?;
+        if let Some(name) = &self.similar {
+            write!(
+                f,
+                ", but there is {name:?}: upper and lower case are different"
+            )?;
+        }
+        Ok(())
+    }
+}
+
+impl std::error::Error for UnknownUser {}
+
+/// Finds a user by exactly this name.
 pub async fn find_user(pool: &PgPool, username: &str) -> anyhow::Result<UserId> {
-    let id = sqlx::query_scalar!(
-        "SELECT id FROM users WHERE username = $1",
-        username.to_lowercase()
+    Ok(find_exactly(pool, username).await??)
+}
+
+async fn find_exactly(pool: &PgPool, username: &str) -> sqlx::Result<Result<UserId, UnknownUser>> {
+    let user = sqlx::query!(
+        "SELECT id, username FROM users WHERE lower(username) = lower($1)",
+        username
     )
     .fetch_optional(pool)
-    .await?
-    .context("there is no user with this name")?;
-    Ok(UserId(id))
+    .await?;
+    Ok(match user {
+        Some(user) if user.username == username => Ok(UserId(user.id)),
+        other => Err(UnknownUser {
+            similar: other.map(|user| user.username),
+        }),
+    })
 }
 
 /// Sites that one user can own. Few people have more homes, and nobody can fill the database with them.
@@ -414,7 +445,7 @@ pub enum SiteError {
     InvalidTimezone,
     /// The user has another site with this name.
     NameTaken,
-    UnknownUser,
+    UnknownUser(UnknownUser),
     UnknownSite,
     /// Also one of a different site, if the site has been given.
     UnknownCollector,
@@ -436,7 +467,7 @@ impl fmt::Display for SiteError {
             ),
             Self::InvalidTimezone => f.write_str("unknown time zone"),
             Self::NameTaken => f.write_str("this user already has a site with this name"),
-            Self::UnknownUser => f.write_str("there is no user with this name"),
+            Self::UnknownUser(error) => error.fmt(f),
             Self::UnknownSite => f.write_str("there is no site with this number"),
             Self::UnknownCollector => f.write_str("there is no collector with this number"),
             Self::UnknownDevice => {
@@ -468,14 +499,8 @@ pub async fn create_site(
     name: &str,
     timezone: &str,
 ) -> Result<SiteId, SiteError> {
-    let owner = sqlx::query_scalar!(
-        "SELECT id FROM users WHERE username = $1",
-        owner.to_lowercase()
-    )
-    .fetch_optional(pool)
-    .await?
-    .ok_or(SiteError::UnknownUser)?;
-    let site = add_site(pool, UserId(owner), name, timezone).await?;
+    let owner = find_exactly(pool, owner).await?;
+    let site = add_site(pool, owner.map_err(SiteError::UnknownUser)?, name, timezone).await?;
     Ok(SiteId(site.id))
 }
 
@@ -568,7 +593,7 @@ async fn lock_sites_of(
     )
     .fetch_optional(&mut *connection)
     .await?
-    .ok_or(SiteError::UnknownUser)?;
+    .ok_or(SiteError::UnknownUser(UnknownUser { similar: None }))?;
     let sites = sqlx::query!(
         "SELECT s.id, s.name FROM site_members m JOIN sites s ON s.id = m.site_id
          WHERE m.user_id = $1 AND m.role = 'owner'",

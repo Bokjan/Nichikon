@@ -110,7 +110,7 @@ sqlx checks the queries when the code is compiled, against `.sqlx/`, so no datab
 1. `scripts/dev-db.sh start`
 2. `DATABASE_URL=<the address it prints> scripts/sqlx-prepare.sh`. It works in a database of its own and does not touch the development data.
 
-- **Never change a file in `migrations/` that has been deployed, only add new ones.** The server refuses to start if one differs from what it has applied. This has been so since the first deployment, which had the files up to `0003`. While a new one has not been deployed yet, it may be changed; begin anew with `scripts/dev-stack.sh --reset` then.
+- **Never change a file in `migrations/` that has been deployed, only add new ones.** The server refuses to start if one differs from what it has applied. Those that are committed count as deployed. A new one may be changed until then; begin anew with `scripts/dev-stack.sh --reset` then.
 - **An added migration has to keep the data**, and an earlier version of the server cannot run after it ([going back](deployment.md#updating-and-going-back)).
 - The server applies migrations when it starts, and `nichikon-server admin` does so too.
 - The macros use `SQLX_DATABASE_URL` and not `DATABASE_URL`, so that running the server with a database does not make the build depend on it.

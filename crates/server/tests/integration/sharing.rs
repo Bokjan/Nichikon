@@ -181,7 +181,7 @@ async fn somebody_without_an_account_gets_to_see_a_home() {
                 (answer.status, &answer.body["site_id"]),
                 (200, &json!(home.site.0))
             );
-            assert_account(&answer.body["account"], "bob", false, false, now);
+            assert_account(&answer.body["account"], "Bob", false, false, now);
             answer.assert_common_headers();
             let bob = answer.cookie().0;
             assert_eq!(server.get(ACCOUNT, &bob).await.body, answer.body["account"]);
@@ -198,7 +198,8 @@ async fn somebody_without_an_account_gets_to_see_a_home() {
             assert_eq!(sites, json!({"sites": [own]}));
             let current = server.get(&site_path(home.site, "current"), &alice).await;
             assert_eq!(current.body["site"], own);
-            assert_eq!(server.login("bob", NEW).await.status, 200);
+            assert_eq!(server.login("bob", NEW).await.status, 401);
+            assert_eq!(server.login("Bob", NEW).await.status, 200);
 
             // Once, and it is gone from the list. Whether it was used is not told.
             let again = server.lookup_invitation(token, "").await;
@@ -208,7 +209,7 @@ async fn somebody_without_an_account_gets_to_see_a_home() {
             assert!(server.notes(&path, &alice).await.is_empty());
             let viewers = server.viewers(home.site, &alice).await;
             assert_eq!(viewers.len(), 1);
-            assert_eq!(viewers[0].1, "bob");
+            assert_eq!(viewers[0].1, "Bob");
         },
     )
     .await;
@@ -234,6 +235,8 @@ async fn somebody_with_an_account_joins_with_it() {
             let answer = server.lookup_invitation(&token, &bob).await;
             assert_eq!(answer.body["already_member"], false);
             let answer = server.join(&token, &bob, "Bob").await;
+            answer.assert_error(409, "other_user");
+            let answer = server.join(&token, &bob, "bob").await;
             assert_eq!(
                 (answer.status, &answer.body["site_id"]),
                 (200, &json!(home.site.0))

@@ -106,7 +106,8 @@ pub struct InvitationDetails {
 pub struct Acceptance {
     #[schema(format = Password)]
     token: String,
-    /// The name for a new account, or that of the user who is logged in. Not case sensitive.
+    /// The name for a new account, or that of the user who is logged in. Kept as it is, but there
+    /// can be no two that differ only in upper and lower case.
     #[schema(max_length = 254)]
     username: String,
     /// For a new account. At least 3 of upper case, lower case, digits and symbols, and nothing but
@@ -284,7 +285,7 @@ pub async fn accept_invitation(
         new_password,
     } = acceptance;
     if let Some(password) = new_password {
-        let username = accounts::check_new_user(&username, &password)?;
+        accounts::check_new_user(&username, &password)?;
         // Before the hash, so that only those with a valid link can have one calculated. Nobody can
         // guess 256 bits, so the attempts are not counted.
         let (token, _) = find(&app, &token).await?;
@@ -303,7 +304,7 @@ pub async fn accept_invitation(
     }
     let user = user.ok_or(ErrorCode::Unauthenticated)?;
     // Another tab may have changed who is logged in, and the page still shows the one from before.
-    if username.to_lowercase() != user.account.username {
+    if username != user.account.username {
         return Err(ErrorCode::OtherUser.into());
     }
     let (token, _) = find(&app, &token).await?;

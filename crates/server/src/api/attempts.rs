@@ -16,10 +16,10 @@ use crate::{LoginLimits, UserId};
 pub struct Name([u8; 32]);
 
 impl Name {
-    /// The name has to be in lower case, as in the database. Otherwise each spelling would have
-    /// attempts of its own.
-    pub fn new(lower_case: &str) -> Self {
-        Self(Sha256::digest(lower_case).into())
+    /// Exactly as it was typed. Each spelling has attempts of its own, but only one of them can be that of a
+    /// user, so nobody gets more attempts for an account in this way.
+    pub fn new(typed: &str) -> Self {
+        Self(Sha256::digest(typed).into())
     }
 
     /// For a user who is logged in. Only for [`Attempts`] of their own, not for those of the names that are

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, username, is_admin, password_hash, password_set_at, password_set_with_link\n         FROM users WHERE username = $1",
+  "query": "SELECT id, username, is_admin, password_hash, password_set_at, password_set_with_link\n         FROM users WHERE lower(username) = lower($1) AND username = $1",
   "describe": {
     "columns": [
       {
@@ -84,5 +84,5 @@
       false
     ]
   },
-  "hash": "d3b5123e71690bf3818633c354f325401a43a672572f415b1483216f8a8a9640"
+  "hash": "a0fab0986e66d5476d746921b3c2dd37823069b130e49f83da67404ba51d5125"
 }

@@ -204,7 +204,7 @@ impl From<SiteError> for ApiError {
             SiteError::TooManySites => ErrorCode::TooManySites.into(),
             SiteError::TooManyCollectors => ErrorCode::TooManyCollectors.into(),
             // Deleted since the access was checked.
-            SiteError::UnknownUser => ErrorCode::Unauthenticated.into(),
+            SiteError::UnknownUser(_) => ErrorCode::Unauthenticated.into(),
             SiteError::UnknownSite | SiteError::UnknownCollector | SiteError::UnknownDevice => {
                 ErrorCode::NotFound.into()
             }

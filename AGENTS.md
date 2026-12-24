@@ -63,7 +63,7 @@ More about each, and release builds: [docs/development.md](docs/development.md).
 - A missing value is `null` or 「－」, never 0, and an old value never looks like a present one.
 - Energy comes from differences of counters, never from adding up power.
 - Collectors in homes are older than the server: messages have to stay compatible in both directions.
-- Never change a file in `migrations/` that has been deployed, only add new ones. Those up to `0003` are.
+- Never change a file in `migrations/` that has been deployed, only add new ones. Those that are committed count as deployed.
 
 **Code and texts**
 

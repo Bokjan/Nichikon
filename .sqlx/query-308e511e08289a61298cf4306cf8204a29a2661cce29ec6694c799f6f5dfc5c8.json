@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT EXISTS (SELECT FROM users WHERE username = $1) AS \"is_taken!\"",
+  "query": "SELECT EXISTS (SELECT FROM users WHERE lower(username) = lower($1)) AS \"is_taken!\"",
   "describe": {
     "columns": [
       {
@@ -19,5 +19,5 @@
       null
     ]
   },
-  "hash": "f5a2374a330c02b04652d652308976bedab252ca5db5d2296add33094234183c"
+  "hash": "308e511e08289a61298cf4306cf8204a29a2661cce29ec6694c799f6f5dfc5c8"
 }

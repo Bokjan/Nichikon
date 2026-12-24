@@ -362,7 +362,8 @@ export class FakeServer {
       if (isMember(user?.sites)) return failure(409, 'already_member');
       user?.sites.push(...added);
     } else {
-      if (this.users[username]) return failure(409, 'username_taken');
+      const isSame = (name: string) => name.toLowerCase() === username.toLowerCase();
+      if (Object.keys(this.users).some(isSame)) return failure(409, 'username_taken');
       this.users[username] = { password: new_password, sites: added };
       this.user = username;
     }

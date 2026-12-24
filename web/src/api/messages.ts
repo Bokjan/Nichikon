@@ -7,7 +7,8 @@ import { PASSWORD_RULE, SHORTEST_PASSWORD } from './passwordRule';
 const MESSAGES: Record<ErrorCode | ClientErrorCode, string> = {
   invalid_request: '入力内容を確認してください。',
   unauthenticated: 'もう一度ログインしてください。',
-  invalid_credentials: 'ユーザー名またはパスワードが違います。',
+  invalid_credentials:
+    'ユーザー名またはパスワードが違います。どちらも、大文字と小文字は区別されます。',
   wrong_password: '現在のパスワードが違います。',
   password_too_short: `パスワードは ${withUnit(SHORTEST_PASSWORD, '文字')}以上にしてください。`,
   password_too_long: 'パスワードが長すぎます。',
@@ -17,7 +18,8 @@ const MESSAGES: Record<ErrorCode | ClientErrorCode, string> = {
   not_owner: 'この操作ができるのは、所有者だけです。',
   not_admin: 'この操作ができるのは、サーバーの管理者だけです。',
   invalid_username: 'ユーザー名に使えるのは、半角の英数字と . _ @ + - だけです。',
-  username_taken: 'このユーザー名はすでに使われています。別の名前にしてください。',
+  username_taken:
+    'このユーザー名はすでに使われています。大文字と小文字だけが違う名前も使えません。別の名前にしてください。',
   already_member: 'このアカウントでは、すでに見られます。招待リンクは未使用のままです。',
   other_user:
     '別のタブで、ほかのユーザーがログインしました。画面を確認してから、もう一度お試しください。',

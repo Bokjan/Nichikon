@@ -1062,7 +1062,7 @@ async fn the_administrator_issues_links_on_the_command_line() {
                 )
             };
             let mut tokens = Vec::new();
-            for name in ["Alice", "alice"] {
+            for name in ["alice", "alice"] {
                 let (success, link, notes) = run(&["reset-password", name]);
                 assert!(success, "{notes}");
                 let token = link.trim_end().strip_prefix("/password-reset#").unwrap();
@@ -1076,6 +1076,9 @@ async fn the_administrator_issues_links_on_the_command_line() {
             let (success, link, notes) = run(&["reset-password", "nobody"]);
             assert!(!success && link.is_empty());
             assert!(notes.contains("no user with this name"), "{notes}");
+            let (success, link, notes) = run(&["reset-password", "Alice"]);
+            assert!(!success && link.is_empty());
+            assert!(notes.contains(r#"but there is "alice""#), "{notes}");
 
             // The list says who has brought in whom.
             let bob = server.user("bob").await;

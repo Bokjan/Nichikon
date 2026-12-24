@@ -122,6 +122,8 @@ describe('the login', () => {
     open('/login');
     const name = await screen.findByLabelText('ユーザー名');
     expect(name.getAttribute('autocomplete')).toBe('username');
+    // The case counts, so a phone must not begin with a capital letter by itself.
+    expect(name.getAttribute('autocapitalize')).toBe('none');
     const password = screen.getByLabelText('パスワード');
     expect(password.getAttribute('autocomplete')).toBe('current-password');
     expect(password.getAttribute('type')).toBe('password');
@@ -132,7 +134,11 @@ describe('the login', () => {
     const user = open('/login');
     await login(user, 'alice', 'wrong');
     const alert = await screen.findByRole('alert');
-    await waitFor(() => expect(alert.textContent).toBe('ユーザー名またはパスワードが違います。'));
+    await waitFor(() =>
+      expect(alert.textContent).toBe(
+        'ユーザー名またはパスワードが違います。どちらも、大文字と小文字は区別されます。',
+      ),
+    );
     const name = screen.getByLabelText<HTMLInputElement>('ユーザー名');
     expect(name.value).toBe('alice');
     // Selected, so that the next attempt replaces it.

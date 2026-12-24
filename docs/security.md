@@ -58,6 +58,17 @@ A request that changes something is accepted only if `Sec-Fetch-Site` is `same-o
 
 The Content-Security-Policy only allows what comes from the server itself, without `'unsafe-inline'`. So `style` attributes in HTML do not work; styles set by scripts do.
 
+## User names
+
+- **Upper and lower case are different**: a name is kept and shown as it was typed, and a login has to match it exactly. Names from before the migration `0004` are in lower case.
+- **No two accounts may differ in case alone**, or somebody could pass for somebody else. The second one is told that the name is taken.
+- The login never says that only the case is wrong, since this would tell that the name exists. Its message mentions case for every failure. Only the commands of `nichikon-server admin` say which name there is.
+- A user cannot change the name. An administrator of the server can, with SQL; logins and homes stay:
+
+```sql
+UPDATE users SET username = '<new name>' WHERE username = '<present name>';
+```
+
 ## Passwords
 
 - **8 to 1,024 characters, and at least 3 of 4 kinds**: upper case letters, lower case letters, digits, and the 32 ASCII symbols. Nothing else is allowed, such as spaces, accents or full-width characters. They cause an error and are never removed or converted silently.
@@ -66,7 +77,7 @@ The Content-Security-Policy only allows what comes from the server itself, witho
 
 **Guessing**
 
-- After 10 failures in 15 minutes, a user name has to wait, also with the right password. Names that do not exist are treated the same, take the same time and get the same answer, so nobody learns which names exist. Somebody else can block a login in this way, but not a browser that is logged in.
+- After 10 failures in 15 minutes, a user name has to wait, also with the right password. Each spelling counts for itself, because only one of them can be the right one. Names that do not exist are treated the same, take the same time and get the same answer, so nobody learns which names exist. Somebody else can block a login in this way, but not a browser that is logged in.
 - Wrong present passwords when changing the password are counted separately, for each user. So neither can block the other.
 - **After 30 failures in 15 minutes, the address has to wait**, whatever the names were, so that nobody can try a few common passwords with many names. That is far more than a family behind one address needs. IPv6 addresses count by `/64`, which is what one customer has. A successful login neither counts nor forgives anything, or somebody with an account could go on for ever.
 - The address is taken from `X-Forwarded-For` only if the request comes from a proxy that is named with `--trusted-proxy`, and there from the right, up to the first address that is no such proxy. Everything further left can be made up by the client.
@@ -106,7 +117,7 @@ The Content-Security-Policy only allows what comes from the server itself, witho
 `nichikon-server admin create-user --admin` is the only way to become one. To take the right away, there is only SQL, because it is rarely needed. The right ends at once, and their open invitations and links stop working. They work again if the right is given back before they expire. Everybody whom they had invited then counts as one chain for the [limit of new accounts](#limits).
 
 ```sql
-UPDATE users SET is_admin = false WHERE username = '<name in lower case>';
+UPDATE users SET is_admin = false WHERE username = '<name>';
 ```
 
 - The list of users shows names, the date of registration, and who invited whom. It does not show homes or the last use, which are private.

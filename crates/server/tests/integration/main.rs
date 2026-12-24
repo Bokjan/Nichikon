@@ -31,3 +31,4 @@ mod sharing;
 mod storage;
 mod stream;
 mod summary;
+mod upgrade;

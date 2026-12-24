@@ -710,7 +710,10 @@ export interface components {
             new_password: string | null;
             /** Format: password */
             token: string;
-            /** @description The name for a new account, or that of the user who is logged in. Not case sensitive. */
+            /**
+             * @description The name for a new account, or that of the user who is logged in. Kept as it is, but there
+             *     can be no two that differ only in upper and lower case.
+             */
             username: string;
         };
         /** @description What somebody has got from an invitation. */
@@ -1053,7 +1056,7 @@ export interface components {
         Login: {
             /** Format: password */
             password: string;
-            /** @description Not case sensitive. */
+            /** @description Has to match exactly, also in upper and lower case. */
             username: string;
         };
         /** @description Somebody who can see a home of somebody else. */

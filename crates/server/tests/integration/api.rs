@@ -55,10 +55,15 @@ async fn a_user_logs_in_and_out() {
             create_user(&server.pool, "Alice", PASSWORD, true)
                 .await
                 .unwrap();
-            let answer = server.login("ALICE", PASSWORD).await;
+            // Nobody is told that only the case is wrong.
+            for name in ["alice", "ALICE", "nobody"] {
+                let answer = server.login(name, PASSWORD).await;
+                answer.assert_error(401, "invalid_credentials");
+            }
+            let answer = server.login("Alice", PASSWORD).await;
             assert_eq!(answer.status, 200);
             let alice = answer.body.clone();
-            assert_account(&alice, "alice", true, false, Timestamp::now());
+            assert_account(&alice, "Alice", true, false, Timestamp::now());
             answer.assert_common_headers();
             let (cookie, attributes) = answer.cookie();
             let value = cookie.strip_prefix("__Host-nichikon_session=").unwrap();
@@ -693,13 +698,8 @@ async fn a_name_has_to_wait_after_ten_failures() {
                 assert_eq!(server.login("alice", PASSWORD).await.status, 200);
             }
             for name in ["alice", "nobody"] {
-                for attempt in 0..10 {
-                    let name = if attempt % 2 == 0 {
-                        name.to_owned()
-                    } else {
-                        name.to_uppercase()
-                    };
-                    assert_eq!(server.login(&name, "wrong password").await.status, 401);
+                for _ in 0..10 {
+                    assert_eq!(server.login(name, "wrong password").await.status, 401);
                 }
                 for password in ["wrong password", PASSWORD] {
                     let answer = server.login(name, password).await;
@@ -709,6 +709,29 @@ async fn a_name_has_to_wait_after_ten_failures() {
                 }
             }
             assert_eq!(server.login("bob", PASSWORD).await.status, 200);
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn another_spelling_neither_costs_nor_gives_attempts() {
+    with_server(
+        |config| config.login.failures_per_address = 100,
+        async |server| {
+            server.user("Alice").await;
+            // Somebody who gets the case wrong again and again does not lock out the user.
+            for status in [[401; 10].as_slice(), &[429]].concat() {
+                assert_eq!(server.login("alice", PASSWORD).await.status, status);
+            }
+            assert_eq!(server.login("Alice", PASSWORD).await.status, 200);
+            // And nobody gets into the account with one that still has attempts.
+            for _ in 0..10 {
+                assert_eq!(server.login("Alice", "wrong password").await.status, 401);
+            }
+            for (name, status) in [("Alice", 429), ("ALICE", 401), ("aLICE", 401)] {
+                assert_eq!(server.login(name, PASSWORD).await.status, status, "{name}");
+            }
         },
     )
     .await;

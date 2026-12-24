@@ -21,7 +21,7 @@ use crate::{UserId, accounts, client::Client, server::AppState};
 // Without `Debug`, because of the password.
 #[derive(Deserialize, ToSchema)]
 pub struct Login {
-    /// Not case sensitive.
+    /// Has to match exactly, also in upper and lower case.
     username: String,
     #[schema(format = Password)]
     password: String,
@@ -106,8 +106,7 @@ pub async fn login(
     Json(login): Json<Login>,
 ) -> Result<(SetCookie, Json<Account>), ApiError> {
     // The name must not get into the log: people type passwords into this field.
-    let username = login.username.to_lowercase();
-    let name = Name::new(&username);
+    let name = Name::new(&login.username);
     let address = client.counted().map(Name::at);
     let refused = |reason: &str| {
         if app.refused_logins.has_room() {
@@ -123,7 +122,7 @@ pub async fn login(
     }
     app.attempts.check(name).map_err(too_many)?;
 
-    let user = accounts::credentials(&app.pool, &username).await?;
+    let user = accounts::credentials(&app.pool, &login.username).await?;
     let Some(turn) = app.passwords.turn().await else {
         refused("too many at the same time");
         return Err(ErrorCode::Unavailable.into());
@@ -323,7 +322,7 @@ mod tests {
         app.attempts.begin(Name::new("alice")).unwrap();
         let started = Instant::now();
         let request = Login {
-            username: "Alice".to_owned(),
+            username: "alice".to_owned(),
             password: "made up password".to_owned(),
         };
         let answer = login(State(app), client(), HeaderMap::new(), Json(request)).await;

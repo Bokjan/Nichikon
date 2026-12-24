@@ -287,19 +287,24 @@ async fn accounts_and_roles() {
             .unwrap();
         assert!(hash.starts_with("$argon2id$"));
 
-        let site = accounts::create_site(&pool, "alice", "Home", "Asia/Tokyo")
+        let site = accounts::create_site(&pool, "Alice", "Home", "Asia/Tokyo")
             .await
             .unwrap();
-        assert!(
-            accounts::create_site(&pool, "alice", "Home", "Mars/Base")
-                .await
-                .is_err()
-        );
-        assert!(
-            accounts::create_site(&pool, "nobody", "Home", "Asia/Tokyo")
-                .await
-                .is_err()
-        );
+        assert_eq!(accounts::find_user(&pool, "Alice").await.unwrap(), owner);
+        // The commands say what is wrong with a name.
+        for (name, zone, reason) in [
+            ("Alice", "Mars/Base", "unknown time zone"),
+            ("nobody", "Asia/Tokyo", "there is no user with this name"),
+            (
+                "alice",
+                "Asia/Tokyo",
+                "there is no user with this name, but there is \"Alice\": upper and lower case are \
+                 different",
+            ),
+        ] {
+            let site = accounts::create_site(&pool, name, "Another", zone).await;
+            assert_eq!(site.unwrap_err().to_string(), reason);
+        }
         let role = async |user| accounts::role(&pool, user, site).await.unwrap();
         assert_eq!(role(owner).await, Some(Role::Owner));
         assert_eq!(role(other).await, None, "admins have no special access");
@@ -314,7 +319,7 @@ async fn accounts_and_roles() {
         assert!(create_collector(&pool, SiteId(999), "x").await.is_err());
         create_collector(&pool, site, "x").await.unwrap();
         let sites = accounts::list_sites(&pool).await.unwrap();
-        assert_eq!(sites[0].owners, ["alice"]);
+        assert_eq!(sites[0].owners, ["Alice"]);
         assert_eq!(sites[0].viewers, ["bob"]);
         assert_eq!(accounts::list_collectors(&pool).await.unwrap().len(), 1);
     })
