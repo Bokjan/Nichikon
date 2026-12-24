@@ -4,6 +4,8 @@ import { firstMeasured, isAveraged, limitsOf, TOLERANCE_MS, timeAt } from '../en
 import { dateIn, formatDay, formatFullDay, formatMinute, partsOf } from '../format';
 import { KINDS, type Period } from './period';
 
+const MINUTE_MS = 60_000;
+
 export function hasEnergy(item: EnergyItem): boolean {
   const { pv_wh, house_wh, bought_wh, sold_wh, charged_wh, discharged_wh } = item;
   return [pv_wh, house_wh, bought_wh, sold_wh, charged_wh, discharged_wh].some(
@@ -39,16 +41,19 @@ function lacksEnd(item: EnergyItem, asked: number): boolean {
 
 interface Context {
   readonly period: Period;
-  /** Tells when the first reading was. */
+  /** Tells when the first reading was, but not of a month or more. */
   readonly power: Power | null;
+  /** The first day of the home with data, `null` as long as that is not known. */
+  readonly firstDay: string | null;
   readonly timeZone: string;
   /** When the totals were fetched. */
   readonly asked: number;
 }
 
 /** What one has to know to read the totals of a period right. Mostly nothing. */
-export function notesOn({ energy, is_partial }: Summary, context: Context): string[] {
-  const { period, power, timeZone, asked } = context;
+export function notesOn(summary: Summary, context: Context): string[] {
+  const { energy, is_partial } = summary;
+  const { period, timeZone, asked } = context;
   if (!hasEnergy(energy)) return [];
   const { self } = KINDS[period.kind];
   const { start } = limitsOf(energy);
@@ -64,13 +69,8 @@ export function notesOn({ energy, is_partial }: Summary, context: Context): stri
     }
   } else {
     // Nothing is known from before the first reading: the home or its device was new.
-    const index = power && firstMeasured(power);
-    const first = power && index !== null ? timeAt(power, index) : start;
-    if (power && first - start > TOLERANCE_MS) {
-      const text = shortMomentText(first, timeZone, period);
-      const about = isAveraged(power) ? 'ごろ' : '';
-      notes.push(`${text} ${about}に測定を始めたため、それより前の分は含みません。`);
-    }
+    const text = beginning(summary, context);
+    if (text) notes.push(`${text}に測定を始めたため、それより前の分は含みません。`);
   }
 
   if (lacksEnd(energy, asked)) {
@@ -84,7 +84,27 @@ export function notesOn({ energy, is_partial }: Summary, context: Context): stri
   return notes;
 }
 
-/** What is special about a row of the table. */
+/**
+ * When the first reading of a home was, if some of the period was over by then. `null` for all of the time,
+ * which has no other beginning than that.
+ */
+function beginning({ energy, expected_samples }: Summary, context: Context): string | null {
+  const { period, power, firstDay, timeZone, asked } = context;
+  const { start, end } = limitsOf(energy);
+  if (KINDS[period.kind].hasPower) {
+    const index = power && firstMeasured(power);
+    if (!power || index === null) return null;
+    const first = timeAt(power, index);
+    if (first - start <= TOLERANCE_MS) return null;
+    return `${shortMomentText(first, timeZone, period)} ${isAveraged(power) ? 'ごろ' : ''}`;
+  }
+  if (period.kind === 'all' || firstDay === null) return null;
+  // Readings are expected from the first one of the home on.
+  const missing = Math.min(end, asked) - start - expected_samples * MINUTE_MS;
+  return missing > TOLERANCE_MS ? formatDay(firstDay) : null;
+}
+
+/** What is special about a row of the table, or about a bar. */
 export type Mark = 'includes_gap' | 'lacks_start' | 'lacks_end' | Doubt;
 
 export const MARKS: Record<Mark, string> = {
@@ -98,8 +118,14 @@ export const MARKS: Record<Mark, string> = {
  * What is special about each item, as of the time at which they were fetched. A gap within one changes
  * nothing, since the energy is the difference of counters. Only one at its limits moves energy from one
  * item to a later one.
+ *
+ * `isNew` says that there was nothing before the first of them.
  */
-export function marksOf(items: readonly EnergyItem[], asked: number): readonly (readonly Mark[])[] {
+export function marksOf(
+  items: readonly EnergyItem[],
+  asked: number,
+  isNew = false,
+): readonly (readonly Mark[])[] {
   return items.map((item, index) => {
     if (!hasEnergy(item)) return [];
     const marks: Mark[] = [];
@@ -109,8 +135,9 @@ export function marksOf(items: readonly EnergyItem[], asked: number): readonly (
     } else if (!item.device_replaced) {
       // Without a gap, nothing is known from before: these are the first readings of all.
       const previous = items[index - 1];
-      const missing = endOf(item, asked) - start - item.samples * 60_000;
-      if (previous && !hasEnergy(previous) && missing > TOLERANCE_MS) marks.push('lacks_start');
+      const missing = endOf(item, asked) - start - item.samples * MINUTE_MS;
+      const isFirst = previous ? !hasEnergy(previous) : isNew;
+      if (isFirst && missing > TOLERANCE_MS) marks.push('lacks_start');
     }
     if (lacksEnd(item, asked)) marks.push('lacks_end');
     return [...marks, ...doubtsOf(item)];

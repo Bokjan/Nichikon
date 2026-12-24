@@ -1,8 +1,8 @@
-import { type CSSProperties, type KeyboardEvent, type ReactNode, useId, useState } from 'react';
-import { leftAt, visiblePart, widthOf } from './geometry';
-import styles from './Probe.module.css';
+import type { KeyboardEvent, ReactNode } from 'react';
+import { Overlay, Surface } from './Surface';
 import { lengthOf, partOf, type Span, shortestSpan, spanAround, unlessWhole } from './span';
 import { useGestures } from './useGestures';
+import { usePosition } from './usePosition';
 import type { Zoom } from './useZoom';
 
 interface Props {
@@ -62,57 +62,21 @@ function keyMinutes(key: string, visible: number): number | null {
   }
 }
 
-const clamp = (value: number, least: number, most: number) =>
-  Math.min(Math.max(value, least), most);
-
 /**
  * Lets the user pick a moment in one or several charts with the same time axis, and shows the values
  * at that moment: with the mouse, with a finger that slides along, or with the arrow keys. Also where
- * the user chooses which part of the axis to see (see `useGestures`, and the keys below).
- *
- * ECharts has something like it, but only for a single chart and not for the keyboard, and on a
- * phone it stays when the finger begins to scroll the page. Its tooltips also need `style`
- * attributes, which the Content-Security-Policy does not allow.
+ * the user chooses which part of the axis to see (see `useGestures`, and the keys below). For bars, see
+ * `BarStack`.
  */
 export function Probe(props: Props) {
-  const { label, length, view, zoom, stepMinutes, offset = 0, first, last, isSpan } = props;
-  const { bottom, describe, readout, spanText, children } = props;
+  const { label, length, view, zoom, stepMinutes, offset = 0, first, last } = props;
+  const { isSpan = false, bottom, describe, readout, spanText, children } = props;
   const surface = zoom.charts;
-  const help = useId();
-
-  // In minutes, so that it stays the same when the steps become longer or shorter.
-  const [minute, setMinute] = useState<number | null>(null);
-  // What a screen reader says stays the same as long as the user does nothing. Otherwise, it would
-  // read out the last values again and again, since new ones come every minute.
-  const [spoken, setSpoken] = useState<number | null>(null);
-
-  const stepAt = (minute: number) => {
-    const step = (minute - offset) / stepMinutes;
-    return isSpan ? Math.floor(step) : Math.round(step);
-  };
-  const startOf = (index: number) => offset + index * stepMinutes;
-  // The steps that begin before the end of what is visible, and those of them with values, which may be
-  // none. One that begins just at the end is the first one of what comes next.
-  const seen = {
-    first: (isSpan ? Math.floor : Math.ceil)((view.from - offset) / stepMinutes),
-    last: Math.ceil((view.to - offset) / stepMinutes) - 1,
-  };
-  const low = Math.max(stepAt(first), seen.first);
-  const high = Math.min(stepAt(last), seen.last);
-  const isEmpty = low > high;
-  const selected = minute === null || isEmpty ? null : clamp(stepAt(minute), low, high);
-  const said = isEmpty
-    ? clamp(stepAt(spoken ?? last), seen.first, seen.last)
-    : clamp(stepAt(spoken ?? last), low, high);
-
-  const select = (minute: number) => {
-    setMinute(minute);
-    setSpoken(minute);
-  };
-  const leave = () => {
-    setMinute(null);
-    if (surface.current !== document.activeElement) setSpoken(null);
-  };
+  const position = usePosition({
+    ...{ surface, view, offset, first, last, isSpan },
+    step: stepMinutes,
+  });
+  const { selected, said, startOf, nearest, select, leave } = position;
   const { selection, isTooShort, handlers } = useGestures({
     ...{ surface, length, stepMinutes, view, zoom, leave },
     read: select,
@@ -151,7 +115,7 @@ export function Probe(props: Props) {
             : last
           : // At least one step, however long that is.
             start + Math.sign(minutes) * Math.max(Math.abs(minutes), stepMinutes);
-      const target = startOf(stepAt(clamp(next, first, last)));
+      const target = nearest(next);
       select(target);
       reveal(target);
     } else return;
@@ -161,72 +125,33 @@ export function Probe(props: Props) {
 
   const start = selected === null ? 0 : partOf(view, startOf(selected));
   const end = selected === null || !isSpan ? start : partOf(view, startOf(selected + 1));
+  const overlay =
+    selection !== null ? (
+      <Overlay
+        {...{ bottom }}
+        start={partOf(view, selection.from)}
+        end={partOf(view, selection.to)}
+        kind={isTooShort ? 'short' : 'selection'}
+      >
+        {!isTooShort && spanText(selection)}
+      </Overlay>
+    ) : (
+      selected !== null && <Overlay {...{ start, end, bottom }}>{readout(selected)}</Overlay>
+    );
   return (
-    <div className={styles.probe}>
-      {children(selected)}
-      <div
-        ref={surface}
-        className={styles.surface}
-        role="slider"
-        tabIndex={0}
-        aria-label={label}
-        aria-describedby={help}
-        // Where nothing has been measured yet, the position is after the last value.
-        aria-valuemin={Math.min(first, startOf(said))}
-        aria-valuemax={Math.max(last, startOf(said))}
-        aria-valuenow={startOf(said)}
-        aria-valuetext={describe(said)}
-        {...handlers}
-        onKeyDown={press}
-        onFocus={() => setSpoken(startOf(said))}
-        onBlur={leave}
-      />
-      <p id={help} hidden>
-        矢印キーで時刻を選びます。「+」で拡大、「-」で縮小、「0」で全体を表示します。
-      </p>
-      {selection !== null ? (
-        <Overlay
-          {...{ bottom }}
-          start={partOf(view, selection.from)}
-          end={partOf(view, selection.to)}
-          kind={isTooShort ? 'short' : 'selection'}
-        >
-          {!isTooShort && spanText(selection)}
-        </Overlay>
-      ) : (
-        selected !== null && <Overlay {...{ start, end, bottom }}>{readout(selected)}</Overlay>
-      )}
-    </div>
-  );
-}
-
-interface OverlayProps {
-  /** Which part of the plots is marked, from 0 to 1. A line if both are the same. */
-  start: number;
-  end: number;
-  bottom: number;
-  kind?: 'selection' | 'short';
-  /** What is written beside it. */
-  children: ReactNode;
-}
-
-function Overlay({ start, end, bottom, kind, children }: OverlayProps) {
-  // An average can have begun before what is visible.
-  const { from, width } = visiblePart(start, end);
-  const middle = from + width / 2;
-  return (
-    <div
-      className={styles.overlay}
-      style={{ '--at': leftAt(middle) } as CSSProperties}
-      data-side={middle > 0.5 ? 'left' : 'right'}
-      aria-hidden="true"
+    <Surface
+      {...{ surface, label, overlay }}
+      help="矢印キーで時刻を選びます。「+」で拡大、「-」で縮小、「0」で全体を表示します。"
+      // Where nothing has been measured yet, the position is after the last value.
+      range={{
+        min: Math.min(first, startOf(said)),
+        max: Math.max(last, startOf(said)),
+        now: startOf(said),
+      }}
+      text={describe(said)}
+      handlers={{ ...handlers, onKeyDown: press, onFocus: position.hold, onBlur: leave }}
     >
-      <div
-        className={styles.cursor}
-        style={{ left: leftAt(from), width: widthOf(width), bottom: `${bottom}rem` }}
-        data-kind={kind}
-      />
-      {children && <div className={styles.readout}>{children}</div>}
-    </div>
+      {children(selected)}
+    </Surface>
   );
 }

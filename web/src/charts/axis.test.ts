@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { dayStarts, powerScale, signedPowerScale, visibleTicks } from './axis';
+import {
+  dayStarts,
+  energyScale,
+  powerScale,
+  signedEnergyScale,
+  signedPowerScale,
+  visibleTicks,
+} from './axis';
 
 describe('the hours of a day', () => {
   const ticks = (start: string, end: string, timeZone: string) =>
@@ -170,4 +177,27 @@ it('has something of both directions around 0', () => {
   expect(scale(-2100, 100)).toEqual([-3, 1, 1]);
   expect(scale(-3000, 3000)).toEqual([-4, 4, 2]);
   expect(scale(-6000, 3000)).toEqual([-6, 4, 2]);
+});
+
+it('chooses round numbers for the energy, from a day up to all of the time', () => {
+  const scale = (...values: (number | null)[]) => {
+    const { max, interval } = energyScale([values, [null]]);
+    return [max, interval];
+  };
+  expect(scale()).toEqual([1, 1]);
+  expect(scale(null, 300)).toEqual([1, 1]);
+  expect(scale(18_500)).toEqual([20, 5]);
+  expect(scale(20_100)).toEqual([30, 10]);
+  expect(scale(688_300)).toEqual([800, 200]);
+  expect(scale(11_000_000)).toEqual([15_000, 5000]);
+});
+
+it('has something of both directions of energy, each with its own values', () => {
+  const scale = (up: (number | null)[], down: (number | null)[]) => {
+    const { min, max, interval } = signedEnergyScale(up, down);
+    return [min, max, interval];
+  };
+  expect(scale([null], [])).toEqual([-1, 1, 1]);
+  expect(scale([12_500], [400])).toEqual([-5, 15, 5]);
+  expect(scale([0], [160_000])).toEqual([-200, 50, 50]);
 });

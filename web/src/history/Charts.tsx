@@ -9,7 +9,8 @@ import {
   visibleTicks,
 } from '../charts/axis';
 import { leftAt, visiblePart, widthOf } from '../charts/geometry';
-import { type Chart, NoCharts, Stack, stackHeight } from '../charts/Stack';
+import { NoCharts, stackHeight } from '../charts/parts';
+import { type Chart, Stack } from '../charts/Stack';
 import { partOf, type Span } from '../charts/span';
 import { useZoom, type Zoom } from '../charts/useZoom';
 import { ZoomBar } from '../charts/ZoomBar';
@@ -25,10 +26,10 @@ import {
   stepText,
   timeAt,
 } from '../energy/power';
+import type { Part } from '../energy/update';
 import { addDays, formatDay, partsOf } from '../format';
-import { ErrorBoundary } from '../pages/ErrorBoundary';
 import styles from './Charts.module.css';
-import { shortMomentText } from './notes';
+import { Frame } from './Frame';
 import { addressOf, KINDS, type Period } from './period';
 import { type Days, type PeriodData, usePartOfWeek } from './usePeriod';
 
@@ -40,8 +41,8 @@ const HEIGHT = stackHeight(HEIGHTS);
 
 interface CourseProps {
   data: PeriodData;
-  /** The curves of the period before, for as long as those of this one are not there. */
-  picture: Power | null;
+  /** The period before, for as long as the curves of this one are not there. */
+  picture: PeriodData | null;
   site: Site;
   now: number;
   today: string;
@@ -49,14 +50,14 @@ interface CourseProps {
   canFetch: boolean;
 }
 
-/** The course of the period, or why it is not there. */
+/** The course of the power in a day or a week, or why it is not there. */
 export const Course = memo(function Course(props: CourseProps) {
   const { data, picture, site, now, today, canFetch } = props;
   const { timezone: timeZone } = site;
   const { period } = data;
-  const { value: power, hasFailed } = data.power;
-  const isWaiting = power === null;
-  const curves = power ?? (hasFailed ? null : picture);
+  const all = data.power ?? NO_PART;
+  const { value: power, hasFailed } = all;
+  const curves = power ?? (hasFailed ? null : (picture?.power?.value ?? null));
   const isWeek = period.kind === 'week';
 
   const zoom = useZoom(`${period.kind} ${period.from}`);
@@ -75,24 +76,19 @@ export const Course = memo(function Course(props: CourseProps) {
   // Until it is there, and wherever it is not enough, the averages of the week stay.
   const isFine =
     power !== null && zoom.span !== null && part !== null && isEnough(part.value, power, zoom.span);
-  const { value: drawn, asOf } = isFine ? part : data.power;
+  const { value: drawn, asOf } = isFine ? part : all;
 
   const isDrawn = power !== null && firstMeasured(power) !== null;
   return (
-    <section aria-labelledby="course">
-      <div className={styles.titles}>
-        <h2 id="course" className={styles.title}>
-          推移
-        </h2>
-        {drawn && isAveraged(drawn) && (
-          <p className={styles.remark}>
-            {drawn.step_s < 3600 ? `${drawn.step_s / 60} 分` : `${drawn.step_s / 3600} 時間`}
-            ごとの平均
-          </p>
-        )}
-        {asOf !== null && (
-          <p className={styles.remark}>{shortMomentText(asOf, timeZone, period)} 時点</p>
-        )}
+    <Frame
+      {...{ period, asOf, site, hasFailed }}
+      height={HEIGHT}
+      remark={
+        drawn && isAveraged(drawn)
+          ? `${drawn.step_s < 3600 ? `${drawn.step_s / 60} 分` : `${drawn.step_s / 3600} 時間`}ごとの平均`
+          : null
+      }
+      bar={
         <ZoomBar
           zoom={zoom}
           spanText={(span) =>
@@ -101,42 +97,22 @@ export const Course = memo(function Course(props: CourseProps) {
           longest={longestSpanText(isWeek)}
           isOn={isDrawn}
         />
-      </div>
-      <ErrorBoundary
-        address={`${period.kind} ${period.from}`}
-        fallback={
-          <NoCharts text="グラフを表示できません。画面を再読み込みしてください。" height={HEIGHT} />
-        }
-      >
-        {curves ? (
-          // The same element for both, so that the canvases stay.
-          <div className={styles.course}>
-            {/* A picture is only to look at. Its values are of another time. */}
-            <div
-              className={isWaiting ? styles.picture : undefined}
-              aria-hidden={isWaiting || undefined}
-              inert={isWaiting}
-            >
-              <Charts
-                power={curves}
-                drawn={drawn ?? curves}
-                {...{ zoom, starts, period, site, now, today }}
-              />
-            </div>
-            {isWaiting && <p className={styles.loading}>読み込んでいます…</p>}
-          </div>
-        ) : hasFailed ? (
-          <NoCharts text="推移を取得できません。自動でもう一度試します。" height={HEIGHT} />
-        ) : (
-          <div className={styles.course}>
-            <NoCharts text="" height={HEIGHT} />
-            <p className={styles.loading}>読み込んでいます…</p>
-          </div>
-        )}
-      </ErrorBoundary>
-    </section>
+      }
+      isPicture={power === null}
+    >
+      {curves && (
+        <Charts
+          power={curves}
+          drawn={drawn ?? curves}
+          {...{ zoom, starts, period, site, now, today }}
+        />
+      )}
+    </Frame>
   );
 });
+
+/** For the type only: a day and a week always have the power. */
+const NO_PART: Part<Power> = { value: null, time: null, asOf: null, hasFailed: false };
 
 function startsOf(power: Power, timeZone: string): number[] {
   const { start, end } = limitsOf(power);

@@ -19,15 +19,18 @@ describe('the notes on the totals', () => {
     energy?: Partial<EnergyItem>;
     summary?: Partial<Summary>;
     power?: Partial<Power> | null;
+    firstDay?: string | null;
     kind?: Kind;
     asked?: number;
   }
-  const notes = ({ energy, summary, power = {}, kind = 'day', asked = LATER }: Given) => {
+  const notes = (given: Given) => {
+    const { energy, summary, power = {}, firstDay = null, kind = 'day', asked = LATER } = given;
     const period = periodOf(kind, DAY);
     const all = { ...COMPLETE, energy_until: at(1440), ...energy };
     return notesOn(summaryOf(energyOf(DAY, all), summary), {
       period,
       power: power && powerOf(DAY, { pv_power_w: [1, 1], ...power }),
+      firstDay,
       timeZone: TOKYO,
       asked,
     });
@@ -59,6 +62,44 @@ describe('the notes on the totals', () => {
     ]);
     // The energy of a gap is there, from its beginning on.
     expect(notes({ power: { pv_power_w }, energy: { gap_from: at(-1) } })).toEqual([]);
+  });
+
+  describe('of a month, for which there is no power', () => {
+    /** From the 1st of December on. */
+    const month = (expected_samples: number, change: Given = {}) =>
+      notes({
+        ...{ kind: 'month', power: null, firstDay: '2026-12-10' },
+        ...change,
+        summary: { expected_samples },
+        energy: {
+          start: '2026-11-30T15:00:00Z',
+          end: '2026-12-31T15:00:00Z',
+          energy_until: '2026-12-24T03:00:00Z',
+          ...change.energy,
+        },
+      });
+    /** From its start up to the moment of the answer. */
+    const ALL = 23.5 * 1440;
+
+    it('say on which day the readings began, by how many the server expects', () => {
+      expect(month(ALL - 9 * 1440)).toEqual([
+        '12月10日（木）に測定を始めたため、それより前の分は含みません。',
+      ]);
+      expect(month(ALL)).toEqual([]);
+      expect(month(ALL - 3)).toEqual([]);
+      expect(month(ALL - 4)).toHaveLength(1);
+      // As long as nobody knows the day, there is nothing to say.
+      expect(month(ALL - 9 * 1440, { firstDay: null })).toEqual([]);
+    });
+
+    it('do not take a gap at the start for the beginning', () => {
+      const energy = { gap_from: '2026-11-30T14:59:00Z' };
+      expect(month(ALL - 9 * 1440, { energy })).toEqual([]);
+    });
+
+    it('do not say of all of the time that it has a beginning', () => {
+      expect(month(1440, { kind: 'all' })).toEqual([]);
+    });
   });
 
   it('say up to when the energy is', () => {
@@ -101,7 +142,7 @@ describe('a time', () => {
 
 describe('the marks of the rows', () => {
   const EMPTY = { pv_wh: null, house_wh: null, bought_wh: null, sold_wh: null, samples: 0 };
-  const marks = (changes: Partial<EnergyItem>[], now = LATER): Mark[][] =>
+  const marks = (changes: Partial<EnergyItem>[], now = LATER, isNew = false): Mark[][] =>
     marksOf(
       changes.map((change, hour) => ({
         ...energyOf(DAY, {
@@ -114,6 +155,7 @@ describe('the marks of the rows', () => {
         end: at(hour * 60 + 60),
       })),
       now,
+      isNew,
     ).map((marks) => [...marks]);
 
   it('are where a gap takes energy from one row to another', () => {
@@ -141,6 +183,14 @@ describe('the marks of the rows', () => {
     expect(marks([EMPTY, { samples: 30 }, {}])).toEqual([[], ['lacks_start'], []]);
     // It began with the hour.
     expect(marks([EMPTY, {}])).toEqual([[], []]);
+  });
+
+  it('are at the first row as well if there was nothing before it', () => {
+    expect(marks([{ samples: 30 }, {}])).toEqual([[], []]);
+    expect(marks([{ samples: 30 }, {}], LATER, true)).toEqual([['lacks_start'], []]);
+    expect(marks([{}, {}], LATER, true)).toEqual([[], []]);
+    // Only the first readings of all are a beginning.
+    expect(marks([{}, { samples: 30 }], LATER, true)).toEqual([[], []]);
   });
 
   it('do not take the rest of the present hour for a gap', () => {

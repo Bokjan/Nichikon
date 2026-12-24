@@ -113,15 +113,23 @@ export interface Scale {
   readonly interval: number;
 }
 
-const INTERVALS_KW = [0.5, 1, 2, 5, 10, 20, 50];
+const INTERVALS_KW = [0.5, 1, 2, 5, 10, 20, 50, 100];
+const INTERVALS_KWH = [1, 10, 100, 1000, 10_000].flatMap((unit) => [unit, 2 * unit, 5 * unit]);
 
-/** An axis from 0 to at least 1 kW, with at most four lines above 0. */
-export function powerScale(series: readonly (readonly (number | null)[])[]): Scale {
-  let most = 1;
+type Values = readonly (number | null)[];
+
+/** The highest of the values, in the unit of the axis, or `least` if that is higher. */
+function most(series: readonly Values[], least: number): number {
+  let most = least;
   for (const values of series) {
     for (const value of values) most = Math.max(most, (value ?? 0) / 1000);
   }
-  const interval = INTERVALS_KW.find((interval) => most / interval <= 4) ?? 100;
+  return most;
+}
+
+/** An axis from 0 up, with at most four lines above that. */
+function upwards(most: number, intervals: readonly number[]): Scale {
+  const interval = intervals.find((interval) => most / interval <= 4) ?? 100_000;
   return { interval, max: Math.ceil(most / interval) * interval };
 }
 
@@ -129,20 +137,32 @@ export function powerScale(series: readonly (readonly (number | null)[])[]): Sca
  * An axis for something that goes both ways, with 0 in between and at most five lines besides. There
  * is always something of both sides, so that one sees that nothing went the other way.
  */
-export function signedPowerScale(values: readonly (number | null)[]): Scale & { min: number } {
-  let [least, most] = [0, 0];
-  for (const value of values) {
-    least = Math.min(least, (value ?? 0) / 1000);
-    most = Math.max(most, (value ?? 0) / 1000);
-  }
+function bothWays(up: number, down: number, intervals: readonly number[]): Scale & { min: number } {
   const steps = (value: number, interval: number) => Math.max(Math.ceil(value / interval), 1);
-  const fits = (interval: number) => steps(most, interval) + steps(-least, interval) <= 5;
-  const interval = INTERVALS_KW.find(fits) ?? 100;
-  return {
-    interval,
-    min: -steps(-least, interval) * interval,
-    max: steps(most, interval) * interval,
-  };
+  const fits = (interval: number) => steps(up, interval) + steps(down, interval) <= 5;
+  const interval = intervals.find(fits) ?? 100_000;
+  return { interval, min: -steps(down, interval) * interval, max: steps(up, interval) * interval };
+}
+
+/** For power in W, on an axis in kW that goes up to at least 1. */
+export function powerScale(series: readonly Values[]): Scale {
+  return upwards(most(series, 1), INTERVALS_KW);
+}
+
+/** For power that goes both ways, in W. */
+export function signedPowerScale(values: Values): Scale & { min: number } {
+  const down = values.map((value) => value && -value);
+  return bothWays(most([values], 0), most([down], 0), INTERVALS_KW);
+}
+
+/** For energy in Wh, on an axis in kWh that goes up to at least 1. */
+export function energyScale(series: readonly Values[]): Scale {
+  return upwards(most(series, 1), INTERVALS_KWH);
+}
+
+/** For energy that went one way and energy that went the other way, both in Wh and neither negative. */
+export function signedEnergyScale(up: Values, down: Values): Scale & { min: number } {
+  return bothWays(most([up], 0), most([down], 0), INTERVALS_KWH);
 }
 
 export const PERCENT_SCALE: Scale = { max: 100, interval: 50 };

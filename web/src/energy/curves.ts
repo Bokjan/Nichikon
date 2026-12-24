@@ -1,6 +1,6 @@
 import type { Power } from '../api/client';
-import type { Meaning } from '../charts/option';
-import type { Row } from '../charts/Stack';
+import type { Meaning } from '../charts/meaning';
+import type { Row } from '../charts/parts';
 import { formatPercent, formatPower, usedPower, withUnit } from '../format';
 import { isAveraged } from './power';
 import { batteryStream, gridStream } from './streams';

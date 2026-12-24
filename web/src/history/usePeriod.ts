@@ -25,9 +25,10 @@ const KEEP_MS = 30 * MINUTE_MS;
 
 export interface PeriodData {
   readonly period: Period;
-  readonly power: Part<Power>;
+  /** `null` for a kind of period that does not show it. */
+  readonly power: Part<Power> | null;
   readonly summary: Part<Summary>;
-  /** By hour or by day, as the rows of the table. */
+  /** By hour, day, month or year, as the rows of the table. */
   readonly items: Part<EnergyItem[]>;
   /** Whether each of them is there or has failed. */
   readonly isSettled: boolean;
@@ -49,14 +50,15 @@ export interface PeriodState {
  */
 export function usePeriod(site: Site, period: Period, canFetch: boolean): PeriodState {
   const { clock } = useSession();
-  const power = usePart(POWER, site, period, canFetch);
+  const { hasPower } = KINDS[period.kind];
+  const power = usePart(POWER, site, period, canFetch && hasPower);
   const summary = usePart(SUMMARY, site, period, canFetch);
   const items = usePart(ITEMS, site, period, canFetch);
-  const parts = [power, summary, items];
+  const parts = hasPower ? [power, summary, items] : [summary, items];
 
   // The functions stay the same. What is over and has arrived does not change any more.
-  const [renewPower, renewSummary, renewItems] = parts.map(({ isOpen, refetch }) =>
-    isOpen ? refetch : null,
+  const [renewPower, renewSummary, renewItems] = [power, summary, items].map((part) =>
+    part.isOpen && parts.includes(part) ? part.refetch : null,
   );
   const update = useCallback(() => {
     for (const renew of [renewPower, renewSummary, renewItems]) {
@@ -70,12 +72,12 @@ export function usePeriod(site: Site, period: Period, canFetch: boolean): Period
   const data = useMemo(
     (): PeriodData => ({
       period,
-      power: power.part,
+      power: hasPower ? power.part : null,
       summary: summary.part,
       items: items.part,
       isSettled,
     }),
-    [period, power.part, summary.part, items.part, isSettled],
+    [period, hasPower, power.part, summary.part, items.part, isSettled],
   );
   return {
     data,

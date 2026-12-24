@@ -133,3 +133,16 @@ it('goes faster over a week', () => {
   expect(press('ArrowLeft')).toBe('読み 667');
   expect(press('PageDown')).toBe('読み 571');
 });
+
+it('does not move zoomed charts to where nothing was measured', () => {
+  const { surface } = show({ children: () => null });
+  const press = (key: string) => fireEvent.keyDown(surface, { key });
+  press('End');
+  // Down to a quarter of an hour, with the last value in the middle.
+  for (let i = 0; i < 8; i++) press('+');
+  const cursor = () => document.querySelector<HTMLElement>('[class*=cursor]')?.style.left;
+  const before = cursor();
+  expect(before).toMatch(/%/);
+  press('PageUp');
+  expect(cursor()).toBe(before);
+});

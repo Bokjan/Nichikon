@@ -1,4 +1,4 @@
-.probe {
+.charts {
   position: relative;
 }
 
@@ -13,6 +13,11 @@
   -webkit-touch-callout: none;
   -webkit-user-select: none;
   user-select: none;
+}
+
+/* Without a zoom, two fingers enlarge the page as everywhere else. */
+.surface[data-opens] {
+  touch-action: pan-y pinch-zoom;
 }
 
 .overlay {
@@ -78,9 +83,13 @@
   }
 }
 
-/* Says that a span can be marked. */
+/* Says that a span can be marked, or that a click leads somewhere. */
 @media (hover: hover) and (pointer: fine) {
   .surface {
     cursor: crosshair;
+  }
+
+  .surface[data-opens] {
+    cursor: pointer;
   }
 }

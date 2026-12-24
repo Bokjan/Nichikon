@@ -3,7 +3,7 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 4px 12px;
+  gap: 4px 8px;
   margin-bottom: 12px;
 }
 
@@ -70,7 +70,7 @@
 
 .present {
   min-height: var(--target);
-  padding: 0 16px;
+  padding: 0 12px;
   border: 1px solid var(--border-control);
   border-radius: var(--radius);
   background: none;
@@ -89,6 +89,17 @@
   cursor: default;
 }
 
+.present[data-none] {
+  visibility: hidden;
+}
+
+/* As high as with the buttons. */
+.only {
+  justify-content: center;
+  width: 100%;
+  min-height: var(--target);
+}
+
 .form {
   display: flex;
   flex-wrap: wrap;
@@ -104,7 +115,7 @@
   font-size: 0.875rem;
 }
 
-.form input {
+.form :is(input, select) {
   min-width: 0;
   min-height: var(--target);
   padding: 8px 12px;
@@ -126,6 +137,8 @@
 
 .kinds {
   display: flex;
+  /* The five of them share the room beside the other button, also on the smallest phone. */
+  flex: 1 1 auto;
   min-width: 0;
   margin: 0;
   padding: 2px;
@@ -134,9 +147,10 @@
 }
 
 .kinds button {
-  min-width: 3.5rem;
+  flex: 1 1 auto;
   min-height: calc(var(--target) - 6px);
-  padding: 0 12px;
+  padding: 0 4px;
+  white-space: nowrap;
   border: 0;
   border-radius: 7px;
   background: none;
@@ -163,6 +177,20 @@
 @media (min-width: 60em) {
   .bar {
     justify-content: flex-start;
+    gap: 4px 12px;
+  }
+
+  .kinds {
+    flex: none;
+  }
+
+  .kinds button {
+    min-width: 3.5rem;
+    padding: 0 12px;
+  }
+
+  .present {
+    padding: 0 16px;
   }
 
   .steps {

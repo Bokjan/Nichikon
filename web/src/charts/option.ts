@@ -1,34 +1,24 @@
-import type { LineSeriesOption } from 'echarts/charts';
+import type { BarSeriesOption, LineSeriesOption } from 'echarts/charts';
 import type { GridComponentOption } from 'echarts/components';
 import type { ComposeOption } from 'echarts/core';
 import type { Scale, Tick } from './axis';
 import { HOURS_HEIGHT, NO_HOURS_HEIGHT, PLOT } from './geometry';
+import { type Meaning, PLACE } from './meaning';
 import type { Span } from './span';
 
-export type Option = ComposeOption<GridComponentOption | LineSeriesOption>;
+export type Option = ComposeOption<GridComponentOption | LineSeriesOption | BarSeriesOption>;
+
+/** Name of a colour in tokens.css. It stands for the same thing everywhere. */
+export type Color = '--solar' | '--house' | '--grid' | '--battery';
 
 export interface Series {
-  /** Name of the colour in tokens.css. A colour stands for the same thing everywhere. */
-  readonly color: '--solar' | '--house' | '--grid' | '--battery';
+  readonly color: Color;
   /** One for each step. `null` interrupts the line. */
   readonly values: readonly (number | null)[];
   /** Also fills the area between it and 0, lightly. */
   readonly isArea?: boolean;
   readonly meaning?: Meaning;
 }
-
-/**
- * To which part of its step a value belongs:
- *
- * - `moment`: to its start, as a single reading. This is the default.
- * - `average`: to all of it. It is drawn as a level line, so that nobody takes the way from one hour
- *   to the next for something that was measured.
- * - `end`: to its end, as the charge at the last reading.
- */
-export type Meaning = 'moment' | 'average' | 'end';
-
-/** Where in its step a value is drawn, from 0 to 1. That of an average is the middle of its line. */
-export const PLACE: Record<Meaning, number> = { moment: 0, average: 0.5, end: 1 };
 
 export interface Lines {
   readonly series: readonly Series[];
@@ -60,13 +50,8 @@ export function lineOption(
   { series, stepMinutes, offset = 0, view, ticks, scale, hasHours, hasTickLines = false }: Lines,
   theme: Theme,
 ): Option {
-  const text = {
-    color: theme.color('--text-muted'),
-    fontFamily: theme.font,
-    fontSize: theme.fontSize,
-  };
+  const text = textOf(theme);
   const line = { color: theme.color('--border'), width: 1 };
-  const min = scale.min ?? 0;
   const at = ticks.map((tick) => tick.at);
   const labels = new Map(ticks.map(({ at, label }) => [at, label]));
   // The edges are clear without a line, and the colours are only for those that there are.
@@ -77,13 +62,7 @@ export function lineOption(
   return {
     // Something new comes once a minute, and it is one point.
     animation: false,
-    grid: {
-      left: PLOT.left * theme.rem,
-      right: PLOT.right * theme.rem,
-      top: PLOT.top * theme.rem,
-      bottom: (hasHours ? HOURS_HEIGHT : NO_HOURS_HEIGHT) * theme.rem,
-      outerBoundsMode: 'none',
-    },
+    grid: gridOf(theme, hasHours ? HOURS_HEIGHT : NO_HOURS_HEIGHT),
     xAxis: {
       type: 'value',
       min: view.from,
@@ -105,16 +84,7 @@ export function lineOption(
         lineStyle: { ...line, color: colors },
       },
     },
-    yAxis: {
-      type: 'value',
-      min,
-      max: scale.max,
-      interval: scale.interval,
-      axisLine: { show: false },
-      axisTick: { show: false },
-      axisLabel: { ...text, formatter: (value: number) => String(Math.abs(value)) },
-      splitLine: { lineStyle: { ...line, color: lineColors(scale, theme) } },
-    },
+    yAxis: valueAxis(scale, theme),
     series: series.map(({ color, values, isArea, meaning = 'moment' }) => ({
       type: 'line',
       data: near(toPoints(values, stepMinutes, meaning, offset), view),
@@ -126,6 +96,96 @@ export function lineOption(
       itemStyle: { color: theme.color(color) },
       ...(isArea && { areaStyle: { color: theme.color(color), opacity: 0.15 } }),
     })),
+  };
+}
+
+/** Bars of energy, in kWh. */
+export interface BarSeries {
+  readonly color: Color;
+  /** One for each place on the axis, and none for those to come. Not negative. */
+  readonly values: readonly (number | null)[];
+  /** Above or below 0, for something that goes both ways. Without it, series are beside each other. */
+  readonly side?: 'up' | 'down';
+}
+
+export interface Bars {
+  readonly series: readonly BarSeries[];
+  /** How many places there are. */
+  readonly count: number;
+  /** Places before which there is a line from the top to the bottom. */
+  readonly lines: readonly number[];
+  readonly scale: Scale;
+  /** Room for the numbers beside it, in rem. */
+  readonly left: number;
+}
+
+/** Describes bars for ECharts. */
+export function barOption({ series, count, lines, scale, left }: Bars, theme: Theme): Option {
+  const line = { color: theme.color('--border'), width: 1 };
+  return {
+    animation: false,
+    grid: gridOf(theme, NO_HOURS_HEIGHT, left),
+    xAxis: {
+      type: 'category',
+      // What they are is written below, where it leads to them.
+      data: Array.from({ length: count }, (_, index) => index),
+      axisLine: { show: false },
+      axisTick: { show: false },
+      axisLabel: { show: false },
+      splitLine: { show: true, interval: (index) => lines.includes(index), lineStyle: line },
+    },
+    yAxis: valueAxis(scale, theme),
+    series: series.map(({ color, values, side }) => ({
+      type: 'bar',
+      data: values.map((value) => value && (side === 'down' ? -value : value)),
+      ...(side && { stack: 'both' }),
+      barMaxWidth: BAR_WIDTH * theme.rem,
+      barCategoryGap: '36%',
+      barGap: '20%',
+      silent: true,
+      emphasis: { disabled: true },
+      itemStyle: { color: theme.color(color), borderRadius: roundEnd(side, theme) },
+    })),
+  };
+}
+
+/** In rem. */
+const BAR_WIDTH = 1.5;
+
+/** Only the end that shows the value. ECharts makes it less round where a bar is too small for that. */
+function roundEnd(side: BarSeries['side'], { rem }: Theme): number[] {
+  const radius = 0.25 * rem;
+  return side === 'down' ? [0, 0, radius, radius] : [radius, radius, 0, 0];
+}
+
+function gridOf({ rem }: Theme, bottom: number, left = PLOT.left) {
+  return {
+    left: left * rem,
+    right: PLOT.right * rem,
+    top: PLOT.top * rem,
+    bottom: bottom * rem,
+    outerBoundsMode: 'none' as const,
+  };
+}
+
+function textOf(theme: Theme) {
+  return {
+    color: theme.color('--text-muted'),
+    fontFamily: theme.font,
+    fontSize: theme.fontSize,
+  };
+}
+
+function valueAxis(scale: Scale, theme: Theme) {
+  return {
+    type: 'value' as const,
+    min: scale.min ?? 0,
+    max: scale.max,
+    interval: scale.interval,
+    axisLine: { show: false },
+    axisTick: { show: false },
+    axisLabel: { ...textOf(theme), formatter: (value: number) => String(Math.abs(value)) },
+    splitLine: { lineStyle: { width: 1, color: lineColors(scale, theme) } },
   };
 }
 

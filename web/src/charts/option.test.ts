@@ -1,5 +1,5 @@
-import { expect, it } from 'vitest';
-import { lineOption, near, toPoints } from './option';
+import { describe, expect, it } from 'vitest';
+import { type Bars, barOption, lineOption, near, toPoints } from './option';
 
 it('interrupts a line where nothing was measured', () => {
   expect(toPoints([1, 2, null, 3, 4], 1)).toEqual([
@@ -150,4 +150,56 @@ it('draws an average that has begun before what is visible', () => {
     [1500, 2],
     [1560, 3],
   ]);
+});
+
+describe('bars', () => {
+  const theme = { color: (name: string) => name, font: 'f', fontSize: 12, rem: 16 };
+  const option = (change: Partial<Bars>) =>
+    barOption(
+      { series: [], count: 3, lines: [], scale: { max: 1, interval: 1 }, left: 2.75, ...change },
+      theme,
+    );
+  type Drawn = { data: unknown[]; stack?: string; itemStyle: { borderRadius: number[] } };
+
+  it('are beside each other, and end round only where their value is', () => {
+    const { series } = option({
+      series: [
+        { color: '--solar', values: [1, null, 0] },
+        { color: '--house', values: [2, 3, 4] },
+      ],
+    });
+    const [solar, house] = series as Drawn[];
+    // What is not known is no bar, and not one of nothing.
+    expect(solar?.data).toEqual([1, null, 0]);
+    expect([solar?.stack, house?.stack]).toEqual([undefined, undefined]);
+    expect(solar?.itemStyle.borderRadius).toEqual([4, 4, 0, 0]);
+  });
+
+  it('go up and down from 0 at the same place', () => {
+    const { series } = option({
+      series: [
+        { color: '--grid', values: [1, null], side: 'up' },
+        { color: '--grid', values: [2, null], side: 'down' },
+      ],
+    });
+    const [up, down] = series as Drawn[];
+    expect([up?.data, down?.data]).toEqual([
+      [1, null],
+      [-2, null],
+    ]);
+    expect(up?.stack).toBe(down?.stack);
+    expect(up?.stack).toBeDefined();
+    expect(down?.itemStyle.borderRadius).toEqual([0, 0, 4, 4]);
+  });
+
+  it('have a place each, also those to come, and room for long numbers', () => {
+    const { xAxis, grid } = option({ count: 4, lines: [2] });
+    const { data, splitLine } = xAxis as {
+      data: unknown[];
+      splitLine: { interval: (index: number) => boolean };
+    };
+    expect(data).toHaveLength(4);
+    expect([0, 1, 2, 3].map(splitLine.interval)).toEqual([false, false, true, false]);
+    expect(grid).toMatchObject({ left: 44, right: 16, top: 8, bottom: 8 });
+  });
 });

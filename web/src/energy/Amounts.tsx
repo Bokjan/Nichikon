@@ -1,4 +1,4 @@
-import type { Key } from '../charts/Stack';
+import type { Key } from '../charts/parts';
 import { formatEnergy, formatPercent } from '../format';
 import styles from './Amounts.module.css';
 
@@ -29,6 +29,8 @@ interface Props {
 /** The energy of some time, and what follows from it. */
 export function Amounts(props: Props) {
   const { id, title, time, badge, shares, amounts, isStale, notes, failure } = props;
+  // From 1000 kWh on, as in a year, two of them do not fit beside each other everywhere.
+  const isLong = amounts.some(({ value }) => formatEnergy(value).length > 5);
   return (
     <section aria-labelledby={id} className={styles.totals} data-stale={isStale || undefined}>
       <div className={styles.head}>
@@ -50,7 +52,7 @@ export function Amounts(props: Props) {
           ))}
         </div>
       </div>
-      <dl className={styles.tiles} data-count={amounts.length}>
+      <dl className={styles.tiles} data-count={amounts.length} data-long={isLong || undefined}>
         {amounts.map(({ place, name, value }) => (
           <div key={name} className={styles.tile} data-place={place}>
             <dt>{name}</dt>

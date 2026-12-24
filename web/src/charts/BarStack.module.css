@@ -1,0 +1,16 @@
+.plot {
+  position: relative;
+}
+
+/* Nothing is known here, which is something else than 0. */
+.missing {
+  position: absolute;
+  background: repeating-linear-gradient(135deg, var(--border) 0 1px, transparent 1px 6px);
+  forced-color-adjust: none;
+}
+
+/* Over the bars, so that one sees where what went one way ends and the other begins. */
+.zero {
+  position: absolute;
+  border-top: 1px solid var(--text);
+}

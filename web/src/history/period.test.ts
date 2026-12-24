@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { addDays } from '../format';
 import {
   addressOf,
+  chosenIn,
+  dateOf,
   isDate,
+  isSame,
   KINDS,
   type Kind,
   longestTitleOf,
@@ -30,6 +33,51 @@ describe('a week', () => {
   });
 });
 
+describe('a month', () => {
+  it('has as many days as it has', () => {
+    for (const [date, from, to, days] of [
+      ['2026-02-10', '2026-02-01', '2026-03-01', 28],
+      ['2024-02-29', '2024-02-01', '2024-03-01', 29],
+      ['2026-04-30', '2026-04-01', '2026-05-01', 30],
+      ['2026-12-01', '2026-12-01', '2027-01-01', 31],
+    ] as const) {
+      const period = periodOf('month', date);
+      expect(period).toMatchObject({ date, from, to });
+      expect(dateOf(period, days)).toBe(to);
+    }
+    expect(titleOf(periodOf('month', '2026-02-10'))).toBe('2026年2月');
+  });
+});
+
+describe('a year', () => {
+  it('has twelve months, and is a leap year or not', () => {
+    const period = periodOf('year', '2024-02-29');
+    expect(period).toMatchObject({ from: '2024-01-01', to: '2025-01-01' });
+    expect([dateOf(period, 0), dateOf(period, 2), dateOf(period, 11)]).toEqual([
+      '2024-01-01',
+      '2024-03-01',
+      '2024-12-01',
+    ]);
+    expect(titleOf(period)).toBe('2024年');
+  });
+});
+
+describe('all of the time', () => {
+  it('is the same whichever day is chosen, and within what the server answers', () => {
+    const period = periodOf('all', '2026-12-24');
+    expect(period).toMatchObject({ date: '2026-12-24', from: '2000-01-01', to: '2100-01-01' });
+    expect(isSame(period, periodOf('all', '2022-01-01'))).toBe(true);
+    expect(dateOf(period, 26)).toBe('2026-01-01');
+    // The next one begins for nobody.
+    expect(moved(period, 1, LIMITS) ?? moved(period, -1, { ...LIMITS, first: null })).toBeNull();
+  });
+
+  it('says since when it is, once that is known', () => {
+    expect(titleOf(periodOf('all', '2026-12-24'))).toBe('全期間');
+    expect(titleOf(periodOf('all', '2026-12-24'), '2021-12-25')).toBe('2021年12月25日（土）～今日');
+  });
+});
+
 describe('the longest title', () => {
   // The digits all have the same width, which is about half of that of the others.
   const width = (text: string) => text.length + text.replace(/\d/g, '').length;
@@ -37,14 +85,14 @@ describe('the longest title', () => {
   it.each(Object.keys(KINDS) as Kind[])('has room for all others: %s', (kind) => {
     let longest = 0;
     for (let date = '2020-01-01'; date < '2032-01-01'; date = addDays(date, 1)) {
-      longest = Math.max(longest, width(titleOf(periodOf(kind, date))));
+      longest = Math.max(longest, width(titleOf(periodOf(kind, date), date)));
     }
     expect(width(longestTitleOf(kind))).toBe(longest);
   });
 });
 
 describe('moving', () => {
-  const move = (kind: 'day' | 'week', date: string, count: 1 | -1, limits = LIMITS) =>
+  const move = (kind: Kind, date: string, count: 1 | -1, limits = LIMITS) =>
     moved(periodOf(kind, date), count, limits);
 
   it('keeps the day of the week, and stays within the limits', () => {
@@ -54,6 +102,28 @@ describe('moving', () => {
     expect(move('week', '2026-12-18', 1)).toBe('2026-12-24');
     // The first week began on a Saturday.
     expect(move('week', '2021-12-28', -1)).toBe('2021-12-25');
+  });
+
+  it('keeps the day of the month, or takes its last one', () => {
+    expect(move('month', '2026-03-31', -1)).toBe('2026-02-28');
+    expect(move('month', '2026-01-15', -1)).toBe('2025-12-15');
+    expect(move('year', '2024-02-29', 1)).toBe('2025-02-28');
+    // The first month and year, and the present ones.
+    expect(move('month', '2022-01-10', -1)).toBe('2021-12-25');
+    expect(move('month', '2026-11-30', 1)).toBe('2026-12-24');
+    expect(move('year', '2022-05-05', -1)).toBe('2021-12-25');
+    expect(move('month', '2021-12-25', -1)).toBeNull();
+    expect(move('year', '2021-12-25', -1)).toBeNull();
+    expect(move('month', '2026-12-01', 1)).toBeNull();
+    expect(move('year', '2026-01-01', 1)).toBeNull();
+  });
+
+  it('is the same on the way to a month or a year that is chosen directly', () => {
+    expect(chosenIn('month', '2024-02-01', '2026-12-31', LIMITS)).toBe('2024-02-29');
+    expect(chosenIn('month', '2021-12-01', '2026-12-01', LIMITS)).toBe('2021-12-25');
+    expect(chosenIn('month', '2026-12-01', '2026-11-30', LIMITS)).toBe('2026-12-24');
+    // Only the year counts.
+    expect(chosenIn('year', '2023-07-01', '2026-03-10', LIMITS)).toBe('2023-03-10');
   });
 
   it('is not possible beyond the limits', () => {
@@ -81,6 +151,9 @@ describe('the address', () => {
       { kind: 'week', date: null },
       { kind: 'day', date: '2024-02-29' },
       { kind: 'week', date: '2026-12-24' },
+      { kind: 'month', date: '2026-02-28' },
+      { kind: 'year', date: null },
+      { kind: 'all', date: '2026-12-24' },
     ] as const) {
       const [kind, date] = addressOf(7, choice).replace('/sites/7/history', '').split('/').slice(1);
       expect(readChoice(kind, date)).toEqual(choice);

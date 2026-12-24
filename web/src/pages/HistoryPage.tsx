@@ -5,9 +5,10 @@ import type { Site } from '../api/client';
 import { messageFor } from '../api/messages';
 import { useHomeDate } from '../energy/today';
 import { Absence, isAbsent } from '../history/Absence';
+import { BarCourse } from '../history/Bars';
 import { Course } from '../history/Charts';
 import { PeriodBar } from '../history/PeriodBar';
-import { addressOf, type Choice, periodOf, readChoice, titleOf } from '../history/period';
+import { addressOf, type Choice, KINDS, periodOf, readChoice, titleOf } from '../history/period';
 import { Rows } from '../history/Table';
 import { Totals } from '../history/Totals';
 import { useExtent, usePeriod } from '../history/usePeriod';
@@ -79,22 +80,22 @@ function Screen({ site, choice, today, minute, isVisible }: ScreenProps) {
     // The list still has it, and would lead back here.
     else void queries.invalidateQueries({ queryKey: ['sites'] });
   }, [isMissing, site, queries]);
+  const firstDay = extent?.first_day ?? null;
+  const limits = useMemo(() => ({ first: firstDay, today }), [firstDay, today]);
   if (isMissing) return <SiteNotFoundPage />;
 
-  const firstDay = extent?.first_day ?? null;
   return (
     <>
       <div className={styles.head}>
-        <Heading title={`${titleOf(shown.period)} ${site.name}の履歴`} className={styles.title}>
+        <Heading
+          title={`${titleOf(shown.period, firstDay)} ${site.name}の履歴`}
+          className={styles.title}
+        >
           {site.name}の履歴
         </Heading>
         <SharedMark site={site} />
       </div>
-      <PeriodBar
-        {...{ site, choice, period }}
-        shown={shown.period}
-        limits={{ first: firstDay, today }}
-      />
+      <PeriodBar {...{ site, choice, period, limits }} shown={shown.period} />
       <Notice
         kind="warning"
         text={
@@ -111,7 +112,7 @@ function Screen({ site, choice, today, minute, isVisible }: ScreenProps) {
       ) : (
         <div className={styles.content} data-view={view}>
           <div className={styles.totals}>
-            <Totals data={shown} site={site} />
+            <Totals data={shown} {...{ firstDay, site }} />
           </div>
           <fieldset className={styles.views}>
             <legend className={styles.hidden}>グラフと表の切り替え</legend>
@@ -123,10 +124,19 @@ function Screen({ site, choice, today, minute, isVisible }: ScreenProps) {
             </ViewButton>
           </fieldset>
           <div className={styles.charts}>
-            <Course {...{ picture, site, today }} data={shown} now={minute} canFetch={isVisible} />
+            {KINDS[shown.period.kind].hasPower ? (
+              <Course
+                {...{ picture, site, today }}
+                data={shown}
+                now={minute}
+                canFetch={isVisible}
+              />
+            ) : (
+              <BarCourse {...{ picture, site, limits }} data={shown} />
+            )}
           </div>
           <div className={styles.table}>
-            <Rows data={shown} site={site} />
+            <Rows data={shown} {...{ site, limits }} />
           </div>
         </div>
       )}

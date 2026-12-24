@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Power } from '../api/client';
 import { isSame } from './period';
 import type { PeriodData } from './usePeriod';
 
@@ -14,12 +13,12 @@ export const HOLD_MS = 200;
  * then, for a moment, the screen stays as it is, with the title that belongs to it. If it takes
  * longer, it changes to the new period without its numbers: old ones must never be under a new date.
  *
- * `picture` are then the curves of the last period of the same kind. They stay, faintly and
- * without anything to read, so that the screen does not become empty and full again.
+ * `picture` is then the last period of the same kind of which there was something to draw. Its curves or bars
+ * stay, faintly and without anything to read, so that the screen does not become empty and full again.
  */
-export function useShown(data: PeriodData): { shown: PeriodData; picture: Power | null } {
+export function useShown(data: PeriodData): { shown: PeriodData; picture: PeriodData | null } {
   const [held, setHeld] = useState(data);
-  const [picture, setPicture] = useState<{ kind: string; power: Power } | null>(null);
+  const [picture, setPicture] = useState<PeriodData | null>(null);
   const latest = useRef(data);
   useEffect(() => {
     latest.current = data;
@@ -34,8 +33,13 @@ export function useShown(data: PeriodData): { shown: PeriodData; picture: Power 
   }, [isReady]);
 
   const shown = isReady ? data : held;
-  const power = shown.power.value;
-  if (power && picture?.power !== power) setPicture({ kind: shown.period.kind, power });
-  const isOfKind = picture !== null && picture.kind === shown.period.kind;
-  return { shown, picture: power === null && isOfKind ? picture.power : null };
+  const drawn = drawnOf(shown);
+  if (drawn !== null && (picture === null || drawnOf(picture) !== drawn)) setPicture(shown);
+  const isOfKind = picture !== null && picture.period.kind === shown.period.kind;
+  return { shown, picture: drawn === null && isOfKind ? picture : null };
+}
+
+/** What the charts show, whether as curves or as bars. */
+function drawnOf({ power, items }: PeriodData) {
+  return power ? power.value : items.value;
 }

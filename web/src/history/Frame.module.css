@@ -1,0 +1,46 @@
+.titles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 12px;
+  margin-bottom: 4px;
+}
+
+.title {
+  font-size: 1rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.remark {
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.course {
+  position: relative;
+}
+
+.picture {
+  opacity: 0.25;
+}
+
+/* Mostly, it is there before anybody could read this. */
+.loading {
+  position: absolute;
+  top: 8rem;
+  left: 50%;
+  padding: 4px 12px;
+  border-radius: 8px;
+  background: var(--background);
+  transform: translateX(-50%);
+  white-space: nowrap;
+  animation: appear 0s 400ms both;
+}
+
+@keyframes appear {
+  from {
+    visibility: hidden;
+  }
+}

@@ -94,6 +94,19 @@ export function addDays(date: string, days: number): string {
   return time.toISOString().slice(0, 10);
 }
 
+/**
+ * The date that is some months after another one. The day of the month stays the same, or becomes the
+ * last one of a month that is shorter.
+ */
+export function addMonths(date: string, months: number): string {
+  const { year, month, day } = partsOf(date);
+  const index = year * 12 + month - 1 + months;
+  const [newYear, newMonth] = [Math.floor(index / 12), (index % 12) + 1];
+  const last = new Date(Date.UTC(newYear, newMonth, 0)).getUTCDate();
+  const two = (number: number) => String(number).padStart(2, '0');
+  return `${newYear}-${two(newMonth)}-${two(Math.min(day, last))}`;
+}
+
 const WEEKDAYS = '日月火水木金土';
 
 /** The parts of a date. The weekday counts from Sunday, which is 0. */
@@ -112,6 +125,12 @@ export function formatDay(date: string): string {
 /** 2026年12月24日（木） */
 export function formatFullDay(date: string): string {
   return `${partsOf(date).year}年${formatDay(date)}`;
+}
+
+/** 2026年12月 */
+export function formatMonth(date: string): string {
+  const { year, month } = partsOf(date);
+  return `${year}年${month}月`;
 }
 
 /** 12:04, or with the date if that is not today: 12月23日 21:04 */

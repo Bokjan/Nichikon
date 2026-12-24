@@ -1,7 +1,8 @@
 import { memo, useMemo } from 'react';
 import type { Power, Site } from '../api/client';
 import { PERCENT_SCALE, powerScale, visibleTicks } from '../charts/axis';
-import { type Chart, NoCharts, Stack, stackHeight } from '../charts/Stack';
+import { NoCharts, stackHeight } from '../charts/parts';
+import { type Chart, Stack } from '../charts/Stack';
 import { useZoom, type Zoom } from '../charts/useZoom';
 import { ZoomBar } from '../charts/ZoomBar';
 import { inKw, meaningsOf, rowsAt } from '../energy/curves';

@@ -1,0 +1,199 @@
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.hint {
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+}
+
+.touch {
+  display: none;
+}
+
+@media (min-width: 60em) {
+  .hint {
+    margin-left: auto;
+  }
+}
+
+@media not ((hover: hover) and (pointer: fine)) {
+  .mouse {
+    display: none;
+  }
+
+  .touch {
+    display: inline;
+  }
+}
+
+/* Below the values. */
+.remark {
+  max-width: 15rem;
+  margin-top: 2px;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  line-height: 1.4;
+  white-space: normal;
+}
+
+/* Everything else that is beside the charts lets the finger through. */
+.behind {
+  display: grid;
+  align-items: center;
+  min-height: var(--target);
+  margin: 6px -10px -6px;
+  padding: 0 10px;
+  border-top: 1px solid var(--border);
+  color: var(--text);
+  font-weight: 600;
+  text-decoration-color: var(--border-control);
+  text-underline-offset: 3px;
+  pointer-events: auto;
+}
+
+.labels {
+  position: relative;
+  container-type: inline-size;
+  height: calc(max(var(--target), 2.5rem) + 0.75rem);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.labels > li {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  /* Large text ends where two digits have no room any more. The table has the same names in full. */
+  font-size: min(0.75rem, 4.5cqi);
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+/* In a line of its own, so that nothing moves. */
+.mark {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  color: var(--text-muted);
+  font-size: min(0.75rem, 3.4cqi);
+  line-height: 1;
+}
+
+/* Wider than a day on a phone. After the present one, there is nothing in its way. */
+.labels[data-unit="day"] .mark[data-open] {
+  left: 0;
+  transform: none;
+}
+
+.few {
+  display: none;
+}
+
+.labels :is(a, .future) {
+  position: absolute;
+  top: 0.75rem;
+  bottom: 0;
+  left: 50%;
+  display: grid;
+  /* A finger needs more than the width of a day. Where the others are hidden, there is room for that. */
+  min-width: 100%;
+  align-content: start;
+  justify-items: center;
+  padding-top: 4px;
+  border-radius: 8px;
+  color: var(--text);
+  text-align: center;
+  text-decoration: none;
+  transform: translateX(-50%);
+}
+
+.labels .future {
+  color: var(--text-muted);
+}
+
+.labels a:hover {
+  background: var(--surface-active);
+}
+
+.number {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.labels a .number {
+  text-decoration: underline;
+  text-decoration-color: var(--border-control);
+  text-underline-offset: 3px;
+}
+
+.labels .future .number {
+  font-weight: 400;
+}
+
+/* Each of 31 days needs room for two digits, and each year for four of them. */
+@container (max-width: 45.99rem) {
+  .labels[data-unit="day"] [data-level="2"] > :is(a, .future) {
+    display: none;
+  }
+
+  .labels[data-unit="day"] :is(a, .future) {
+    min-width: var(--target);
+  }
+
+  .few {
+    display: inline;
+  }
+
+  .all {
+    display: none;
+  }
+}
+
+@container (max-width: 29.99rem) {
+  .suffix {
+    display: none;
+  }
+
+  .labels[data-unit="year"] [data-level="2"] > :is(a, .future) {
+    display: none;
+  }
+}
+
+/* Only with large text. */
+@container (max-width: 14rem) {
+  .labels[data-unit="month"] [data-level="1"] > :is(a, .future) {
+    display: none;
+  }
+}
+
+.note {
+  margin-top: 8px;
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+}
+
+/* The same as in the charts. */
+.missing {
+  display: inline-block;
+  width: 1.5em;
+  height: 0.8em;
+  margin-right: 0.4em;
+  border: 1px solid var(--border);
+  background: repeating-linear-gradient(135deg, var(--border-control) 0 1px, transparent 1px 5px);
+  vertical-align: -0.05em;
+  forced-color-adjust: none;
+}
+
+@media (min-width: 60em) {
+  .marked {
+    display: none;
+  }
+}

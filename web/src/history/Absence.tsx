@@ -14,7 +14,7 @@ export function isAbsent(data: PeriodData, extent: Extent | null, today: string)
   const { period, power, summary } = data;
   if (period.from > today || extent?.first_day === null) return true;
   if (extent && extent.first_day >= period.to) return true;
-  const isDrawn = power.value !== null && firstMeasured(power.value) !== null;
+  const isDrawn = power?.value != null && firstMeasured(power.value) !== null;
   return summary.value !== null && !summary.value.energy.has_data && !isDrawn;
 }
 
@@ -27,8 +27,9 @@ interface Props {
 
 /** Why there is nothing to show of a period, and where there is something. */
 export function Absence({ data: { period, summary }, extent, today, site }: Props) {
-  const { self, present } = KINDS[period.kind];
-  if (extent && extent.first_day === null) {
+  const { self, moves } = KINDS[period.kind];
+  // Where there is nothing in all of the time, the first day may not be known yet.
+  if (!moves || (extent && extent.first_day === null)) {
     return (
       <Text title="まだ記録がありません">
         測定が始まると、その日からの履歴がここに表示されます。
@@ -38,7 +39,7 @@ export function Absence({ data: { period, summary }, extent, today, site }: Prop
   if (period.from > today) {
     return (
       <Text title={`${self}はまだ来ていません`}>
-        「{present}」を押すと、{present}の記録を表示します。
+        「{moves.present}」を押すと、{moves.present}の記録を表示します。
       </Text>
     );
   }
@@ -53,7 +54,9 @@ export function Absence({ data: { period, summary }, extent, today, site }: Prop
     );
   }
   if (today < period.to) {
-    return <Text title={`${present}の測定値はまだありません`}>届くと、自動で表示します。</Text>;
+    return (
+      <Text title={`${moves.present}の測定値はまだありません`}>届くと、自動で表示します。</Text>
+    );
   }
   return (
     <Text title={`${self}の測定値はありません`}>

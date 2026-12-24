@@ -1,0 +1,102 @@
+import {
+  type ComponentProps,
+  type CSSProperties,
+  type ReactNode,
+  type RefObject,
+  useId,
+} from 'react';
+import { leftAt, PLOT, visiblePart, widthOf } from './geometry';
+import styles from './Surface.module.css';
+
+interface Props {
+  surface: RefObject<HTMLDivElement | null>;
+  /** What can be selected here, for screen readers. */
+  label: string;
+  /** Which keys do what. */
+  help: string;
+  /** The limits of what can be selected, and what is. */
+  range: { readonly min: number; readonly max: number; readonly now: number };
+  /** What is there, in words. */
+  text: string;
+  /** What the mouse, fingers, and keys do. */
+  handlers: ComponentProps<'div'>;
+  /** Whether a click leads to somewhere else. If not, the mouse marks what to zoom into. */
+  opens?: boolean;
+  /** The mark at what is selected, and what is written beside it. */
+  overlay: ReactNode;
+  /** The charts. */
+  children: ReactNode;
+}
+
+/**
+ * Lies over charts with the same axis, and is where their values are read. For screen readers and the
+ * keyboard, it is a slider.
+ *
+ * ECharts has something like it, but only for a single chart and not for the keyboard, and on a
+ * phone it stays when the finger begins to scroll the page. Its tooltips also need `style`
+ * attributes, which the Content-Security-Policy does not allow.
+ */
+export function Surface(props: Props) {
+  const { surface, label, help, range, text, handlers, opens, overlay, children } = props;
+  const helpId = useId();
+  return (
+    <div className={styles.charts}>
+      {children}
+      <div
+        ref={surface}
+        className={styles.surface}
+        data-opens={opens || undefined}
+        role="slider"
+        tabIndex={0}
+        aria-label={label}
+        aria-describedby={helpId}
+        aria-valuemin={range.min}
+        aria-valuemax={range.max}
+        aria-valuenow={range.now}
+        aria-valuetext={text}
+        {...handlers}
+      />
+      <p id={helpId} hidden>
+        {help}
+      </p>
+      {overlay}
+    </div>
+  );
+}
+
+interface OverlayProps {
+  /** Which part of the plots is marked, from 0 to 1. A line if both are the same. */
+  start: number;
+  end: number;
+  /** Room below the last chart, in rem, where the mark does not go. */
+  bottom: number;
+  /** Room for the numbers beside the charts, in rem. */
+  left?: number;
+  kind?: 'selection' | 'short' | undefined;
+  /** What is written beside it. */
+  children: ReactNode;
+}
+
+export function Overlay({ start, end, bottom, left = PLOT.left, kind, children }: OverlayProps) {
+  // An average can have begun before what is visible.
+  const { from, width } = visiblePart(start, end);
+  const middle = from + width / 2;
+  const isLate = middle > 0.5;
+  // Beside the mark, and not over it. What the mouse marks can be too wide for that.
+  const at = kind ? middle : isLate ? from : from + width;
+  return (
+    <div
+      className={styles.overlay}
+      style={{ '--at': leftAt(at, left) } as CSSProperties}
+      data-side={isLate ? 'left' : 'right'}
+      aria-hidden="true"
+    >
+      <div
+        className={styles.cursor}
+        style={{ left: leftAt(from, left), width: widthOf(width, left), bottom: `${bottom}rem` }}
+        data-kind={kind}
+      />
+      {children && <div className={styles.readout}>{children}</div>}
+    </div>
+  );
+}

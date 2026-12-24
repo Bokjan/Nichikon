@@ -97,6 +97,17 @@
   }
 }
 
+/* Only with large text on a small screen. */
+@container (max-width: 13rem) {
+  .asOf {
+    white-space: normal;
+  }
+
+  .tiles[data-long] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .tile {
   padding: 8px 12px;
   border-radius: var(--radius);

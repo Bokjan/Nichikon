@@ -8,7 +8,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { PLOT, readRem } from './geometry';
+import { partAt as partOfCharts } from './geometry';
 import { lengthOf, minuteAt, type Span, shortestSpan, spanAround, unlessWhole } from './span';
 import type { Zoom } from './useZoom';
 
@@ -92,11 +92,7 @@ export function useGestures({ surface, length, stepMinutes, view, zoom, read, le
     shortest: Math.min(shortestSpan(stepMinutes), lengthOf(view)),
   };
   /** Where a position on the screen is in the plot, from 0 to 1. */
-  const partAt = (x: number) => {
-    const { left, width } = surface.current?.getBoundingClientRect() ?? { left: 0, width: 1 };
-    const rem = readRem();
-    return (x - left - PLOT.left * rem) / (width - (PLOT.left + PLOT.right) * rem);
-  };
+  const partAt = (x: number) => partOfCharts(surface.current, x);
   const partWithin = (x: number) => Math.min(Math.max(partAt(x), 0), 1);
   const follow = (event: PointerEvent) => read(minuteAt(view, partAt(event.clientX)));
   const move = (span: Span) => {

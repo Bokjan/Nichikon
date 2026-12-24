@@ -1,52 +1,45 @@
-import { memo } from 'react';
+import { memo, type RefObject, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import type { EnergyItem, Power, Site } from '../api/client';
+import { AMOUNTS } from '../energy/columns';
 import { limitsOf, timeAt } from '../energy/power';
-import {
-  addDays,
-  formatDay,
-  formatEnergy,
-  formatMinute,
-  formatPercent,
-  knowsZone,
-  partsOf,
-} from '../format';
-import { MARKS, type Mark, marksOf, shortMomentText } from './notes';
-import { addressOf, KINDS, type Period } from './period';
+import type { Part } from '../energy/update';
+import { formatEnergy, formatMinute, formatPercent, knowsZone, partsOf } from '../format';
+import { MARKS, type Mark, shortMomentText } from './notes';
+import { KINDS, type Limits, type Period } from './period';
+import { addressBehind, NAMES, rowsOf } from './rows';
 import styles from './Table.module.css';
 import type { PeriodData } from './usePeriod';
 
-const COLUMNS = [
-  { place: 'solar', name: '発電', of: (item: EnergyItem) => item.pv_wh },
-  { place: 'house', name: '消費', of: (item: EnergyItem) => item.house_wh },
-  { place: 'grid', name: '買電', of: (item: EnergyItem) => item.bought_wh },
-  { place: 'grid', name: '売電', of: (item: EnergyItem) => item.sold_wh },
-  { place: 'battery', name: '充電', of: (item: EnergyItem) => item.charged_wh },
-  { place: 'battery', name: '放電', of: (item: EnergyItem) => item.discharged_wh },
-] as const;
+const HEADINGS = {
+  hour: { title: '1 時間ごとの電力量', name: '時刻' },
+  day: { title: '1 日ごとの電力量', name: '日' },
+  month: { title: '1 か月ごとの電力量', name: '月' },
+  year: { title: '1 年ごとの電力量', name: '年' },
+};
 
 interface SectionProps {
   data: PeriodData;
   site: Site;
+  limits: Limits;
 }
 
 /** The table of the period, or why it is not there. */
-export const Rows = memo(function Rows({ data, site }: SectionProps) {
+export const Rows = memo(function Rows({ data, site, limits }: SectionProps) {
   const { period, items, power } = data;
   const { value, time, asOf } = items;
-  const isByHour = KINDS[period.kind].unit === 'hour';
   return (
     <section aria-labelledby="rows">
       <div className={styles.titles}>
         <h2 id="rows" className={styles.title}>
-          {isByHour ? '1 時間ごとの電力量' : '1 日ごとの電力量'}
+          {HEADINGS[KINDS[period.kind].unit].title}
         </h2>
         {asOf !== null && (
           <p className={styles.remark}>{shortMomentText(asOf, site.timezone, period)} 時点</p>
         )}
       </div>
       {value && time !== null ? (
-        <Table items={value} asked={time} power={power.value} {...{ period, site }} />
+        <Table items={value} asked={time} power={power} {...{ period, site, limits }} />
       ) : (
         <p className={styles.empty}>
           {items.hasFailed
@@ -62,68 +55,91 @@ interface Props {
   items: readonly EnergyItem[];
   /** When they were fetched. */
   asked: number;
-  /** Of the same period. Has the charge at the end of each day, which the energy has for hours only. */
-  power: Power | null;
+  /**
+   * Of the same period. Has the charge at the end of each day, which the energy has for hours only. `null` if
+   * that is not shown, because it says little about so long a time.
+   */
+  power: Part<Power> | null;
   period: Period;
   site: Site;
+  limits: Limits;
 }
 
 /**
- * The energy of each hour of a day, or of each day of a week. It is also how those who cannot see the
- * charts learn what happened.
+ * The energy of each hour of a day, of each day of a week or a month, and so on. It is also how those who
+ * cannot see the charts learn what happened.
  */
-function Table({ items, asked, power, period, site }: Props) {
-  const isByHour = KINDS[period.kind].unit === 'hour';
-  const marks = marksOf(items, asked);
+function Table({ items, asked, power, period, site, limits }: Props) {
+  const { unit } = KINDS[period.kind];
+  const isByHour = unit === 'hour';
+  const rows = rowsOf(period, items, asked, limits.first);
   // Numbered in the order in which they come.
-  const used = [...new Set(marks.flat())];
-  const names = isByHour ? hourNames(items, site.timezone) : [];
+  const used = [...new Set(rows.flatMap(({ marks }) => marks))];
+  const hours = isByHour ? hourNames(items, site.timezone) : [];
+  // From 1000 kWh on, as in a year.
+  const isLong = rows.some(({ item }) =>
+    AMOUNTS.some(({ of }) => formatEnergy(of(item)).length > 5),
+  );
+  const frame = useRef<HTMLElement>(null);
+  const isWide = useOverflow(frame);
   return (
     <>
       <p id="units" className={styles.units}>
-        単位は kWh、残量は %。残量は、{isByHour ? 'その 1 時間' : 'その日'}の最後の測定の値です。
+        単位は kWh{power && '、残量は %'}。
+        {power && `残量は、${isByHour ? 'その 1 時間' : 'その日'}の最後の測定の値です。`}
       </p>
       {/* Fits into 320 px, but not with text that is much larger. Then it can be scrolled with the keyboard. */}
-      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: see above */}
-      <section className={styles.frame} aria-label="電力量の表" tabIndex={0}>
-        <table className={styles.table} aria-labelledby="rows" aria-describedby="units">
+      <section
+        ref={frame}
+        className={styles.frame}
+        aria-label="電力量の表"
+        data-wide={isWide || undefined}
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: see above
+        tabIndex={0}
+      >
+        <table
+          className={styles.table}
+          aria-labelledby="rows"
+          aria-describedby="units"
+          data-long={isLong || undefined}
+        >
           <thead>
             <tr>
-              <th scope="col">{isByHour ? '時刻' : '日'}</th>
-              {COLUMNS.map(({ place, name }) => (
+              <th scope="col">{HEADINGS[unit].name}</th>
+              {AMOUNTS.map(({ place, name }) => (
                 <th key={name} scope="col" data-place={place}>
                   {name}
                 </th>
               ))}
-              <th scope="col" data-place="battery">
-                残量
-              </th>
+              {power && (
+                <th scope="col" data-place="battery">
+                  残量
+                </th>
+              )}
             </tr>
           </thead>
           <tbody>
-            {items.map((item, index) => {
+            {rows.map(({ item, date, marks, isOpen }, index) => {
               const { start, end } = limitsOf(item);
-              const date = addDays(period.from, index);
-              const charge = isByHour ? item.soc_last : power && lastCharge(power, start, end);
+              const charge = isByHour
+                ? item.soc_last
+                : power?.value
+                  ? lastCharge(power.value, start, end)
+                  : null;
               return (
                 <tr key={item.start}>
                   <th scope="row">
-                    {isByHour ? (
-                      names[index]
+                    {unit === 'hour' || date === null ? (
+                      hours[index]
                     ) : (
-                      <Link
-                        to={addressOf(site.id, { kind: 'day', date })}
-                        aria-label={formatDay(date)}
-                      >
-                        {partsOf(date).day}（{partsOf(date).weekdayName}）
-                      </Link>
+                      <RowName {...{ unit, date, period, site, limits }} />
                     )}
                     <span className={styles.special}>
-                      <Marks marks={marks[index] ?? []} used={used} />
-                      {asked < end && <span className={styles.open}>途中</span>}
+                      <Marks marks={marks} used={used} />
+                      {isOpen && <span className={styles.open}>途中</span>}
                     </span>
                   </th>
-                  {COLUMNS.map(({ name, of }) => {
+                  {AMOUNTS.map(({ name, of }) => {
                     const text = formatEnergy(of(item));
                     return (
                       <td key={name} data-zero={Number(text) === 0 || undefined}>
@@ -131,7 +147,7 @@ function Table({ items, asked, power, period, site }: Props) {
                       </td>
                     );
                   })}
-                  <td>{formatPercent(charge)}</td>
+                  {power && <td>{formatPercent(charge)}</td>}
                 </tr>
               );
             })}
@@ -145,6 +161,43 @@ function Table({ items, asked, power, period, site }: Props) {
       ))}
     </>
   );
+}
+
+interface RowNameProps {
+  unit: 'day' | 'month' | 'year';
+  date: string;
+  period: Period;
+  site: Site;
+  limits: Limits;
+}
+
+/** The name of a day, month or year, which leads to its own screen. */
+function RowName({ unit, date, period, site, limits }: RowNameProps) {
+  const { short, full } = NAMES[unit];
+  const address = addressBehind(period, date, site.id, limits);
+  const text =
+    unit === 'day' ? `${partsOf(date).day}（${partsOf(date).weekdayName}）` : short(date);
+  if (address === null) return text;
+  return (
+    <Link to={address} aria-label={full(date)}>
+      {text}
+    </Link>
+  );
+}
+
+/** Whether something is wider than the room that it has. */
+function useOverflow(frame: RefObject<HTMLElement | null>): boolean {
+  const [isWide, setWide] = useState(false);
+  useEffect(() => {
+    const element = frame.current;
+    const content = element?.firstElementChild;
+    if (!element || !content) return;
+    const observer = new ResizeObserver(() => setWide(content.scrollWidth > element.clientWidth));
+    observer.observe(element);
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, [frame]);
+  return isWide;
 }
 
 function Marks({ marks, used }: { marks: readonly Mark[]; used: readonly Mark[] }) {

@@ -1,26 +1,15 @@
 import { lazy, Suspense, useMemo, useState } from 'react';
 import type { Scale, Tick } from './axis';
 import { HOURS_HEIGHT, leftAt, NO_HOURS_HEIGHT, PLOT } from './geometry';
-import { PLACE, type Series } from './option';
+import { PLACE } from './meaning';
+import type { Series } from './option';
 import { Probe } from './Probe';
+import { inWords, isWithin, type Key, Legend, PresentLine, Readout, type Row } from './parts';
 import styles from './Stack.module.css';
 import { partOf, type Span } from './span';
 import type { Zoom } from './useZoom';
 
 const LineChart = lazy(() => import('./LineChart'));
-
-/** Something with a name, in the colour of one of the four parties. */
-export interface Key {
-  readonly place: 'solar' | 'house' | 'grid' | 'battery';
-  readonly name: string;
-}
-
-/** A value beside the selected time. */
-export interface Row extends Key {
-  readonly value: string;
-  /** How high it was within the step, if that is worth mentioning. */
-  readonly most?: string | undefined;
-}
 
 /** One of several charts below each other. The same object as long as nothing changes in it. */
 export interface Chart {
@@ -54,14 +43,6 @@ interface Props {
   spanText: (span: Span) => string;
   /** The present time, in minutes since the start of the axis. It may be outside of it. */
   present: number;
-}
-
-/** Height of a legend in rem. */
-const LEGEND_HEIGHT = 1.5;
-
-/** Height of a stack in rem, for what takes its place. */
-export function stackHeight(heights: readonly number[]): number {
-  return heights.reduce((sum, height) => sum + LEGEND_HEIGHT + height, 0);
 }
 
 /**
@@ -124,10 +105,6 @@ export function Stack(props: Props) {
   );
 }
 
-function inWords({ name, value, most }: Row): string {
-  return `${name} ${value}${most ? `（${most}）` : ''}`;
-}
-
 const NO_SCALE: Scale = { max: 1, interval: 1 };
 
 /** The value, or the one from before for as long as that is held. */
@@ -136,19 +113,6 @@ function useHeld<T>(value: T, isHeld: boolean): T {
   if (isHeld) return held;
   if (held !== value) setHeld(value);
   return value;
-}
-
-function Legend({ keys, unit }: { keys: readonly Key[]; unit: string }) {
-  return (
-    <p className={styles.legend} style={{ height: `${LEGEND_HEIGHT}rem` }} aria-hidden="true">
-      {keys.map(({ place, name }) => (
-        <span key={name} className={styles.key} data-place={place}>
-          {name}
-        </span>
-      ))}
-      <span className={styles.unit}>（{unit}）</span>
-    </p>
-  );
 }
 
 interface PlotProps {
@@ -176,15 +140,7 @@ function Plot({ chart, scale, hasHours, isNamed, index, at, present, children }:
   return (
     <div className={styles.plot} style={{ height: `${height}rem` }}>
       <Suspense>{children}</Suspense>
-      {isWithin(present) && (
-        <span
-          className={styles.now}
-          style={{ left: leftAt(present), top: `${PLOT.top}rem`, bottom: `${bottom}rem` }}
-          aria-hidden="true"
-        >
-          {isNamed && '今'}
-        </span>
-      )}
+      <PresentLine {...{ present, bottom, isNamed }} />
       {index !== null &&
         series.map(({ color, values, meaning = 'moment' }) => {
           const value = values[index] ?? null;
@@ -203,38 +159,6 @@ function Plot({ chart, scale, hasHours, isNamed, index, at, present, children }:
             />
           );
         })}
-    </div>
-  );
-}
-
-const isWithin = (part: number) => part >= 0 && part <= 1;
-
-function Readout({ time, rows }: { time: string; rows: readonly Row[] }) {
-  return (
-    <>
-      <p className={styles.time}>{time}</p>
-      <table className={styles.values}>
-        <tbody>
-          {rows.map(({ place, name, value, most }) => (
-            <tr key={name}>
-              <td className={styles.key} data-place={place}>
-                {name}
-              </td>
-              <td className={styles.value}>{value}</td>
-              {most && <td className={styles.most}>{most}</td>}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </>
-  );
-}
-
-/** In place of charts, and as high as they are, so that nothing moves when they come. */
-export function NoCharts({ text, height }: { text: string; height: number }) {
-  return (
-    <div className={styles.empty} style={{ height: `${height}rem` }}>
-      <p>{text}</p>
     </div>
   );
 }

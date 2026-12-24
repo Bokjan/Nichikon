@@ -3,7 +3,8 @@ import { MemoryRouter, useLocation, useNavigate } from 'react-router';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import type { EnergyItem } from '../api/client';
-import type { Lines } from '../charts/option';
+import { PLOT } from '../charts/geometry';
+import type { Bars, Lines } from '../charts/option';
 import { HOLD_MS } from '../history/useShown';
 import { SessionStore } from '../session/store';
 import { mark, pushWheel, release, turnWheel, zoomTo } from '../test/drag';
@@ -12,12 +13,22 @@ import { setVisibility } from '../test/page';
 import { FakeServer, failure, HOME, json, later, powerOf } from '../test/server';
 
 // jsdom has no canvas. What a chart gets is all that is looked at here.
-const { drawn } = vi.hoisted(() => ({ drawn: [] as Lines[] }));
+const { drawn, bars } = vi.hoisted(() => ({ drawn: [] as Lines[], bars: [] as Bars[] }));
 vi.mock('../charts/LineChart', async () => {
   const { memo } = await import('react');
   return {
     default: memo((lines: Lines) => {
       drawn.push(lines);
+      return null;
+    }),
+  };
+});
+
+vi.mock('../charts/BarChart', async () => {
+  const { memo } = await import('react');
+  return {
+    default: memo((props: Bars) => {
+      bars.push(props);
       return null;
     }),
   };
@@ -31,7 +42,7 @@ const DAY = 24 * 60 * MINUTE;
 
 // Loading them takes real time, for which the tests do not wait.
 beforeAll(async () => {
-  await import('../charts/LineChart');
+  await Promise.all([import('../charts/LineChart'), import('../charts/BarChart')]);
   await import('./HistoryPage');
 });
 
@@ -56,6 +67,7 @@ const POWER = {
 beforeEach(() => {
   vi.useFakeTimers({ now: NOON, shouldAdvanceTime: false });
   drawn.length = 0;
+  bars.length = 0;
   server = new FakeServer();
   server.user = 'alice';
   server.energy = KNOWN;
@@ -96,7 +108,7 @@ async function press(name: string | RegExp) {
 }
 const isOff = (name: string) => button(name).getAttribute('aria-disabled') === 'true';
 /** The period that the screen says to be about. */
-const title = () => button(/日付を選ぶ/).textContent;
+const title = () => button(/(日付|月|年)を選ぶ$/).textContent;
 const text = (element: Element) => element.textContent?.replace(/\s+/g, ' ') ?? '';
 const section = (name: string | RegExp) => text(screen.getByRole('region', { name }));
 const totals = () => section(/の合計$/);
@@ -146,7 +158,7 @@ describe('the address', () => {
     expect(button('週').getAttribute('aria-pressed')).toBe('true');
   });
 
-  it.each(['day/2026-02-30', 'day/2026-1-1', 'month/2026-12-24', '2026-12-24', 'day/0001-01-01'])(
+  it.each(['day/2026-02-30', 'day/2026-1-1', 'decade/2026-12-24', '2026-12-24', 'day/0001-01-01'])(
     'says so if it means nothing: %s',
     async (end) => {
       await open(`/sites/1/history/${end}`);
@@ -236,6 +248,9 @@ describe('moving', () => {
     expect(within(bar).getAllByRole('button').map(text)).toEqual([
       '日',
       '週',
+      '月',
+      '年',
+      '全期間',
       '今日',
       '',
       '2026年12月20日（日）',
@@ -509,6 +524,422 @@ describe('what is shown', () => {
     expect(rows()[1]?.[0]).toBe('0時＊1');
     expect(rows()[2]?.[0]).toBe('1時');
     expect(screen.getByText('＊1 測定が途切れていた間の分を含みます。')).toBeDefined();
+  });
+});
+
+describe('longer periods', () => {
+  const dates = () => screen.getByRole('list', { name: /の(日|月|年)$/ });
+  /** The names below the bars, without the words that only some widths have. */
+  const names = () => within(dates()).getAllByRole('listitem').map(text);
+  const remarks = () =>
+    [...document.querySelectorAll('p')]
+      .map(text)
+      .filter((text) => /^(＊?\d+(日|月|年).*：)/.test(text));
+  const NOTHING: Partial<EnergyItem> = {
+    pv_wh: null,
+    house_wh: null,
+    bought_wh: null,
+    sold_wh: null,
+    charged_wh: null,
+    discharged_wh: null,
+    has_data: false,
+    samples: 0,
+  };
+  /** Up to when all of it is over. */
+  const month = '/sites/1/history/month/2026-02-10';
+
+  it.each([
+    ['month', '2026年12月', 'day', '2026-12-01 2027-01-01'],
+    ['year', '2026年', 'month', '2026-01-01 2027-01-01'],
+    ['all', '2021年12月25日（土）～今日', 'year', '2000-01-01 2100-01-01'],
+  ])('ask for the energy, but not for the power: %s', async (kind, name, unit, limits) => {
+    await open(`/sites/1/history/${kind}`);
+    expect(server.periods.sort()).toEqual([`energy ${limits} ${unit}`, `summary ${limits}`]);
+    expect(document.title).toBe(`${name} 自宅の履歴 - Nichikon`);
+    expect(drawn).toHaveLength(0);
+    expect(bars).toHaveLength(3);
+    expect(totals()).toContain('発電12.3 kWh');
+  });
+
+  it('keep the chosen day from one kind to the next and back', async () => {
+    await open('/sites/1/history/day/2024-02-29');
+    for (const [kind, name] of [
+      ['月', '2024年2月'],
+      ['年', '2024年'],
+    ] as const) {
+      await press(kind);
+      expect(title()).toBe(name);
+    }
+    await press('全期間');
+    expect(address()).toBe('/sites/1/history/all/2024-02-29');
+    await press('日');
+    expect(title()).toBe('2024年2月29日（木）');
+  });
+
+  it('move by one, and return to the present one', async () => {
+    await open('/sites/1/history/month/2026-03-31');
+    await press('前の月');
+    expect(address()).toBe('/sites/1/history/month/2026-02-28');
+    await press('今月');
+    expect(address()).toBe('/sites/1/history/month');
+    expect([isOff('今月'), isOff('次の月')]).toEqual([true, true]);
+    await press('年');
+    expect([isOff('今年'), isOff('次の年')]).toEqual([true, true]);
+    await press('前の年');
+    expect(title()).toBe('2025年');
+  });
+
+  it('have nothing to move or to choose if that is all of the time', async () => {
+    await open('/sites/1/history/all');
+    const bar = button('日').parentElement?.parentElement as HTMLElement;
+    // One keeps the room, and is hidden by the style sheet.
+    const others = within(bar).getAllByRole('button').slice(5);
+    expect(others.map((other) => other.hasAttribute('data-none'))).toEqual([true]);
+    expect(bar.textContent).toContain('2021年12月25日（土）～今日');
+  });
+
+  describe('chosen directly', () => {
+    const list = (name: string) => screen.getByLabelText<HTMLSelectElement>(name);
+    const options = (name: string) => [...list(name).options].map(({ value }) => Number(value));
+    const choose = (name: string, value: number) =>
+      fireEvent.change(list(name), { target: { value: String(value) } });
+
+    it('are a month of a year, within the limits', async () => {
+      await open('/sites/1/history/month/2026-03-31');
+      await press(/月を選ぶ/);
+      expect([list('年').value, list('月').value]).toEqual(['2026', '3']);
+      expect(options('年')).toEqual([2026, 2025, 2024, 2023, 2022, 2021]);
+      expect(options('月')).toHaveLength(12);
+      // There, only one has data.
+      choose('年', 2021);
+      expect([options('月'), list('月').value]).toEqual([[12], '12']);
+      choose('年', 2024);
+      choose('月', 2);
+      expect(address()).toBe('/sites/1/history/month/2026-03-31');
+      await press('表示');
+      expect(address()).toBe('/sites/1/history/month/2024-02-29');
+      expect(document.querySelector('dialog[open]')).toBeNull();
+    });
+
+    it('are not to come yet', async () => {
+      vi.setSystemTime(Date.parse('2026-05-10T03:00:00Z'));
+      await open('/sites/1/history/month/2025-11-10');
+      await press(/月を選ぶ/);
+      choose('年', 2026);
+      expect(options('月')).toEqual([1, 2, 3, 4, 5]);
+      expect(list('月').value).toBe('5');
+      await press('表示');
+      expect(address()).toBe('/sites/1/history/month/2026-05-10');
+    });
+
+    it('are a year', async () => {
+      await open('/sites/1/history/year/2026-03-31');
+      await press(/年を選ぶ/);
+      expect(screen.queryByLabelText('月')).toBeNull();
+      choose('年', 2023);
+      await press('表示');
+      expect(address()).toBe('/sites/1/history/year/2023-03-31');
+    });
+  });
+
+  it.each([
+    ['2026-02-10', 28],
+    ['2024-02-10', 29],
+    ['2026-04-10', 30],
+    ['2026-03-10', 31],
+  ])('have a bar and a row for each day of the month: %s', async (date, count) => {
+    await open(`/sites/1/history/month/${date}`);
+    expect(bars.map((chart) => chart.count)).toEqual([count, count, count]);
+    expect(bars[0]?.series[0]?.values).toHaveLength(count);
+    expect(rows()).toHaveLength(count + 1);
+    expect(within(dates()).getAllByRole('link')).toHaveLength(count);
+  });
+
+  it('have what belongs together in each chart, on the same axis', async () => {
+    server.energy = { ...KNOWN, house_wh: -4 };
+    await open(month);
+    const series = bars.map(({ series }) =>
+      series.map(({ color, side, values }) => [color, side, values[0]]),
+    );
+    expect(series).toEqual([
+      [
+        ['--solar', undefined, 12.34],
+        ['--house', undefined, 0],
+      ],
+      [
+        ['--grid', 'up', 3.085],
+        ['--grid', 'down', 2.5],
+      ],
+      [
+        ['--battery', 'up', 4],
+        ['--battery', 'down', 3.5],
+      ],
+    ]);
+    expect(bars.map(({ scale }) => [scale.min ?? 0, scale.max])).toEqual([
+      [0, 15],
+      [-4, 4],
+      [-4, 4],
+    ]);
+    // Each Monday, as weeks begin with it.
+    expect(bars[0]?.lines).toEqual([1, 8, 15, 22]);
+    expect(value()).toBe(
+      '2月28日（土）、発電 12.3 kWh、消費 0.0 kWh、買電 2.5 kWh、売電 3.1 kWh、充電 4.0 kWh、放電 3.5 kWh',
+    );
+  });
+
+  it('describe the bars for those who cannot see them', async () => {
+    server.items = (start) =>
+      ({
+        '2026-02-02T15:00:00.000Z': NOTHING,
+        '2026-02-04T15:00:00.000Z': { pv_wh: 20_000 },
+      })[start] ?? {};
+    await open(month);
+    expect(course()).toContain('2月1日（日） から 2月28日（土） までの、1 日ごとの電力量。');
+    expect(course()).toContain('発電は最大 20.0 kWh（2月5日（木））。');
+    expect(course()).toContain('測定値がない日があります（3日）。');
+  });
+
+  it('have the table of the same days, months and years, without the charge', async () => {
+    await open(month);
+    expect(rows()[0]).toEqual(['日', '発電', '消費', '買電', '売電', '充電', '放電']);
+    expect(rows()[1]).toEqual(['1（日）', '12.3', '10.0', '2.5', '3.1', '4.0', '3.5']);
+    expect(section('1 日ごとの電力量')).not.toContain('残量');
+    await press('年');
+    expect(rows().map(([name]) => name)).toEqual([
+      '月',
+      ...Array.from({ length: 12 }, (_, index) => `${index + 1}月${index === 11 ? '途中' : ''}`),
+    ]);
+    expect(section('1 か月ごとの電力量')).toContain('単位は kWh。');
+  });
+
+  it('begin with the first year that has data', async () => {
+    server.items = (start) => (start < '2020-12-31' ? NOTHING : { samples: 1000 });
+    await open('/sites/1/history/all');
+    expect(rows().map(([name]) => name)).toEqual([
+      ...['年', '2021年＊1', '2022年', '2023年', '2024年', '2025年', '2026年途中'],
+    ]);
+    expect(bars[0]?.count).toBe(6);
+    expect(names()).toEqual(['＊2021年', '2022年', '2023年', '2024年', '2025年', '途中2026年']);
+    expect(remarks()[0]).toContain('＊2021年：途中から測定を始めた');
+    // It has no other beginning than that, so there is nothing to say of the totals.
+    expect(totals()).not.toContain('＊');
+  });
+
+  it('lead to what is behind a label, a row and a bar', async () => {
+    await open('/sites/1/history/all/2026-08-31');
+    fireEvent.click(within(dates()).getByRole('link', { name: '2024年を表示' }));
+    await pass(0);
+    expect(address()).toBe('/sites/1/history/year/2024-08-31');
+    fireEvent.click(screen.getByRole('link', { name: '2024年2月' }));
+    await pass(0);
+    expect(address()).toBe('/sites/1/history/month/2024-02-29');
+    fireEvent.keyDown(screen.getByRole('slider'), { key: 'Home' });
+    fireEvent.keyDown(screen.getByRole('slider'), { key: 'Enter' });
+    await pass(0);
+    expect(address()).toBe('/sites/1/history/day/2024-02-01');
+    // What had the focus is gone.
+    expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }));
+  });
+
+  it('have a link beside the values that a finger has left there', async () => {
+    await open(month);
+    const slider = screen.getByRole('slider');
+    const width = 28 * 10 + (PLOT.left + PLOT.right) * 16;
+    vi.spyOn(slider, 'getBoundingClientRect').mockReturnValue({ left: 0, width } as DOMRect);
+    const finger = { pointerType: 'touch', isPrimary: true, clientX: PLOT.left * 16 + 125 };
+    // The mouse has the bar itself for that.
+    fireEvent.pointerMove(slider, { ...finger, pointerType: 'mouse' });
+    expect(screen.queryByText('この日を表示')).toBeNull();
+    fireEvent.pointerDown(slider, finger);
+    fireEvent.pointerUp(slider, finger);
+    fireEvent.click(screen.getByText('この日を表示'));
+    await pass(0);
+    expect(address()).toBe('/sites/1/history/day/2026-02-13');
+  });
+
+  it('tell what is not known from what was nothing, and mark what lacks something', async () => {
+    const at = (day: number, hours = 0) =>
+      new Date(
+        Date.parse('2026-01-31T15:00:00Z') + (day - 1) * DAY + hours * 60 * MINUTE,
+      ).toISOString();
+    server.items = (start) =>
+      ({
+        [at(4)]: { energy_until: at(4, 5), samples: 300 },
+        [at(5)]: NOTHING,
+        [at(6)]: NOTHING,
+        [at(7)]: { gap_from: at(4, 5), samples: 600 },
+        [at(12)]: { device_replaced: true },
+        [at(20)]: { pv_wh: 0 },
+      })[start] ?? {};
+    await open(month);
+    expect(bars[0]?.series[0]?.values.slice(3, 7)).toEqual([12.34, null, null, 12.34]);
+    expect(bars[0]?.series[0]?.values[19]).toBe(0);
+    expect(document.querySelectorAll('[class*=plot] > [class*=missing]')).toHaveLength(3);
+    expect(names().filter((name) => name.startsWith('＊'))).toHaveLength(3);
+    expect(remarks()).toEqual([
+      '5日～6日：測定値がありません。',
+      '＊4日：測定が途切れたため、その後の分は含みません。',
+      '＊7日：測定が途切れていた間の分を含みます。',
+      expect.stringContaining('＊12日：機器を交換したため、'),
+    ]);
+    // The same as in the table.
+    expect(rows().flatMap(([name]) => (name?.includes('＊') ? name : []))).toEqual([
+      ...['4（水）＊1', '7（土）＊2', '12（木）＊3'],
+    ]);
+    const slider = screen.getByRole('slider');
+    fireEvent.keyDown(slider, { key: 'Home' });
+    for (let i = 0; i < 4; i++) fireEvent.keyDown(slider, { key: 'ArrowRight' });
+    expect(value()).toBe('2月5日（木）、測定値がありません。');
+    fireEvent.keyDown(slider, { key: 'ArrowLeft' });
+    expect(value()).toContain('放電 3.5 kWh、＊測定が途切れたため、その後の分は含みません。');
+  });
+
+  describe('that are not over', () => {
+    it('say up to when, and have room for what is to come', async () => {
+      await open('/sites/1/history/month');
+      expect(totals()).toContain('12月24日（木） 12:00 まで');
+      expect(rows()).toHaveLength(25);
+      expect(rows().at(-1)?.[0]).toBe('24（木）途中');
+      expect([bars[0]?.count, bars[0]?.series[0]?.values.length]).toEqual([31, 24]);
+      expect(names()).toHaveLength(31);
+      expect(within(dates()).getAllByRole('link')).toHaveLength(24);
+      expect(value()).toContain('12月24日（木）（途中）、');
+      expect(screen.getByText('今')).toBeDefined();
+      await press('前の月');
+      expect(screen.queryByText('今')).toBeNull();
+      expect(value()).not.toContain('途中');
+    });
+
+    it('have no line for the present if nothing comes after it on the axis', async () => {
+      await open('/sites/1/history/year');
+      expect(names().at(-1)).toBe('途中12月');
+      expect(bars[0]?.lines).toEqual([]);
+      expect(screen.queryByText('今')).toBeNull();
+    });
+
+    it('go on each minute, and draw only what is new', async () => {
+      await open('/sites/1/history/month');
+      await pass(MINUTE);
+      expect(server.periods).toHaveLength(4);
+      expect(bars).toHaveLength(3);
+      server.items = (start) => (start === '2026-12-23T15:00:00.000Z' ? { pv_wh: 14_000 } : {});
+      await pass(MINUTE);
+      // Of the three charts, only the first one shows it.
+      expect(bars.at(-1)?.series[0]?.values.at(-1)).toBe(4);
+      expect(bars.filter(({ series }) => series[0]?.values.at(-1) === 14)).toHaveLength(1);
+      act(() => setVisibility('hidden'));
+      await pass(5 * MINUTE);
+      expect(server.periods).toHaveLength(6);
+    });
+
+    it('become the next one at midnight without a date in the address', async () => {
+      vi.setSystemTime(Date.parse('2026-12-31T14:58:40Z'));
+      await open('/sites/1/history/year');
+      await pass(2 * MINUTE);
+      expect(title()).toBe('2027年');
+      expect(rows()).toHaveLength(2);
+    });
+  });
+
+  it('are fetched once if they are over, but again as long as readings can still arrive', async () => {
+    const count = async (path: string) => {
+      server.periods.length = 0;
+      await open(path);
+      await pass(6 * MINUTE);
+      await press('日');
+      await press(path.includes('month') ? '月' : '年');
+      cleanup();
+      return server.periods.filter((period) => period.startsWith('energy') && !/hour/.test(period))
+        .length;
+    };
+    // Three days after the end of the year, and long after that of the month.
+    vi.setSystemTime(Date.parse('2027-01-03T03:00:00Z'));
+    expect(await count('/sites/1/history/year/2026-05-05')).toBe(2);
+    expect(await count(month)).toBe(1);
+  });
+
+  it('say on which day the readings began', async () => {
+    // Nine hours into the 25th, which nobody can see in a day.
+    server.summary = { expected_samples: 6 * 1440 + 15 * 60 };
+    server.items = (start) =>
+      start < '2021-12-24T15:00:00.000Z'
+        ? NOTHING
+        : start === '2021-12-24T15:00:00.000Z'
+          ? { samples: 15 * 60 }
+          : {};
+    await open('/sites/1/history/month/2021-12-28');
+    expect(totals()).toContain('＊12月25日（土）に測定を始めたため、それより前の分は含みません。');
+    expect(remarks()).toEqual([
+      '1日～24日：測定値がありません。',
+      '＊25日：途中から測定を始めたため、それより前の分は含みません。',
+    ]);
+    // There is nothing behind the days before.
+    expect(within(dates()).getAllByRole('link')).toHaveLength(7);
+    expect(isOff('前の月')).toBe(true);
+    await press('年');
+    expect(isOff('前の年')).toBe(true);
+  });
+
+  it('are absent like days and weeks', async () => {
+    server.energy = {};
+    await open(month);
+    expect(screen.getByText('この月の測定値はありません')).toBeDefined();
+    await press('今月');
+    expect(screen.getByText('今月の測定値はまだありません')).toBeDefined();
+    await press('全期間');
+    expect(screen.getByText('まだ記録がありません')).toBeDefined();
+    cleanup();
+    await open('/sites/1/history/year/2020-05-05');
+    fireEvent.click(screen.getByRole('link', { name: '最初の記録を表示' }));
+    await pass(0);
+    expect(address()).toBe('/sites/1/history/year/2021-12-25');
+    cleanup();
+    await open('/sites/1/history/month/2027-01-01');
+    expect(screen.getByText('この月はまだ来ていません')).toBeDefined();
+  });
+
+  it('say so if there are readings, but no energy', async () => {
+    server.energy = { has_data: true, samples: 5 };
+    await open(month);
+    expect(course()).toContain('この月の電力量は分かりません。');
+    expect(screen.queryByRole('slider')).toBeNull();
+  });
+
+  it('keep the bars of the one before as a picture while the next one is loading', async () => {
+    await open(month);
+    const slow = later();
+    server.overrides.set('GET /api/v1/sites/1/energy', slow.wait);
+    server.overrides.set('GET /api/v1/sites/1/summary', later().wait);
+    act(() => button('前の月').click());
+    await pass(HOLD_MS / 2);
+    expect(title()).toBe('2026年2月');
+    await pass(HOLD_MS);
+    expect(title()).toBe('2026年1月');
+    expect(totals()).toContain('発電－');
+    expect(document.querySelector('[inert] [role=slider]')).not.toBeNull();
+    // It still has the days of its own month.
+    expect(bars.at(-1)?.count).toBe(28);
+    act(() => button('年').click());
+    await pass(HOLD_MS + 50);
+    expect(document.querySelector('[role=slider]')).toBeNull();
+  });
+
+  it('do not wait for the power, and say so if the bars cannot be fetched', async () => {
+    server.overrides.set('GET /api/v1/sites/1/energy', () => failure(500, 'internal'));
+    server.overrides.set('GET /api/v1/sites/1/power', () => failure(500, 'internal'));
+    await open(month);
+    expect(course()).toContain('推移を取得できません');
+    expect(section('1 日ごとの電力量')).toContain('表を取得できません');
+    expect(totals()).toContain('発電12.3 kWh');
+    server.overrides.clear();
+    await pass(MINUTE);
+    expect(rows()).toHaveLength(29);
+    expect(bars).toHaveLength(3);
+    // The bars of another month must not take the place of the message.
+    server.overrides.set('GET /api/v1/sites/1/energy', () => failure(500, 'internal'));
+    await press('前の月');
+    expect(course()).toContain('推移を取得できません');
+    expect(document.querySelector('[role=slider]')).toBeNull();
   });
 });
 

@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import {
   addDays,
+  addMonths,
   dateIn,
   formatEnergy,
   formatMinute,
@@ -66,4 +67,18 @@ it('knows the date at the home', () => {
 it('counts days by the calendar', () => {
   expect(addDays('2026-12-31', 1)).toBe('2027-01-01');
   expect(addDays('2028-03-01', -1)).toBe('2028-02-29');
+});
+
+it('goes from month to month, to the same day if there is one', () => {
+  for (const [date, months, expected] of [
+    ['2026-12-24', 1, '2027-01-24'],
+    ['2026-01-31', 1, '2026-02-28'],
+    ['2023-01-31', 13, '2024-02-29'],
+    ['2026-01-01', -1, '2025-12-01'],
+    ['2026-03-31', -4, '2025-11-30'],
+    ['2026-05-31', 0, '2026-05-31'],
+    ['2000-01-01', 1200, '2100-01-01'],
+  ] as const) {
+    expect(addMonths(date, months), date).toBe(expected);
+  }
 });

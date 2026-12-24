@@ -1,6 +1,7 @@
 import { memo } from 'react';
 import type { Site } from '../api/client';
 import { Amounts } from '../energy/Amounts';
+import { AMOUNTS } from '../energy/columns';
 import { limitsOf } from '../energy/power';
 import { selfConsumption, selfSufficiency } from '../energy/shares';
 import { hasEnergy, notesOn, shortMomentText } from './notes';
@@ -9,18 +10,20 @@ import type { PeriodData } from './usePeriod';
 
 interface Props {
   data: PeriodData;
+  /** The first day of the home with data, `null` as long as that is not known. */
+  firstDay: string | null;
   site: Site;
 }
 
 /** The energy of the period. */
-export const Totals = memo(function Totals({ data, site }: Props) {
+export const Totals = memo(function Totals({ data, firstDay, site }: Props) {
   const { period, power, summary: part } = data;
   const { timezone: timeZone } = site;
   const { value: summary, time, asOf, hasFailed } = part;
   const energy = summary?.energy;
   const notes =
     summary && time !== null
-      ? notesOn(summary, { period, power: power.value, timeZone, asked: time })
+      ? notesOn(summary, { period, power: power?.value ?? null, firstDay, timeZone, asked: time })
       : [];
 
   const text = (time: number) => shortMomentText(time, timeZone, period);
@@ -40,14 +43,11 @@ export const Totals = memo(function Totals({ data, site }: Props) {
         { name: '自給率', value: energy ? selfSufficiency(energy) : null },
         { name: '自家消費率', value: energy ? selfConsumption(energy) : null },
       ]}
-      amounts={[
-        { place: 'solar', name: '発電', value: energy?.pv_wh ?? null },
-        { place: 'house', name: '消費', value: energy?.house_wh ?? null },
-        { place: 'grid', name: '買電', value: energy?.bought_wh ?? null },
-        { place: 'grid', name: '売電', value: energy?.sold_wh ?? null },
-        { place: 'battery', name: '充電', value: energy?.charged_wh ?? null },
-        { place: 'battery', name: '放電', value: energy?.discharged_wh ?? null },
-      ]}
+      amounts={AMOUNTS.map(({ place, name, of }) => ({
+        place,
+        name,
+        value: energy ? of(energy) : null,
+      }))}
       isStale={asOf !== null}
       notes={notes}
       failure={hasFailed ? '合計を取得できません。自動でもう一度試します。' : null}

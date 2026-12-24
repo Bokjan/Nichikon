@@ -27,13 +27,18 @@
   text-align: center;
 }
 
-.frame {
-  overflow-x: auto;
+/* Only if it does not fit, it is scrolled here, and then both ways: the head stays at the top of whatever
+   is scrolled, and without this, that is the page. */
+.frame[data-wide] {
+  max-height: calc(100dvh - 9rem);
+  overflow: auto;
 }
 
 .table {
   width: 100%;
-  border-collapse: collapse;
+  /* Borders that are shared would stay behind when the head does not. */
+  border-collapse: separate;
+  border-spacing: 0;
   font-size: 0.8125rem;
   font-variant-numeric: tabular-nums;
 }
@@ -59,6 +64,11 @@
   font-size: 0.75rem;
   forced-color-adjust: none;
   color: var(--text);
+  position: sticky;
+  /* Below the bar at the top of a phone. */
+  top: calc(53px + var(--safe-top));
+  z-index: 1;
+  background: var(--background);
 }
 
 .table th:first-child {
@@ -66,6 +76,10 @@
   left: 0;
   background: var(--background);
   text-align: start;
+}
+
+.table thead th:first-child {
+  z-index: 2;
 }
 
 .table [data-place="solar"] {
@@ -123,6 +137,7 @@
   .special {
     display: block;
     line-height: 1.2;
+    white-space: normal;
   }
 
   .special:empty {
@@ -134,8 +149,34 @@
   }
 }
 
+/* The smallest phones have just enough room for six amounts of up to 9999.9 with this. */
+@media (max-width: 22.5em) {
+  .table[data-long] {
+    font-size: 0.6875rem;
+  }
+
+  .table[data-long] :is(th, td) {
+    padding: 5px 1px;
+  }
+}
+
 @media (min-width: 60em) {
   .table :is(th, td) {
     padding: 5px 12px;
+  }
+
+  .table thead th {
+    top: 0;
+  }
+}
+
+.frame[data-wide] thead th {
+  top: 0;
+}
+
+/* A month has many rows, and a mouse needs less room for the links. */
+@media (hover: hover) and (pointer: fine) {
+  .table a {
+    padding: 1px 0;
   }
 }

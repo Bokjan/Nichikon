@@ -1,6 +1,6 @@
 import { vi } from 'vitest';
 import type { EnergyItem, Extent, Power, Reading, Site, Summary } from '../api/client';
-import { addDays } from '../format';
+import { addDays, addMonths } from '../format';
 import { STATE } from './eventSource';
 
 type Answer = () => Response | Promise<Response>;
@@ -163,6 +163,22 @@ export class FakeServer {
     });
   }
 
+  /** The limits of the hours, days, months or years from one date to another. */
+  *#spans(unit: string | null, date: string, to: string): Generator<[number, number]> {
+    const next = (date: string) =>
+      unit === 'day' ? addDays(date, 1) : addMonths(date, unit === 'year' ? 12 : 1);
+    const end = midnight(to, this.offset);
+    if (unit === 'hour') {
+      for (let time = midnight(date, this.offset); time < end; time += HOUR_MS) {
+        yield [time, time + HOUR_MS];
+      }
+    } else {
+      for (let day = date; day < to; day = next(day)) {
+        yield [midnight(day, this.offset), midnight(next(day), this.offset)];
+      }
+    }
+  }
+
   async #answer(name: string, request: Request): Promise<Response> {
     const { pathname, searchParams } = new URL(request.url);
     const what = pathname.split('/').at(-1);
@@ -200,14 +216,16 @@ export class FakeServer {
     }
     if (what === 'energy') {
       const items: EnergyItem[] = [];
-      const length = unit === 'hour' ? HOUR_MS : 24 * HOUR_MS;
-      const end = midnight(to, this.offset);
-      for (let time = midnight(date, this.offset); time < end && time <= now; time += length) {
-        const [start, end] = [time, time + length].map((time) => new Date(time).toISOString());
-        const item = { ...energyOf(date, this.energy, this.offset), start, end } as EnergyItem;
-        const changed = { ...item, ...this.items(item.start, unit ?? '') };
-        const energy_until = this.items(item.start, unit ?? '').energy_until;
-        items.push({ ...changed, energy_until: energy_until ?? knownUntil(changed, now) });
+      for (const [from, end] of this.#spans(unit, date, to)) {
+        if (from > now) break;
+        const start = new Date(from).toISOString();
+        const change = this.items(start, unit ?? '');
+        const item: EnergyItem = {
+          ...energyOf(date, this.energy, this.offset),
+          ...change,
+          ...{ start, end: new Date(end).toISOString() },
+        };
+        items.push({ ...item, energy_until: change.energy_until ?? knownUntil(item, now) });
       }
       return json({ items });
     }
