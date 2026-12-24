@@ -225,10 +225,51 @@ fn add_headers(response: &mut Response, renewed: Option<HeaderValue>) {
     }
 }
 
+/// The paths of a router with their methods, and nothing for what is no single handler. axum shows them only
+/// when it is printed for debugging. If that looks different one day, the tests fail and not the program.
+#[cfg(test)]
+pub(crate) fn routes_of(router: &Router) -> std::collections::BTreeMap<String, Vec<String>> {
+    let text = format!("{router:?}");
+    let (handlers, paths) = text.split_once("node: Node { paths: {").unwrap();
+    // Parameters are in braces as well, but every path ends with a quotation mark.
+    let (paths, _) = paths.split_once("\"}").unwrap();
+    let methods_of = |id: &str| {
+        let (_, handler) = handlers.split_once(&format!("{id}: MethodRouter("))?;
+        let (_, methods) = handler.split_once("allow_header: ")?;
+        let methods = methods.strip_prefix("Bytes(b\"")?.split_once('"')?.0;
+        // axum answers HEAD wherever it answers GET.
+        let methods = methods.split(',').filter(|method| *method != "HEAD");
+        let mut methods: Vec<_> = methods.map(str::to_owned).collect();
+        methods.sort();
+        Some(methods)
+    };
+    let paths = paths.split("\", ").map(|entry| {
+        let (id, path) = entry.split_once(": \"").unwrap();
+        (path.to_owned(), methods_of(id).unwrap_or_default())
+    });
+    paths.collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::accounts;
+    use crate::{LoginLimits, accounts};
+
+    /// The table of permissions in `tests/integration/permissions.rs` goes by the document.
+    #[tokio::test]
+    async fn every_route_is_in_the_description() {
+        let app = AppState::without_database(LoginLimits::default());
+        let routes = routes_of(&router(&app));
+        let document: serde_json::Value = serde_json::from_str(&openapi().unwrap()).unwrap();
+        let paths = document["paths"].as_object().unwrap().iter();
+        let described = paths.map(|(path, methods)| {
+            let mut methods: Vec<_> = methods.as_object().unwrap().keys().collect();
+            methods.sort();
+            let methods = methods.iter().map(|method| method.to_uppercase());
+            (path["/api".len()..].to_owned(), methods.collect())
+        });
+        assert_eq!(routes, described.collect());
+    }
 
     #[test]
     fn the_committed_description_is_up_to_date() {

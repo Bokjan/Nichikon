@@ -5,18 +5,14 @@
 //! the password that they know does not work any more. They need another link then, so their account says that
 //! the password was set with a link in either case. Whoever thinks that they have forgotten it does not notice.
 
-use axum::{
-    Json,
-    extract::{Path, State},
-    http::StatusCode,
-};
+use axum::{Json, extract::State, http::StatusCode};
 use jiff::Timestamp;
 use serde::Serialize;
 use tracing::info;
 use utoipa::ToSchema;
 
 use super::{
-    access::{self, AdminAccess, parse_number},
+    access::{self, AdminAccess, LastNumber},
     error::{ApiError, ErrorBody, ErrorCode},
     invitations::{self, Invitations, IssuedInvitation, NewInvitation},
     session,
@@ -116,9 +112,8 @@ pub async fn list_users(
 pub async fn issue_reset(
     State(app): State<AppState>,
     AdminAccess(admin): AdminAccess,
-    Path(user): Path<String>,
+    LastNumber(user): LastNumber,
 ) -> Result<(StatusCode, Json<IssuedReset>), ApiError> {
-    let user = parse_number(&user).ok_or(ErrorCode::NotFound)?;
     let (pool, now) = (app.pool.clone(), app.clock.now());
     let issued = access::change(&app, async move {
         let mut tx = pool.begin().await?;
@@ -204,7 +199,7 @@ pub async fn invite_to_server(
 pub async fn withdraw_invitation(
     State(app): State<AppState>,
     AdminAccess(_): AdminAccess,
-    Path(invitation): Path<String>,
+    LastNumber(invitation): LastNumber,
 ) -> Result<StatusCode, ApiError> {
-    invitations::withdraw(&app, Scope::Server, &invitation).await
+    invitations::withdraw(&app, Scope::Server, invitation).await
 }

@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use hyper::header::HeaderValue;
 use jiff::Timestamp;
-use nichikon_protocol::{CollectorMessage, DeviceState, SerialNumber};
+use nichikon_protocol::{CollectorMessage, DeviceState};
 use nichikon_server::{
     SiteId,
     accounts::{create_collector, revoke_collector},
@@ -19,7 +19,7 @@ use tokio::{
 use crate::{
     browser::{ACCOUNT, LOGOUT, PASSWORD, change_request, login_request, post, site_path},
     common::{
-        Log, PATIENCE, TestServer, Values, discharging, hello, live_report, minutes, recent_minute,
+        PATIENCE, TestServer, Values, discharging, hello, live_report, minutes, recent_minute,
         status, with_server,
     },
 };
@@ -357,35 +357,6 @@ async fn logging_out_ends_the_streams_of_that_session_at_once() {
     .await;
 }
 
-#[tokio::test]
-async fn losing_access_ends_the_stream_at_once() {
-    with_server(
-        |_| {},
-        async |server| {
-            let (home, owner) = server.home("alice", "Asia/Tokyo").await;
-            let bob = server.user("bob").await;
-            server.add_viewer(home.site, bob).await;
-            let viewer = server.cookie("bob").await;
-            let mut kept = server.watch(home.site, &owner).await;
-            let mut lost = server.watch(home.site, &viewer).await;
-            sqlx::query("DELETE FROM site_members WHERE user_id = $1")
-                .bind(bob.0)
-                .execute(&server.pool)
-                .await
-                .unwrap();
-            server.hub.access_changed(bob);
-            let started = Instant::now();
-            lost.end().await;
-            assert!(started.elapsed() < Duration::from_secs(1));
-            kept.expect("state").await;
-            kept.expect_nothing(SHORT).await;
-            let answer = server.get(&site_path(home.site, "live"), &viewer).await;
-            answer.assert_error(404, "not_found");
-        },
-    )
-    .await;
-}
-
 /// The browser closes the connection while the session is being deleted, as it does when a page is
 /// left. The session ends all the same, and so must the streams.
 #[tokio::test]
@@ -488,50 +459,6 @@ async fn a_logout_while_a_stream_is_being_opened_is_not_missed() {
             let (answer, ()) = tokio::join!(open, log_out);
             answer.assert_error(401, "unauthenticated");
             assert_eq!(server.hub.viewers(home.site), 0);
-        },
-    )
-    .await;
-}
-
-#[tokio::test]
-async fn what_identifies_the_device_is_not_shown() {
-    let log = Log::capture();
-    with_server(
-        |_| {},
-        async |server| {
-            let (home, cookie) = server.home("alice", "Asia/Tokyo").await;
-            let mut client = server.connect(&home.token).await;
-            let CollectorMessage::Hello(mut hello) = hello(Some(0xAB)) else {
-                unreachable!()
-            };
-            hello.serial_number = SerialNumber::new(b"MADE-UP-4711");
-            client.introduce(&CollectorMessage::Hello(hello)).await;
-            client.store(vec![discharging(recent_minute(0))]).await;
-            let mut events = server.watch(home.site, &cookie).await;
-            let mut answers = String::new();
-            for _ in 0..2 {
-                answers += &events.next_text().await.unwrap();
-            }
-            let today = "from=2026-12-24&to=2026-12-25";
-            for question in [
-                "current",
-                &format!("power?{today}"),
-                &format!("energy?{today}&unit=day"),
-            ] {
-                let answer = server.get(&site_path(home.site, question), &cookie).await;
-                assert_eq!(answer.status, 200);
-                answers += &answer.body.to_string();
-            }
-            let known: Option<String> = sqlx::query_scalar("SELECT serial_number FROM devices")
-                .fetch_one(&server.pool)
-                .await
-                .unwrap();
-            assert_eq!(known.as_deref(), Some("MADE-UP-4711"));
-            for text in [answers, log.text()] {
-                let text = text.to_lowercase();
-                assert!(!text.is_empty());
-                assert!(!text.contains("made-up-4711") && !text.contains("abababababab"));
-            }
         },
     )
     .await;

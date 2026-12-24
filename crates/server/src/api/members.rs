@@ -1,17 +1,13 @@
 //! With whom a home is shared.
 
-use axum::{
-    Json,
-    extract::{Path, State},
-    http::StatusCode,
-};
+use axum::{Json, extract::State, http::StatusCode};
 use jiff::Timestamp;
 use serde::Serialize;
 use tracing::info;
 use utoipa::ToSchema;
 
 use super::{
-    access::{self, OwnerAccess, SiteAccess, parse_number},
+    access::{self, LastNumber, OwnerAccess, SiteAccess},
     error::{ApiError, ErrorBody, ErrorCode},
 };
 use crate::{
@@ -95,9 +91,8 @@ pub async fn list_members(
 pub async fn remove_member(
     State(app): State<AppState>,
     OwnerAccess(access): OwnerAccess,
-    Path((_, user)): Path<(String, String)>,
+    LastNumber(user): LastNumber,
 ) -> Result<StatusCode, ApiError> {
-    let user = parse_number(&user).ok_or(ErrorCode::NotFound)?;
     end_sharing(&app, access.site, UserId(user)).await
 }
 

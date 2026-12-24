@@ -237,6 +237,8 @@ export class FakeServer {
   /** Answers to give instead, by method and path. */
   readonly overrides = new Map<string, Answer>();
   readonly requests: string[] = [];
+  /** Those to which the answer was an error, with what it said. */
+  readonly refused: string[] = [];
   /** The dates for which the curves and the totals have been asked, in order. */
   readonly dates = { power: [] as string[], energy: [] as string[] };
   /** The periods for which anything has been asked: `power 2026-12-24 2026-12-25`, in order. */
@@ -266,7 +268,8 @@ export class FakeServer {
         reject(signal.reason);
       });
       Promise.resolve(this.#answer(name, request))
-        .then((response) => {
+        .then(async (response) => {
+          if (!response.ok) this.refused.push(`${name} ${await response.clone().text()}`);
           response.headers.set('Date', new Date(this.now?.() ?? Date.now()).toUTCString());
           return response;
         })

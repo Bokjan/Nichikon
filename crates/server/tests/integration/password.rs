@@ -13,7 +13,7 @@ use tokio::time::{Instant, sleep, timeout};
 
 use crate::{
     browser::{
-        ACCOUNT, CHANGE, PASSWORD, SITES, assert_account, change_request, get, login_request, post,
+        ACCOUNT, CHANGE, PASSWORD, SITES, assert_account, change_request, login_request, post,
         site_path,
     },
     common::{Answer, Log, PATIENCE, TestServer, at, run_server, with_database_url, with_server},
@@ -211,22 +211,6 @@ async fn a_new_password_has_to_fit_the_rules() {
         },
     )
     .await;
-}
-
-impl TestServer {
-    /// A session without a login.
-    async fn session(&self, user: UserId, value: String) -> String {
-        sqlx::query(
-            "INSERT INTO sessions (token_hash, user_id, created_at, last_used_at)
-             VALUES (sha256(convert_to($1, 'UTF8')), $2, now(), now())",
-        )
-        .bind(&value)
-        .bind(user.0)
-        .execute(&self.pool)
-        .await
-        .unwrap();
-        format!("__Host-nichikon_session={value}")
-    }
 }
 
 #[tokio::test]
@@ -960,55 +944,6 @@ async fn the_clean_up_does_not_wait_for_a_session_that_is_being_deleted() {
                 }
             };
             timeout(PATIENCE, all).await.expect("now this one as well");
-        },
-    )
-    .await;
-}
-
-#[tokio::test]
-async fn other_web_sites_can_do_none_of_it() {
-    with_server(
-        |_| {},
-        async |server| {
-            let alice = server.user("alice").await;
-            let (cookie, other) = (server.cookie("alice").await, server.cookie("alice").await);
-            let link = server.link(alice).await;
-            let requests = || {
-                let others = Request::delete(OTHERS).header("cookie", &cookie);
-                [
-                    change_request(&cookie, PASSWORD, NEW),
-                    others.body(String::new()).unwrap(),
-                    link_request(LOOKUP, json!({"token": link})),
-                    complete_request(&link, NEW),
-                ]
-            };
-            for (name, value) in [
-                ("sec-fetch-site", "cross-site"),
-                ("sec-fetch-site", "same-site"),
-                ("origin", "https://other.example"),
-            ] {
-                for mut request in requests() {
-                    request.headers_mut().insert(name, value.parse().unwrap());
-                    let answer = server.request(request).await;
-                    answer.assert_error(403, "forbidden_origin");
-                }
-            }
-            // What a form of another site can send without asking.
-            for mut request in requests() {
-                if request.method() == "POST" {
-                    let text = "text/plain".parse().unwrap();
-                    request.headers_mut().insert("content-type", text);
-                    let answer = server.request(request).await;
-                    answer.assert_error(415, "unsupported_media_type");
-                }
-            }
-            for path in [CHANGE, OTHERS, LOOKUP, COMPLETE] {
-                let answer = server.request(get(path).body(String::new()).unwrap()).await;
-                answer.assert_error(405, "method_not_allowed");
-            }
-            assert!(server.is_logged_in(&cookie).await && server.is_logged_in(&other).await);
-            assert_eq!(server.lookup(&link).await.status, 200);
-            assert_eq!(server.login("alice", PASSWORD).await.status, 200);
         },
     )
     .await;

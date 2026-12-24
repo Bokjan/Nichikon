@@ -21,6 +21,7 @@ mod minutes;
 mod pages;
 mod password;
 mod periods;
+mod permissions;
 mod protocol;
 mod random;
 mod retention;

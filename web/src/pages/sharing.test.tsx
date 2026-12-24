@@ -321,14 +321,6 @@ describe('an administrator', () => {
     ]);
   });
 
-  it('is the only one to see it', async () => {
-    server.user = 'bob';
-    openApp('/admin');
-    await heading('ページが見つかりません');
-    expect(screen.queryByRole('link', { name: 'サーバーの管理' })).toBeNull();
-    expect(server.requests.some((request) => request.includes('admin'))).toBe(false);
-  });
-
   it('may not be one any more', async () => {
     server.overrides.set('GET /api/v1/admin/users', () => failure(403, 'not_admin'));
     openApp('/admin');

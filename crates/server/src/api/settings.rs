@@ -1,10 +1,6 @@
 //! What only the owner of a home sees and changes: the credentials of its collectors, and its device.
 
-use axum::{
-    Json,
-    extract::{Path, State},
-    http::StatusCode,
-};
+use axum::{Json, extract::State, http::StatusCode};
 use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
@@ -12,7 +8,7 @@ use tracing::info;
 use utoipa::ToSchema;
 
 use super::{
-    access::{self, OwnerAccess, parse_number},
+    access::{self, LastNumber, OwnerAccess},
     current::{self, ConnectionState, DeviceState},
     error::{ApiError, ErrorBody, ErrorCode},
     sites::NOBODY,
@@ -421,9 +417,9 @@ pub async fn issue_credential(
 pub async fn revoke_credential(
     State(app): State<AppState>,
     OwnerAccess(access): OwnerAccess,
-    Path((_, collector)): Path<(String, String)>,
+    LastNumber(collector): LastNumber,
 ) -> Result<StatusCode, ApiError> {
-    let collector = CollectorId(parse_number(&collector).ok_or(ErrorCode::NotFound)?);
+    let collector = CollectorId(collector);
     let (app_, site) = (app.clone(), access.site);
     access::change(&app, async move {
         accounts::revoke_collector_of(&app_.pool, site, collector).await?;
@@ -532,9 +528,8 @@ pub async fn register_device(
 pub async fn release_device(
     State(app): State<AppState>,
     OwnerAccess(access): OwnerAccess,
-    Path((_, device)): Path<(String, String)>,
+    LastNumber(device): LastNumber,
 ) -> Result<StatusCode, ApiError> {
-    let device = parse_number(&device).ok_or(ErrorCode::NotFound)?;
     let (app_, site) = (app.clone(), access.site);
     access::change(&app, async move {
         let now = app_.clock.now();

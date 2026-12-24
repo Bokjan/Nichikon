@@ -2,7 +2,7 @@
 
 use axum::{
     Json,
-    extract::{Path, State},
+    extract::State,
     http::{HeaderMap, StatusCode, header},
 };
 use jiff::Timestamp;
@@ -11,7 +11,7 @@ use tracing::{info, warn};
 use utoipa::ToSchema;
 
 use super::{
-    access::{self, OwnerAccess, parse_number},
+    access::{self, LastNumber, OwnerAccess},
     account::{Account, SetCookie},
     error::{ApiError, ErrorBody, ErrorCode},
     session::{self, CurrentUser},
@@ -203,9 +203,9 @@ pub async fn invite_to_site(
 pub async fn withdraw_site_invitation(
     State(app): State<AppState>,
     OwnerAccess(access): OwnerAccess,
-    Path((_, invitation)): Path<(String, String)>,
+    LastNumber(invitation): LastNumber,
 ) -> Result<StatusCode, ApiError> {
-    withdraw(&app, Scope::Site(access.site), &invitation).await
+    withdraw(&app, Scope::Site(access.site), invitation).await
 }
 
 /// Find out what an invitation is for
@@ -426,8 +426,7 @@ pub async fn issue(
     Ok((StatusCode::CREATED, Json(issued.await?)))
 }
 
-pub async fn withdraw(app: &AppState, scope: Scope, id: &str) -> Result<StatusCode, ApiError> {
-    let id = parse_number(id).ok_or(ErrorCode::NotFound)?;
+pub async fn withdraw(app: &AppState, scope: Scope, id: i64) -> Result<StatusCode, ApiError> {
     let pool = app.pool.clone();
     access::change(app, async move {
         if !invitations::withdraw(&pool, scope, id).await? {

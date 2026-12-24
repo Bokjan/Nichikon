@@ -262,45 +262,21 @@ pub async fn end_other_sessions(
 
 #[cfg(test)]
 mod tests {
-    use std::{sync::Arc, time::Duration};
+    use std::time::Duration;
 
     use axum::response::IntoResponse as _;
-    use sqlx::postgres::PgPoolOptions;
     use tokio::time::Instant;
 
     use super::*;
-    use crate::{
-        Clock, ConnectionLimits, LiveTiming, LoginLimits,
-        api::{Attempts, Cookies, Passwords, Streams},
-        hub::Hub,
-        token::SessionToken,
-    };
+    use crate::{LoginLimits, token::SessionToken};
 
-    /// A server that allows one wrong password and calculates no hashes.
+    /// Allows one wrong password and calculates no hashes.
     fn app() -> AppState {
-        let limits = LoginLimits {
+        AppState::without_database(LoginLimits {
             failures: 1,
             hashes: 0,
             ..LoginLimits::default()
-        };
-        AppState {
-            // Not needed, and nothing answers there.
-            pool: PgPoolOptions::new()
-                .connect_lazy("postgres://nobody@127.0.0.1:1/none")
-                .unwrap(),
-            hub: Hub::new(LiveTiming::default()),
-            minutes: Default::default(),
-            clock: Clock::default(),
-            limits: ConnectionLimits::default(),
-            cookies: Cookies { insecure: false },
-            attempts: Arc::new(Attempts::new(limits)),
-            password_attempts: Arc::new(Attempts::new(limits)),
-            passwords: Passwords::new(limits),
-            streams: Arc::new(Streams::new(0)),
-            shutdown: Default::default(),
-            tasks: Default::default(),
-            page_version: None,
-        }
+        })
     }
 
     fn assert_refused_at_once<T>(answer: Result<T, ApiError>, started: Instant) {

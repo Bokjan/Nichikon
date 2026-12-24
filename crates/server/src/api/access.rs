@@ -33,11 +33,9 @@ impl FromRequestParts<AppState> for SiteAccess {
 
     async fn from_request_parts(parts: &mut Parts, app: &AppState) -> Result<Self, ApiError> {
         let user = <CurrentUser as FromRequestParts<_>>::from_request_parts(parts, app).await?;
-        let path = RawPathParams::from_request_parts(parts, app).await;
-        let path = path.map_err(|_| ErrorCode::NotFound)?;
+        let path = path_of(parts, app).await?;
         let id = path.iter().find(|(name, _)| *name == "id");
-        let site = id.and_then(|(_, id)| parse_number(id)).map(SiteId);
-        let site = site.ok_or(ErrorCode::NotFound)?;
+        let site = SiteId(parse_number(id)?);
         let role = accounts::role(&app.pool, user.id, site).await?;
         Ok(Self {
             user,
@@ -47,11 +45,37 @@ impl FromRequestParts<AppState> for SiteAccess {
     }
 }
 
-/// The number of something in a path. Only as the server itself writes it, so that everything has a
-/// single address.
-pub fn parse_number(text: &str) -> Option<i64> {
-    let number: i64 = text.parse().ok()?;
-    (number.to_string() == text).then_some(number)
+/// The last number in the path: of something in a home or on the server. What is none gives the same
+/// `not_found` as a number of nothing. After [`OwnerAccess`] or [`AdminAccess`] in the arguments of a
+/// handler, so that others learn nothing from it.
+///
+/// Whether it belongs to the home is not known here, so the change has to ask for both.
+pub struct LastNumber(pub i64);
+
+impl FromRequestParts<AppState> for LastNumber {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, app: &AppState) -> Result<Self, ApiError> {
+        let path = path_of(parts, app).await?;
+        Ok(Self(parse_number(path.iter().last())?))
+    }
+}
+
+async fn path_of(parts: &mut Parts, app: &AppState) -> Result<RawPathParams, ApiError> {
+    let path = RawPathParams::from_request_parts(parts, app).await;
+    // Of what is not even text.
+    path.map_err(|_| ErrorCode::NotFound.into())
+}
+
+/// Accepts a number only as the server itself writes it, so that everything has a single address.
+fn parse_number(part: Option<(&str, &str)>) -> Result<i64, ErrorCode> {
+    let (_, text) = part.ok_or(ErrorCode::NotFound)?;
+    let number: i64 = text.parse().map_err(|_| ErrorCode::NotFound)?;
+    if number.to_string() == text {
+        Ok(number)
+    } else {
+        Err(ErrorCode::NotFound)
+    }
 }
 
 /// Like [`SiteAccess`], but only for owners of the site. For everything that changes a site or shows more

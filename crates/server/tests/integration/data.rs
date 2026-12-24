@@ -1,6 +1,5 @@
 //! The present state, curves and energy of a site for browsers.
 
-use hyper::Request;
 use jiff::{SignedDuration, Timestamp};
 use nichikon_protocol::{
     DeviceState, Sample,
@@ -8,29 +7,18 @@ use nichikon_protocol::{
 };
 use nichikon_server::{
     Clock, Retention, SiteId,
-    accounts::{create_site, create_user, revoke_collector},
+    accounts::{create_site, revoke_collector},
     db, partitions,
 };
 use serde_json::{Value, json};
 
 use crate::{
-    browser::{PASSWORD, SITES, get, site_path},
+    browser::{get, site_path},
     common::{
         Storage, TestServer, TestSite, Values, at, discharging, hello_at, live_report, minutes,
         recent_minute, status, with_server,
     },
 };
-
-/// Everything that can be asked about a site, in a form that is answered.
-const QUESTIONS: [&str; 7] = [
-    "current",
-    "live",
-    "power?from=2026-12-24&to=2026-12-25",
-    "energy?from=2026-12-24&to=2026-12-25&unit=hour",
-    "summary?from=2026-12-24&to=2026-12-25",
-    "periods?from=2026-12-24&to=2026-12-25",
-    "extent",
-];
 
 const HOUR: SignedDuration = SignedDuration::from_hours(1);
 
@@ -55,81 +43,6 @@ pub async fn ask(server: &TestServer, site: SiteId, cookie: &str, question: &str
     assert_eq!(answer.status, 200, "{question}: {}", answer.body);
     answer.assert_common_headers();
     answer.body
-}
-
-#[tokio::test]
-async fn a_foreign_site_looks_like_one_that_does_not_exist() {
-    with_server(
-        |_| {},
-        async |server| {
-            let (home, alice) = server.home("alice", "Asia/Tokyo").await;
-            // The viewer has a role, but in another site.
-            let bob = server.user("bob").await;
-            create_site(&server.pool, "bob", "Cabin", "Asia/Tokyo")
-                .await
-                .unwrap();
-            create_user(&server.pool, "admin", PASSWORD, true)
-                .await
-                .unwrap();
-            let (viewer, admin) = (server.cookie("bob").await, server.cookie("admin").await);
-            let site = home.site.0.to_string();
-            for question in QUESTIONS {
-                for wrong in [None, Some("__Host-nichikon_session=0")] {
-                    let mut request = get(&site_path(home.site, question));
-                    if let Some(cookie) = wrong {
-                        request = request.header("cookie", cookie);
-                    }
-                    let request: Request<String> = request.body(String::new()).unwrap();
-                    let answer = server.request(request).await;
-                    answer.assert_error(401, "unauthenticated");
-                }
-
-                let mut expected = server.get(&site_path(home.site, question), &viewer).await;
-                expected.assert_error(404, "not_found");
-                expected.headers.remove("date");
-                let (what, query) = question.split_once('?').unwrap_or((question, ""));
-                let missing = [
-                    "999999",
-                    "0",
-                    "-1",
-                    "abc",
-                    "1.0",
-                    "99999999999999999999",
-                    "%FF",
-                ];
-                let missing = missing.map(|id| (id, &viewer));
-                let foreign = [(site.as_str(), &viewer), (&site, &admin)];
-                // Other ways to write the number of a site that the user may see.
-                let odd = ["+", "%2B", "0", "%20"].map(|start| format!("{start}{site}"));
-                let odd = odd.iter().map(|id| (id.as_str(), &alice));
-                for (id, cookie) in missing.into_iter().chain(foreign).chain(odd) {
-                    // Whether the rest of the request makes sense is not told either.
-                    for query in [query, "from=nonsense"] {
-                        let path = format!("{SITES}/{id}/{what}?{query}");
-                        let mut answer = server.get(&path, cookie).await;
-                        answer.headers.remove("date");
-                        assert_eq!(answer.status, expected.status, "{path}");
-                        assert_eq!(answer.body, expected.body, "{path}");
-                        assert_eq!(answer.headers, expected.headers, "{path}");
-                    }
-                }
-            }
-
-            server.add_viewer(home.site, bob).await;
-            for (cookie, role) in [(&alice, "owner"), (&viewer, "viewer")] {
-                let current = ask(server, home.site, cookie, "current").await;
-                let shared_by = (role == "viewer").then_some("alice");
-                let expected = json!({"id": home.site.0, "name": "Home", "timezone": "Asia/Tokyo",
-                                      "role": role, "shared_by": shared_by});
-                assert_eq!(current["site"], expected);
-                for question in &QUESTIONS[2..] {
-                    ask(server, home.site, cookie, question).await;
-                }
-                server.watch(home.site, cookie).await;
-            }
-        },
-    )
-    .await;
 }
 
 #[tokio::test]

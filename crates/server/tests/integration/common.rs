@@ -7,7 +7,11 @@ use std::{
 
 use futures_util::{SinkExt as _, StreamExt as _};
 use http_body_util::BodyExt as _;
-use hyper::{HeaderMap, Request, client::conn::http1, http::response::Parts};
+use hyper::{
+    HeaderMap, Request,
+    client::conn::http1,
+    http::{HeaderValue, response::Parts},
+};
 use hyper_util::rt::TokioIo;
 use jiff::{SignedDuration, Timestamp};
 use jiff_sqlx::ToSqlx as _;
@@ -276,6 +280,15 @@ impl TestServer {
         client.introduce(&hello(Some(device))).await;
         client
     }
+
+    pub async fn wait_until_offline(&self, site: SiteId) {
+        let waiting = async {
+            while self.hub.is_online(site) {
+                sleep(Duration::from_millis(5)).await;
+            }
+        };
+        timeout(PATIENCE, waiting).await.expect("it is offline");
+    }
 }
 
 /// What the server answers to a plain HTTP request.
@@ -290,8 +303,30 @@ pub struct Answer {
 impl TestServer {
     /// Sends a request on a connection of its own. The answer has to be JSON.
     pub async fn request(&self, request: Request<String>) -> Answer {
-        let (head, body) = self.request_bytes(request).await;
-        Answer {
+        Answer::of(self.request_bytes(request).await)
+    }
+
+    /// Like [`request`](Self::request), for an answer of any kind.
+    pub async fn request_bytes(&self, request: Request<String>) -> (Parts, Vec<u8>) {
+        self.open().await.request_bytes(request).await
+    }
+
+    pub async fn open(&self) -> Connection {
+        let stream = TcpStream::connect(self.addr).await.unwrap();
+        let (sender, connection) = http1::handshake(TokioIo::new(stream)).await.unwrap();
+        Connection {
+            host: self.addr.to_string().parse().unwrap(),
+            sender,
+            task: tokio::spawn(async move {
+                let _ = connection.await;
+            }),
+        }
+    }
+}
+
+impl Answer {
+    pub fn of((head, body): (Parts, Vec<u8>)) -> Self {
+        Self {
             status: head.status.as_u16(),
             headers: head.headers,
             body: if body.is_empty() {
@@ -301,24 +336,35 @@ impl TestServer {
             },
         }
     }
+}
 
-    /// Like [`request`](Self::request), for an answer of any kind.
-    pub async fn request_bytes(&self, mut request: Request<String>) -> (Parts, Vec<u8>) {
-        let host = self.addr.to_string().parse().unwrap();
+/// A connection for one request after the other. It is closed when this is dropped.
+pub struct Connection {
+    host: HeaderValue,
+    sender: http1::SendRequest<String>,
+    task: JoinHandle<()>,
+}
+
+impl Drop for Connection {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+impl Connection {
+    /// Whether another request can be sent. The server may have closed it after the last one.
+    pub async fn is_open(&mut self) -> bool {
+        self.sender.ready().await.is_ok()
+    }
+
+    pub async fn request_bytes(&mut self, mut request: Request<String>) -> (Parts, Vec<u8>) {
+        let host = self.host.clone();
         request.headers_mut().entry("host").or_insert(host);
-        let stream = TcpStream::connect(self.addr).await.unwrap();
-        let (mut sender, connection) = http1::handshake(TokioIo::new(stream)).await.unwrap();
         let exchange = async {
-            let response = sender.send_request(request).await.unwrap();
+            let response = self.sender.send_request(request).await.unwrap();
             let (head, body) = response.into_parts();
             let body = body.collect().await.unwrap().to_bytes();
             (head, body.to_vec())
-        };
-        let exchange = async {
-            tokio::select! {
-                answer = exchange => answer,
-                Err(error) = connection => panic!("{error}"),
-            }
         };
         timeout(PATIENCE, exchange).await.expect("an answer")
     }

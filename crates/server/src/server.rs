@@ -75,6 +75,31 @@ pub(crate) struct AppState {
     pub page_version: Option<HeaderValue>,
 }
 
+#[cfg(test)]
+impl AppState {
+    /// For tests that need no database.
+    pub fn without_database(limits: crate::LoginLimits) -> Self {
+        AppState {
+            // Not needed, and nothing answers there.
+            pool: sqlx::postgres::PgPoolOptions::new()
+                .connect_lazy("postgres://nobody@127.0.0.1:1/none")
+                .unwrap(),
+            hub: Hub::new(crate::LiveTiming::default()),
+            minutes: Default::default(),
+            clock: Clock::default(),
+            limits: ConnectionLimits::default(),
+            cookies: Cookies { insecure: false },
+            attempts: Arc::new(Attempts::new(limits)),
+            password_attempts: Arc::new(Attempts::new(limits)),
+            passwords: Passwords::new(limits),
+            streams: Arc::new(Streams::new(0)),
+            shutdown: Default::default(),
+            tasks: Default::default(),
+            page_version: None,
+        }
+    }
+}
+
 /// A server that is ready to run.
 pub struct Server {
     listener: TcpListener,
@@ -164,10 +189,7 @@ impl Server {
             config.revocation_check_interval,
         ));
 
-        let router = Router::new()
-            .route(COLLECTOR_PATH, any(collector::upgrade))
-            .nest_service("/api", api::router(&app))
-            .with_state(app.clone());
+        let router = router(&app);
         #[cfg(feature = "web")]
         let router = {
             let pages = crate::web::router(crate::web::FILES, !config.no_service_worker);
@@ -196,6 +218,14 @@ impl Server {
         }
         Ok(())
     }
+}
+
+/// Everything but the pages.
+fn router(app: &AppState) -> Router {
+    Router::new()
+        .route(COLLECTOR_PATH, any(collector::upgrade))
+        .nest_service("/api", api::router(app))
+        .with_state(app.clone())
 }
 
 /// Accepts connections. `axum::serve` would do, but it sets no time limit for the headers.
@@ -372,6 +402,15 @@ mod tests {
     };
 
     use super::*;
+    use crate::{LoginLimits, api::routes_of};
+
+    #[tokio::test]
+    async fn there_is_nothing_beside_the_api_and_the_collectors() {
+        let app = AppState::without_database(LoginLimits::default());
+        let mut paths = routes_of(&router(&app));
+        paths.retain(|path, _| path != "/api" && !path.starts_with("/api/"));
+        assert_eq!(paths.keys().collect::<Vec<_>>(), [COLLECTOR_PATH]);
+    }
 
     /// A connection between two sockets that take little before they make the sender wait.
     async fn narrow_connection() -> (TcpStream, TcpStream) {

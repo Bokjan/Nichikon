@@ -115,6 +115,20 @@ impl TestServer {
         answer.cookie().0
     }
 
+    /// A session without a login.
+    pub async fn session(&self, user: UserId, value: String) -> String {
+        sqlx::query(
+            "INSERT INTO sessions (token_hash, user_id, created_at, last_used_at)
+             VALUES (sha256(convert_to($1, 'UTF8')), $2, now(), now())",
+        )
+        .bind(&value)
+        .bind(user.0)
+        .execute(&self.pool)
+        .await
+        .unwrap();
+        format!("__Host-nichikon_session={value}")
+    }
+
     pub async fn get(&self, path: &str, cookie: &str) -> Answer {
         let request = get(path).header("cookie", cookie).body(String::new());
         self.request(request.unwrap()).await

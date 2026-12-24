@@ -10,14 +10,14 @@ use nichikon_protocol::{
 };
 use nichikon_server::{
     SiteId, Token,
-    accounts::{create_site, create_user, release_device, revoke_collector},
+    accounts::{create_site, release_device, revoke_collector},
 };
 use serde_json::{Value, json};
 use sqlx::Connection as _;
 use tokio::time::{sleep, timeout};
 
 use crate::{
-    browser::{PASSWORD, SITES, request, site_path},
+    browser::{SITES, site_path},
     common::{
         Answer, Client, Log, PATIENCE, TestServer, Values, count, device_id, device_status, hello,
         hello_at, live_report, recent_minute, status, with_server,
@@ -110,15 +110,6 @@ impl TestServer {
             }
         };
         timeout(PATIENCE, waiting).await.expect("the settings");
-    }
-
-    async fn wait_until_offline(&self, site: SiteId) {
-        let waiting = async {
-            while self.hub.is_online(site) {
-                sleep(Duration::from_millis(5)).await;
-            }
-        };
-        timeout(PATIENCE, waiting).await.expect("it is offline");
     }
 }
 
@@ -322,98 +313,6 @@ async fn the_limits_hold_for_requests_at_the_same_time() {
 }
 
 #[tokio::test]
-async fn only_owners_change_a_home_or_see_its_settings() {
-    with_server(
-        |_| {},
-        async |server| {
-            let (home, owner) = server.home("alice", "Asia/Tokyo").await;
-            let viewer = server.user("bob").await;
-            server.add_viewer(home.site, viewer).await;
-            create_user(&server.pool, "admin", PASSWORD, true)
-                .await
-                .unwrap();
-            let mut client = server.connect_device(&home.token, 1).await;
-            client.store(vec![]).await;
-            drop(client);
-            server.wait_until_offline(home.site).await;
-            let before = server.settings(home.site, &owner).await;
-            let device = &before["device"]["id"];
-
-            let at = |site: i64| {
-                let name = Some(json!({"name": "New"}));
-                [
-                    ("PATCH", format!("{SITES}/{site}"), name.clone()),
-                    ("GET", format!("{SITES}/{site}/settings"), None),
-                    ("POST", format!("{SITES}/{site}/collectors"), name),
-                    (
-                        "DELETE",
-                        format!("{SITES}/{site}/collectors/{}", home.collector.0),
-                        None,
-                    ),
-                    ("DELETE", format!("{SITES}/{site}/devices/{device}"), None),
-                    (
-                        "POST",
-                        format!("{SITES}/{site}/devices"),
-                        Some(json!({"key": "", "replaces": device})),
-                    ),
-                ]
-            };
-            let (viewer, admin) = (server.cookie("bob").await, server.cookie("admin").await);
-            for (cookie, status, code) in [
-                ("", 401, "unauthenticated"),
-                (&viewer, 403, "not_owner"),
-                (&admin, 404, "not_found"),
-            ] {
-                for (method, path, body) in at(home.site.0) {
-                    let answer = server.send(method, &path, cookie, body).await;
-                    answer.assert_error(status, code);
-                }
-            }
-            // One that does not exist looks the same as one of somebody else, also to an owner.
-            for (method, path, body) in at(home.site.0 + 1) {
-                let answer = server.send(method, &path, &owner, body).await;
-                answer.assert_error(404, "not_found");
-            }
-            // Another web site cannot do any of it in the name of the owner.
-            for (method, path, body) in at(home.site.0) {
-                if method != "GET" {
-                    let mut request = request(method, &path, &owner, body);
-                    let origin = "cross-site".parse().unwrap();
-                    request.headers_mut().insert("sec-fetch-site", origin);
-                    let answer = server.request(request).await;
-                    answer.assert_error(403, "forbidden_origin");
-                }
-            }
-            // Everything has a single address.
-            for path in [
-                format!("collectors/0{}", home.collector.0),
-                format!("collectors/+{}", home.collector.0),
-                "collectors/x".to_owned(),
-                format!("devices/0{device}"),
-                "devices/99999999999999999999".to_owned(),
-            ] {
-                let path = site_path(home.site, &path);
-                let answer = server.send("DELETE", &path, &owner, None).await;
-                answer.assert_error(404, "not_found");
-            }
-            assert_eq!(
-                server.settings(home.site, &owner).await["device"],
-                before["device"]
-            );
-            assert_eq!(
-                server.settings(home.site, &owner).await["site"],
-                before["site"]
-            );
-            assert_eq!(
-                server.settings(home.site, &owner).await["credentials"][0]["id"],
-                home.collector.0
-            );
-        },
-    )
-    .await;
-}
-
-#[tokio::test]
 async fn a_new_name_is_seen_by_everybody() {
     with_server(
         |_| {},
@@ -561,7 +460,7 @@ async fn a_credential_can_be_revoked_while_its_collector_connects() {
 }
 
 #[tokio::test]
-async fn credentials_of_another_home_are_out_of_reach() {
+async fn a_collector_of_another_home_stays_connected() {
     with_server(
         |_| {},
         async |server| {
@@ -573,18 +472,6 @@ async fn credentials_of_another_home_are_out_of_reach() {
             let answer = server.revoke(alices.site, &alice, &credential).await;
             answer.assert_error(404, "not_found");
             client.store(vec![]).await;
-
-            // The same goes for the device, when nothing else is in the way.
-            drop(client);
-            server.wait_until_offline(bobs.site).await;
-            let devices = "SELECT id FROM devices WHERE site_id = $1 AND released_at IS NULL";
-            let devices = sqlx::query_scalar::<_, i64>(devices).bind(bobs.site.0);
-            let device = devices.fetch_one(&server.pool).await.unwrap();
-            let answer = server.release(alices.site, &alice, &json!(device)).await;
-            answer.assert_error(404, "not_found");
-            let bob = server.cookie("bob").await;
-            let settings = server.settings(bobs.site, &bob).await;
-            assert_eq!(settings["device"]["id"], device);
         },
     )
     .await;
@@ -649,55 +536,6 @@ async fn a_home_can_have_ten_credentials() {
                 .await
                 .unwrap();
             assert_eq!(ids(&server.settings(home.site, &cookie).await), before);
-        },
-    )
-    .await;
-}
-
-#[tokio::test]
-async fn the_device_is_shown_to_the_owner_only() {
-    let log = Log::capture();
-    with_server(
-        |_| {},
-        async |server| {
-            let (home, owner) = server.home("alice", "Asia/Tokyo").await;
-            let bob = server.user("bob").await;
-            server.add_viewer(home.site, bob).await;
-            let viewer = server.cookie("bob").await;
-            let mut message = hello(Some(1));
-            if let CollectorMessage::Hello(hello) = &mut message {
-                hello.serial_number = SerialNumber::new(b"MADE-UP-0001");
-                hello.product_code = Some("MADE-UP-MODEL".to_owned());
-            }
-            let mut client = server.connect(&home.token).await;
-            client.introduce(&message).await;
-            client
-                .store(vec![Values::default().at(recent_minute(-1))])
-                .await;
-
-            let device = &server.settings(home.site, &owner).await["device"];
-            assert_eq!(device["serial_number"], "MADE-UP-0001");
-            assert_eq!(device["product_code"], "MADE-UP-MODEL");
-            assert!(device["bound_at"].is_string());
-            for cookie in [&owner, &viewer] {
-                let mut texts = vec![
-                    server.get(SITES, cookie).await.body.to_string(),
-                    server
-                        .get(&site_path(home.site, "current"), cookie)
-                        .await
-                        .body
-                        .to_string(),
-                ];
-                let mut events = server.watch(home.site, cookie).await;
-                texts.push(events.expect("state").await.to_string());
-                texts.push(events.expect("reading").await.to_string());
-                for text in texts {
-                    assert!(!text.contains("MADE-UP"), "{text}");
-                }
-            }
-            let refused = server.get(&site_path(home.site, "settings"), &viewer).await;
-            refused.assert_error(403, "not_owner");
-            assert!(!log.text().contains("MADE-UP"));
         },
     )
     .await;
