@@ -298,7 +298,8 @@ describe('what does not exist', () => {
     await heading('実家');
     server.users.alice = { password: 'secret', sites: [HOME] };
     act(() => FakeEventSource.last.refuse());
-    await heading('家が見つかりません');
+    await heading('「実家」の共有は終わりました');
+    expect(screen.getByText(/carol さんに招待してもらってください/)).toBeDefined();
     // Without a new list, the link would lead back to the same home.
     await waitFor(() => expect(screen.queryByText('実家')).toBeNull());
     await user.click(screen.getByRole('link', { name: '最初の画面へ' }));

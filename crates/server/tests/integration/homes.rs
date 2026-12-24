@@ -3,7 +3,6 @@
 use std::time::Duration;
 
 use futures_util::future::join_all;
-use hyper::Request;
 use jiff::{SignedDuration, Timestamp};
 use jiff_sqlx::Timestamp as SqlxTimestamp;
 use nichikon_protocol::{
@@ -18,7 +17,7 @@ use sqlx::Connection as _;
 use tokio::time::{sleep, timeout};
 
 use crate::{
-    browser::{PASSWORD, SITES, site_path},
+    browser::{PASSWORD, SITES, request, site_path},
     common::{
         Answer, Client, Log, PATIENCE, TestServer, Values, count, device_id, device_status, hello,
         hello_at, live_report, recent_minute, status, with_server,
@@ -27,23 +26,7 @@ use crate::{
 
 const REVOKED: &str = "the token has been revoked";
 
-fn request(method: &str, path: &str, cookie: &str, body: Option<Value>) -> Request<String> {
-    let mut request = Request::builder()
-        .method(method)
-        .uri(path)
-        .header("cookie", cookie);
-    if body.is_some() {
-        request = request.header("content-type", "application/json");
-    }
-    let body = body.map(|body| body.to_string()).unwrap_or_default();
-    request.body(body).unwrap()
-}
-
 impl TestServer {
-    async fn send(&self, method: &str, path: &str, cookie: &str, body: Option<Value>) -> Answer {
-        self.request(request(method, path, cookie, body)).await
-    }
-
     async fn add_home(&self, cookie: &str, name: &str) -> Answer {
         let body = json!({"name": name, "timezone": "Asia/Tokyo"});
         self.send("POST", SITES, cookie, Some(body)).await
@@ -189,7 +172,7 @@ async fn every_user_can_add_homes() {
             added.assert_common_headers();
             let id = added.body["id"].clone();
             let home = json!(
-                {"id": id, "name": "自宅", "timezone": "Asia/Tokyo", "role": "owner"}
+                {"id": id, "name": "自宅", "timezone": "Asia/Tokyo", "role": "owner", "shared_by": null}
             );
             assert_eq!((added.status, &added.body), (201, &home));
             let list = server.get(SITES, &alice).await.body;
@@ -437,7 +420,7 @@ async fn a_new_name_is_seen_by_everybody() {
 
             let renamed = server.rename(home.site, &owner, " 実家 ").await;
             let expected = json!({"id": home.site.0, "name": "実家", "timezone": "Asia/Tokyo",
-                                  "role": "owner"});
+                                  "role": "owner", "shared_by": null});
             assert_eq!((renamed.status, &renamed.body), (200, &expected));
             let list = server.get(SITES, &viewer).await.body;
             assert_eq!(list["sites"][0]["name"], "実家");

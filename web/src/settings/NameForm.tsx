@@ -12,6 +12,8 @@ interface Props {
   hint?: ReactNode;
   /** What is in the field at first. */
   initial?: string;
+  /** Whether it can be left empty. */
+  isOptional?: boolean;
   /** What the button says, also while it is working. */
   labels: readonly [string, string];
   /** What to add if the server could not be reached, since it may have done it all the same. */
@@ -24,11 +26,12 @@ interface Props {
   save: (name: string, form: FormData) => Promise<void>;
 }
 
-/** Asks for the name of something. The server decides, but the common mistakes are found here. */
+/** Asks for the name of something, or for a note about it. The server decides, but the common mistakes are found here. */
 export function NameForm({
   label,
   hint,
   initial,
+  isOptional = false,
   labels,
   doubt = '',
   instead,
@@ -51,7 +54,7 @@ export function NameForm({
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const name = String(form.get('name') ?? '').trim();
-    if (name === '' || [...name].length > LONGEST_NAME) {
+    if ((name === '' && !isOptional) || [...name].length > LONGEST_NAME) {
       const error = new ApiError('invalid_name');
       setError(error);
       point(error);
@@ -79,7 +82,7 @@ export function NameForm({
           type="text"
           defaultValue={initial}
           autoComplete="off"
-          required
+          required={!isOptional}
           aria-invalid={isInvalid}
           aria-describedby={
             [hint && `${id}hint`, isInvalid && `${id}error`].filter(Boolean).join(' ') || undefined

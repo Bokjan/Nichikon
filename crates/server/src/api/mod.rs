@@ -5,7 +5,8 @@
 //! A handler with `#[utoipa::path]` is added to [`endpoints`], which both serves and describes it.
 //! Taking a [`CurrentUser`](session::CurrentUser) as an argument is what makes it refuse requests without a login.
 //! If it names a site, it takes a [`SiteAccess`](access::SiteAccess) instead, which also refuses
-//! users who may not see that site, or an [`OwnerAccess`](access::OwnerAccess), which also refuses those who do not own it. A body is read as [`Json`](axum::Json), which refuses every other content type. Handlers without
+//! users who may not see that site, or an [`OwnerAccess`](access::OwnerAccess), which also refuses those who do not own it. What is only for
+//! administrators takes an [`AdminAccess`](access::AdminAccess). A body is read as [`Json`](axum::Json), which refuses every other content type. Handlers without
 //! a body do not look at it.
 //!
 //! # What holds for all requests
@@ -19,13 +20,16 @@
 
 mod access;
 mod account;
+mod admin;
 mod attempts;
 mod current;
 mod energy;
 mod error;
 mod estimate;
 mod extent;
+mod invitations;
 mod live;
+mod members;
 mod origin;
 mod passwords;
 mod period;
@@ -120,6 +124,20 @@ fn endpoints() -> OpenApiRouter<AppState> {
         .routes(routes!(settings::revoke_credential))
         .routes(routes!(settings::register_device))
         .routes(routes!(settings::release_device))
+        .routes(routes!(members::list_members))
+        .routes(routes!(members::remove_member))
+        .routes(routes!(members::leave_site))
+        .routes(routes!(
+            invitations::list_site_invitations,
+            invitations::invite_to_site
+        ))
+        .routes(routes!(invitations::withdraw_site_invitation))
+        .routes(routes!(invitations::lookup_invitation))
+        .routes(routes!(invitations::accept_invitation))
+        .routes(routes!(admin::list_users))
+        .routes(routes!(admin::issue_reset))
+        .routes(routes!(admin::list_invitations, admin::invite_to_server))
+        .routes(routes!(admin::withdraw_invitation))
         .routes(routes!(current::get_current))
         .routes(routes!(live::get_live))
         .routes(routes!(extent::get_extent))
@@ -219,7 +237,7 @@ mod tests {
     #[test]
     fn the_description_has_the_rule_for_new_passwords() {
         let document: serde_json::Value = serde_json::from_str(&openapi().unwrap()).unwrap();
-        for name in ["PasswordChange", "PasswordReset"] {
+        for name in ["PasswordChange", "PasswordReset", "Acceptance"] {
             let path = format!("/components/schemas/{name}/properties/new_password");
             let field = document.pointer(&path).unwrap();
             assert_eq!(field["minLength"], accounts::MIN_PASSWORD_CHARS, "{name}");
@@ -234,6 +252,8 @@ mod tests {
             let path = format!("/components/schemas/{name}/properties/name/maxLength");
             assert_eq!(document.pointer(&path).unwrap(), accounts::MAX_NAME_CHARS);
         }
+        let note = "/components/schemas/NewInvitation/properties/note/maxLength";
+        assert_eq!(document.pointer(note).unwrap(), accounts::MAX_NAME_CHARS);
     }
 
     #[test]

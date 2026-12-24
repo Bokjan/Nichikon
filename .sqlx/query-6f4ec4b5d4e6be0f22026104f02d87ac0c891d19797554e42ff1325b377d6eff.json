@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT s.id, s.name, s.timezone, m.role\n         FROM site_members m JOIN sites s ON s.id = m.site_id\n         WHERE m.user_id = $1 ORDER BY s.id",
+  "query": "SELECT s.id, s.name, s.timezone, m.role,\n                  (SELECT u.username FROM site_members o JOIN users u ON u.id = o.user_id\n                   WHERE o.site_id = s.id AND o.role = 'owner' AND m.role = 'viewer'\n                   ORDER BY u.id LIMIT 1) AS shared_by\n           FROM site_members m JOIN sites s ON s.id = m.site_id\n           WHERE m.user_id = $1 ORDER BY s.id",
   "describe": {
     "columns": [
       {
@@ -46,6 +46,12 @@
             "name": "role"
           }
         }
+      },
+      {
+        "ordinal": 4,
+        "name": "shared_by",
+        "type_info": "Text",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -57,8 +63,9 @@
       false,
       false,
       false,
-      false
+      false,
+      null
     ]
   },
-  "hash": "321c606f7f32abef2ca167a094cf24d62abab99acc7365e0c0250adda2c34fc3"
+  "hash": "6f4ec4b5d4e6be0f22026104f02d87ac0c891d19797554e42ff1325b377d6eff"
 }

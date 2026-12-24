@@ -10,7 +10,10 @@ use tracing::error;
 use utoipa::ToSchema;
 
 use super::attempts::TooMany;
-use crate::accounts::{SiteError, UnfitPassword};
+use crate::{
+    accounts::{CreateUserError, SiteError, UnfitPassword},
+    invitations, resets,
+};
 
 /// What went wrong, for programs. The codes stay the same, so clients can rely on them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
@@ -36,7 +39,22 @@ pub enum ErrorCode {
     InvalidLink,
     /// The user may see the home, but only its owner can do this.
     NotOwner,
-    /// A name is empty or too long, or has a line break or another character that is not for names.
+    /// Only an administrator can do this.
+    NotAdmin,
+    /// A user name is empty or too long, or has something else than ASCII letters, digits and `. _ @ + -`.
+    InvalidUsername,
+    /// Somebody has this user name.
+    UsernameTaken,
+    /// The user who is logged in has nothing to gain from the invitation: they can see the home, or it is
+    /// only for an account. It has not been used up.
+    AlreadyMember,
+    /// Somebody else is logged in in this browser than the one who wanted to accept the invitation.
+    OtherUser,
+    /// There are as many invitations as are allowed. For a home, those who can see it count too.
+    TooManyInvitations,
+    /// Owners stay. Nobody could manage the home without them.
+    OwnerCannotLeave,
+    /// A name or a note is empty or too long, or has a line break or another character that is not for names.
     InvalidName,
     /// Not the IANA name of a time zone that the server knows.
     InvalidTimezone,
@@ -83,16 +101,24 @@ impl ErrorCode {
             | Self::PasswordTooSimple
             | Self::PasswordInvalidCharacters
             | Self::InvalidName
+            | Self::InvalidUsername
             | Self::InvalidTimezone => StatusCode::BAD_REQUEST,
             Self::Unauthenticated | Self::InvalidCredentials => StatusCode::UNAUTHORIZED,
             // Not 401, which says that nobody is logged in.
-            Self::WrongPassword | Self::ForbiddenOrigin | Self::NotOwner => StatusCode::FORBIDDEN,
+            Self::WrongPassword | Self::ForbiddenOrigin | Self::NotOwner | Self::NotAdmin => {
+                StatusCode::FORBIDDEN
+            }
             Self::NotFound | Self::InvalidLink => StatusCode::NOT_FOUND,
             Self::NameTaken
             | Self::TooManySites
             | Self::TooManyCollectors
             | Self::DeviceChanged
-            | Self::DeviceElsewhere => StatusCode::CONFLICT,
+            | Self::DeviceElsewhere
+            | Self::UsernameTaken
+            | Self::AlreadyMember
+            | Self::OtherUser
+            | Self::TooManyInvitations
+            | Self::OwnerCannotLeave => StatusCode::CONFLICT,
             Self::MethodNotAllowed => StatusCode::METHOD_NOT_ALLOWED,
             Self::RequestTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
             Self::UnsupportedMediaType => StatusCode::UNSUPPORTED_MEDIA_TYPE,
@@ -180,6 +206,41 @@ impl From<SiteError> for ApiError {
             }
             SiteError::Database(error) => error.into(),
             SiteError::Token(error) => error.into(),
+        }
+    }
+}
+
+impl From<CreateUserError> for ApiError {
+    fn from(error: CreateUserError) -> Self {
+        match error {
+            CreateUserError::InvalidName => ErrorCode::InvalidUsername.into(),
+            CreateUserError::UnfitPassword(reason) => reason.into(),
+            CreateUserError::NameTaken => ErrorCode::UsernameTaken.into(),
+            CreateUserError::Database(error) => error.into(),
+            CreateUserError::Hash(error) => error.into(),
+        }
+    }
+}
+
+impl From<invitations::IssueError> for ApiError {
+    fn from(error: invitations::IssueError) -> Self {
+        match error {
+            invitations::IssueError::InvalidNote => ErrorCode::InvalidName.into(),
+            invitations::IssueError::TooMany => ErrorCode::TooManyInvitations.into(),
+            // Deleted since the access was checked.
+            invitations::IssueError::Gone => ErrorCode::NotFound.into(),
+            invitations::IssueError::Database(error) => error.into(),
+            invitations::IssueError::Token(error) => error.into(),
+        }
+    }
+}
+
+impl From<resets::IssueError> for ApiError {
+    fn from(error: resets::IssueError) -> Self {
+        match error {
+            resets::IssueError::UnknownUser => ErrorCode::NotFound.into(),
+            resets::IssueError::Database(error) => error.into(),
+            resets::IssueError::Token(error) => error.into(),
         }
     }
 }

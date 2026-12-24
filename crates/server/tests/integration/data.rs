@@ -118,9 +118,9 @@ async fn a_foreign_site_looks_like_one_that_does_not_exist() {
             server.add_viewer(home.site, bob).await;
             for (cookie, role) in [(&alice, "owner"), (&viewer, "viewer")] {
                 let current = ask(server, home.site, cookie, "current").await;
-                let expected = json!(
-                    {"id": home.site.0, "name": "Home", "timezone": "Asia/Tokyo", "role": role}
-                );
+                let shared_by = (role == "viewer").then_some("alice");
+                let expected = json!({"id": home.site.0, "name": "Home", "timezone": "Asia/Tokyo",
+                                      "role": role, "shared_by": shared_by});
                 assert_eq!(current["site"], expected);
                 for question in &QUESTIONS[2..] {
                     ask(server, home.site, cookie, question).await;

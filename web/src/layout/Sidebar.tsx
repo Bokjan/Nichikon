@@ -1,6 +1,6 @@
 import type { Site } from '../api/client';
 import { useSession } from '../session/context';
-import { AccountLink } from './AccountLink';
+import { AccountLinks } from './AccountLinks';
 import { LicencesLink } from './LicencesLink';
 import { LogoutButton } from './LogoutButton';
 import { ScreenLinks } from './ScreenLinks';
@@ -33,7 +33,7 @@ export function Sidebar({ sites, site }: Props) {
       )}
       <div className={styles.account}>
         <p className={styles.user}>{account.username}</p>
-        <AccountLink />
+        <AccountLinks />
         <LogoutButton />
         <LicencesLink />
       </div>

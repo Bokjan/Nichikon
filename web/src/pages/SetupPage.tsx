@@ -59,7 +59,7 @@ function Steps({ settings, updatedAt }: StepsProps) {
   const queries = useQueryClient();
   const issue = useAction();
   const { done, say } = useDone();
-  const { token, isRevoked, keep } = useIssued(settings, updatedAt);
+  const { token, isRevoked, keep } = useIssued(['settings', site.id], credentials, updatedAt);
   const { step, problem } = progressOf(settings);
 
   const refresh = () => queries.invalidateQueries({ queryKey: ['settings', site.id] });

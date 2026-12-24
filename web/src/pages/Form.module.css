@@ -84,3 +84,21 @@
 .submit:disabled {
   opacity: 0.6;
 }
+
+.subtitle {
+  font-size: 1.125rem;
+}
+
+/* The way that fewer people take. */
+.other {
+  min-height: var(--target);
+  padding: 8px 12px;
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius);
+  background: none;
+  color: var(--text);
+}
+
+.other:disabled {
+  opacity: 0.6;
+}

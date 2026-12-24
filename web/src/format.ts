@@ -173,3 +173,9 @@ export function formatMoment(time: number | string, timeZone: string, now: numbe
   const { month, day } = partsOf(date);
   return `${tight(month, '月')}${tight(day, '日')} ${formatMinute(time, timeZone)}`;
 }
+
+/** 「alice さん」 */
+export const person = (username: string) => withUnit(username, 'さん');
+
+/** For what belongs to no home, such as the end of an invitation. */
+export const browserZone = () => new Intl.DateTimeFormat().resolvedOptions().timeZone;

@@ -1,3 +1,6 @@
+import { useParams } from 'react-router';
+import { person } from '../format';
+import { useSession } from '../session/context';
 import { Message } from './Message';
 
 export function NotFoundPage() {
@@ -11,9 +14,21 @@ export function NotFoundPage() {
 }
 
 /**
- * Does not say whether the home exists, because the server does not either.
+ * Does not say whether the home exists, because the server does not either. Only somebody who has just seen
+ * it learns that the sharing has ended, possibly while they were looking.
  */
 export function SiteNotFoundPage() {
+  const { id } = useParams();
+  const seen = useSession().seenSites.get(Number(id));
+  if (seen?.role === 'viewer') {
+    return (
+      <Message
+        title={`「${seen.name}」の共有は終わりました`}
+        text={`この家は、もう見られません。もう一度見るには、${seen.shared_by ? person(seen.shared_by) : '所有者'}に招待してもらってください。`}
+        action={{ label: '最初の画面へ', run: '/' }}
+      />
+    );
+  }
   return (
     <Message
       title="家が見つかりません"

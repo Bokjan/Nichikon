@@ -1,10 +1,14 @@
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
 import { Link } from 'react-router';
-import { take } from '../api/client';
+import { type Site, take } from '../api/client';
+import { isNotFound } from '../api/errors';
 import { messageFor } from '../api/messages';
-import { withUnit } from '../format';
+import { person, withUnit } from '../format';
+import { useSites } from '../layout/Layout';
 import { useHasNewPassword, useSession, useStore } from '../session/context';
+import { Confirm } from '../settings/Confirm';
+import { useDone } from '../settings/Done';
 import styles from './AccountPage.module.css';
 import { Heading } from './Heading';
 
@@ -34,6 +38,7 @@ export function AccountPage() {
           家を追加
         </Link>
       </section>
+      <SharedHomes />
       <OtherDevices />
       <section className={styles.section}>
         <h2>この端末</h2>
@@ -57,6 +62,66 @@ function NewPassword() {
     <p ref={message} tabIndex={-1} className={styles.done}>
       パスワードを変更しました。他の端末はログアウトしました。
     </p>
+  );
+}
+
+/** The homes of others, and a way out of them. */
+function SharedHomes() {
+  const { api } = useSession();
+  const queries = useQueryClient();
+  const { done, say } = useDone();
+  const shared = useSites().filter(({ role }) => role === 'viewer');
+  const leave = async (site: Site) => {
+    const path = { id: site.id };
+    try {
+      await take(api.DELETE('/api/v1/sites/{id}/membership', { params: { path } }));
+    } catch (error) {
+      // The owner has just ended the sharing, which comes to the same.
+      if (!isNotFound(error)) throw error;
+    }
+  };
+  const finish = async (site: Site) => {
+    say(`「${site.name}」から抜けました。`);
+    // An answer that is under way may still have it.
+    await queries.cancelQueries({ queryKey: ['sites'] });
+    queries.setQueryData<Site[]>(['sites'], (sites) => sites?.filter(({ id }) => id !== site.id));
+  };
+  return (
+    <>
+      {done}
+      {shared.length > 0 && (
+        <section className={styles.section}>
+          <h2>共有されている家</h2>
+          <ul className={styles.homes}>
+            {shared.map((site) => (
+              <li key={site.id}>
+                <p>
+                  {site.name}
+                  {site.shared_by !== null && (
+                    <span className={styles.owner}>所有者：{site.shared_by}</span>
+                  )}
+                </p>
+                <Confirm
+                  title={`「${site.name}」から抜けますか`}
+                  button="この家から抜ける…"
+                  buttonLabel={`「${site.name}」から抜ける`}
+                  labels={['この家から抜ける', '抜けています…']}
+                  run={() => leave(site)}
+                  onDone={() => void finish(site)}
+                  onVanish={() => void finish(site)}
+                >
+                  <p>
+                    この家を見られなくなります。もう一度見るには、
+                    {site.shared_by === null ? '所有者' : person(site.shared_by)}
+                    に招待してもらってください。ほかの人には影響しません。
+                  </p>
+                </Confirm>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </>
   );
 }
 

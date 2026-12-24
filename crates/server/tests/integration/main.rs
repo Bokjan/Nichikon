@@ -25,6 +25,7 @@ mod protocol;
 mod random;
 mod retention;
 mod rollup;
+mod sharing;
 mod storage;
 mod stream;
 mod summary;

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT name, timezone FROM sites WHERE id = $1",
+  "query": "SELECT name, timezone,\n                (SELECT u.username FROM site_members o JOIN users u ON u.id = o.user_id\n                 WHERE o.site_id = s.id AND o.role = 'owner' ORDER BY u.id LIMIT 1) AS owner\n         FROM sites s WHERE id = $1",
   "describe": {
     "columns": [
       {
@@ -24,6 +24,12 @@
             "name": "timezone"
           }
         }
+      },
+      {
+        "ordinal": 2,
+        "name": "owner",
+        "type_info": "Text",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -33,8 +39,9 @@
     },
     "nullable": [
       false,
-      false
+      false,
+      null
     ]
   },
-  "hash": "f100ce3841412ec45fd583750622e34c8a076cc98462e0f21f832e48b5be1791"
+  "hash": "3c22ee30966c13d754a10eae23e87d0889672e990b6a74507601a60875f4fde4"
 }

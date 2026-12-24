@@ -145,14 +145,15 @@ async fn users_see_only_the_sites_they_are_members_of() {
                 answer.assert_common_headers();
                 answer.body
             };
-            let home = json!(
-                {"id": home.0, "name": "Home", "timezone": "Asia/Tokyo", "role": "owner"}
-            );
-            let office = json!(
-                {"id": office.0, "name": "Office", "timezone": "Asia/Tokyo", "role": "owner"}
-            );
+            let home = json!({"id": home.0, "name": "Home", "timezone": "Asia/Tokyo",
+                              "role": "owner", "shared_by": null});
+            let office = json!({"id": office.0, "name": "Office", "timezone": "Asia/Tokyo",
+                                "role": "owner", "shared_by": null});
+            // Whoever sees a home of somebody else also learns whose it is.
             let bobs = |role: &str| {
-                json!({"id": other.0, "name": "Bob's", "timezone": "Europe/Paris", "role": role})
+                let shared_by = (role == "viewer").then_some("bob");
+                json!({"id": other.0, "name": "Bob's", "timezone": "Europe/Paris",
+                       "role": role, "shared_by": shared_by})
             };
             assert_eq!(list("alice").await, json!({"sites": [home, office]}));
             assert_eq!(list("bob").await, json!({"sites": [bobs("owner")]}));

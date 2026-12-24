@@ -132,6 +132,64 @@ pub async fn role(pool: &PgPool, user: UserId, site: SiteId) -> sqlx::Result<Opt
     Ok(role.as_deref().map(Role::from_column))
 }
 
+/// Somebody with whom a site is shared.
+pub(crate) struct Viewer {
+    pub id: i64,
+    pub username: String,
+    /// When the invitation was accepted.
+    pub since: Timestamp,
+}
+
+/// Everybody with whom a site is shared, the first ones first.
+pub(crate) async fn viewers(pool: &PgPool, site: SiteId) -> sqlx::Result<Vec<Viewer>> {
+    let rows = sqlx::query!(
+        "SELECT u.id, u.username, m.created_at
+         FROM site_members m JOIN users u ON u.id = m.user_id
+         WHERE m.site_id = $1 AND m.role = 'viewer' ORDER BY m.created_at, u.id",
+        site.0
+    )
+    .fetch_all(pool)
+    .await?;
+    let viewers = rows.into_iter().map(|row| Viewer {
+        id: row.id,
+        username: row.username,
+        since: row.created_at.into(),
+    });
+    Ok(viewers.collect())
+}
+
+/// What has become of a role that was to end.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum RoleEnd {
+    Ended,
+    /// Nothing has changed, see [`Role::Owner`]: without an owner, nobody could manage the site any more.
+    IsOwner,
+    /// There was none.
+    None,
+}
+
+/// Ends the sharing of a site with one user.
+pub(crate) async fn end_sharing(
+    pool: &PgPool,
+    site: SiteId,
+    user: UserId,
+) -> sqlx::Result<RoleEnd> {
+    let result = sqlx::query!(
+        "DELETE FROM site_members WHERE site_id = $1 AND user_id = $2 AND role = 'viewer'",
+        site.0,
+        user.0
+    )
+    .execute(pool)
+    .await?;
+    if result.rows_affected() == 1 {
+        return Ok(RoleEnd::Ended);
+    }
+    Ok(match role(pool, user, site).await? {
+        Some(Role::Owner) => RoleEnd::IsOwner,
+        _ => RoleEnd::None,
+    })
+}
+
 /// Why a user has not been created.
 #[derive(Debug)]
 pub enum CreateUserError {
@@ -278,15 +336,22 @@ pub(crate) struct Site {
     pub timezone: String,
     /// What the user may do with the site.
     pub role: Role,
+    /// User name of the owner, if the site is somebody else's. Two homes that are shared with the user can
+    /// have the same name.
+    #[schema(required)]
+    pub shared_by: Option<String>,
 }
 
 /// The sites that a user is a member of. As in [`role`], being an administrator makes no
 /// difference.
 pub(crate) async fn sites_of(pool: &PgPool, user: UserId) -> sqlx::Result<Vec<Site>> {
     let rows = sqlx::query!(
-        "SELECT s.id, s.name, s.timezone, m.role
-         FROM site_members m JOIN sites s ON s.id = m.site_id
-         WHERE m.user_id = $1 ORDER BY s.id",
+        r#"SELECT s.id, s.name, s.timezone, m.role,
+                  (SELECT u.username FROM site_members o JOIN users u ON u.id = o.user_id
+                   WHERE o.site_id = s.id AND o.role = 'owner' AND m.role = 'viewer'
+                   ORDER BY u.id LIMIT 1) AS shared_by
+           FROM site_members m JOIN sites s ON s.id = m.site_id
+           WHERE m.user_id = $1 ORDER BY s.id"#,
         user.0
     )
     .fetch_all(pool)
@@ -298,20 +363,28 @@ pub(crate) async fn sites_of(pool: &PgPool, user: UserId) -> sqlx::Result<Vec<Si
             name: row.name,
             timezone: row.timezone,
             role: Role::from_column(&row.role),
+            shared_by: row.shared_by,
         })
         .collect())
 }
 
 /// A site, for a user who has this role in it. `None` if it has just been deleted.
 pub(crate) async fn site(pool: &PgPool, site: SiteId, role: Role) -> sqlx::Result<Option<Site>> {
-    let row = sqlx::query!("SELECT name, timezone FROM sites WHERE id = $1", site.0)
-        .fetch_optional(pool)
-        .await?;
+    let row = sqlx::query!(
+        "SELECT name, timezone,
+                (SELECT u.username FROM site_members o JOIN users u ON u.id = o.user_id
+                 WHERE o.site_id = s.id AND o.role = 'owner' ORDER BY u.id LIMIT 1) AS owner
+         FROM sites s WHERE id = $1",
+        site.0
+    )
+    .fetch_optional(pool)
+    .await?;
     Ok(row.map(|row| Site {
         id: site.0,
         name: row.name,
         timezone: row.timezone,
         role,
+        shared_by: row.owner.filter(|_| role == Role::Viewer),
     }))
 }
 
@@ -428,6 +501,7 @@ pub(crate) async fn add_site(
         name: name.to_owned(),
         timezone: timezone.to_owned(),
         role: Role::Owner,
+        shared_by: None,
     })
 }
 
@@ -459,6 +533,7 @@ pub(crate) async fn rename_site(
         name: name.to_owned(),
         timezone,
         role: Role::Owner,
+        shared_by: None,
     })
 }
 
@@ -672,6 +747,7 @@ pub struct UserInfo {
     pub id: i64,
     pub username: String,
     pub is_admin: bool,
+    pub created_at: Timestamp,
 }
 
 /// A site, for listing.
@@ -704,12 +780,16 @@ pub struct CollectorInfo {
 
 /// All users.
 pub async fn list_users(pool: &PgPool) -> sqlx::Result<Vec<UserInfo>> {
-    sqlx::query_as!(
-        UserInfo,
-        "SELECT id, username, is_admin FROM users ORDER BY id"
-    )
-    .fetch_all(pool)
-    .await
+    let rows = sqlx::query!("SELECT id, username, is_admin, created_at FROM users ORDER BY id")
+        .fetch_all(pool)
+        .await?;
+    let users = rows.into_iter().map(|row| UserInfo {
+        id: row.id,
+        username: row.username,
+        is_admin: row.is_admin,
+        created_at: row.created_at.into(),
+    });
+    Ok(users.collect())
 }
 
 /// All sites.
@@ -761,7 +841,7 @@ pub async fn list_collectors(pool: &PgPool) -> sqlx::Result<Vec<CollectorInfo>> 
 /// The name of a site or a collector as it is stored: without the space around it, on one line, and with
 /// something to see. Characters that change the direction of the text are refused, because they would
 /// also turn around what follows the name on a screen.
-fn check_name(name: &str) -> Result<&str, SiteError> {
+pub(crate) fn check_name(name: &str) -> Result<&str, SiteError> {
     let is_direction = CodePointSetData::new::<BidiControl>();
     let is_line_break = |c| matches!(c, '\u{2028}' | '\u{2029}');
     let name = name.trim();

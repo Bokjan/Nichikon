@@ -17,12 +17,16 @@ import { TopBar } from './TopBar';
  * width, and only CSS decides about that.
  */
 export function Layout() {
-  const { api, signal, queries } = useSession();
+  const { api, signal, queries, seenSites } = useSession();
   const { pathname } = useLocation();
   const isVisible = useVisible();
   const query = useQuery({
     queryKey: ['sites'],
-    queryFn: async () => (await take(api.GET('/api/v1/sites'))).sites,
+    queryFn: async () => {
+      const { sites } = await take(api.GET('/api/v1/sites'));
+      for (const site of sites) seenSites.set(site.id, site);
+      return sites;
+    },
     // Homes are renamed, shared and added elsewhere, also by other people.
     refetchInterval: isVisible ? 60_000 : false,
     // Goes on until it works. It pauses while the page is hidden.

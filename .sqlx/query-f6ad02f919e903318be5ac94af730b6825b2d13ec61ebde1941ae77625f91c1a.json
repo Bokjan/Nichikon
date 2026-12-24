@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM site_members WHERE site_id = $1 AND user_id = $2 AND role = 'viewer'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f6ad02f919e903318be5ac94af730b6825b2d13ec61ebde1941ae77625f91c1a"
+}

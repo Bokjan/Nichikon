@@ -87,7 +87,7 @@ enum AdminCommand {
     /// letters, digits, symbols.
     CreateUser {
         username: String,
-        /// Let the user invite others to this server.
+        /// Let the user invite others to this server, and issue links for a new password to all users.
         #[arg(long)]
         admin: bool,
     },

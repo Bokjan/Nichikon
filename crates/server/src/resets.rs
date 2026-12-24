@@ -1,6 +1,6 @@
 //! Links with which users who have forgotten their password set a new one.
 //!
-//! An administrator has a link issued and passes it on. It works once and for a day, and a new one for
+//! An administrator has a link issued, on the page for administrators or with a command, and passes it on. It works once and for a day, and a new one for
 //! the same user replaces it. Setting a password in any way deletes it too (`api::session::set_password`),
 //! because it could otherwise undo that for as long as it is valid.
 
@@ -16,7 +16,7 @@ use crate::{LinkToken, UserId};
 /// it cannot get into the log of a server or a proxy.
 ///
 /// Only the path: the server does not know under which address it can be reached. The pages know theirs.
-/// `web/src/App.tsx` has the same path.
+/// `web/src/links.ts` has the same path.
 pub const PAGE: &str = "/password-reset";
 
 /// Time for which a link is valid.

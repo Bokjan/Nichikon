@@ -14,11 +14,13 @@
 //! changes could each wait for a session that the other one has deleted, so the rows of both users are
 //! locked, in the order of their numbers. The clean-up ([`delete_expired`]) locks no users, and never
 //! waits for a session.
+//!
+//! An invitation (`api::invitations`) only adds the session of a user who is new, whom nobody else can know.
 
 use std::sync::{Arc, Mutex, PoisonError};
 
 use axum::{
-    extract::FromRequestParts,
+    extract::{FromRequestParts, OptionalFromRequestParts},
     http::{HeaderMap, HeaderValue, header, request::Parts},
 };
 use jiff::{SignedDuration, Timestamp};
@@ -104,6 +106,8 @@ impl Cookies {
 
 /// The user who sent a request. As an argument of a handler, it refuses requests without a valid
 /// session.
+///
+/// As an `Option`, it accepts them too. Nobody is logged in then.
 pub struct CurrentUser {
     pub id: UserId,
     /// To check later whether the session still exists.
@@ -115,25 +119,42 @@ impl FromRequestParts<AppState> for CurrentUser {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, app: &AppState) -> Result<Self, ApiError> {
-        let token = app
-            .cookies
-            .read(&parts.headers)
-            .ok_or(ErrorCode::Unauthenticated)?;
+        let user = Self::find(parts, app).await?;
+        user.ok_or(ErrorCode::Unauthenticated.into())
+    }
+}
+
+impl OptionalFromRequestParts<AppState> for CurrentUser {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        app: &AppState,
+    ) -> Result<Option<Self>, ApiError> {
+        Self::find(parts, app).await
+    }
+}
+
+impl CurrentUser {
+    async fn find(parts: &Parts, app: &AppState) -> Result<Option<Self>, ApiError> {
+        let Some(token) = app.cookies.read(&parts.headers) else {
+            return Ok(None);
+        };
         let now = app.clock.now();
-        let session = find(&app.pool, &token, now)
-            .await?
-            .ok_or(ErrorCode::Unauthenticated)?;
+        let Some(session) = find(&app.pool, &token, now).await? else {
+            return Ok(None);
+        };
         if now.duration_since(session.last_used_at) >= RENEWAL
             && renew(&app.pool, &token, now).await?
             && let Some(renewed) = parts.extensions.get::<RenewedCookie>()
         {
             renewed.put(app.cookies.set(&token));
         }
-        Ok(Self {
+        Ok(Some(Self {
             id: session.user,
             session: token,
             account: session.account,
-        })
+        }))
     }
 }
 
@@ -183,8 +204,12 @@ async fn find(
 }
 
 /// Whether a session that has been valid still is. Does not count as using it.
-pub async fn is_valid(pool: &PgPool, token: &SessionToken, now: Timestamp) -> sqlx::Result<bool> {
-    Ok(find(pool, token, now).await?.is_some())
+pub async fn is_valid(
+    connection: impl PgExecutor<'_>,
+    token: &SessionToken,
+    now: Timestamp,
+) -> sqlx::Result<bool> {
+    Ok(find(connection, token, now).await?.is_some())
 }
 
 /// Writes down that a session is used now. Returns whether that was necessary: of several requests
@@ -228,19 +253,25 @@ pub async fn create(
             warn!("login refused: the password has just been changed, or the user deleted");
             return Err(ErrorCode::InvalidCredentials.into());
         }
-        let logged_out = delete_replaced(&mut tx, replaced).await?;
-        let token = insert(&mut tx, user, now).await?;
+        let (token, logged_out) = start(&mut tx, user, now, replaced).await?;
         tx.commit().await?;
         Ok((token, logged_out))
     })
     .await
 }
 
-async fn insert(
+/// Starts a session as part of something bigger, in place of the one that the browser had. Returns also whose
+/// that was. What has to be locked before is said at the top.
+pub async fn start(
     connection: &mut PgConnection,
     user: UserId,
     now: Timestamp,
-) -> Result<SessionToken, ApiError> {
+    replaced: Option<SessionToken>,
+) -> Result<(SessionToken, Option<UserId>), ApiError> {
+    let logged_out = match replaced {
+        Some(replaced) => delete_row(&mut *connection, &replaced).await?,
+        None => None,
+    };
     let token = SessionToken::generate()?;
     sqlx::query!(
         "INSERT INTO sessions (token_hash, user_id, created_at, last_used_at)
@@ -251,18 +282,7 @@ async fn insert(
     )
     .execute(connection)
     .await?;
-    Ok(token)
-}
-
-/// Returns whose session has been replaced.
-async fn delete_replaced(
-    connection: &mut PgConnection,
-    replaced: Option<SessionToken>,
-) -> sqlx::Result<Option<UserId>> {
-    match replaced {
-        Some(replaced) => delete_row(connection, &replaced).await,
-        None => Ok(None),
-    }
+    Ok((token, logged_out))
 }
 
 /// What entitles somebody to set a new password.
@@ -331,8 +351,7 @@ pub async fn set_password(
         sqlx::query!("DELETE FROM sessions WHERE user_id = $1", user.0)
             .execute(&mut *tx)
             .await?;
-        let logged_out = delete_replaced(&mut tx, replaced).await?;
-        let token = insert(&mut tx, user, now).await?;
+        let (token, logged_out) = start(&mut tx, user, now, replaced).await?;
         tx.commit().await?;
         info!(user = user.0, with_link, "password changed");
         changes.succeeded(Name::of(user));

@@ -48,7 +48,7 @@ export class SessionStore {
   readonly #listeners = new Set<() => void>();
   /** Of the request that is not part of a session. There is never more than one. */
   #request = new AbortController();
-  /** A login, a logout or a new password that is under way, which nothing may disturb. */
+  /** A login, a logout, a new account or a new password that is under way, which nothing may disturb. */
   #changing: Promise<void> | null = null;
   /** The user has asked for a logout, which is under way or still has to wait. */
   #leaving: Promise<void> | null = null;
@@ -194,6 +194,22 @@ export class SessionStore {
       const body = { token, new_password };
       this.#enter(await take(api.POST('/api/v1/password-resets/complete', { body })));
     });
+  }
+
+  /**
+   * Creates an account with the token of an invitation, and logs in with it. Returns the number of the home
+   * that can be seen now, or `null` if the invitation was only for an account. Throws an {@link ApiError} if
+   * it fails, and whoever is logged in stays so.
+   */
+  async signUp(token: string, username: string, new_password: string): Promise<number | null> {
+    let site: number | null = null;
+    await this.#change(async (api) => {
+      const body = { token, username, new_password };
+      const { account, site_id } = await take(api.POST('/api/v1/invitations/accept', { body }));
+      site = site_id;
+      this.#enter(account);
+    });
+    return site;
   }
 
   /** Does not throw. If it fails, the state says so. */

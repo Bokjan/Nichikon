@@ -46,7 +46,7 @@ function sleep(time: number) {
 }
 
 const current = (change = {}): Current => ({
-  site: { id: 1, name: '自宅', role: 'owner', timezone: 'Asia/Tokyo' },
+  site: { id: 1, name: '自宅', role: 'owner', shared_by: null, timezone: 'Asia/Tokyo' },
   ...STATE,
   reading: reading(change),
 });

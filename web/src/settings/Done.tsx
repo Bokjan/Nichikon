@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import styles from './Settings.module.css';
 
-/** What has just been done. The number makes the same thing done twice a new one. */
+/** What has just been done. The number makes the same thing done twice a new one, and the word tells it from
+ * the numbers of others beside it. */
 export function useDone() {
   const [done, setDone] = useState({ text: '', count: 0 });
   const say = (text: string) => setDone(({ count }) => ({ text, count: count + 1 }));
-  return { done: <Done key={done.count} text={done.text} />, say };
+  return { done: <Done key={`done-${done.count}`} text={done.text} />, say };
 }
 
 /** Gets the focus, since what was used for it may be gone. Screen readers then read it. */

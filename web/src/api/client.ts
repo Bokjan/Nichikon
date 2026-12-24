@@ -8,7 +8,12 @@ export type Current = components['schemas']['Current'];
 export type Device = components['schemas']['Device'];
 export type EnergyItem = components['schemas']['EnergyItem'];
 export type Extent = components['schemas']['Extent'];
+export type Invitation = components['schemas']['Invitation'];
+export type InvitationDetails = components['schemas']['InvitationDetails'];
 export type LiveState = components['schemas']['LiveState'];
+export type Member = components['schemas']['Member'];
+export type NewInvitation = components['schemas']['NewInvitation'];
+export type IssuedInvitation = components['schemas']['IssuedInvitation'];
 export type Periods = components['schemas']['Periods'];
 export type Power = components['schemas']['Power'];
 export type Reading = components['schemas']['Reading'];
@@ -17,6 +22,7 @@ export type Credential = components['schemas']['Credential'];
 export type IssuedCredential = components['schemas']['IssuedCredential'];
 export type Site = components['schemas']['Site'];
 export type Summary = components['schemas']['Summary'];
+export type User = components['schemas']['User'];
 
 /** The server gives up after 15 seconds and says so. After this, nothing will come any more. */
 const TIMEOUT_MS = 20_000;

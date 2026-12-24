@@ -1,5 +1,5 @@
 import { QueryClient } from '@tanstack/react-query';
-import { type Account, type Api, createApi } from '../api/client';
+import { type Account, type Api, createApi, type Site } from '../api/client';
 import { isTemporary } from '../api/errors';
 import { ServerClock } from '../live/clock';
 
@@ -16,6 +16,8 @@ export class Session {
   readonly api: Api;
   readonly clock = new ServerClock();
   readonly queries: QueryClient;
+  /** The homes that the user could see at some time. Lets a screen say that the sharing of one has ended. */
+  readonly seenSites = new Map<number, Site>();
   /**
    * The user has just changed the password, which has begun this session, and has not been told yet. All
    * screens begin anew then, so the form itself cannot say it.

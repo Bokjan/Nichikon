@@ -24,6 +24,7 @@ import { RunCollector } from '../settings/RunCollector';
 import styles from '../settings/Settings.module.css';
 import { SettingsFrame } from '../settings/SettingsFrame';
 import { SeveralDevices } from '../settings/SeveralDevices';
+import { Sharing } from '../settings/Sharing';
 import { useIssued } from '../settings/useIssued';
 import page from './AccountPage.module.css';
 import { Heading } from './Heading';
@@ -50,7 +51,7 @@ function Settings({ settings, updatedAt }: SettingsProps) {
   const now = useMinute(clock, useVisible());
   const queries = useQueryClient();
   const { done, say } = useDone();
-  const { token, isRevoked, keep } = useIssued(settings, updatedAt);
+  const { token, isRevoked, keep } = useIssued(['settings', site.id], credentials, updatedAt);
   const finish = (text: string) => {
     say(text);
     void queries.invalidateQueries({ queryKey: ['settings', site.id] });
@@ -87,6 +88,7 @@ function Settings({ settings, updatedAt }: SettingsProps) {
       </div>
       <Name site={site} onDone={finish} />
       <Device settings={settings} now={now} onDone={finish} />
+      <Sharing site={site} now={now} />
       <section className={styles.section} aria-labelledby="credentials">
         <h2 id="credentials">collector の認証情報</h2>
         <p>

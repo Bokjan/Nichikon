@@ -27,6 +27,7 @@ use crate::{
     api::{self, Attempts, Cookies, Passwords, Streams},
     collector, db,
     hub::Hub,
+    invitations,
     minutes::{self, Finished, Minutes},
     partitions, resets, rollup,
 };
@@ -287,6 +288,9 @@ async fn run_maintenance(app: AppState, jobs: PgPool, config: ServerConfig) {
         }
         if let Err(error) = resets::delete_expired(&jobs, now).await {
             error!(%error, "cannot delete expired links for a new password");
+        }
+        if let Err(error) = invitations::delete_expired(&jobs, now).await {
+            error!(%error, "cannot delete expired invitations");
         }
     })
     .await;

@@ -10,6 +10,7 @@
 //! * [`hub`] keeps the live state in memory: the newest readings, and which collectors are connected.
 //! * [`minutes`] calculates average and extremes of the power within each minute.
 //! * [`accounts`] manages users, sites and collector tokens.
+//! * [`invitations`] manages the links with which others get to see a home, or get an account.
 //! * [`resets`] manages the links with which users set a new password.
 //! * `api` is what browsers talk to: login, sessions and the data for the screens.
 //! * `web` serves the pages themselves, if the program has been built with the feature `web`.
@@ -27,6 +28,7 @@ mod config;
 pub mod db;
 pub mod hub;
 pub mod ingest;
+pub mod invitations;
 pub mod minutes;
 pub mod partitions;
 pub mod resets;

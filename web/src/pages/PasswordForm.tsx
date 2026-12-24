@@ -18,7 +18,7 @@ declare module 'react' {
   }
 }
 
-type FieldName = 'current' | 'next' | 'repeated';
+type FieldName = 'username' | 'current' | 'next' | 'repeated';
 
 interface Problem {
   text: string;
@@ -27,7 +27,8 @@ interface Problem {
 }
 
 interface Props {
-  username: string;
+  /** Whose password it is. Without one, it is for a new account, and the form asks for the name as well. */
+  username?: string;
   /** Asks for the present password as well. */
   needsCurrent?: boolean;
   /** What the button says, also while it is working. */
@@ -35,11 +36,13 @@ interface Props {
   /** What to add if the server could not be reached, since it may have done it all the same. */
   doubt: string;
   /** Throws if it fails. */
-  save: (next: string, current: string) => Promise<void>;
+  save: (next: string, current: string, username: string) => Promise<void>;
 }
 
 /** What the server can say about a new password. */
 type PasswordCode = Extract<ErrorCode, `password_${string}`>;
+
+type OtherCode = 'wrong_password' | 'session_replaced' | 'invalid_username' | 'username_taken';
 
 /** The fields to which an error refers. The compiler sees to it that no {@link PasswordCode} is missing. */
 const FIELDS: Partial<Record<string, FieldName>> = {
@@ -49,7 +52,12 @@ const FIELDS: Partial<Record<string, FieldName>> = {
   password_too_long: 'next',
   password_too_simple: 'next',
   password_invalid_characters: 'next',
-} satisfies Record<PasswordCode | 'wrong_password' | 'session_replaced', FieldName>;
+  invalid_username: 'username',
+  username_taken: 'username',
+} satisfies Record<PasswordCode | OtherCode, FieldName>;
+
+/** As `is_username` in `crates/server/src/accounts.rs`. */
+const USERNAME = /^[a-z0-9._@+-]{1,254}$/i;
 
 /** No `maxLength`: it would cut off what is pasted without a word. */
 const newPassword = {
@@ -67,7 +75,7 @@ export function PasswordForm({ username, needsCurrent, labels, doubt, save }: Pr
   const [isPending, setPending] = useState(false);
   const [isShown, setShown] = useState(false);
   const errorId = useId();
-  const hintId = useId();
+  const password = username === undefined ? 'パスワード' : '新しいパスワード';
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -83,6 +91,14 @@ export function PasswordForm({ username, needsCurrent, labels, doubt, save }: Pr
       input.focus();
       input.select();
     };
+    // A space at the end comes from the suggestions of a keyboard.
+    const name = username ?? value('username').trim();
+    if (!USERNAME.test(name)) {
+      const code = 'invalid_username';
+      const text = name === '' ? 'ユーザー名を入力してください。' : messageFor(new ApiError(code));
+      report({ text, field: 'username' });
+      return;
+    }
     // Not left to the server, where it would count as a wrong one.
     if (needsCurrent && value('current') === '') {
       report({ text: '現在のパスワードを入力してください。', field: 'current' });
@@ -102,7 +118,7 @@ export function PasswordForm({ username, needsCurrent, labels, doubt, save }: Pr
     setPending(true);
     setProblem(null);
     try {
-      await save(next, value('current'));
+      await save(next, value('current'), name);
     } catch (error) {
       const text = messageFor(error) + (isTemporary(error) ? doubt : '');
       const field = error instanceof ApiError ? FIELDS[error.code] : undefined;
@@ -127,12 +143,17 @@ export function PasswordForm({ username, needsCurrent, labels, doubt, save }: Pr
           name={name}
           aria-invalid={isInvalid}
           aria-describedby={
-            [hint && hintId, isInvalid && errorId].filter(Boolean).join(' ') || undefined
+            [hint && `${errorId}${name}-hint`, isInvalid && errorId].filter(Boolean).join(' ') ||
+            undefined
           }
           {...passwordField(isShown)}
           {...attributes}
         />
-        {hint}
+        {hint && (
+          <p id={`${errorId}${name}-hint`} className={styles.hint}>
+            {hint}
+          </p>
+        )}
       </div>
     );
   };
@@ -141,20 +162,22 @@ export function PasswordForm({ username, needsCurrent, labels, doubt, save }: Pr
     // The method only matters if the script fails: a password must not get into the address. The browser
     // does not check the fields, because `minlength` would then have it say something else than we do.
     <form className={styles.form} method="post" noValidate onSubmit={submit}>
-      <label className={styles.field}>
-        ユーザー名
-        <input name="username" type="text" autoComplete="username" value={username} readOnly />
-      </label>
-      {needsCurrent && field('current', '現在のパスワード', { autoComplete: 'current-password' })}
-      {field(
-        'next',
-        '新しいパスワード',
-        newPassword,
-        <p id={hintId} className={styles.hint}>
-          {PASSWORD_RULE}
-        </p>,
+      {username === undefined ? (
+        field(
+          'username',
+          'ユーザー名',
+          { ...passwordField(true), autoComplete: 'username' },
+          '半角の英数字と . _ @ + - が使えます。大文字と小文字は区別しません。',
+        )
+      ) : (
+        <label className={styles.field}>
+          ユーザー名
+          <input name="username" type="text" autoComplete="username" value={username} readOnly />
+        </label>
       )}
-      {field('repeated', '新しいパスワード（確認）', newPassword)}
+      {needsCurrent && field('current', '現在のパスワード', { autoComplete: 'current-password' })}
+      {field('next', password, newPassword, PASSWORD_RULE)}
+      {field('repeated', `${password}（確認）`, newPassword)}
       <ShowPasswords isShown={isShown} onChange={setShown} />
       <div>
         {/* Always there, because screen readers only notice changes inside of it. */}

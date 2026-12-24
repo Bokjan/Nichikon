@@ -3,12 +3,15 @@ import type {
   Credential,
   EnergyItem,
   Extent,
+  Invitation,
+  Member,
   Periods,
   Power,
   Reading,
   Site,
   SiteSettings,
   Summary,
+  User,
 } from '../api/client';
 import { addDays, addMonths } from '../format';
 import { STATE } from './eventSource';
@@ -24,8 +27,14 @@ export const json = (body: unknown, status = 200, headers: Record<string, string
 export const failure = (status: number, code: string, headers: Record<string, string> = {}) =>
   json({ code }, status, headers);
 
-export const HOME: Site = { id: 1, name: '自宅', role: 'owner', timezone: 'Asia/Tokyo' };
-export const PARENTS: Site = { id: 2, name: '実家', role: 'viewer', timezone: 'Asia/Tokyo' };
+export const HOME: Site = {
+  id: 1,
+  name: '自宅',
+  role: 'owner',
+  shared_by: null,
+  timezone: 'Asia/Tokyo',
+};
+export const PARENTS: Site = { ...HOME, id: 2, name: '実家', role: 'viewer', shared_by: 'carol' };
 
 const HOUR_MS = 3_600_000;
 /** The homes above are in Japan, 9 hours ahead of UTC. */
@@ -119,6 +128,21 @@ export function summaryOf(energy: EnergyItem, change: Partial<Summary> = {}): Su
   };
 }
 
+export const invitationOf = (change: Partial<Invitation> = {}): Invitation => ({
+  id: 7,
+  note: null,
+  issued_by: 'alice',
+  created_at: '2026-12-24T00:00:00Z',
+  expires_at: '2026-12-31T00:00:00Z',
+  ...change,
+});
+
+/** What an invitation is for: a home, or only an account. */
+interface Invited {
+  readonly invited_by: string;
+  readonly site: Site | null;
+}
+
 export const credentialOf = (change: Partial<Credential> = {}): Credential => ({
   id: 1,
   name: 'Raspberry Pi',
@@ -155,6 +179,15 @@ export class FakeServer {
   others = 0;
   /** Links for a new password that still work: token and user. */
   readonly links = new Map<string, string>();
+  /** Invitations that still work, by their token. */
+  readonly invited = new Map<string, Invited>();
+  /** Those among them that the user can see as an owner or an administrator. */
+  invitations: Invitation[] = [];
+  /** With whom the home is shared. */
+  viewers: Member[] = [];
+  readonly admins = new Set<string>();
+  /** What an administrator sees. */
+  accounts: User[] = [];
   reading: Reading | null = null;
   /** What the owner of a home sees. The home itself is that of the list. */
   settings: Partial<SiteSettings> = {};
@@ -217,6 +250,86 @@ export class FakeServer {
     this.others = 0;
   }
 
+  #account() {
+    return { username: this.user, is_admin: this.admins.has(this.user ?? '') };
+  }
+
+  /** With whom a home is shared, and what administrators do. */
+  async #share(name: string, request: Request, sites: Site[]): Promise<Response | null> {
+    const [method, path = ''] = name.split(' ');
+    const [isShared, id, what, part] =
+      /^\/api\/v1\/(admin|sites\/\d+)\/(membership|members|invitations|users)(?:\/(\d+))?/.exec(
+        path,
+      ) ?? [];
+    if (isShared === undefined) return null;
+    const index = sites.findIndex((site) => `sites/${site.id}` === id);
+    const role = sites[index]?.role;
+    if (id === 'admin' && !this.admins.has(this.user ?? '')) return failure(403, 'not_admin');
+    if (id !== 'admin' && !role) return failure(404, 'not_found');
+    if (role === 'viewer' && what !== 'membership') return failure(403, 'not_owner');
+    const body = method === 'POST' ? await request.json().catch(() => null) : null;
+    if (method !== 'GET') this.changes.push({ name, body });
+    if (method === 'GET') {
+      if (what === 'members') return json({ viewers: this.viewers });
+      if (what === 'users') return json({ users: this.accounts });
+      return json({ invitations: this.invitations });
+    }
+    const number = 100 + this.changes.length;
+    const token = `made-up-${number}`;
+    const { expires_at } = invitationOf();
+    if (what === 'users') return json({ token, expires_at }, 201);
+    if (method === 'POST') {
+      const added = invitationOf({ id: number, note: body.note, issued_by: this.user ?? '' });
+      this.invitations = [...this.invitations, added];
+      return json({ id: number, token, expires_at }, 201);
+    }
+    if (what === 'membership') {
+      sites.splice(index, 1);
+      return new Response(null, { status: 204 });
+    }
+    const listed: { id: number }[] = what === 'members' ? this.viewers : this.invitations;
+    if (!listed.some((one) => String(one.id) === part)) return failure(404, 'not_found');
+    this.viewers = this.viewers.filter((one) => what !== 'members' || String(one.id) !== part);
+    this.invitations = this.invitations.filter(
+      (one) => what !== 'invitations' || String(one.id) !== part,
+    );
+    return new Response(null, { status: 204 });
+  }
+
+  /** Invitations, for those who have the link. */
+  async #invite(what: string | undefined, request: Request): Promise<Response> {
+    const { token, username, new_password } = await request.json();
+    const invited = this.invited.get(token);
+    const user = this.users[this.user ?? ''];
+    const isMember = (sites: Site[] = []) =>
+      !invited?.site || sites.some(({ id }) => id === invited.site?.id);
+    if (what === 'accept' && new_password === null) {
+      if (!user) return failure(401, 'unauthenticated');
+      if (username !== this.user) return failure(409, 'other_user');
+    }
+    if (!invited) return failure(404, 'invalid_link');
+    const { site, invited_by } = invited;
+    if (what === 'lookup') {
+      return json({
+        site_name: site?.name ?? null,
+        invited_by,
+        expires_at: invitationOf().expires_at,
+        already_member: user !== undefined && isMember(user.sites),
+      });
+    }
+    const added: Site[] = site ? [{ ...site, role: 'viewer', shared_by: invited_by }] : [];
+    if (new_password === null) {
+      if (isMember(user?.sites)) return failure(409, 'already_member');
+      user?.sites.push(...added);
+    } else {
+      if (this.users[username]) return failure(409, 'username_taken');
+      this.users[username] = { password: new_password, sites: added };
+      this.user = username;
+    }
+    this.invited.delete(token);
+    return json({ account: this.#account(), site_id: site?.id ?? null });
+  }
+
   /** What only the owner of a home can do, and adding one. */
   async #change(name: string, request: Request, sites: Site[]): Promise<Response | null> {
     const [method, path = ''] = name.split(' ');
@@ -228,7 +341,7 @@ export class FakeServer {
     if (method !== 'GET') this.changes.push({ name, body });
     if (id === undefined) {
       if (sites.some((site) => site.name === body.name)) return failure(409, 'name_taken');
-      const added: Site = { id: 10 + sites.length, ...body, role: 'owner' };
+      const added: Site = { id: 10 + sites.length, ...body, role: 'owner', shared_by: null };
       sites.push(added);
       return json(added, 201);
     }
@@ -294,7 +407,7 @@ export class FakeServer {
       const { username, password } = await request.json();
       if (this.users[username]?.password !== password) return failure(401, 'invalid_credentials');
       this.user = username;
-      return json({ username, is_admin: false });
+      return json(this.#account());
     }
     if (name.startsWith('POST /api/v1/password-resets/')) {
       const { token, new_password } = await request.json();
@@ -305,15 +418,18 @@ export class FakeServer {
       this.links.delete(token);
       this.#setPassword(username, new_password);
       this.user = username;
-      return json({ username, is_admin: false });
+      return json(this.#account());
     }
+    if (name.startsWith('POST /api/v1/invitations/')) return this.#invite(what, request);
     if (name === 'POST /api/v1/auth/logout') {
       this.user = null;
       return new Response(null, { status: 204 });
     }
     const user = this.user === null ? undefined : this.users[this.user];
     if (!user) return failure(401, 'unauthenticated');
-    if (name === 'GET /api/v1/account') return json({ username: this.user, is_admin: false });
+    if (name === 'GET /api/v1/account') return json(this.#account());
+    const shared = await this.#share(name, request, user.sites);
+    if (shared) return shared;
     const changed = await this.#change(name, request, user.sites);
     if (changed) return changed;
     if (name === 'GET /api/v1/sites') return json({ sites: user.sites });
@@ -322,7 +438,7 @@ export class FakeServer {
       if (user.password !== current_password) return failure(403, 'wrong_password');
       if (new_password.length < 8) return failure(400, 'password_too_short');
       this.#setPassword(this.user ?? '', new_password);
-      return json({ username: this.user, is_admin: false });
+      return json(this.#account());
     }
     if (name === 'DELETE /api/v1/account/sessions') {
       const ended = this.others;

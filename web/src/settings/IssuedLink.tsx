@@ -1,0 +1,57 @@
+import { type ReactNode, useState } from 'react';
+import { linkTo } from '../links';
+import page from '../pages/AccountPage.module.css';
+import { CopyBox } from './CopyBox';
+import { isLoopback } from './command';
+import styles from './Settings.module.css';
+
+interface Props {
+  /** What it is, also for the button: 「招待リンク」. */
+  label: string;
+  /** Where it leads, and its secret. */
+  path: string;
+  token: string;
+  /** Goes with the link if it is passed on to another application. */
+  message: string;
+  /** How long it works, and what the other one can do with it. */
+  children: ReactNode;
+}
+
+/** A link to pass on, right after it has been issued. */
+export function IssuedLink({ label, path, token, message, children }: Props) {
+  const [problem, setProblem] = useState('');
+  const url = linkTo(path, token);
+  const send = async () => {
+    setProblem('');
+    try {
+      await navigator.share({ text: message, url });
+    } catch (error) {
+      // Not a problem: the user has thought better of it.
+      if (error instanceof DOMException && error.name === 'AbortError') return;
+      setProblem('ほかのアプリを開けませんでした。リンクをコピーして送ってください。');
+    }
+  };
+  return (
+    <div className={styles.other}>
+      <CopyBox label={label} text={url} />
+      {/* Missing in some browsers, and everywhere over plain HTTP. */}
+      {'share' in navigator && (
+        <div className={styles.row}>
+          <button type="button" className={page.button} onClick={() => void send()}>
+            ほかのアプリで送る…
+          </button>
+          <span role="status">{problem}</span>
+        </div>
+      )}
+      {children}
+      <p className={styles.important}>
+        リンクを知っている人は、誰でも使えます。本人だけに送ってください。この画面を離れると、二度と表示できません。
+      </p>
+      {isLoopback(window.location.origin) && (
+        <p>
+          今のアドレスは、このコンピューターでしか開けません。ほかの端末で使うリンクは、その端末からも開けるアドレスでこの画面を開いて、作り直してください。
+        </p>
+      )}
+    </div>
+  );
+}

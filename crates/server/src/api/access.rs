@@ -32,7 +32,7 @@ impl FromRequestParts<AppState> for SiteAccess {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, app: &AppState) -> Result<Self, ApiError> {
-        let user = CurrentUser::from_request_parts(parts, app).await?;
+        let user = <CurrentUser as FromRequestParts<_>>::from_request_parts(parts, app).await?;
         let path = RawPathParams::from_request_parts(parts, app).await;
         let path = path.map_err(|_| ErrorCode::NotFound)?;
         let id = path.iter().find(|(name, _)| *name == "id");
@@ -68,6 +68,25 @@ impl FromRequestParts<AppState> for OwnerAccess {
         match access.role {
             Role::Owner => Ok(Self(access)),
             Role::Viewer => Err(ErrorCode::NotOwner.into()),
+        }
+    }
+}
+
+/// The user who sent a request, who has to be an administrator. For the users of this server, and never for
+/// anything in a home: nobody gets to see one here.
+///
+/// Others get `not_admin`. That there are administrators is no secret.
+pub struct AdminAccess(pub CurrentUser);
+
+impl FromRequestParts<AppState> for AdminAccess {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, app: &AppState) -> Result<Self, ApiError> {
+        let user = <CurrentUser as FromRequestParts<_>>::from_request_parts(parts, app).await?;
+        if user.account.is_admin {
+            Ok(Self(user))
+        } else {
+            Err(ErrorCode::NotAdmin.into())
         }
     }
 }

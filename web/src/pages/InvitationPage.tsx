@@ -1,0 +1,307 @@
+import { type ReactNode, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router';
+import { createApi, type InvitationDetails, take } from '../api/client';
+import { ApiError, isTemporary } from '../api/errors';
+import { messageFor } from '../api/messages';
+import { browserZone, formatMoment, person } from '../format';
+import { useSessionState, useStore } from '../session/context';
+import type { Session } from '../session/session';
+import { useAction } from '../settings/useAction';
+import { Card } from './Card';
+import styles from './Form.module.css';
+import { LoginForm } from './LoginForm';
+import { Message, Waiting } from './Message';
+import { PasswordForm } from './PasswordForm';
+import { SessionNotice } from './SessionNotice';
+import { useLinkToken } from './useLinkToken';
+
+/**
+ * Accepts an invitation, to see a home or to have an account.
+ *
+ * Whoever comes here may never have seen this program. When the page is loaded again, the link has to be
+ * opened again, which works for as long as it has not been used.
+ */
+export function InvitationPage() {
+  const token = useLinkToken();
+  const state = useSessionState();
+  if (state.kind !== 'in' && state.kind !== 'out') return <SessionNotice state={state} />;
+  return (
+    <InvitationLink
+      key={token}
+      token={token}
+      session={state.kind === 'in' ? state.session : null}
+    />
+  );
+}
+
+type LinkState =
+  | { readonly kind: 'asking' | 'invalid' }
+  | { readonly kind: 'failed'; readonly error: unknown }
+  | { readonly kind: 'valid'; readonly details: InvitationDetails; readonly user: number };
+
+const isInvalid = (error: unknown) => error instanceof ApiError && error.code === 'invalid_link';
+
+function InvitationLink({ token, session }: { token: string; session: Session | null }) {
+  const store = useStore();
+  const navigate = useNavigate();
+  const [attempt, setAttempt] = useState(0);
+  const [link, setLink] = useState<LinkState>({ kind: token ? 'asking' : 'invalid' });
+  /** There was no answer when it was accepted. It may have worked all the same. */
+  const [isDoubtful, setDoubtful] = useState(false);
+  // The answer depends on who is logged in.
+  const user = session?.id ?? 0;
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another attempt or another user asks again
+  useEffect(() => {
+    if (!token) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    take(createApi({ signal }).POST('/api/v1/invitations/lookup', { body: { token } })).then(
+      (details) => setLink({ kind: 'valid', details, user }),
+      (error) => {
+        if (signal.aborted) return;
+        setLink(isInvalid(error) ? { kind: 'invalid' } : { kind: 'failed', error });
+      },
+    );
+    return () => controller.abort();
+  }, [token, attempt, user]);
+
+  const askAgain = () => {
+    setLink({ kind: 'asking' });
+    setAttempt((attempt) => attempt + 1);
+  };
+
+  /** Runs what uses the invitation up. Throws if the reason can be corrected in the form. */
+  const accept = async (action: () => Promise<string>) => {
+    try {
+      navigate(await action(), { replace: true });
+    } catch (error) {
+      if (isInvalid(error)) {
+        setLink({ kind: 'invalid' });
+        return;
+      }
+      const code = error instanceof ApiError ? error.code : null;
+      // The page shows somebody who is not logged in any more, or a home that has been added elsewhere.
+      if (code === 'other_user' || code === 'unauthenticated') void store.check();
+      else if (code === 'already_member') askAgain();
+      if (isTemporary(error)) {
+        setDoubtful(true);
+        // The new account may even be logged in.
+        void store.check();
+      }
+      throw error;
+    }
+  };
+
+  const waiting = (
+    <main>
+      <Waiting />
+    </main>
+  );
+  switch (link.kind) {
+    case 'asking':
+      return waiting;
+    case 'failed':
+      return (
+        <main>
+          <Message
+            title="招待を確認できません"
+            text={messageFor(link.error)}
+            action={{ label: 'もう一度試す', run: askAgain }}
+          />
+        </main>
+      );
+    case 'invalid':
+      return (
+        <main>
+          {isDoubtful ? (
+            <Message
+              title="この招待は、もう使われています"
+              text="先ほどの操作で参加できていて、応答だけが届かなかった可能性があります。最初の画面を開いて確かめてください。アカウントを作ったときは、入力したユーザー名とパスワードでログインできます。"
+              action={{ label: '最初の画面へ', run: '/' }}
+            />
+          ) : (
+            <Message
+              title="この招待リンクは使えません"
+              text="すでに使われたか、期限が切れたか、取り消されています。参加した後なら、最初の画面からご覧ください。まだなら、受け取ったリンクをもう一度開くか、送ってくれた人に新しいリンクを頼んでください。"
+              action={{ label: '最初の画面へ', run: '/' }}
+            />
+          )}
+        </main>
+      );
+    case 'valid': {
+      // Somebody else has just logged in or out, and the answer is on its way.
+      if (link.user !== user) return waiting;
+      const { details } = link;
+      if (session === null) {
+        return (
+          <Newcomer
+            details={details}
+            signUp={(username, password) =>
+              accept(async () => {
+                const site = await store.signUp(token, username, password);
+                return site === null ? '/account/new-home' : `/sites/${site}`;
+              })
+            }
+          />
+        );
+      }
+      if (details.already_member) return <Member session={session} details={details} />;
+      return (
+        <Join
+          session={session}
+          details={details}
+          join={() =>
+            accept(async () => {
+              const { username } = session.account;
+              const body = { token, username, new_password: null };
+              const accepted = await take(session.api.POST('/api/v1/invitations/accept', { body }));
+              // It does not have the new home, and would say that there is none.
+              session.queries.removeQueries({ queryKey: ['sites'] });
+              return `/sites/${accepted.site_id}`;
+            })
+          }
+        />
+      );
+    }
+  }
+}
+
+/** Who invites to what. */
+function Invitation({ details, children }: { details: InvitationDetails; children?: ReactNode }) {
+  const { site_name, invited_by, expires_at } = details;
+  return (
+    <>
+      <p>
+        {site_name === null
+          ? `${person(invited_by)}から、Nichikon に招待されています。家の太陽光発電や蓄電池の様子を、スマートフォンやパソコンで見るためのものです。`
+          : `${person(invited_by)}から、「${site_name}」に招待されています。この家の太陽光発電や蓄電池の様子を、スマートフォンやパソコンで見られるようになります。`}
+      </p>
+      {children}
+      <p className={styles.hint}>
+        この招待は、{formatMoment(expires_at, browserZone(), Date.now())}まで使えます。
+      </p>
+    </>
+  );
+}
+
+const titleOf = ({ site_name }: InvitationDetails) =>
+  site_name === null ? 'Nichikon への招待' : `「${site_name}」への招待`;
+
+interface NewcomerProps {
+  details: InvitationDetails;
+  signUp: (username: string, password: string) => Promise<void>;
+}
+
+/** Nobody is logged in: they create an account, or log in with the one that they have. */
+function Newcomer({ details, signUp }: NewcomerProps) {
+  const [hasAccount, setHasAccount] = useState(false);
+  const isForSite = details.site_name !== null;
+  if (hasAccount) {
+    return (
+      <Card key="login" title="ログインして参加">
+        <p>ログインすると、「{details.site_name}」を追加できます。</p>
+        <LoginForm />
+        <button type="button" className={styles.other} onClick={() => setHasAccount(false)}>
+          はじめて使うので、アカウントを作る
+        </button>
+      </Card>
+    );
+  }
+  return (
+    <Card key="new" title={titleOf(details)}>
+      <Invitation details={details} />
+      {/* Before the form, so that nobody creates a second account because they have not seen it. */}
+      {isForSite && (
+        <button type="button" className={styles.other} onClick={() => setHasAccount(true)}>
+          アカウントを持っている人はログイン
+        </button>
+      )}
+      <h2 className={styles.subtitle}>アカウントを作る</h2>
+      <p>
+        ユーザー名とパスワードを、自分で決めてください。次からは、これでログインします。
+        {isForSite && `ユーザー名は、${person(details.invited_by)}にも表示されます。`}
+      </p>
+      <PasswordForm
+        labels={['アカウントを作って参加', '作っています…']}
+        doubt="アカウントを作れたかどうかは分かりません。もう一度お試しください。"
+        save={(password, _, username) => signUp(username, password)}
+      />
+    </Card>
+  );
+}
+
+interface UserProps {
+  session: Session;
+  details: InvitationDetails;
+}
+
+/** Adds the home for the user who is logged in. */
+function Join({ session, details, join }: UserProps & { join: () => Promise<void> }) {
+  const { run, isPending, error } = useAction();
+  return (
+    <Card key="join" title={titleOf(details)}>
+      <Invitation details={details} />
+      <p>
+        {session.account.username}&nbsp;としてログインしています。追加すると、
+        {person(details.invited_by)}に、このユーザー名が表示されます。
+      </p>
+      <div>
+        {/* Always there, because screen readers only notice changes inside of it. */}
+        <div role="alert" className={styles.error}>
+          {error !== null && (
+            <p>
+              {messageFor(error)}
+              {isTemporary(error) && '追加できたかどうかは分かりません。もう一度お試しください。'}
+            </p>
+          )}
+        </div>
+        <button
+          type="button"
+          className={styles.submit}
+          disabled={isPending}
+          onClick={() => void run(join)}
+        >
+          {isPending ? '追加しています…' : 'この家を追加'}
+        </button>
+      </div>
+      <OtherUser isDisabled={isPending} />
+    </Card>
+  );
+}
+
+/** The user who is logged in has nothing to gain: often the owner, who has a look at the link. */
+function Member({ session, details }: UserProps) {
+  const navigate = useNavigate();
+  const { username } = session.account;
+  return (
+    <Card key="member" title={titleOf(details)}>
+      <p>
+        {username}&nbsp;としてログインしています。
+        {details.site_name === null
+          ? 'このアカウントで、もう Nichikon を使えます。'
+          : `このアカウントでは、「${details.site_name}」をもう見られます。`}
+        招待はまだ使われていないので、ほかの人が使えます。
+      </p>
+      <button type="button" className={styles.submit} onClick={() => navigate('/')}>
+        画面を開く
+      </button>
+      <OtherUser isDisabled={false} />
+    </Card>
+  );
+}
+
+/** The link may be opened where somebody else in the family is logged in. */
+function OtherUser({ isDisabled }: { isDisabled: boolean }) {
+  const store = useStore();
+  return (
+    <button
+      type="button"
+      className={styles.other}
+      disabled={isDisabled}
+      onClick={() => void store.logout()}
+    >
+      ログアウトして、別のアカウントで参加
+    </button>
+  );
+}

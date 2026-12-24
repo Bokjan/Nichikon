@@ -45,7 +45,30 @@ pub fn change_request(cookie: &str, present: &str, new: &str) -> Request<String>
         .unwrap()
 }
 
+/// A request with a cookie, which may be empty, and possibly with JSON.
+pub fn request(method: &str, path: &str, cookie: &str, body: Option<Value>) -> Request<String> {
+    let mut request = Request::builder()
+        .method(method)
+        .uri(path)
+        .header("cookie", cookie);
+    if body.is_some() {
+        request = request.header("content-type", "application/json");
+    }
+    let body = body.map(|body| body.to_string()).unwrap_or_default();
+    request.body(body).unwrap()
+}
+
 impl TestServer {
+    pub async fn send(
+        &self,
+        method: &str,
+        path: &str,
+        cookie: &str,
+        body: Option<Value>,
+    ) -> Answer {
+        self.request(request(method, path, cookie, body)).await
+    }
+
     pub async fn user(&self, name: &str) -> UserId {
         create_user(&self.pool, name, PASSWORD, false)
             .await

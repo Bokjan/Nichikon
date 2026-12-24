@@ -13,7 +13,16 @@ const MESSAGES: Record<ErrorCode | ClientErrorCode, string> = {
   password_too_simple: PASSWORD_RULE,
   password_invalid_characters: '使えない文字が含まれています（半角の英数字と記号だけが使えます）。',
   not_owner: 'この操作は、家の所有者だけができます。',
-  invalid_name: `名前は、改行のない ${withUnit('1～50', '文字')}で入力してください。`,
+  not_admin: 'この操作は、サーバーの管理者だけができます。',
+  invalid_username:
+    'ユーザー名には、半角の英数字と . _ @ + - だけが使えます。空白や日本語は使えません。',
+  username_taken: 'このユーザー名は、すでに使われています。別の名前にしてください。',
+  already_member: 'このアカウントでは、すでに見られます。招待はまだ使われていません。',
+  other_user:
+    '別のタブで、ログインしているユーザーが替わりました。表示を確かめてから、もう一度お試しください。',
+  too_many_invitations: `招待の上限（${withUnit(20, '人')}）に達しています。使われていない招待を取り消してください。家の共有では、すでに見られる人も数えます。`,
+  owner_cannot_leave: '所有者は、自分の家から抜けられません。',
+  invalid_name: `改行のない ${withUnit('1～50', '文字')}で入力してください。`,
   invalid_timezone: 'このタイムゾーンは使えません。別のものを選んでください。',
   name_taken: '同じ名前の家を、すでに持っています。別の名前にしてください。',
   too_many_sites: `持てる家は ${withUnit(10, '軒')}までです。`,

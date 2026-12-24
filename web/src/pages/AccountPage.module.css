@@ -19,6 +19,24 @@
   font-size: 1rem;
 }
 
+/* The question has a layout of its own, so the sections must not reach into it. */
+.homes {
+  display: grid;
+  gap: 16px;
+}
+
+.homes > li {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+
+.owner {
+  display: block;
+  color: var(--text-muted);
+  font-size: 0.875rem;
+}
+
 .button {
   display: inline-flex;
   align-items: center;

@@ -26,6 +26,9 @@ export function SiteLinks({ sites, onSelect }: Props) {
     if (isSettings) return `/sites/${site.id}${site.role === 'owner' ? '/settings' : ''}`;
     return `/sites/${site.id}${screen ? `/${screen}${search}` : ''}`;
   };
+  /** Two people can have given their homes the same name. */
+  const isAmbiguous = ({ id, name }: Site) =>
+    sites.some((other) => other.id !== id && other.name === name);
   return (
     <ul className={styles.list}>
       {sites.map((site) => (
@@ -34,6 +37,9 @@ export function SiteLinks({ sites, onSelect }: Props) {
             <HouseIcon />
             <span className={styles.name}>
               {site.name} <SharedMark site={site} />
+              {site.shared_by !== null && isAmbiguous(site) && (
+                <span className={styles.owner}>{site.shared_by}</span>
+              )}
             </span>
             <span className={styles.check}>
               <CheckIcon />

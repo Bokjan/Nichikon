@@ -3,7 +3,8 @@ CREATE TABLE users (
     -- Lower case only, so that two accounts cannot differ in case alone.
     username      text NOT NULL UNIQUE CHECK (username = lower(username)),
     password_hash text NOT NULL,
-    -- May invite new users to the server. Gives no access to other people's sites.
+    -- May invite new users to the server, and issue links for a new password. Gives no access to
+    -- other people's sites.
     is_admin      boolean NOT NULL DEFAULT false,
     created_at    timestamptz NOT NULL DEFAULT now()
 );
@@ -49,6 +50,24 @@ CREATE TABLE site_members (
 );
 
 CREATE INDEX site_members_user_id ON site_members (user_id);
+
+-- Links that let somebody see a home or have an account. Used up or withdrawn, an invitation is deleted.
+CREATE TABLE invitations (
+    id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    -- The home to be seen. NULL for an invitation that is only for the server.
+    site_id    bigint REFERENCES sites ON DELETE CASCADE,
+    -- It counts only as long as this user owns the home, or is an administrator.
+    issued_by  bigint NOT NULL REFERENCES users ON DELETE CASCADE,
+    -- For the side that has issued it, never for the one that is invited.
+    note       text,
+    -- SHA-256 of what follows the # in the link, which is 256 random bits.
+    token_hash bytea NOT NULL UNIQUE CHECK (octet_length(token_hash) = 32),
+    created_at timestamptz NOT NULL,
+    expires_at timestamptz NOT NULL
+);
+
+CREATE INDEX invitations_site_id ON invitations (site_id);
+CREATE INDEX invitations_issued_by ON invitations (issued_by);
 
 CREATE TABLE collectors (
     id              bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
