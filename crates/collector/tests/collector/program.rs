@@ -3,14 +3,6 @@
 use std::io::{BufRead, BufReader};
 use std::net::{Ipv4Addr, UdpSocket};
 use std::process::{Command, Output, Stdio};
-use std::time::Duration;
-
-use futures_util::StreamExt;
-use nichikon_protocol::{CollectorMessage, DeviceState};
-use nichikon_simulator::{Simulator, SimulatorConfig};
-use tokio::net::TcpListener;
-use tokio::time::timeout;
-use tokio_tungstenite::accept_async;
 
 use crate::common::TOKEN;
 
@@ -18,6 +10,8 @@ fn program(server_port: u16, device_port: u16, local_port: u16, data_dir: &str) 
     let mut command = Command::new(env!("CARGO_BIN_EXE_nichikon-collector"));
     command
         .env_clear()
+        // Without it, Windows has no network.
+        .envs(std::env::var_os("SystemRoot").map(|root| ("SystemRoot", root)))
         .env("SERVER_URL", format!("http://127.0.0.1:{server_port}"))
         .env("COLLECTOR_TOKEN", TOKEN)
         .env("DATA_DIR", data_dir)
@@ -34,8 +28,20 @@ fn log(output: &Output) -> String {
     String::from_utf8(output.stderr.clone()).unwrap()
 }
 
+// On Windows, nobody can send Ctrl-C to a single program. The service is stopped in another way, which
+// `scripts/collector-service-test.ps1` tries.
+#[cfg(unix)]
 #[tokio::test]
 async fn it_runs_and_stops_on_a_signal_without_logging_secrets() {
+    use std::time::Duration;
+
+    use futures_util::StreamExt;
+    use nichikon_protocol::{CollectorMessage, DeviceState};
+    use nichikon_simulator::{Simulator, SimulatorConfig};
+    use tokio::net::TcpListener;
+    use tokio::time::timeout;
+    use tokio_tungstenite::accept_async;
+
     for signal in ["-TERM", "-INT"] {
         let simulator = Simulator::start(SimulatorConfig::default()).await.unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -99,10 +105,13 @@ async fn it_says_why_it_cannot_start() {
     let text = log(&output);
     assert!(text.contains(&format!("UDP port {port}")), "{text}");
 
-    let output = program(1, 1, 0, "/dev/null/data").output().unwrap();
+    std::fs::write(dir.path().join("file"), "").unwrap();
+    let inside = dir.path().join("file").join("data");
+    let inside = inside.to_str().unwrap();
+    let output = program(1, 1, 0, inside).output().unwrap();
     assert!(!output.status.success());
     let text = log(&output);
-    assert!(text.contains("/dev/null/data"), "{text}");
+    assert!(text.contains(inside), "{text}");
 
     let output = program(1, 1, 0, path)
         .env("SERVER_URL", "http://192.0.2.1")
@@ -134,6 +143,25 @@ async fn it_names_the_firewall_if_no_device_answers() {
     assert!(line.contains("inbound UDP port 3610"), "{line}");
 }
 
+/// With such a server it stops before it changes anything, even for an administrator.
+#[test]
+fn installing_does_not_begin_with_an_open_connection() {
+    let output = program(1, 1, 0, "unused")
+        .args(["install", "--server-url", "http://192.0.2.1"])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let text = log(&output);
+    assert!(text.contains("Error: "), "{text}");
+    assert!(!text.contains(TOKEN));
+    // A credential among the arguments could be read by everybody on this computer.
+    let output = program(1, 1, 0, "unused")
+        .args(["install", "--token", TOKEN])
+        .output()
+        .unwrap();
+    assert!(log(&output).contains("unexpected argument '--token'"));
+}
+
 #[tokio::test]
 async fn an_empty_optional_variable_counts_as_not_set() {
     let dir = tempfile::tempdir().unwrap();
@@ -157,7 +185,7 @@ async fn an_empty_optional_variable_counts_as_not_set() {
 
     for (name, expected) in [
         ("SERVER_URL", "SERVER_URL"),
-        ("COLLECTOR_TOKEN", "COLLECTOR_TOKEN is empty"),
+        ("COLLECTOR_TOKEN", "(COLLECTOR_TOKEN) is empty"),
     ] {
         let output = program(1, 1, 0, path).env(name, "").output().unwrap();
         assert!(!output.status.success());

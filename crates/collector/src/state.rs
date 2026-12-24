@@ -79,13 +79,21 @@ pub(crate) fn replace_file(path: &Path, content: &[u8]) -> io::Result<()> {
     let mut file = File::create(&temporary)?;
     file.write_all(content)?;
     file.sync_all()?;
+    drop(file);
     fs::rename(&temporary, path)?;
     path.parent().map_or(Ok(()), sync_dir)
 }
 
 /// Makes created, renamed and deleted entries of a directory survive a power cut.
+#[cfg(unix)]
 pub(crate) fn sync_dir(dir: &Path) -> io::Result<()> {
     File::open(dir)?.sync_all()
+}
+
+/// Windows cannot do this for a directory. Its file system keeps a journal of these changes.
+#[cfg(windows)]
+pub(crate) fn sync_dir(_: &Path) -> io::Result<()> {
+    Ok(())
 }
 
 #[cfg(test)]

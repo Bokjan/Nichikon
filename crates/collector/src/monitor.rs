@@ -405,8 +405,8 @@ impl<'a, C: Clock, D: Device> Monitor<'a, C, D> {
             Outcome::Ambiguous(nodes) => {
                 tracing::error!(
                     addresses = addresses(&nodes),
-                    "several storage systems answer; set DEVICE_IP to the address of the one to \
-                     use and restart the collector"
+                    "several storage systems answer; set DEVICE_IP, or install again with \
+                     --device-ip and the address of the one to use"
                 );
                 status.state = DeviceState::SeveralDevicesFound;
                 status.detail = Some(format!(

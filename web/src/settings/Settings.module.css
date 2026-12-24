@@ -160,6 +160,16 @@
   word-break: normal;
 }
 
+.troubles {
+  display: grid;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.troubles dt {
+  font-weight: 600;
+}
+
 .row {
   display: flex;
   flex-wrap: wrap;

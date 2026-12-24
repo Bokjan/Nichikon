@@ -8,7 +8,7 @@
 | PostgreSQL | 18, from Homebrew (`postgresql@18`) or wherever `NICHIKON_PG_BIN` points | Server, tests with a database |
 | Node.js, pnpm | As in `web/package.json` | `web/` |
 | sqlx-cli | 0.9, see the first lines of `scripts/sqlx-prepare.sh` | Only for a change of SQL |
-| cargo-zigbuild | any | Only for release builds |
+| cargo-zigbuild | any | Only for release builds, and to check the collector for Windows |
 
 Docker is not needed.
 
@@ -80,6 +80,13 @@ NICHIKON_TEST_DATABASE_URL=postgres://nichikon@127.0.0.1:54329/nichikon cargo te
 The tests create the databases `nichikon_test_1` to `nichikon_test_4` on that server and empty them before use. What needs no database belongs into a unit test. A single test: add a part of its name. In `web/`: `pnpm test src/history/period.test.ts`.
 
 - **Every behaviour gets a test.** For login and permissions, the calculation of energy, the storage of data, and the recovery after an interruption, also check that the test fails when the behaviour is removed: errors there are not noticed, or cannot be repaired later. Layout and appearance are checked by looking at the screens, at the widths of a phone and a PC.
+- **The installation of the collector** has ordinary tests with a made-up system, and `scripts/install-test.sh` for the download. `scripts/collector-service-test.sh` and `.ps1` install, update and remove a real service with a simulated device. They need an administrator, refuse a computer that has a collector, and run in `.github/workflows/collector.yml`, which can also be started by hand.
+- The code of the collector for the other systems is checked from here:
+
+  ```sh
+  cargo-zigbuild clippy --target x86_64-pc-windows-gnu -p nichikon-collector --all-targets
+  cargo-zigbuild clippy --target aarch64-unknown-linux-musl -p nichikon-collector --all-targets
+  ```
 - Keep a run at about a minute, and random data small and with a fixed seed.
 - Some tests guard rules across parts: `permissions.rs` and `permissions.test.tsx` (who may do what), `passwords.json` (the same password rule in server and web app), `text.test.ts` (numbers and units), `shades.test.ts` (colours), and one that compares `openapi.json` with the code.
 
@@ -124,17 +131,18 @@ Change the code, then write `openapi.json` and the types anew, and add the endpo
 
 ```sh
 pnpm --dir web install && pnpm --dir web build
-cargo zigbuild --release --target aarch64-unknown-linux-musl -p nichikon-server --features web
-cargo zigbuild --release --target aarch64-unknown-linux-musl -p nichikon-collector
+cargo zigbuild --release --target aarch64-unknown-linux-musl -p nichikon-server --features web    # or x86_64
 ```
 
-| Target | For |
-|---|---|
-| `aarch64-unknown-linux-musl` | Raspberry Pi with a 64-bit system, ARM servers |
-| `armv7-unknown-linux-musleabihf` | Raspberry Pi 2 and later with a 32-bit system |
-| `x86_64-unknown-linux-musl` | x86-64 servers |
+The program is static and needs nothing from the system. The cryptography of rustls contains C and assembly, which needs a compiler for the target; `cargo-zigbuild` has one for all of them. The feature `web` puts `web/dist` into the server; without it, the server has no pages. For a build for this computer, use `cargo build --release`.
 
-The programs are static and need nothing from the system. The cryptography of rustls contains C and assembly, which needs a compiler for the target; `cargo-zigbuild` has one for all of them. The feature `web` puts `web/dist` into the server; without it, the server has no pages. For a build for this computer, use `cargo build --release`.
+**The collector** is built by GitHub, each time on the system itself:
+
+1. Raise `version` in `Cargo.toml`, commit and push.
+2. Push the tag `v<version>`. `.github/workflows/release.yml` refuses one that differs from `Cargo.toml`, builds and tests, and makes a draft of a release with the archives, the scripts and `SHA256SUMS`.
+3. Look at the draft and publish it. From then on, the commands on the settings page install this version.
+
+Each archive has the licences of the libraries in it, collected by `cargo-about` with `crates/collector/about.toml`. A library with a licence that is not listed there stops the build.
 
 ## Conventions
 

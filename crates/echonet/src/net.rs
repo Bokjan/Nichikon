@@ -53,7 +53,7 @@ fn shared_network(interface: &Interface) -> Option<&Ifv4Addr> {
 /// Whether the name is one that container, virtual machine or VPN software gives to its interfaces.
 /// They have private addresses and can broadcast, like a home network.
 fn is_virtual(name: &str) -> bool {
-    const PREFIXES: [&str; 19] = [
+    const PREFIXES: [&str; 22] = [
         "docker",
         "podman",
         "cni",
@@ -73,6 +73,10 @@ fn is_virtual(name: &str) -> bool {
         "tailscale",
         "zt",
         "feth",
+        // Windows. With a virtual switch of one's own, "vEthernet" can be the home network.
+        "vEthernet (WSL",
+        "vEthernet (Default Switch)",
+        "VMware Network Adapter",
     ];
     // Docker's own networks are `br-` and 12 hexadecimal digits. Other bridges, such as `br0` and
     // `br-lan`, usually are the home network. macOS counts those for virtual machines from 100.
@@ -202,7 +206,8 @@ fn unique(ips: impl Iterator<Item = Ipv4Addr>) -> Vec<Ipv4Addr> {
 
 /// Private addresses in the system's ARP table. Any failure gives an empty list.
 ///
-/// Only Linux is supported. macOS silently hides the table from programs that Apple did not sign.
+/// Only Linux is supported. macOS silently hides the table from programs that Apple did not sign, and
+/// Windows gives it only to unsafe code. Without it, the search has the same result in another order.
 async fn arp_neighbours() -> Vec<Ipv4Addr> {
     read_arp_table().await.unwrap_or_else(|error| {
         tracing::debug!(%error, "cannot read the ARP table");
@@ -287,6 +292,8 @@ mod tests {
             oper_status: if_addrs::IfOperStatus::Up,
             is_p2p: false,
             mac_addr: None,
+            #[cfg(windows)]
+            adapter_name: String::new(),
         }
     }
 
@@ -355,10 +362,11 @@ mod tests {
             interface("docker0", [172, 17, 0, 1], 16),
             interface("br-0123456789ab", [172, 18, 0, 1], 16),
             interface("virbr0", [192, 168, 122, 1], 24),
+            interface("vEthernet (WSL (Hyper-V firewall))", [172, 19, 0, 1], 20),
             interface("wlan0", LAN, 24),
         ];
         assert_home(&interfaces, None, &[LAN]);
-        for bridge in ["br0", "br-lan", "bridge0"] {
+        for bridge in ["br0", "br-lan", "bridge0", "vEthernet (LAN)"] {
             assert_home(&[interface(bridge, LAN, 24)], None, &[LAN]);
         }
     }

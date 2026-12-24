@@ -282,7 +282,13 @@ async fn sent(
 /// Errors that mean "the other side is not there", not "this program or host is broken".
 fn is_unreachable(error: &io::Error) -> bool {
     // EHOSTDOWN has no stable `ErrorKind`. macOS reports it when ARP resolution fails.
-    const EHOSTDOWN: i32 = if cfg!(target_os = "linux") { 112 } else { 64 };
+    const EHOSTDOWN: i32 = if cfg!(target_os = "linux") {
+        112
+    } else if cfg!(windows) {
+        10064
+    } else {
+        64
+    };
     matches!(
         error.kind(),
         io::ErrorKind::HostUnreachable
@@ -312,6 +318,8 @@ mod tests {
         // EHOSTUNREACH, ENETUNREACH and EHOSTDOWN.
         let codes = if cfg!(target_os = "linux") {
             [113, 101, 112]
+        } else if cfg!(windows) {
+            [10065, 10051, 10064]
         } else {
             [65, 51, 64]
         };

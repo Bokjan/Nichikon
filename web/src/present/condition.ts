@@ -86,9 +86,7 @@ export function noticeText(notice: Cause | Reason, role: Site['role']): NoticeTe
       return {
         title: 'コレクターと通信できません',
         advice: `設置場所のインターネット接続と、コレクターを動かしているコンピューターの電源を確認してください。発電や蓄電池の故障とは限りません。${
-          isOwner
-            ? 'コンピューターを再起動した後は、コレクターをもう一度動かす必要があります。手順は、設定の「コレクター」にあります。'
-            : ''
+          isOwner ? 'コレクターの状態を確認する手順は、設定の「コレクター」にあります。' : ''
         }`,
         ...collector,
       };

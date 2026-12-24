@@ -290,7 +290,9 @@ impl Spool {
         let open = || {
             let file = OpenOptions::new().append(true).open(path)?;
             let length = file.metadata()?.len();
-            Ok((file.try_clone()?, file, length))
+            // Of its own, because Windows does not shorten a file that is open for appending.
+            let spare = OpenOptions::new().write(true).open(path)?;
+            Ok((spare, file, length))
         };
         let (spare, file, length) = open().map_err(untouched)?;
         self.write(file, text).map_err(|error| {
@@ -403,6 +405,26 @@ struct Failure {
 
 fn segment_path(dir: &Path, number: u64) -> PathBuf {
     dir.join(format!("{number:010}.{EXTENSION}"))
+}
+
+/// Number of samples that wait in a spool directory. Unlike [`Spool`], this changes nothing there.
+pub(crate) fn count_waiting(dir: &Path) -> io::Result<usize> {
+    let entries = match fs::read_dir(dir) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(0),
+        entries => entries?,
+    };
+    let mut count = 0;
+    for entry in entries {
+        let path = entry?.path();
+        if segment_number(&path).is_some() {
+            let content = fs::read(path)?;
+            count += content
+                .split(|byte| *byte == b'\n')
+                .filter(|line| !line.is_empty())
+                .count();
+        }
+    }
+    Ok(count)
 }
 
 fn segment_number(path: &Path) -> Option<u64> {

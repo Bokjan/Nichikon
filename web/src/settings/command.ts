@@ -1,23 +1,38 @@
 /**
- * The command that runs a collector for a home and sends to this server.
+ * What an owner runs on the computer for the collector. The credential is never in it: the program asks for
+ * it, so that it gets neither into the history of the shell nor into the list of processes, and the command
+ * can be shown again at any time.
  *
- * It asks for the credential instead of containing it. So the secret gets neither into the history of the
- * shell nor into the list of processes, and the command can be shown again at any time. All of it is one
- * line in parentheses: with several, the shell would take the second one for the answer to the question.
- *
- * `crates/collector/src/config.rs` has the options.
+ * The scripts are in `scripts/`, the options in `crates/collector/src/service/options.rs`.
  */
-export function collectorCommand(origin: string, siteId: number): string {
+
+export type System = 'linux' | 'macos' | 'windows';
+
+const RELEASES = 'https://github.com/Bokjan/Nichikon/releases/latest/download';
+
+/** Downloads the collector and installs it, to send to this server. */
+export function installCommand(system: System, origin: string): string {
   const insecure = isOpenHttp(origin) ? ' --allow-insecure-server' : '';
-  return (
-    `(printf '認証情報: '; read -rs COLLECTOR_TOKEN; echo; export COLLECTOR_TOKEN; ` +
-    `cargo run --release -p nichikon-collector -- --server-url '${origin}'${insecure} ` +
-    `--data-dir "$HOME/${dataDir(siteId)}")`
-  );
+  return script(system, ` --server-url '${origin}'${insecure}`);
 }
 
-/** Where the command keeps the data, in the home directory. One for each home. */
-export const dataDir = (siteId: number) => `nichikon-collector/${siteId}`;
+/** The same without settings, which keeps those that there are. */
+export const updateCommand = (system: System) => script(system, '');
+
+function script(system: System, options: string): string {
+  if (system === 'windows') {
+    return `& ([scriptblock]::Create((irm ${RELEASES}/install.ps1)))${options}`;
+  }
+  return `curl -fsSL ${RELEASES}/install.sh | sh${options && ` -s --${options}`}`;
+}
+
+/** Runs the installed program. */
+export function collectorCommand(system: System, action: string): string {
+  // By its whole path, because not every system finds it otherwise.
+  return system === 'windows'
+    ? `& "$env:ProgramFiles\\Nichikon Collector\\nichikon-collector.exe" ${action}`
+    : `sudo /usr/local/bin/nichikon-collector ${action}`;
+}
 
 /** Whether this address only leads here on this computer. The collector has the same rule. */
 export function isLoopback(origin: string): boolean {

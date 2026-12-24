@@ -1,9 +1,10 @@
 import { type SiteSettings, take } from '../api/client';
 import { withUnit } from '../format';
 import { useSession } from '../session/context';
+import { Fold } from '../ui/Fold';
 import { Confirm } from './Confirm';
-import { dataDir } from './command';
 import styles from './Settings.module.css';
+import { SeveralDevices } from './SeveralDevices';
 
 /** For a home that has a device, and for one that has none. */
 const CHANGE = {
@@ -78,11 +79,14 @@ export function OtherDevice({ settings, onDone }: Props) {
                 本体や書類に書かれた製造番号と比べて、ご自分の機器か確認してください。同じネットワークにある、よその機器が見つかることもあります。
               </p>
             )}
-            <p>
-              複数見つかった場合も、ここに表示されるのは一台だけです。ご自分の機器でなければ、登録せずにコレクターを
-              Ctrl-C で止め、環境変数 DEVICE_IP にご自分の機器の IP
-              アドレスを設定してから、再起動してください。
-            </p>
+            <div>
+              <p>
+                複数見つかった場合も、ここに表示されるのは一台だけです。ご自分の機器でなければ、登録せずに次の手順で選んでください。
+              </p>
+              <Fold isInner title="ご自分の機器を選ぶ手順">
+                <SeveralDevices />
+              </Fold>
+            </div>
             <ul>
               <li>これまでの測定値はすべて残り、履歴もそのまま続きます。</li>
               <li>登録するまでの、測定できなかった間の電力量は、履歴に入りません。</li>
@@ -94,25 +98,13 @@ export function OtherDevice({ settings, onDone }: Props) {
       )}
       {other.registration === 'possible' && other.was_registered && !device && (
         <p className={styles.muted}>
-          ご自分の機器をつないでいるのに見つからない場合は、コレクターが古い可能性があります。コレクターを止めて、新しいバージョンに更新するか、データフォルダー（手順どおりなら、ホームフォルダーの{' '}
-          {dataDir(site.id)}）にある device.json を削除してから、再起動してください。
+          ご自分の機器をつないでいるのに見つからない場合は、コレクターが古い可能性があります。更新してください。手順は、設定の「コレクター」にあります。
         </p>
       )}
       {other.registration === 'by_hand' && (
-        <>
-          <p>
-            機器を交換した場合は、コレクターを新しいバージョンに更新して再起動すると、ここで切り替えられます。更新しない場合は、次の手順で進めてください。
-          </p>
-          <ol>
-            <li>コレクターを止める</li>
-            <li>
-              コレクターのデータフォルダー（手順どおりなら、ホームフォルダーの {dataDir(site.id)}
-              ）にある device.json を削除する
-            </li>
-            <li>新しい機器がネットワークにつながった状態で、コレクターを起動する</li>
-            <li>ここに「{texts.labels[0]}」が表示されたら押す</li>
-          </ol>
-        </>
+        <p>
+          機器を交換した場合は、コレクターを更新すると、ここで切り替えられるようになります。手順は、設定の「コレクター」にあります。
+        </p>
       )}
     </div>
   );

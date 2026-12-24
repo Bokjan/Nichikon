@@ -38,6 +38,14 @@ use crate::link::{ConnectError, Network, Server, Socket};
 use crate::schedule::LiveMode;
 use crate::spool::{Spool, Stored};
 
+/// What the log says about the connection. `service.rs` looks for these, to tell how it is.
+pub(crate) const CONNECTED: &str = "connected to the server";
+pub(crate) const UNREACHABLE: &str = "cannot connect to the server";
+pub(crate) const LOST: &str = "lost the connection to the server";
+pub(crate) const REFUSED: &str = "the server refused the credential";
+pub(crate) const REPLACED: &str = "another collector with the same credential has connected";
+pub(crate) const REJECTED: &str = "the server refused the connection";
+
 const PING_INTERVAL: Duration = Duration::from_secs(20);
 /// A connection on which nothing arrives for this long is dead: pings are not answered either.
 const SILENCE_LIMIT: Duration = Duration::from_secs(60);
@@ -205,17 +213,17 @@ impl<'a, C: Clock, N: Network> Uplink<'a, C, N> {
                     tracing::error!(
                         %error,
                         ?pause,
-                        "check COLLECTOR_TOKEN; it may have been revoked. Data is kept on disk"
+                        "{REFUSED}; it may be mistyped or revoked. Data is kept on disk"
                     );
                     pause
                 }
                 Err(error) => {
                     let pause = backoff.next(Trouble::Unreachable);
-                    tracing::warn!(%error, ?pause, "cannot connect to the server");
+                    tracing::warn!(%error, ?pause, "{UNREACHABLE}");
                     pause
                 }
                 Ok(socket) => {
-                    tracing::info!("connected to the server");
+                    tracing::info!("{CONNECTED}");
                     let begin = Instant::now();
                     let (end, confirmed) = self.session(socket).await;
                     // A lost connection says nothing about the next one, but after the others the
@@ -228,7 +236,7 @@ impl<'a, C: Clock, N: Network> Uplink<'a, C, N> {
                         End::Shutdown => return,
                         End::Lost(reason) => {
                             let pause = backoff.next(Trouble::Unreachable);
-                            tracing::warn!(reason, ?pause, "lost the connection to the server");
+                            tracing::warn!(reason, ?pause, "{LOST}");
                             pause
                         }
                         End::Replaced => {
@@ -236,9 +244,8 @@ impl<'a, C: Clock, N: Network> Uplink<'a, C, N> {
                             let pause = backoff.next(Trouble::Replaced);
                             tracing::error!(
                                 ?pause,
-                                "another collector with the same token has connected and taken \
-                                 the place of this one. Stop one of them, or issue a token for \
-                                 each. Data is kept on disk"
+                                "{REPLACED} and taken the place of this one. Stop one of them, \
+                                 or issue a credential for each. Data is kept on disk"
                             );
                             pause
                         }
@@ -284,12 +291,12 @@ impl<'a, C: Clock, N: Network> Uplink<'a, C, N> {
                 ahead_seconds,
                 detail,
                 ?pause,
-                "the server refused the connection, because the clocks differ; check the time \
-                 synchronisation of this computer. Data is kept on disk"
+                "{REJECTED}, because the clocks differ; check the time synchronisation of this \
+                 computer. Data is kept on disk"
             );
         } else {
             let code = &reject.code;
-            tracing::error!(?code, detail, ?pause, "the server refused the connection");
+            tracing::error!(?code, detail, ?pause, "{REJECTED}");
         }
     }
 

@@ -113,7 +113,8 @@ UPDATE users SET is_admin = false WHERE username = '<name in lower case>';
 
 - A credential belongs to one home. It can only send readings, never read any. It is `nkc_` and 256 random bits, is shown once, and is stored as a hash.
 - It can be revoked at any time, which ends its connection at once, also with the command. PostgreSQL passes the message on to the server, which also checks regularly in case one was lost.
-- **The command shown on the pages never contains the credential**; it asks for it. So it does not get into the history of the shell or the list of processes.
+- **The command shown on the pages never contains the credential**; the program asks for it without showing it. So it does not get into the history of the shell or the list of processes, nor into the definition of the service. The [installed service](collector.md#installation) has it in a file of its own, which other users of the computer cannot read. On Linux, systemd passes it on (`LoadCredential`), and not even the account of the service can read the file itself.
+- **The program from GitHub** is compared with the checksums of the release before it is started. They are from the same place, so this only finds damaged downloads. Whether a file was really built from this repository can be checked with `gh attestation verify <file> --repo Bokjan/Nichikon`. The programs are not signed for macOS or Windows, which would cost a yearly fee.
 - The collector refuses plain HTTP to another computer unless `--allow-insecure-server` is given, because everybody on the way could read the credential.
 
 ## Identifiers and logs

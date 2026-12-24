@@ -74,7 +74,7 @@ pub(crate) type Socket<S> = WebSocketStream<MaybeTlsStream<S>>;
 /// Why there is no connection.
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum ConnectError {
-    #[error("the server refused the token (HTTP {0})")]
+    #[error("not authorized (HTTP {0})")]
     Unauthorized(StatusCode),
     #[error("no connection within {CONNECT_TIMEOUT:?}")]
     Timeout,

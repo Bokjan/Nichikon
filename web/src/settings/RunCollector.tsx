@@ -1,46 +1,62 @@
+import { tight } from '../format';
 import { Fold } from '../ui/Fold';
 import { CopyBox } from './CopyBox';
-import { collectorCommand, dataDir, isLoopback, isOpenHttp } from './command';
+import {
+  collectorCommand,
+  installCommand,
+  isLoopback,
+  isOpenHttp,
+  type System,
+  updateCommand,
+} from './command';
 import styles from './Settings.module.css';
+import { TROUBLES } from './trouble';
+import { useSystem } from './useSystem';
 
 interface Props {
-  siteId: number;
   /** Only right after it has been issued. */
   token: string | null;
 }
 
-/** How to run a collector for a home. */
-export function RunCollector({ siteId, token }: Props) {
+/** How to install a collector for a home, and what comes later. */
+export function RunCollector({ token }: Props) {
   const { origin } = window.location;
+  const { system, choice } = useSystem();
   return (
     <div className={styles.run}>
       <p>
-        蓄電システムと同じネットワークにつながっていて、いつも動いているコンピューターで実行します。Nichikon
-        のソースコードと Rust が必要です。
+        蓄電システムと同じネットワークにつながっていて、いつも動いているコンピューターにインストールします。停電や再起動の後も、自動で動き始めます。
       </p>
+      {choice}
       <ol className={styles.instructions}>
         <li>
-          <p>ソースコードのフォルダーで、次のコマンドを実行します。</p>
-          <CopyBox label="コマンド" text={collectorCommand(origin, siteId)} />
+          <p>{TERMINAL[system]}</p>
+          <CopyBox label="コマンド" text={installCommand(system, origin)} />
+          {system !== 'windows' && (
+            <p>
+              途中でパスワードを聞かれたら、そのコンピューターのパスワードを入力します。入力しても、画面には何も表示されません。
+            </p>
+          )}
         </li>
         <li>
           <p>
-            「認証情報:」と表示されたら、{token ? '次の' : '保存しておいた'}
-            認証情報を貼り付けて Enter を押します。貼り付けても、画面には何も表示されません。
+            「Credential」と表示されたら、
+            {token ? '次の認証情報' : '発行したときに表示された認証情報'}
+            を貼り付けて Enter を押します。これも画面には表示されません。
           </p>
           {token && (
             <>
               <CopyBox label="認証情報" text={token} />
-              <p className={styles.important}>
-                この画面を離れると、認証情報はもう表示できません。コレクターを再起動するときにも使うため、パスワード管理アプリなどに保存してください。なくした場合は、発行し直せます。
+              <p>
+                この画面を離れると、認証情報はもう表示できません。コレクターが保存するので、控えておく必要はありません。
               </p>
             </>
           )}
         </li>
+        <li>
+          <p>「Connected.」と表示されたら完了です。ウィンドウは閉じてもかまいません。</p>
+        </li>
       </ol>
-      <p>
-        コレクターが動くのは、コマンドを実行したウィンドウ（ターミナル）を開いている間だけです。ウィンドウを閉じたり、コンピューターを再起動したりした後は、もう一度コマンドを実行してください。
-      </p>
       {isLoopback(origin) && (
         <p>
           いま開いているアドレス（{origin}
@@ -52,27 +68,51 @@ export function RunCollector({ siteId, token }: Props) {
           いま開いているアドレスは暗号化されていません（http）。認証情報や測定値を途中で読み取られるおそれがあるため、信頼できるネットワークの中だけで使ってください。
         </p>
       )}
-      <p className={styles.muted}>
-        データはホームフォルダーの {dataDir(siteId)}&nbsp;に保存されます。
-      </p>
       <div>
-        <p className={styles.important}>つながらないとき：コレクターの表示を選んでください</p>
-        <Fold isInner title="check COLLECTOR_TOKEN">
-          <p>認証情報が違います。Ctrl-C で止めて、もう一度実行してください。</p>
+        <Fold isInner title="うまくいかないとき">
+          <p>コンピューターに次のような文が表示された場合は、このようにしてください。</p>
+          <dl className={styles.troubles}>
+            {TROUBLES.filter(({ systems }) => systems?.includes(system) ?? true).map(
+              ({ said, help }) => (
+                <div key={said}>
+                  <dt lang="en">{said}</dt>
+                  <dd>{help}</dd>
+                </div>
+              ),
+            )}
+          </dl>
         </Fold>
-        <Fold isInner title="needs UDP port 3610">
-          <p>
-            同じコンピューターで ECHONET Lite
-            を使う別のソフトが動いています。そのソフトを止めてください。
-          </p>
+        <Fold isInner title="状態を確認する">
+          <div className={styles.run}>
+            <CopyBox label="確認するコマンド" text={collectorCommand(system, 'status')} />
+            <p>動いているかどうかと、最近の記録が表示されます。</p>
+          </div>
         </Fold>
-        <Fold isInner title="cannot connect to the server">
-          <p>
-            コレクターを動かしているコンピューターで {origin}
-            &nbsp;を開けるか確認してください。
-          </p>
+        <Fold isInner title="更新する・再起動する">
+          <div className={styles.run}>
+            <CopyBox label="更新するコマンド" text={updateCommand(system)} />
+            <p>
+              最新のバージョンになり、コレクターが再起動します。設定と認証情報、まだ送っていない測定値は残ります。
+            </p>
+          </div>
+        </Fold>
+        <Fold isInner title="削除する">
+          <div className={styles.run}>
+            <CopyBox label="削除するコマンド" text={collectorCommand(system, 'uninstall')} />
+            <p>
+              まだ送っていない測定値があれば、それだけがコンピューターに残り、もう一度インストールすると送られます。残さずに削除するには、コマンドの最後に{' '}
+              <code>--delete-data</code> を付けます。
+            </p>
+          </div>
         </Fold>
       </div>
     </div>
   );
 }
+
+const TERMINAL: Record<System, string> = {
+  linux: `そのコンピューターのターミナルで、次のコマンドを実行します。Raspberry Pi も同じです（${tight(64, 'ビット')}版の OS が必要です）。`,
+  macos: 'その Mac で「ターミナル」を開き、次のコマンドを実行します。',
+  windows:
+    'スタートボタンを右クリックして「ターミナル（管理者）」か「Windows PowerShell（管理者）」を選び、次のコマンドを実行します。',
+};

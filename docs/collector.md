@@ -2,6 +2,27 @@
 
 The collector runs in the home network, reads the device and delivers the raw values to the server. The format of the device is in [device-protocol.md](device-protocol.md). `nichikon-collector --help` lists the settings.
 
+## Installation
+
+The settings page shows the commands for each system. `scripts/install.sh` and `install.ps1` download the program of the latest release, compare its checksum and start `nichikon-collector install`, which does everything else: it asks for the credential, puts the files in place, registers the service, and waits up to 30 seconds for the server to accept it.
+
+| | Linux (systemd 247 or later) | macOS | Windows |
+|---|---|---|---|
+| Service | unit `nichikon-collector` | LaunchDaemon `io.github.bokjan.nichikon-collector` | service `NichikonCollector` |
+| Runs as | a user that exists only while it runs (`DynamicUser`) | `nobody` | the virtual account of the service |
+| Program | `/usr/local/bin/nichikon-collector` | the same | `%ProgramFiles%\Nichikon Collector\` |
+| Settings and credential: `options`, `token` | `/etc/nichikon-collector/` | `/Library/Application Support/Nichikon Collector/` | `%ProgramData%\Nichikon Collector\` |
+| Data | `/var/lib/nichikon-collector/` | `data/` beside the settings | `data\` beside the settings |
+| Log | `journalctl -u nichikon-collector` | `/Library/Logs/Nichikon Collector/` | `log\` beside the settings |
+
+- **Updating is installing again.** Settings that are not given stay, so `install --device-ip <address>` changes only that one. The credential stays too as long as the server is the same. `options` has one option in each line and can also be edited, followed by a restart.
+- **`uninstall` keeps readings that have not been sent**, and says where they are. A later installation sends them, so its credential has to be for the same home. `--delete-data` deletes them.
+- A first installation that fails is taken back. If an update fails, the service continues with what it had.
+- There is one service for each computer. A second home on the same network needs a second computer, since UDP 3610 can be used only once.
+- **UDP 3610 is needed exclusively**, so the collector cannot run beside the ECHONET Lite integration of Home Assistant.
+- **The firewall** has to let in UDP 3610. Connection tracking in Linux does not take an answer to a multicast request for part of an established connection, so a firewall that refuses by default hides the device. On Windows, the installation adds a rule for this program and the local network. On Linux and macOS it changes nothing.
+- On macOS, a daemon of launchd may use the local network without asking ([TN3179](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy)). An agent of a user would need a permission that can only be given on the screen.
+
 ## Finding the device
 
 The device is recognised by the ECHONET Lite identification number of its node profile (`83`), never by its IP or MAC address, which can change. The search has three steps and ends as soon as the known device has answered:
@@ -25,7 +46,7 @@ A node that answers only a part of the three properties is asked again for the r
 - **The first device** that a collector reports as found is taken without a question. Every later one has to be registered by the owner. So a device that has just been released, or one of the neighbours, cannot register itself. The owner is shown model and serial number of the first one and can release it.
 - `hello` only says which device the collector remembers, not that it is there. The first device is therefore registered with a `status` of `found` or `ip_changed`, never with `hello`.
 - **A device of another home is refused.** The first home on the whole server wins, so a used device has to be released there first. The owner only learns that it belongs to another home, and the collector learns nothing. `nichikon-server admin list` shows which home it is.
-- **If several devices are found at the start**, the collector uses none and reports `several_devices_found`. It cannot choose, and the serial numbers of the neighbours should not be shown. The owner has to set `DEVICE_IP`.
+- **If several devices are found at the start**, the collector uses none and reports `several_devices_found`. It cannot choose, and the serial numbers of the neighbours should not be shown. The owner has to choose one with `--device-ip`.
 
 **Replacing a device.** If the known device does not answer and another one is found, the collector reports `other_device_found`. The owner compares the serial number and confirms, and only then does the server change over, in one transaction, and tell the collector with `switch_device`. Nothing is written to a device.
 
@@ -40,7 +61,7 @@ A node that answers only a part of the three properties is asked again for the r
 - **Readings of a released device** that are from before the release are stored, even if they arrive late. Later ones are confirmed and thrown away, because they are not of this home, until the collector reports the new device. Two consequences are accepted: after a release by mistake, the readings up to the new registration can be lost, but not their energy, because the counters go on. And if a collector reconnects with a new device, unsent readings of the old one count for the new one, since a reading does not say where it is from.
 - Readings already stored stay in the history, also those of a wrong device. The server cannot know whether they may be deleted, so the page says so before.
 
-**Old collectors** that do not know `switch_device` do not have `can_switch_device` in `hello`. The server does not send it to them, and refuses the connection if they use the wrong device. The page then says to update the collector or to delete `device.json`.
+**Old collectors** that do not know `switch_device` do not have `can_switch_device` in `hello`. The server does not send it to them, and refuses the connection if they use the wrong device. The page then says to update the collector.
 
 ## Reading
 

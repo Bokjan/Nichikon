@@ -53,7 +53,7 @@ export function Collectors({ settings, updatedAt, now }: Props) {
       {/* Right here, where somebody on a phone is after it has been issued. */}
       {token !== null && (
         <Section key={token}>
-          <RunCollector siteId={site.id} token={token} />
+          <RunCollector token={token} />
         </Section>
       )}
       <p role="status" className={styles.quiet}>
@@ -93,7 +93,7 @@ export function Collectors({ settings, updatedAt, now }: Props) {
       </Section>
       {token === null && (
         <Fold title="コレクターを動かす手順">
-          <RunCollector siteId={site.id} token={null} />
+          <RunCollector token={null} />
         </Fold>
       )}
     </Page>

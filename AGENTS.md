@@ -14,7 +14,8 @@ crates/simulator/   simulated device for development and tests
 crates/history/     years of made-up history for development
 migrations/         database
 web/                React app; web/build/ has the steps of its build
-scripts/            development: everything together, database, .sqlx
+scripts/            development: everything together, database, .sqlx; installation of the collector (install.sh, install.ps1)
+.github/workflows/  builds and tests the collector on every system, prepares a release
 tools/              read-only Python tool to look at the real device
 docs/               documents, see below
 ```

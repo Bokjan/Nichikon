@@ -5,7 +5,6 @@ import { Notice } from '../present/Notice';
 import { Fold } from '../ui/Fold';
 import { Page } from '../ui/Page';
 import { Section } from '../ui/Section';
-import { dataDir } from './command';
 import { useDone } from './Done';
 import { OtherDevice } from './OtherDevice';
 import { deviceProblem, PROBLEMS } from './progress';
@@ -65,8 +64,7 @@ export function DeviceDetail({ settings, now }: { settings: SiteSettings; now: n
             </dl>
             {state === CHANGING && (
               <p className={styles.muted}>
-                数分たっても切り替わらない場合は、コレクターを止めて、データフォルダー（手順どおりなら、ホームフォルダーの{' '}
-                {dataDir(site.id)}）にある device.json を削除してから、再起動してください。
+                数分たっても切り替わらない場合は、コレクターを更新してください。手順は、設定の「コレクター」にあります。
               </p>
             )}
             <div>

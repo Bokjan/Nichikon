@@ -20,8 +20,11 @@
 }
 
 .inner > summary {
+  /* Wider than its text, so that the ring of the focus does not lie on that. */
+  width: calc(100% + 16px);
   min-height: var(--target);
-  padding-inline: 0;
+  margin-inline: -8px;
+  padding-inline: 8px;
 }
 
 /* Its text begins where that around it does, and would touch the edge of an area. */

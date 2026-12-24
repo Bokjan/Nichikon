@@ -1,22 +1,25 @@
 //! Settings from the command line and the environment.
 
 use std::env;
+use std::ffi::OsString;
 use std::fmt;
 use std::net::{IpAddr, Ipv4Addr, SocketAddrV4};
 use std::path::PathBuf;
 use std::str::FromStr;
 
 use clap::builder::BoolishValueParser;
-use clap::{Arg, ArgAction, CommandFactory, FromArgMatches, Parser};
+use clap::{Arg, ArgAction, CommandFactory, FromArgMatches, Parser, Subcommand};
 use nichikon_echonet::{ClientConfig, PORT};
 use tokio_tungstenite::tungstenite::http::{HeaderValue, Uri};
 use tracing::Level;
 
 use crate::device::Reach;
+use crate::service::Action;
 
 /// Reads a Nichicon energy storage system in the home network and sends the values to a server.
 ///
-/// It never changes anything on the device.
+/// It never changes anything on the device. Without a command it runs until it is stopped; `install`
+/// makes a service of it that starts with the computer.
 #[derive(Parser)]
 #[command(version)]
 pub struct Args {
@@ -65,30 +68,51 @@ pub struct Args {
 pub enum ConfigError {
     /// The token would travel in clear.
     #[error(
-        "SERVER_URL uses http, which would send the token unprotected; use https, or set \
-         ALLOW_INSECURE_SERVER=true if the network is trusted"
+        "the address of the server uses http, which would send the credential unprotected; use \
+         https, or --allow-insecure-server (ALLOW_INSECURE_SERVER=true) if the network is trusted"
     )]
     Insecure,
     /// The token is empty or cannot be put into a header.
-    #[error("COLLECTOR_TOKEN is empty or contains characters that a token cannot have")]
+    #[error("the credential (COLLECTOR_TOKEN) is empty or has characters that none can have")]
     Token,
 }
 
-impl Args {
+/// What the command line asks for.
+pub enum Command {
+    /// Collect until told to stop.
+    Collect(Box<Args>),
+    /// Something about the installed service.
+    Service(Action),
+}
+
+impl Command {
     /// Reads the command line and the environment. Ends the program if there is a mistake.
     pub fn read() -> Self {
-        let matches = Self::command()
-            .mut_args(ignore_empty_variable)
-            .get_matches();
-        Self::from_arg_matches(&matches).unwrap_or_else(|error| error.exit())
+        Self::parse(env::args_os()).unwrap_or_else(|error| error.exit())
     }
 
+    fn parse(line: impl IntoIterator<Item = OsString>) -> Result<Self, clap::Error> {
+        let command = Args::command().mut_args(ignore_empty_variable);
+        // The settings for collecting mean nothing to the commands, which have their own.
+        let matches = Action::augment_subcommands(command)
+            .subcommand_required(false)
+            .arg_required_else_help(false)
+            .subcommand_negates_reqs(true)
+            .args_conflicts_with_subcommands(true)
+            .try_get_matches_from(line)?;
+        if matches.subcommand().is_some() {
+            Action::from_arg_matches(&matches).map(Self::Service)
+        } else {
+            Args::from_arg_matches(&matches).map(|args| Self::Collect(Box::new(args)))
+        }
+    }
+}
+
+impl Args {
     /// Checks what concerns more than one setting, and returns the token.
     pub fn check(&self) -> Result<Token, ConfigError> {
-        let url = &self.server_url;
-        if !url.secure && !url.is_loopback() && !self.allow_insecure_server {
-            return Err(ConfigError::Insecure);
-        }
+        self.server_url
+            .check_protection(self.allow_insecure_server)?;
         Token::new(&self.token)
     }
 
@@ -212,6 +236,15 @@ impl ServerUrl {
         self.port
     }
 
+    /// Refuses to send the token in clear over a network, unless that is allowed.
+    pub(crate) fn check_protection(&self, allow_insecure: bool) -> Result<(), ConfigError> {
+        if self.secure || self.is_loopback() || allow_insecure {
+            Ok(())
+        } else {
+            Err(ConfigError::Insecure)
+        }
+    }
+
     fn is_loopback(&self) -> bool {
         self.host.eq_ignore_ascii_case("localhost")
             || self.host.parse().is_ok_and(|ip: IpAddr| ip.is_loopback())
@@ -253,6 +286,34 @@ mod tests {
         assert_eq!(args.reach(), Reach::Network);
         assert_eq!(args.client().local.to_string(), "0.0.0.0:3610");
         assert_eq!(format!("{:?}", args.check()), "Ok(Token(..))");
+    }
+
+    #[test]
+    fn commands_do_not_need_the_settings_for_collecting() {
+        let parse = |line: &str| Command::parse(line.split(' ').map(OsString::from));
+        let Ok(Command::Service(Action::Install {
+            options,
+            token_stdin,
+        })) = parse("collector install --server-url https://example.com --device-ip 192.0.2.5")
+        else {
+            panic!("expected an installation");
+        };
+        assert_eq!(options.device_ip, Some(Ipv4Addr::new(192, 0, 2, 5)));
+        assert!(!token_stdin);
+        for (line, delete) in [("uninstall", false), ("uninstall --delete-data", true)] {
+            let action = parse(&format!("collector {line}"));
+            assert!(matches!(
+                action,
+                Ok(Command::Service(Action::Uninstall { delete_data })) if delete_data == delete
+            ));
+        }
+        assert!(matches!(
+            parse("collector --server-url https://example.com --token secret"),
+            Ok(Command::Collect(_))
+        ));
+        // A credential on the command line would get into the history of the shell.
+        assert!(parse("collector install --token secret").is_err());
+        assert!(parse("collector").is_err());
     }
 
     #[test]

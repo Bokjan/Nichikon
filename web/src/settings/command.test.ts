@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { collectorCommand, isLoopback, isOpenHttp } from './command';
+import { collectorCommand, installCommand, isLoopback, isOpenHttp, updateCommand } from './command';
 
 it('allows plain http only where the collector would refuse it', () => {
   for (const [origin, loopback, open] of [
@@ -14,12 +14,25 @@ it('allows plain http only where the collector would refuse it', () => {
     ['http://127.0.0.1.example', false, true],
   ] as const) {
     expect([isLoopback(origin), isOpenHttp(origin)], origin).toEqual([loopback, open]);
-    expect(collectorCommand(origin, 1).includes('--allow-insecure-server'), origin).toBe(open);
+    for (const system of ['linux', 'macos', 'windows'] as const) {
+      const command = installCommand(system, origin);
+      expect(command.includes(' --allow-insecure-server'), origin).toBe(open);
+      expect(command).toContain(` --server-url '${origin}'`);
+      expect(command).not.toContain('\n');
+    }
   }
 });
 
-it('is one line without the credential', () => {
-  const command = collectorCommand('https://battery.example', 3);
-  expect(command).not.toContain('\n');
-  expect(command).toContain('read -rs COLLECTOR_TOKEN');
+it('updates without settings, so that those of the installation stay', () => {
+  for (const system of ['linux', 'macos', 'windows'] as const) {
+    expect(updateCommand(system)).not.toContain(' --');
+  }
+});
+
+it('names the installed program by its whole path', () => {
+  const uninstall = (system: 'linux' | 'windows') => collectorCommand(system, 'uninstall');
+  expect(uninstall('linux')).toBe('sudo /usr/local/bin/nichikon-collector uninstall');
+  expect(uninstall('windows')).toBe(
+    '& "$env:ProgramFiles\\Nichikon Collector\\nichikon-collector.exe" uninstall',
+  );
 });

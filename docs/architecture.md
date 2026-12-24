@@ -10,7 +10,7 @@ The names of the parts are `collector`, `server` and `web`. The programs are cal
 - Several users, by invitation only. Every user can add homes and let others see them.
 - Live values: the device is read every second, and the average, lowest and highest power of every minute are kept.
 - Keep the history for ever, with less detail for older data.
-- Run in Docker in production, but need no Docker for development.
+- Run the server in Docker in production, but need no Docker for development. The collector is one program that installs itself.
 
 ## Not goals
 
@@ -60,6 +60,7 @@ The code is one Cargo workspace and one web project in the same repository. [AGE
 | Collector ↔ server | WebSocket with JSON | One connection for readings and commands, which passes NAT and reverse proxies | MQTT: a broker and its permissions to manage as well |
 | Server → browser | Server-Sent Events | Only one direction is needed | WebSocket |
 | Web app | React, TypeScript, Vite, as a PWA | Static files, which are built into the server program | Next.js: rendering on a server is not needed |
+| Delivery of the collector | One program for each system, from GitHub Releases, that installs itself as a service of the system | One command on a computer that somebody already has, also macOS and Windows | Docker: has to be installed first, and gets no multicast on macOS and Windows. Source code: needs a compiler. Packages (deb, Homebrew, MSI): one format and one place to keep for each |
 | Charts | ECharts, only the parts in use | Has lines and bars, and can be loaded in parts | uPlot: smaller, but more to write |
 | API | OpenAPI generated from the server code, types of the web app generated from that | Cannot drift apart, and also serves a later native app | Types written by hand |
 
@@ -76,7 +77,7 @@ More decisions that shape the whole:
 
 Nothing is deployed yet; the [roadmap](roadmap.md#deployment) says what is missing. This is the plan.
 
-**On a public server** run three containers: the server, PostgreSQL, and Caddy, which fetches the HTTPS certificate. An existing reverse proxy can take the place of Caddy. At home there is only the collector, without a database or pages. What it reads while the connection is down is buffered and sent later.
+**On a public server** run three containers: the server, PostgreSQL, and Caddy, which fetches the HTTPS certificate. An existing reverse proxy can take the place of Caddy. Images are for amd64 and arm64. They only take in a program that was [cross-compiled](development.md#release-builds) before; nothing is compiled while building an image.
 
 **The reverse proxy** has to:
 
@@ -88,25 +89,6 @@ Nothing is deployed yet; the [roadmap](roadmap.md#deployment) says what is missi
 
 **Stopping.** The server ends within 8 seconds, less than the 10 seconds after which Docker kills a container. What is being stored is finished. What was not confirmed is sent again by the collectors, and rollups continue after the start.
 
-**The collector** is one container:
-
-```yaml
-services:
-  collector:
-    image: <registry>/collector
-    network_mode: host
-    restart: unless-stopped
-    environment:
-      SERVER_URL: https://example.com
-      COLLECTOR_TOKEN: <credential issued on the settings page>
-    volumes:
-      - ./data:/data
-```
-
-- `network_mode: host` is needed to receive multicast from the home network.
-- It needs UDP 3610 for itself, so it cannot run on the same host as the ECHONET Lite integration of Home Assistant.
-- The firewall of the host has to let in UDP 3610. Connection tracking in Linux does not take an answer to a multicast request for part of an established connection, so a firewall that refuses by default hides the device.
-
-**Images** are for amd64 and arm64. They only take in programs that were [cross-compiled](development.md#release-builds) before; nothing is compiled while building an image.
+**At home** there is only the collector, without a database or pages, as a [service of the system](collector.md#installation). What it reads while the connection is down is buffered and sent later. It is built for Linux on arm64 and x64, macOS on arm64 and Windows on x64.
 
 **Backups**: an example that runs `pg_dump` every day will be provided.

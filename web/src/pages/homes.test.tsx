@@ -283,7 +283,6 @@ describe('the steps of the installation', () => {
     // The device is still to be compared.
     expect(status()).toContain('準備は完了です');
     expect(text()).toContain('MADE-UP-0001');
-    expect(text()).not.toContain('認証情報を保存し、');
     act(() => void go('/account'));
     await heading('アカウント');
     act(() => void go('/sites/1/settings/setup'));
@@ -296,7 +295,7 @@ describe('the steps of the installation', () => {
     set({ credentials: [credentialOf({ id: 7 }), used] });
     const { user } = await open();
     expect(current()).toContain('コレクターを動かす');
-    expect(text()).toContain('保存しておいた');
+    expect(text()).toContain('発行したときに表示された認証情報');
     expect(text()).not.toContain('nck_');
     await user.click(button('認証情報を発行し直す'));
     await waitFor(() => expect(text()).toContain('nck_made-up-22'));
@@ -311,8 +310,7 @@ describe('the steps of the installation', () => {
     const { user } = await open();
     expect(current()).toContain('蓄電システムを見つける');
     expect(text()).toContain("--server-url 'https://battery.example'");
-    expect(text()).toContain('コンピューターを再起動したりした後は、もう一度');
-    await user.click(main().getByText('コマンドをもう一度見る'));
+    await user.click(main().getByText('手順をもう一度見る'));
     await user.click(button('認証情報を発行し直す'));
     await waitFor(() => expect(text()).toContain('nck_made-up-21'));
     // The one in use still works.
@@ -414,11 +412,11 @@ describe('the steps of the installation', () => {
     set({ ...found, other_device: { ...OTHER, was_registered: true } });
     await pass(2000);
     expect(status()).toContain('以前登録していた機器だけです');
-    expect(current()).toContain('device.json');
+    expect(current()).toContain('コレクターが古い可能性があります');
     set({ ...found, other_device: OTHER });
     await pass(2000);
     expect(status()).toContain('ご自分の機器であれば');
-    expect(current()).not.toContain('device.json');
+    expect(current()).not.toContain('コレクターが古い');
   });
 
   it('still show the device when the first reading has come', async () => {
@@ -438,7 +436,7 @@ describe('the steps of the installation', () => {
     await open();
     expect(status()).toContain('蓄電システムが複数見つかりました');
     expect(status()).not.toContain('見つかりません');
-    expect(current()).toContain('export DEVICE_IP=');
+    expect(current()).toContain('install --device-ip');
   });
 
   it('forget the credential with the screen', async () => {
@@ -546,7 +544,7 @@ describe('copying', () => {
     await user.click(button('コマンドをコピー'));
     await main().findByText('コピーしました。');
     const command = await navigator.clipboard.readText();
-    expect(command).toMatch(/^\(printf .*\)$/);
+    expect(command).toMatch(/^curl .*'https:\/\/battery\.example'$/);
     expect(text()).toContain(command);
   });
 
@@ -555,7 +553,7 @@ describe('copying', () => {
     vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('not allowed'));
     await user.click(button('コマンドをコピー'));
     await main().findByText(/選択しました/);
-    expect(window.getSelection()?.toString()).toMatch(/^\(printf .*\)$/);
+    expect(window.getSelection()?.toString()).toMatch(/^curl .*'https:\/\/battery\.example'$/);
   });
 });
 
@@ -822,18 +820,34 @@ describe('the settings', () => {
     const { user } = await open('collector');
     await user.click(main().getByText('コレクターを動かす手順'));
     expect(text()).toContain("--server-url 'https://battery.example'");
-    expect(text()).toContain('保存しておいた');
-    expect(text()).toContain('もう一度コマンドを実行してください');
-    // What a collector says is all that has to be looked for.
+    expect(text()).toContain('発行したときに表示された認証情報');
+    // What is on the screen of the computer is all that has to be looked for.
+    expect(main().getByText('うまくいかないとき').closest('details')?.open).toBe(false);
     for (const [said, help] of [
-      ['check COLLECTOR_TOKEN', '認証情報が違います'],
-      ['needs UDP port 3610', '別のソフト'],
-      ['cannot connect to the server', '開けるか確認'],
+      ['the server refused the credential', '認証情報が違うか'],
+      ['another program on this computer uses the UDP port', '別のソフト'],
+      ['no connection so far', 'https://battery.example\u00a0を開けるか確認'],
     ] as const) {
-      const problem = main().getByText(said).closest('details');
-      expect(problem?.open).toBe(false);
-      expect(problem?.textContent).toContain(help);
+      expect(main().getByText(said).nextElementSibling?.textContent).toContain(help);
     }
+  });
+
+  it('show the commands of the chosen system, also at the next step', async () => {
+    const { user, go } = await open('collector');
+    await user.click(main().getByText('コレクターを動かす手順'));
+    expect(text()).toContain('sudo /usr/local/bin/nichikon-collector uninstall');
+    expect(text()).toContain('this computer does not use systemd');
+    await user.click(button('Windows'));
+    expect(button('Windows').getAttribute('aria-pressed')).toBe('true');
+    expect(text()).toContain("install.ps1))) --server-url 'https://battery.example'");
+    expect(text()).toContain('nichikon-collector.exe" uninstall');
+    expect(text()).not.toContain('sudo');
+    expect(text()).not.toContain('systemd');
+
+    set({ credentials: [{ ...ONLINE, device: 'several_devices_found' }] });
+    act(() => void go('/sites/1/settings/setup'));
+    await waitFor(() => expect(text()).toContain('nichikon-collector.exe" install --device-ip'));
+    await user.click(main().getAllByRole('button', { name: 'Linux' })[0] as HTMLElement);
   });
 
   it('point to the field that is wrong', async () => {
@@ -946,17 +960,17 @@ describe('the settings', () => {
     expect(server.changes).toEqual([{ name: path, body: { key: 'b2', replaces: 5 } }]);
     // The collector still has to change.
     await waitFor(() => expect(text()).toContain('新しい機器への切り替え待ち'));
-    expect(text()).toContain('device.json');
+    expect(text()).toContain('数分たっても切り替わらない場合');
     expect(text()).not.toContain('新しい蓄電システムが見つかりました');
     expect(main().queryByRole('button', { name: /切り替える/ })).toBeNull();
     set({ ...server.settings, credentials: [ONLINE] });
     await pass(5000);
     expect(text()).toContain('通信中');
-    expect(text()).not.toContain('device.json');
+    expect(text()).not.toContain('数分たっても切り替わらない場合');
   });
 
   it.each([
-    ['by_hand', /手順は、見つかった機器の情報の下に/, /device\.json を削除する/],
+    ['by_hand', /手順は、見つかった機器の情報の下に/, /コレクターを更新すると/],
     ['device_in_use', /別のコレクターが読み取っています/, /MADE-UP-0002/],
     ['other_site', /別の住まいに登録されています/, /MADE-UP-0002/],
   ] as const)(
@@ -982,7 +996,7 @@ describe('the settings', () => {
       other_device: { ...OTHER, was_registered: true },
     });
     expect(text()).toContain('以前登録していた蓄電システムが見つかりました');
-    expect(text()).not.toContain('device.json');
+    expect(text()).not.toContain('コレクターが古い');
     expect(button('この機器に切り替える…')).toBeDefined();
   });
 
@@ -1010,7 +1024,7 @@ describe('the settings', () => {
     await pass(5000);
     expect(text()).toContain('確認して登録してください');
     expect(text()).not.toContain('自動で登録されます');
-    expect(text()).toContain('export DEVICE_IP=');
+    expect(text()).toContain('install --device-ip');
   });
 
   it('do not ask about the next device what was asked about the last one', async () => {

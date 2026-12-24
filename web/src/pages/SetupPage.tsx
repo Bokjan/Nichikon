@@ -116,11 +116,11 @@ function Steps({ settings, updatedAt }: StepsProps) {
     ),
     connection: (
       <>
-        <RunCollector siteId={site.id} token={token} />
+        <RunCollector token={token} />
         {token === null && (
           <>
             <p>
-              認証情報を保存していない場合は、発行し直してください。未使用の古い認証情報は失効します。
+              認証情報が手元にない場合は、発行し直してください。未使用の古い認証情報は失効します。
             </p>
             <button
               type="button"
@@ -179,7 +179,7 @@ function Steps({ settings, updatedAt }: StepsProps) {
       </p>
       {step === null && (
         <p>
-          {token ? '認証情報を保存し、機器を確認してから、' : '機器を確認してから、'}
+          機器を確認してから、
           <Link to={`/sites/${site.id}`}>「現在」を開いてください</Link>。
         </p>
       )}
@@ -193,8 +193,8 @@ function Steps({ settings, updatedAt }: StepsProps) {
           <StepItem number={1} title="住まいを追加する" state="done" />
           {STEPS.map((name, index) => {
             const state = index < position ? 'done' : index === position ? 'current' : 'open';
-            // The credential stays in sight until the user leaves, to be saved. Without it, the command
-            // is still there for whoever has closed the window in which it ran.
+            // The credential stays in sight until the user leaves, who may not be done yet. Without it, the
+            // steps are still there for whoever has to begin again.
             // The first reading may come before the user has compared the device.
             const isShown =
               state === 'current' ||
@@ -211,7 +211,7 @@ function Steps({ settings, updatedAt }: StepsProps) {
               >
                 {isShown && body[name]}
                 {isFolded && (
-                  <Fold isInner title="コマンドをもう一度見る">
+                  <Fold isInner title="手順をもう一度見る">
                     <div className={styles.run}>{body.connection}</div>
                   </Fold>
                 )}
@@ -221,7 +221,7 @@ function Steps({ settings, updatedAt }: StepsProps) {
         </ol>
       </Section>
       <p className={styles.muted}>
-        この画面は閉じても大丈夫です。続きは「設定」からいつでも開けます。コレクターを動かしているウィンドウ（ターミナル）は、開いたままにしてください。
+        この画面は閉じても大丈夫です。続きは「設定」からいつでも開けます。
       </p>
     </Page>
   );

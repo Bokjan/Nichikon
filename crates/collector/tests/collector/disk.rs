@@ -1,8 +1,7 @@
 //! A disk that fails, as SD cards do. Directories in the place of files stand for bad sectors,
 //! since reading them fails for every user.
 
-use std::fs::{self, Permissions};
-use std::os::unix::fs::PermissionsExt;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -151,7 +150,7 @@ async fn use_the_wrong_device_for_a_while(restarts: bool) -> Vec<Arc<Simulator>>
     // The file cannot be read, and only the device of somebody else is there.
     let file = device_file(&world);
     let content = fs::read(&file).unwrap();
-    set_mode(&file, 0o000);
+    forbid_reading(&file);
     for eoj in [PCS, SOLAR] {
         other.set_property(eoj, Epc(0x8D), b"MADE-UP-0002");
     }
@@ -176,11 +175,11 @@ async fn use_the_wrong_device_for_a_while(restarts: bool) -> Vec<Arc<Simulator>>
         assert_eq!(world.spooled(), 3);
         world.server.stop();
         collector.stop().await;
-        set_mode(&file, 0o600);
+        allow_reading(&file);
         world.simulator.set_online(true);
         collector = world.start();
     } else {
-        set_mode(&file, 0o600);
+        allow_reading(&file);
         world.simulator.set_online(true);
     }
     assert_eq!(fs::read(&file).unwrap(), content);
@@ -225,8 +224,29 @@ fn device_file(world: &World) -> PathBuf {
     world.dir.path().join("device.json")
 }
 
-fn set_mode(path: &Path, mode: u32) {
-    fs::set_permissions(path, Permissions::from_mode(mode)).unwrap();
+#[cfg(unix)]
+fn forbid_reading(path: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(path, fs::Permissions::from_mode(0o000)).unwrap();
+}
+
+#[cfg(unix)]
+fn allow_reading(path: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
+}
+
+/// A directory in its place, since rights are something else there. So it cannot be overwritten either.
+#[cfg(windows)]
+fn forbid_reading(path: &Path) {
+    fs::rename(path, path.with_extension("saved")).unwrap();
+    fs::create_dir(path).unwrap();
+}
+
+#[cfg(windows)]
+fn allow_reading(path: &Path) {
+    fs::remove_dir(path).unwrap();
+    fs::rename(path.with_extension("saved"), path).unwrap();
 }
 
 #[tokio::test(start_paused = true)]
@@ -235,7 +255,7 @@ async fn samples_of_the_own_device_outlast_the_use_of_another_one() {
         let (world, other) = two_devices().await;
         let file = device_file(&world);
         // It is read without knowing that it is the right one.
-        set_mode(&file, 0o000);
+        forbid_reading(&file);
         let collector = world.start();
         world.clock.wait_until(6, 5).await;
         collector.stop().await;
@@ -250,7 +270,7 @@ async fn samples_of_the_own_device_outlast_the_use_of_another_one() {
         assert_eq!(world.spooled(), 4);
         collector.stop().await;
 
-        set_mode(&file, 0o600);
+        allow_reading(&file);
         world.simulator.set_online(true);
         let collector = world.start();
         world.clock.wait_until(12, 5).await;
@@ -267,12 +287,12 @@ async fn the_file_counts_even_if_its_device_is_away() {
     check(async {
         let (world, other) = two_devices().await;
         let file = device_file(&world);
-        set_mode(&file, 0o000);
+        forbid_reading(&file);
         world.simulator.set_online(false);
         other.set_online(true);
         let collector = world.start();
         world.clock.wait_until(5, 5).await;
-        set_mode(&file, 0o600);
+        allow_reading(&file);
         world.clock.wait_until(7, 5).await;
         world.server.start();
         world.clock.wait_until(20, 5).await;

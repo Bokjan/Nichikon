@@ -1,0 +1,66 @@
+# Makes a draft of a release from a tag such as v0.1.0. A person looks at it and publishes it.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compare the tag with the version in Cargo.toml
+        run: |
+          version=$(cargo metadata --no-deps --format-version 1 |
+            jq -r '.packages[] | select(.name == "nichikon-collector").version')
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME, but Cargo.toml has $version."
+            exit 1
+          fi
+
+  collector:
+    needs: version
+    uses: ./.github/workflows/collector.yml
+
+  draft:
+    needs: collector
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      # For the proof that the files were built here.
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: nichikon-collector-*
+          path: release
+          merge-multiple: true
+      - name: Checksums
+        run: |
+          cp scripts/install.sh scripts/install.ps1 release/
+          cd release
+          sha256sum -- nichikon-collector-* >SHA256SUMS
+          cat SHA256SUMS
+          [ "$(wc -l <SHA256SUMS)" = 4 ]
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: release/*
+      - name: Draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --generate-notes
+          --title "$GITHUB_REF_NAME" release/*
