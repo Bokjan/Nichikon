@@ -2073,7 +2073,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `too_many_attempts` with this user name */
+            /** @description `too_many_attempts` with this user name or from this address */
             429: {
                 headers: {
                     /** @description Seconds until the next attempt is possible */

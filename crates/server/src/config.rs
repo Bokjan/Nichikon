@@ -4,6 +4,8 @@ use anyhow::ensure;
 use jiff::{SignedDuration, Timestamp};
 use nichikon_protocol::{LIVE_INTERVAL, LIVE_RENEWAL, LIVE_TTL, MAX_BACKFILL, MAX_RECONNECT_PAUSE};
 
+use crate::Network;
+
 /// Everything that can be set when starting a [`Server`](crate::Server).
 ///
 /// Does not implement `Debug`, because the database URL can contain a password.
@@ -11,6 +13,8 @@ use nichikon_protocol::{LIVE_INTERVAL, LIVE_RENEWAL, LIVE_TTL, MAX_BACKFILL, MAX
 pub struct ServerConfig {
     /// Address to listen on.
     pub listen: SocketAddr,
+    /// Proxies whose `X-Forwarded-For` tells the address of a client.
+    pub trusted_proxies: Vec<Network>,
     /// URL of the PostgreSQL database.
     pub database_url: String,
     /// How long data is kept.
@@ -46,6 +50,7 @@ impl ServerConfig {
     pub fn new(listen: SocketAddr, database_url: String) -> Self {
         Self {
             listen,
+            trusted_proxies: Vec::new(),
             database_url,
             retention: Retention::default(),
             limits: ConnectionLimits::default(),
@@ -193,9 +198,12 @@ pub struct LoginLimits {
     /// Failed logins with one user name within `period`, after which the name has to wait. The same
     /// number of wrong passwords is allowed when a user changes the password.
     pub failures: usize,
+    /// Failed logins from one address within `period`, with any names, after which the address has to wait.
+    /// Many more than a family behind one address needs that has forgotten its passwords.
+    pub failures_per_address: usize,
     /// Time for which a failure counts.
     pub period: Duration,
-    /// User names for which failures are kept at the same time.
+    /// User names for which failures are kept at the same time, and as many addresses.
     pub names: usize,
     /// Password hashes calculated at the same time. Each needs 19 MiB and one processor.
     pub hashes: usize,
@@ -207,6 +215,7 @@ impl Default for LoginLimits {
     fn default() -> Self {
         Self {
             failures: 10,
+            failures_per_address: 30,
             period: Duration::from_secs(15 * 60),
             names: 10_000,
             hashes: 2,

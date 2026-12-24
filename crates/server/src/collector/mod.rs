@@ -68,6 +68,7 @@ use tracing::{error, warn};
 use crate::{
     Token,
     accounts::{self, TokenOwner},
+    client::Client,
     hub::Refusal,
     server::AppState,
 };
@@ -75,23 +76,32 @@ use crate::{
 /// Handles a request to [`COLLECTOR_PATH`](nichikon_protocol::COLLECTOR_PATH).
 pub(crate) async fn upgrade(
     State(app): State<AppState>,
+    client: Client,
     headers: HeaderMap,
     upgrade: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
 ) -> Response {
+    let log = &app.refused_collectors;
+    let address = client.address;
     let Some(token) = bearer_token(&headers) else {
-        warn!("collector refused: no usable token");
+        if log.has_room() {
+            warn!(%address, "collector refused: no usable token");
+        }
         return unauthorized();
     };
     let (collector, site) = match accounts::authenticate(&app.pool, &token).await {
         Ok(TokenOwner::Collector(collector, site)) => (collector, site),
         Ok(TokenOwner::Revoked(site)) => {
-            warn!(site = site.0, "collector refused: revoked token");
+            if log.has_room() {
+                warn!(site = site.0, %address, "collector refused: revoked token");
+            }
             let now = app.clock.now();
             app.hub.refused(site, Refusal::TokenRevoked, now);
             return unauthorized();
         }
         Ok(TokenOwner::Unknown) => {
-            warn!("collector refused: unknown token");
+            if log.has_room() {
+                warn!(%address, "collector refused: unknown token");
+            }
             return unauthorized();
         }
         Err(error) => {

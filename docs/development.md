@@ -8,7 +8,7 @@
 | PostgreSQL | 18, from Homebrew (`postgresql@18`) or wherever `NICHIKON_PG_BIN` points | Server, tests with a database |
 | Node.js, pnpm | As in `web/package.json` | `web/` |
 | sqlx-cli | 0.9, see the first lines of `scripts/sqlx-prepare.sh` | Only for a change of SQL |
-| cargo-zigbuild | any | Only for release builds, and to check the collector for Windows |
+| cargo-zigbuild | any | Only for release builds and the deployment, and to check the collector for Windows |
 
 Docker is not needed.
 
@@ -81,6 +81,7 @@ The tests create the databases `nichikon_test_1` to `nichikon_test_4` on that se
 
 - **Every behaviour gets a test.** For login and permissions, the calculation of energy, the storage of data, and the recovery after an interruption, also check that the test fails when the behaviour is removed: errors there are not noticed, or cannot be repaired later. Layout and appearance are checked by looking at the screens, at the widths of a phone and a PC.
 - **The installation of the collector** has ordinary tests with a made-up system, and `scripts/install-test.sh` for the download. `scripts/collector-service-test.sh` and `.ps1` install, update and remove a real service with a simulated device. They need an administrator, refuse a computer that has a collector, and run in `.github/workflows/collector.yml`, which can also be started by hand.
+- **The scripts in `deploy/`** are tried by `scripts/deploy-test.sh`, with a made-up `docker` and `ssh` and a real PostgreSQL. After a change, run it with `dash` too, which is the shell of most servers.
 - The code of the collector for the other systems is checked from here:
 
   ```sh
@@ -108,9 +109,9 @@ sqlx checks the queries when the code is compiled, against `.sqlx/`, so no datab
 
 1. `scripts/dev-db.sh start`
 2. `DATABASE_URL=<the address it prints> scripts/sqlx-prepare.sh`. It works in a database of its own and does not touch the development data.
-3. After a change of a migration, begin anew with `scripts/dev-stack.sh --reset`.
 
-- **Until the first deployment, change the original files in `migrations/`.** There is no data to be kept, and each table can be read in one place. **Afterwards, never change them again, only add new ones.**
+- **Never change a file in `migrations/` that has been deployed, only add new ones.** The server refuses to start if one differs from what it has applied. This has been so since the first deployment, which had the files up to `0003`. While a new one has not been deployed yet, it may be changed; begin anew with `scripts/dev-stack.sh --reset` then.
+- **An added migration has to keep the data**, and an earlier version of the server cannot run after it ([going back](deployment.md#updating-and-going-back)).
 - The server applies migrations when it starts, and `nichikon-server admin` does so too.
 - The macros use `SQLX_DATABASE_URL` and not `DATABASE_URL`, so that running the server with a database does not make the build depend on it.
 - After a change of `sqlx-prepare.sh`, run `scripts/sqlx-prepare-test.sh`.
@@ -134,7 +135,7 @@ pnpm --dir web install && pnpm --dir web build
 cargo zigbuild --release --target aarch64-unknown-linux-musl -p nichikon-server --features web    # or x86_64
 ```
 
-The program is static and needs nothing from the system. The cryptography of rustls contains C and assembly, which needs a compiler for the target; `cargo-zigbuild` has one for all of them. The feature `web` puts `web/dist` into the server; without it, the server has no pages. For a build for this computer, use `cargo build --release`.
+The program is static and needs nothing from the system. The cryptography of rustls contains C and assembly, which needs a compiler for the target; `cargo-zigbuild` has one for all of them. The feature `web` puts `web/dist` into the server; without it, the server has no pages. For a build for this computer, use `cargo build --release`. `deploy/deploy.sh` does all of this and [brings the program to a server](deployment.md).
 
 **The collector** is built by GitHub, each time on the system itself:
 

@@ -6,14 +6,11 @@ Done are the reference of the device, collector, server and rollups (stages 0 an
 
 ## Deployment
 
-- **Server**: a Docker image, an example for compose, instructions for the installation, and an example for a daily backup. The plan is in [architecture.md](architecture.md#deployment).
+- **Server**: the first [installation](deployment.md). The scripts were tried only with a made-up `docker` so far. To be looked at there: do all containers become healthy, does the administrator's command ask for the password, is the right address in the log after a wrong password, and does a rehearsal of a restore work?
 - **Collector**: the first [release](development.md#release-builds). Until it is published, the commands on the settings page lead nowhere.
 - Before that, start `.github/workflows/collector.yml` by hand and try the [installation](collector.md#installation) on a Raspberry Pi, a Mac and Windows. So far it was only tested with a made-up system, and the code for Windows was only compiled. What matters most: does the service find the real device, does it come back after a restart of the computer, and are unsent readings still there after an update?
-- **To be decided first**: which reverse proxy is used and, depending on that, how to limit logins for each IP address.
 
 It is done when somebody can install both parts on a new Raspberry Pi and a new server by following the instructions.
-
-Deploying the server earlier without Docker would start the real history sooner. It needs the same decisions and a reverse proxy, because the login needs HTTPS. From the first deployment on, [migrations can only be added](development.md#sql-and-migrations).
 
 ## Checks on the real device
 

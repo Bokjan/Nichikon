@@ -11,9 +11,9 @@ use clap::{Args, Parser, Subcommand};
 use jiff::Timestamp;
 use nichikon_protocol::LIVE_INTERVAL;
 use nichikon_server::{
-    CollectorId, Retention, Server, ServerConfig, SiteId, accounts,
+    CollectorId, Network, Retention, Server, ServerConfig, SiteId, accounts,
     accounts::{list_collectors, list_sites, list_users},
-    db, openapi, resets,
+    db, health, openapi, resets,
 };
 use tokio::signal::unix::{SignalKind, signal};
 use tracing_subscriber::EnvFilter;
@@ -42,6 +42,19 @@ struct ServeArgs {
     /// Address and port to listen on.
     #[arg(long, env = "LISTEN_ADDR", default_value = "127.0.0.1:8080")]
     listen: SocketAddr,
+
+    /// Reverse proxy in front of the server, as a network such as 192.0.2.0/24 or an address. May be given
+    /// several times or separated by commas.
+    ///
+    /// Only the "X-Forwarded-For" of these is believed. It tells the address of a client, for the limit of
+    /// failed logins for each address.
+    #[arg(
+        long = "trusted-proxy",
+        env = "TRUSTED_PROXY",
+        value_name = "NETWORK",
+        value_parser = parse_networks,
+    )]
+    trusted_proxies: Vec<Networks>,
 
     /// Seconds between two readings of a device, for all homes: from 1 to 30, or 60. With 60, there is
     /// only the reading of each full minute, and no average, minimum and maximum within the minute.
@@ -82,6 +95,9 @@ enum Command {
     Admin(AdminCommand),
     /// Print the description of the API for browsers. Needs no database.
     Openapi,
+    /// Find out whether the server that runs with the same settings works, and its database too. Fails if
+    /// not. For the health check of a container.
+    Healthcheck,
 }
 
 #[derive(Subcommand)]
@@ -138,6 +154,17 @@ enum AdminCommand {
     List,
 }
 
+/// Those of one option or variable.
+#[derive(Debug, Clone)]
+struct Networks(Vec<Network>);
+
+/// Empty ones are skipped, see [`parse_switch`].
+fn parse_networks(value: &str) -> Result<Networks, &'static str> {
+    let networks = value.split(',').map(str::trim);
+    let networks = networks.filter(|text| !text.is_empty()).map(str::parse);
+    networks.collect::<Result<_, _>>().map(Networks)
+}
+
 /// In between, the only other reading of a minute would come late in it, or not at all.
 fn parse_reading_interval(value: &str) -> Result<u64, &'static str> {
     match value.parse() {
@@ -176,6 +203,9 @@ async fn main() -> anyhow::Result<()> {
     match cli.command {
         None => serve(config(database_url?, cli.serve)).await,
         Some(Command::Admin(command)) => admin(&database_url?, command).await,
+        Some(Command::Healthcheck) => {
+            health::check(cli.serve.listen, cli.serve.insecure_cookies).await
+        }
         Some(Command::Openapi) => {
             print!("{}", openapi()?);
             Ok(())
@@ -190,6 +220,7 @@ fn config(database_url: String, args: ServeArgs) -> ServerConfig {
         samples_raw_days: args.retention_raw_days,
         rollup_15m_days: args.retention_15m_days,
     };
+    config.trusted_proxies = args.trusted_proxies.into_iter().flat_map(|n| n.0).collect();
     config.live.interval = Duration::from_secs(args.reading_interval_secs);
     config.insecure_cookies = args.insecure_cookies;
     config.no_service_worker = args.no_service_worker;
@@ -354,6 +385,30 @@ mod tests {
                 "{text}"
             );
         }
+    }
+
+    #[test]
+    fn trusted_proxies_are_named_one_by_one_or_together() {
+        let proxies = |arguments: &[&str]| {
+            let program = ["nichikon-server"].iter().chain(arguments);
+            let cli = Cli::try_parse_from(program).ok()?;
+            Some(config(String::new(), cli.serve).trusted_proxies)
+        };
+        let expected = ["192.0.2.0/24", "2001:db8::7"].map(|text| text.parse().unwrap());
+        let expected = Some(expected.to_vec());
+        let one_by_one = [
+            "--trusted-proxy=192.0.2.0/24",
+            "--trusted-proxy=2001:db8::7",
+        ];
+        assert_eq!(proxies(&one_by_one), expected);
+        assert_eq!(
+            proxies(&["--trusted-proxy", "192.0.2.0/24, 2001:db8::7"]),
+            expected
+        );
+        for none in [&[][..], &["--trusted-proxy="]] {
+            assert_eq!(proxies(none), Some(Vec::new()), "{none:?}");
+        }
+        assert_eq!(proxies(&["--trusted-proxy=192.0.2.0/24,proxy"]), None);
     }
 
     #[test]

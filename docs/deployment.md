@@ -1,0 +1,104 @@
+# Deployment of the server
+
+How to install, update, back up and restore the server on a computer of its own or beside other projects. The reasons for this shape are in [architecture.md](architecture.md#deployment). The collector is installed at home, see [collector.md](collector.md#installation).
+
+Everything is in `deploy/`. Two or three containers run on the server: `nichikon-server`, `nichikon-postgres` and, if there is no reverse proxy yet, `nichikon-caddy`.
+
+## What is needed
+
+- **On the server**: Linux on x86_64 or arm64, Docker Engine 25 or later with the compose plugin, and a user who may use Docker and log in with SSH. The containers take at most 0.9 GB of memory.
+- **A public name** that leads to the server, such as `battery.example.com`. The login works only with HTTPS.
+- **On the computer from which it is deployed**: what [release builds](development.md#release-builds) need.
+
+## First installation
+
+1. On your computer, with everything committed:
+
+   ```sh
+   deploy/deploy.sh somebody@battery.example.com
+   ```
+
+   This builds the program, copies it with the scripts into `~/nichikon` on the server, and builds the image there. The first time, it stops after making `~/nichikon/.env` with a random password for the database.
+
+2. On the server, fill in `~/nichikon/.env` for one of the two [entrances](#entrance). Then start with the command that was printed:
+
+   ```sh
+   cd ~/nichikon && ./start.sh <version>
+   ```
+
+3. Only behind a shared proxy: add the block for this server there.
+
+4. Create the first administrator. The command asks for the password:
+
+   ```sh
+   docker compose exec nichikon-server /nichikon-server admin create-user --admin <name>
+   ```
+
+5. Open the address in a browser, log in and add a home.
+
+6. Set up the [daily backup](#backup-and-restore).
+
+All commands with `docker compose` have to be given in `~/nichikon`, because `.env` says there which files belong together.
+
+## Entrance
+
+**A proxy that other projects use too** (`compose.edge.yaml`). It has to be a container in a Docker network. The server joins this network, and nothing else of Nichikon does.
+
+```sh
+COMPOSE_FILE=compose.yaml:compose.edge.yaml
+EDGE_NETWORK=<name of the network>
+TRUSTED_PROXY=<its addresses, such as 192.0.2.0/24>
+```
+
+`docker network inspect --format '{{range .IPAM.Config}}{{.Subnet}} {{end}}' <name>` prints the addresses. With Caddy, the block for this server is that of `deploy/Caddyfile`, with the public name in place of `{$DOMAIN}`. What another proxy has to do is in [architecture.md](architecture.md#deployment).
+
+**A Caddy of its own** (`compose.caddy.yaml`), if nothing else uses the ports 80 and 443. It gets its certificate by itself.
+
+```sh
+COMPOSE_FILE=compose.yaml:compose.caddy.yaml
+DOMAIN=battery.example.com
+```
+
+The network of this Caddy has fixed addresses, which the server trusts without a setting.
+
+**With a shared proxy, `TRUSTED_PROXY` has to be right**, or the [limit of failed logins for each address](security.md#passwords) does not work. The log then says `requests come through a proxy that is not trusted`. If the server itself cannot tell visitors apart, because its Docker network has no IPv6 but its name has an IPv6 address, those visitors only have the limit for each name.
+
+## Updating and going back
+
+```sh
+deploy/deploy.sh somebody@battery.example.com     # on your computer
+cd ~/nichikon && ./start.sh <earlier version>     # on the server, to go back
+```
+
+The version is the commit. `docker compose ps` shows it as part of the image, and `docker image ls nichikon-server` shows all that can be started. Delete old ones with `docker image rm nichikon-server:<version>`.
+
+`start.sh` makes a backup, starts the version and waits until it is healthy. Without a backup, it changes nothing. If the version does not work, it shows the log and how to go back, but does not go back by itself.
+
+**After a new migration, an earlier version refuses to start**, because it does not know the database. Repairing it with a newer version loses nothing, so prefer that. Otherwise go back in two steps: start the earlier version, which fails, then restore the backup that was made before the update, with `--replace`. All readings since then are lost.
+
+PostgreSQL gets its corrections with `docker compose pull nichikon-postgres && docker compose up --detach`. A new major version begins with an empty directory: make a backup, change the image in `compose.yaml`, start, and restore.
+
+## Backup and restore
+
+```sh
+15 3 * * *  $HOME/nichikon/backup.sh >>$HOME/nichikon/backups/backup.log 2>&1     # crontab -e
+```
+
+Create `backups/` by calling `./backup.sh` once by hand. Every backup is read completely after it was written. The backups of the last 14 days are kept, but none is deleted if the new one failed or has far less in it than the last one. The exit code is then not 0.
+
+**The files contain everything that the server knows** about homes and accounts, though no password or token that could be used. Only their owner can read them. They are on the same disk as the database, so copy them to another place regularly.
+
+```sh
+./restore.sh --rehearse backups/<file>    # try it in a second database, while the server runs
+./restore.sh backups/<file>               # on a new server, after its first start
+./restore.sh --replace backups/<file>     # replace what is there
+```
+
+The former database is kept under another name until it is deleted with the command that is printed, so there has to be space for both. **What was withdrawn after the backup is valid again**: sessions, credentials of collectors, sharing. Look through these afterwards.
+
+## Logs and what to watch
+
+- `docker compose logs --since 1h nichikon-server`. Docker keeps 50 MB of the server, 30 MB of PostgreSQL and 50 MB of Caddy.
+- `docker compose ps` says `unhealthy` if the server does not answer or has lost its database. Docker does not restart it for that, and the server recovers by itself when the database is back.
+- Failed logins and refused collectors are logged with the address from which they came, at most 10 lines a minute for each of the two.
+- The space on the disk, with `df -h`, and the date of the newest backup.

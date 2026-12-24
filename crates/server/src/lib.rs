@@ -7,6 +7,7 @@
 //! * [`rollup`] calculates the 15-minute, hourly and daily summaries.
 //! * [`backfill`] stores a long past at once, for the made-up history of development.
 //! * [`partitions`] creates monthly partitions and drops expired ones.
+//! * [`health`] finds out whether a running server works.
 //! * [`hub`] keeps the live state in memory: the newest readings, and which collectors are connected.
 //! * [`minutes`] calculates average and extremes of the power within each minute.
 //! * [`accounts`] manages users, sites and collector tokens.
@@ -23,9 +24,11 @@
 pub mod accounts;
 mod api;
 pub mod backfill;
+mod client;
 pub mod collector;
 mod config;
 pub mod db;
+pub mod health;
 pub mod hub;
 pub mod ingest;
 pub mod invitations;
@@ -39,6 +42,7 @@ mod token;
 mod web;
 
 pub use api::openapi;
+pub use client::Network;
 pub use config::{Clock, ConnectionLimits, LiveTiming, LoginLimits, Retention, ServerConfig};
 pub use server::Server;
 pub use token::{LinkToken, Token};

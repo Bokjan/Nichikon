@@ -1,0 +1,13 @@
+# The way in through a reverse proxy that is already there and shared with other projects. It reaches the
+# server as nichikon-server:8080 in its own network.
+services:
+  nichikon-server:
+    environment:
+      TRUSTED_PROXY: ${TRUSTED_PROXY:?missing in .env}
+    networks:
+      entrance: {}
+
+networks:
+  entrance:
+    external: true
+    name: ${EDGE_NETWORK:?missing in .env}

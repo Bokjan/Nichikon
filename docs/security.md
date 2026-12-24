@@ -68,15 +68,18 @@ The Content-Security-Policy only allows what comes from the server itself, witho
 
 - After 10 failures in 15 minutes, a user name has to wait, also with the right password. Names that do not exist are treated the same, take the same time and get the same answer, so nobody learns which names exist. Somebody else can block a login in this way, but not a browser that is logged in.
 - Wrong present passwords when changing the password are counted separately, for each user. So neither can block the other.
-- Failures are only in memory, for up to 10,000 names. The names with the fewest failures are forgotten first, and those at the limit never.
-- **There is no limit for each IP address yet.** How the address is known depends on the reverse proxy, so this is part of the [deployment](roadmap.md#deployment). Until then, guessing with many names at once can slow down everybody's login.
+- **After 30 failures in 15 minutes, the address has to wait**, whatever the names were, so that nobody can try a few common passwords with many names. That is far more than a family behind one address needs. IPv6 addresses count by `/64`, which is what one customer has. A successful login neither counts nor forgives anything, or somebody with an account could go on for ever.
+- The address is taken from `X-Forwarded-For` only if the request comes from a proxy that is named with `--trusted-proxy`, and there from the right, up to the first address that is no such proxy. Everything further left can be made up by the client.
+- **If it is not known who is behind a proxy, there is no limit for the address**, since a stranger could otherwise lock out everybody. This is so if a trusted proxy does not name its client, and if a proxy with a private address has not been named to the server, which then warns once in the log. A forgotten proxy with a public address cannot be told from an attacker who sends the header, so all its visitors do count as one.
+- Changing the password and using links have no limit for the address: the first needs a login and has its own limit, and nobody can guess the token of a link.
+- Failures are only in memory, for up to 10,000 names and as many addresses. Those with the fewest failures are forgotten first, and those at the limit never.
 
 **A new password** ends all sessions of the user and starts a new one in this browser. It also withdraws every open invitation that the user has issued, their own link for a new password, and the links that they have issued as an administrator. Whoever got into an account must not keep a way back in.
 
 - Viewers and credentials of collectors stay. The server cannot know which of them the user wants, and measuring would stop until somebody has set up the collector again. The page tells the user to look through them after a link was used.
 - A login checks in the same transaction as the new session whether the password is still the one that was checked, and invitations and links check whether the session is still valid. Both lock the row of the user first, so nothing slips in beside a change.
 - A wrong present password gives 403. A 401 always means "not logged in".
-- Logging out all other devices needs no password, since it can do no harm. There is no list of sessions: neither browser nor IP address is stored, so nobody could tell them apart.
+- Logging out all other devices needs no password, since it can do no harm. There is no list of sessions: neither browser nor IP address is stored in the database, so nobody could tell them apart.
 
 ## Links for invitations and new passwords
 
@@ -122,6 +125,7 @@ UPDATE users SET is_admin = false WHERE username = '<name in lower case>';
 
 - The identification number (`83`) and the serial number (`8D`) identify a device. On the server they are stored only with the device, and the identification number of the last refused device with the home; never with readings, and never logged. What the collector keeps is in [collector.md](collector.md#which-device-belongs-to-a-home). The serial number is shown only to the owner. See also [device-protocol.md](device-protocol.md#6-recognising-the-device).
 - Never in logs, errors or addresses: passwords, tokens, cookies, `Authorization`, and user names of failed logins, because people type their password into the wrong field.
+- The IP address of a client is logged only with a refused login or collector, to find out who is guessing. Of each of the two, there are at most 10 lines a minute and one that says that there were more, so that strangers cannot push everything else out of the log.
 - Details of internal errors are only in the log. Answers have a stable `code`, on which the pages rely, and never on a text.
 - Answers of the API are never cached (`no-store`). The request body is limited to 16 KiB, and an answer has to begin within 15 seconds.
 - **The device itself has no protection at all** in the home network. See [device-protocol.md](device-protocol.md#3-communication).

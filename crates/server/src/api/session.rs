@@ -89,7 +89,8 @@ impl Cookies {
             .and_then(|(_, value)| SessionToken::parse(value))
     }
 
-    fn name(self) -> &'static str {
+    /// The name of the cookie.
+    pub fn name(self) -> &'static str {
         if self.insecure {
             INSECURE_COOKIE
         } else {

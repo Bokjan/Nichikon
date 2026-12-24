@@ -1,4 +1,9 @@
-use std::{convert::Infallible, net::SocketAddr, sync::Arc, time::Duration};
+use std::{
+    convert::Infallible,
+    net::{IpAddr, SocketAddr},
+    sync::Arc,
+    time::Duration,
+};
 
 use anyhow::Context as _;
 use axum::{Router, http::HeaderValue, routing::any};
@@ -25,6 +30,7 @@ use crate::{
     Clock, ConnectionLimits, ServerConfig, SiteId,
     accounts::{self, CHANGED_CHANNEL},
     api::{self, Attempts, Cookies, Passwords, Streams},
+    client::{Peer, RefusalLog, TrustedProxies},
     collector, db,
     hub::Hub,
     invitations,
@@ -62,10 +68,15 @@ pub(crate) struct AppState {
     pub cookies: Cookies,
     /// Wrong passwords at the login, by the name that was typed.
     pub attempts: Arc<Attempts>,
+    /// The same by the address from which they came.
+    pub address_attempts: Arc<Attempts>,
     /// Wrong passwords of users who are logged in and want to change theirs. Apart from the logins, so
     /// that neither of them can keep a user from the other.
     pub password_attempts: Arc<Attempts>,
     pub passwords: Passwords,
+    pub trusted_proxies: Arc<TrustedProxies>,
+    pub refused_logins: Arc<RefusalLog>,
+    pub refused_collectors: Arc<RefusalLog>,
     pub streams: Arc<Streams>,
     /// Cancelled when the server is to stop.
     pub shutdown: CancellationToken,
@@ -90,8 +101,12 @@ impl AppState {
             limits: ConnectionLimits::default(),
             cookies: Cookies { insecure: false },
             attempts: Arc::new(Attempts::new(limits)),
+            address_attempts: Arc::new(Attempts::of_addresses(limits)),
             password_attempts: Arc::new(Attempts::new(limits)),
             passwords: Passwords::new(limits),
+            trusted_proxies: Default::default(),
+            refused_logins: Arc::new(RefusalLog::new("logins")),
+            refused_collectors: Arc::new(RefusalLog::new("collectors")),
             streams: Arc::new(Streams::new(0)),
             shutdown: Default::default(),
             tasks: Default::default(),
@@ -132,8 +147,12 @@ impl Server {
                 insecure: config.insecure_cookies,
             },
             attempts: Arc::new(Attempts::new(config.login)),
+            address_attempts: Arc::new(Attempts::of_addresses(config.login)),
             password_attempts: Arc::new(Attempts::new(config.login)),
             passwords: Passwords::new(config.login),
+            trusted_proxies: Arc::new(TrustedProxies::new(config.trusted_proxies.clone())),
+            refused_logins: Arc::new(RefusalLog::new("logins")),
+            refused_collectors: Arc::new(RefusalLog::new("collectors")),
             streams: Arc::new(Streams::new(config.limits.streams_per_user)),
             shutdown: CancellationToken::new(),
             tasks: TaskTracker::new(),
@@ -232,9 +251,10 @@ fn router(app: &AppState) -> Router {
 async fn accept(listener: &TcpListener, router: &Router, app: &AppState) -> Infallible {
     loop {
         match listener.accept().await {
-            Ok((stream, _)) => {
+            Ok((stream, peer)) => {
                 app.tasks.spawn(serve(
                     stream,
+                    peer.ip(),
                     router.clone(),
                     app.limits.header_timeout,
                     app.shutdown.clone(),
@@ -251,6 +271,7 @@ async fn accept(listener: &TcpListener, router: &Router, app: &AppState) -> Infa
 
 async fn serve(
     stream: TcpStream,
+    peer: IpAddr,
     router: Router,
     header_timeout: Duration,
     shutdown: CancellationToken,
@@ -261,6 +282,7 @@ async fn serve(
     let router = TowerToHyperService::new(router);
     let service = service_fn(|mut request: Request<Incoming>| {
         request.extensions_mut().insert(end.clone());
+        request.extensions_mut().insert(Peer(peer));
         router.call(request)
     });
     let connection = http1::Builder::new()
@@ -447,7 +469,8 @@ mod tests {
             .unwrap();
         let started = Instant::now();
         let served = async {
-            serve(accepted, router, Duration::from_secs(10), shutdown).await;
+            let peer = accepted.peer_addr().unwrap().ip();
+            serve(accepted, peer, router, Duration::from_secs(10), shutdown).await;
             started.elapsed()
         };
         let received = async {

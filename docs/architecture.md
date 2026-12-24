@@ -75,20 +75,23 @@ More decisions that shape the whole:
 
 ## Deployment
 
-Nothing is deployed yet; the [roadmap](roadmap.md#deployment) says what is missing. This is the plan.
+How to do it is in [deployment.md](deployment.md).
 
-**On a public server** run three containers: the server, PostgreSQL, and Caddy, which fetches the HTTPS certificate. An existing reverse proxy can take the place of Caddy. Images are for amd64 and arm64. They only take in a program that was [cross-compiled](development.md#release-builds) before; nothing is compiled while building an image. The programs log to the standard error, and Docker keeps that without a limit by default, so the compose file sets one for each container (`max-size`, `max-file`): 5 files of 10 MB for the server, 3 of 10 MB for PostgreSQL, 5 of 10 MB for Caddy.
+**On a public server** run containers: the server, PostgreSQL, and Caddy, which fetches the HTTPS certificate. An existing reverse proxy can take the place of Caddy. The image only takes in a program that was [cross-compiled](development.md#release-builds) before, because a small server has too little memory for compiling. It is built on the server itself, so no registry is needed, and has nothing but the program in it.
+
+- PostgreSQL is in a network of its own without a way to the internet. Only the server is also in the network of the proxy. Every name there begins with `nichikon-`: a service called `postgres` could be found in the shared network under the same name, and belong to another project.
+- Docker keeps logs without a limit by default, so the compose files set one for each container.
+- The health check asks the running server for something that needs the database. There is no endpoint for this, which strangers could use too.
 
 **The reverse proxy** has to:
 
+- append the address of its client to `X-Forwarded-For`, and be named in `TRUSTED_PROXY`, for the [limit of failed logins](security.md#passwords);
 - pass on `Host` unchanged, as Caddy does by default. For old browsers, the server compares it with `Origin` to [recognise requests from other sites](security.md#requests-from-other-sites);
 - send HSTS (`Strict-Transport-Security`), so that a browser never uses plain HTTP again after its first visit. The server does not know whether it is reached through HTTPS, so it does not send this itself;
 - pass on WebSocket connections and `Authorization`, and not hold back the events of the stream. The server sends `X-Accel-Buffering: no` for that.
 
 **Pages.** The compressed copies are made when the web app is built. Files with a hash in their name may be kept by browsers for a year, while the page, the service worker, the manifest and the icons are checked every time, so an update is seen at once. Every address of a page gives `index.html`, except below `/api` and `/collector`. A missing file gives 404, never the page: a browser with an old page would otherwise store HTML as a script. What is below `/assets/` or has a dot in its last part counts as a file, so **addresses of pages must not contain dots**.
 
-**Stopping.** The server ends within 8 seconds, less than the 10 seconds after which Docker kills a container. What is being stored is finished. What was not confirmed is sent again by the collectors, and rollups continue after the start.
+**Stopping.** The server ends within 8 seconds, less than the 10 seconds after which Docker kills a container by default. What is being stored is finished. What was not confirmed is sent again by the collectors, and rollups continue after the start.
 
 **At home** there is only the collector, without a database or pages, as a [service of the system](collector.md#installation). What it reads while the connection is down is buffered and sent later. It is built for Linux on arm64 and x64, macOS on arm64 and Windows on x64.
-
-**Backups**: an example that runs `pg_dump` every day will be provided.

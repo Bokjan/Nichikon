@@ -1,5 +1,6 @@
 use std::{
     collections::HashMap,
+    net::IpAddr,
     sync::{Mutex, MutexGuard, PoisonError},
     time::Duration,
 };
@@ -9,8 +10,8 @@ use tokio::time::Instant;
 
 use crate::{LoginLimits, UserId};
 
-/// Whose password somebody tries: a user name as it was typed, whether it exists or not. Only its hash is
-/// kept, because people type passwords into the wrong field, and because names can be long.
+/// What failures are counted for. Mostly a user name as it was typed, whether it exists or not. Only its
+/// hash is kept, because people type passwords into the wrong field, and because names can be long.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Name([u8; 32]);
 
@@ -26,13 +27,18 @@ impl Name {
     pub fn of(user: UserId) -> Self {
         Self(Sha256::digest(user.0.to_be_bytes()).into())
     }
+
+    /// For whoever is at an address. Only for [`Attempts::of_addresses`].
+    pub fn at(address: IpAddr) -> Self {
+        Self(Sha256::digest(address.to_string()).into())
+    }
 }
 
 /// No more attempts for now. The next one is possible after this time.
 #[derive(Debug, PartialEq, Eq)]
 pub struct TooMany(pub Duration);
 
-/// Counts wrong passwords for each user name, so that nobody can try many of them.
+/// Counts wrong passwords for each user name or address, so that nobody can try many of them.
 ///
 /// An attempt counts as failed from its beginning until it succeeds, so that many at the same time
 /// cannot get past the limit.
@@ -58,6 +64,15 @@ impl Attempts {
             limits,
             failures: Mutex::default(),
         }
+    }
+
+    /// Counts by the address from which the passwords come, whatever the name. Otherwise somebody could try a
+    /// few common passwords with each of many names.
+    pub fn of_addresses(limits: LoginLimits) -> Self {
+        Self::new(LoginLimits {
+            failures: limits.failures_per_address,
+            ..limits
+        })
     }
 
     /// Whether [`begin`](Self::begin) would refuse the name, to find out before any work is done.
@@ -86,6 +101,18 @@ impl Attempts {
     /// Forgets the failures of a name after the right password.
     pub fn succeeded(&self, name: Name) {
         self.lock().remove(&name);
+    }
+
+    /// Does not count the last attempt, and leaves the failures before it. For addresses: who knows one password
+    /// could otherwise try others for ever, by logging in with their own now and then.
+    pub fn take_back(&self, name: Name) {
+        let mut names = self.lock();
+        if let Some(failures) = names.get_mut(&name) {
+            failures.pop();
+            if failures.is_empty() {
+                names.remove(&name);
+            }
+        }
     }
 
     fn make_room(&self, names: &mut HashMap<Name, Vec<Instant>>) -> Result<(), TooMany> {
@@ -184,6 +211,28 @@ mod tests {
         attempts.succeeded(Name::new("alice"));
         assert_eq!(attempts.check(Name::new("alice")), Ok(()));
         assert!(attempts.check(Name::new("bob")).is_err());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_attempt_that_is_taken_back_leaves_the_failures_before_it() {
+        let attempts = attempts(100);
+        let address = Name::at("192.0.2.1".parse().unwrap());
+        for _ in 0..2 {
+            assert_eq!(attempts.begin(address), Ok(()));
+        }
+        for _ in 0..5 {
+            advance(MINUTE).await;
+            assert_eq!(attempts.begin(address), Ok(()));
+            attempts.take_back(address);
+        }
+        assert_eq!(attempts.begin(address), Ok(()));
+        assert_eq!(attempts.begin(address), Err(TooMany(10 * MINUTE)));
+
+        // Nothing is left behind for one that has never failed.
+        attempts.begin(Name::new("alice")).unwrap();
+        attempts.take_back(Name::new("alice"));
+        attempts.take_back(Name::new("alice"));
+        assert_eq!(attempts.lock().len(), 1);
     }
 
     #[tokio::test(start_paused = true)]

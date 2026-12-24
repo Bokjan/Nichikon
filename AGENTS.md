@@ -15,6 +15,7 @@ crates/history/     years of made-up history for development
 migrations/         database
 web/                React app; web/build/ has the steps of its build
 scripts/            development: everything together, database, .sqlx; installation of the collector (install.sh, install.ps1)
+deploy/             server in production: image, compose files, deployment, backup, restore
 .github/workflows/  builds and tests the collector on every system, prepares a release
 tools/              read-only Python tool to look at the real device
 docs/               documents, see below
@@ -62,7 +63,7 @@ More about each, and release builds: [docs/development.md](docs/development.md).
 - A missing value is `null` or 「－」, never 0, and an old value never looks like a present one.
 - Energy comes from differences of counters, never from adding up power.
 - Collectors in homes are older than the server: messages have to stay compatible in both directions.
-- Until the first deployment, edit the original files in `migrations/`. Afterwards, never change them, only add new ones.
+- Never change a file in `migrations/` that has been deployed, only add new ones. Those up to `0003` are.
 
 **Code and texts**
 
@@ -82,4 +83,5 @@ More about each, and release builds: [docs/development.md](docs/development.md).
 - [docs/security.md](docs/security.md): roles, sessions, passwords, links, identifiers. For every endpoint and everything about accounts.
 - [docs/ui.md](docs/ui.md): rules of the screens and the glossary. For everything in `web/`.
 - [docs/development.md](docs/development.md): environment, tests, generated files, migrations, releases.
+- [docs/deployment.md](docs/deployment.md): installing, updating, backing up and restoring the server. For everything in `deploy/`.
 - [docs/roadmap.md](docs/roadmap.md): what is open, what may come, what will not.

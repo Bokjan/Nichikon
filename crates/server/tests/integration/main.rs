@@ -11,6 +11,7 @@
 mod access;
 mod api;
 mod browser;
+mod client;
 mod common;
 mod data;
 mod device;

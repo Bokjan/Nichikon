@@ -1,0 +1,85 @@
+# The server and its database. The way in is in compose.edge.yaml or compose.caddy.yaml; COMPOSE_FILE in
+# .env says which one. See docs/deployment.md.
+name: nichikon
+
+services:
+  # The names say to which project they belong, because the server also gets into the network of a proxy
+  # that other projects may share. There, a name such as "postgres" could be somebody else's.
+  nichikon-server:
+    container_name: nichikon-server
+    # Built on this computer, never from a registry.
+    image: nichikon-server:${NICHIKON_VERSION:?is set by ./start.sh <version>}
+    pull_policy: never
+    restart: unless-stopped
+    depends_on:
+      nichikon-postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://nichikon:${POSTGRES_PASSWORD:?missing in .env}@nichikon-postgres/nichikon
+      TRUSTED_PROXY: ${TRUSTED_PROXY:-}
+      NO_SERVICE_WORKER: ${NO_SERVICE_WORKER:-}
+    networks:
+      database: {}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    # It ends by itself within 8 seconds.
+    stop_grace_period: 15s
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: "5" }
+
+  nichikon-postgres:
+    container_name: nichikon-postgres
+    image: postgres:18-alpine
+    restart: unless-stopped
+    # Not root, so the image needs no capabilities to become this user.
+    user: postgres
+    environment:
+      POSTGRES_USER: nichikon
+      POSTGRES_DB: nichikon
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?missing in .env}
+    # For little memory: the server opens about a dozen connections, and most queries are small.
+    command:
+      - postgres
+      - -c
+      - shared_buffers=128MB
+      - -c
+      - effective_cache_size=384MB
+      - -c
+      - maintenance_work_mem=64MB
+      - -c
+      - max_connections=30
+      - -c
+      - max_parallel_workers_per_gather=0
+      - -c
+      - random_page_cost=1.1
+    networks:
+      database: {}
+    volumes:
+      # Since version 18, the data is in a directory of its own for each version below this one.
+      - postgres:/var/lib/postgresql
+    healthcheck:
+      # Through TCP, because the temporary server of the first start only listens on a socket.
+      test: [CMD, pg_isready, --quiet, --host=127.0.0.1, --username=nichikon, --dbname=nichikon]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 2m
+      start_interval: 2s
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    stop_grace_period: 1m
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: "3" }
+
+networks:
+  # Without a way out or in.
+  database:
+    internal: true
+
+volumes:
+  postgres:

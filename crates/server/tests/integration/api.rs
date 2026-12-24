@@ -680,7 +680,8 @@ async fn a_cookie_planted_by_another_host_does_not_count() {
 #[tokio::test]
 async fn a_name_has_to_wait_after_ten_failures() {
     with_server(
-        |_| {},
+        // All of these come from one address.
+        |config| config.login.failures_per_address = 100,
         async |server| {
             server.user("alice").await;
             server.user("bob").await;

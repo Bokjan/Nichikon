@@ -1,0 +1,6 @@
+# For compose.caddy.yaml. A shared Caddy needs the same block, with the address in place of {$DOMAIN}.
+{$DOMAIN} {
+	# Browsers never use plain HTTP again after their first visit. Only for this host.
+	header Strict-Transport-Security "max-age=31536000"
+	reverse_proxy nichikon-server:8080
+}

@@ -708,7 +708,7 @@
             }
           },
           "429": {
-            "description": "`too_many_attempts` with this user name",
+            "description": "`too_many_attempts` with this user name or from this address",
             "headers": {
               "Retry-After": {
                 "schema": {
