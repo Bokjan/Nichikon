@@ -18,7 +18,7 @@ it('explains only what the programs really say', () => {
     .join('\n');
   for (const { said } of TROUBLES) {
     // These are of the shell and of the command before our script.
-    if (!/^(curl|irm)\b/.test(said)) expect(text, said).toContain(said);
+    if (!/^(curl|irm|Invoke-RestMethod)\b/.test(said)) expect(text, said).toContain(said);
   }
   for (const said of [
     'Connected.',

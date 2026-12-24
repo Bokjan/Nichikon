@@ -37,8 +37,8 @@ struct Pretended {
     user: Cell<&'static str>,
     systemd: Cell<&'static str>,
     is_running: Cell<bool>,
-    /// It works again the next time.
-    fails_once: Cell<bool>,
+    /// What is broken instead after the first failure.
+    breaks_next: Cell<Option<&'static str>>,
     /// What the collector writes when it is stopped: this file.
     spool_file: RefCell<Option<PathBuf>>,
 }
@@ -49,8 +49,8 @@ impl Pretended {
         self.calls.borrow_mut().push(line.clone());
         let broken = *self.broken.borrow();
         if !broken.is_empty() && line.starts_with(broken) {
-            if self.fails_once.get() {
-                self.broken.replace("");
+            if let Some(next) = self.breaks_next.take() {
+                self.broken.replace(next);
             }
             return Err(format!("{broken} is broken"));
         }
@@ -105,7 +105,7 @@ impl Computer {
             user: Cell::new("0\n"),
             systemd: Cell::new("systemd 252 (252.39-1~deb12u1)\n+PAM"),
             is_running: Cell::new(false),
-            fails_once: Cell::new(false),
+            breaks_next: Cell::new(None),
             spool_file: RefCell::default(),
         });
         let pretend = Rc::clone(&state);
@@ -135,12 +135,16 @@ impl Computer {
     }
 
     fn install(&self, options: Options) -> Outcome {
+        self.install_from(&self.root.path().join("download"), options)
+    }
+
+    fn install_from(&self, source: &Path, options: Options) -> Outcome {
         self.state.calls.borrow_mut().clear();
         self.said.borrow_mut().clear();
         self.asked.set(0);
         Installation {
             system: &*self.system,
-            source: &self.root.path().join("download"),
+            source,
             ask: &|question| {
                 self.say(question);
                 self.asked.set(self.asked.get() + 1);
@@ -563,7 +567,7 @@ fn a_failed_update_puts_everything_back() {
         fs::write(&definition, "of an older version").unwrap();
         fs::write(computer.root.path().join("download"), "program 2").unwrap();
         computer.state.broken.replace(broken);
-        computer.state.fails_once.set(true);
+        computer.state.breaks_next.set(Some(""));
         let error = computer.install(Options::default()).unwrap_err();
         assert!(error.contains("is broken"), "{error}");
         assert!(error.contains("goes on as before"), "{error}");
@@ -574,6 +578,78 @@ fn a_failed_update_puts_everything_back() {
         assert_eq!(read(&unsent).lines().count(), 2);
         // With the readings, and nothing with a name for the time in between.
         assert_eq!(computer.files().len(), 5);
+    }
+}
+
+#[test]
+fn a_step_that_fails_does_not_keep_the_settings_from_being_put_back() {
+    for next in ["systemctl stop", "systemctl daemon-reload"] {
+        let computer = Computer::linux();
+        computer.install(to_server(SERVER)).unwrap();
+        let settings = computer.settings();
+        fs::write(computer.root.path().join("download"), "program 2").unwrap();
+        computer.typed.replace("nkc_another\n".into());
+        // The new settings are there by then.
+        computer.state.broken.replace("systemctl start");
+        computer.state.breaks_next.set(Some(next));
+        let error = computer.install(to_server(OTHER)).unwrap_err();
+        assert_eq!(computer.settings(), settings, "{next}");
+        assert_eq!(read(&computer.paths().program), "program 1");
+        assert!(
+            error.contains("not everything could be put back"),
+            "{error}"
+        );
+        assert!(error.contains(&format!("{next} is broken")), "{error}");
+        assert!(computer.state.is_running.get());
+    }
+}
+
+#[test]
+fn a_program_that_installs_itself_again_is_left_alone() {
+    let computer = Computer::linux();
+    computer.install(to_server(SERVER)).unwrap();
+    let settings = computer.settings();
+    let paths = computer.paths();
+    // Nothing can be kept under this name, and nothing is to be taken from there.
+    fs::create_dir(paths.old()).unwrap();
+    fs::write(paths.old().join("something"), "").unwrap();
+    let given = || Options {
+        device_ip: "192.0.2.5".parse().ok(),
+        ..Options::default()
+    };
+    computer.state.broken.replace("systemctl start");
+    computer.state.breaks_next.set(Some(""));
+    let error = computer.install_from(&paths.program, given()).unwrap_err();
+    assert!(error.contains("goes on as before"), "{error}");
+    assert_eq!(computer.settings(), settings);
+    assert_eq!(read(&paths.program), "program 1");
+
+    computer.install_from(&paths.program, given()).unwrap();
+    assert!(computer.settings().contains("--device-ip=192.0.2.5"));
+}
+
+#[test]
+fn a_file_that_cannot_be_written_leaves_everything_as_it_was() {
+    for computer in Computer::both() {
+        computer.install(to_server(SERVER)).unwrap();
+        let settings = computer.settings();
+        fs::write(computer.root.path().join("download"), "program 2").unwrap();
+        // The service test does the same with a real service.
+        fs::create_dir(computer.paths().settings().with_extension("tmp")).unwrap();
+        let error = computer.install(Options::default()).unwrap_err();
+        assert!(error.contains("cannot store the settings"), "{error}");
+        assert!(error.contains("goes on as before"), "{error}");
+        assert_eq!(computer.settings(), settings);
+        assert_eq!(read(&computer.paths().program), "program 1");
+        assert!(computer.state.is_running.get());
+        let said = computer.said.borrow();
+        for step in ["Stopping the present", "The update failed."] {
+            let line = said.lines().find(|line| line.starts_with(step));
+            assert!(
+                line.is_some_and(|line| line.contains("two minutes")),
+                "{said}"
+            );
+        }
     }
 }
 

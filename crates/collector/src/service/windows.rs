@@ -4,13 +4,13 @@ use std::env;
 use std::ffi::OsString;
 use std::fs;
 use std::io;
-use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode};
+use std::process::ExitCode;
 use std::sync::{Mutex, PoisonError};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
+use tokio::process::Command;
 use tokio::sync::watch;
 use windows_service::service::{
     Service, ServiceAccess, ServiceAction, ServiceActionType, ServiceControl, ServiceControlAccept,
@@ -21,7 +21,10 @@ use windows_service::service_control_handler::{self, ServiceControlHandlerResult
 use windows_service::service_manager::{ServiceManager, ServiceManagerAccess};
 use windows_service::{define_windows_service, service_dispatcher};
 
-use super::{Options, Outcome, Paths, Signal, System, attempt, create_dir, remove_file};
+use super::{
+    COMMAND_LIMIT, Options, Outcome, Paths, Signal, System, attempt, create_dir, output_of,
+    remove_file,
+};
 use crate::program::Shutdown;
 
 const NAME: &str = "NichikonCollector";
@@ -68,6 +71,36 @@ impl Windows {
     /// The folder of everything.
     fn folder(&self) -> &Path {
         self.paths.program.parent().unwrap_or(&self.paths.program)
+    }
+
+    /// Lets in what the device sends, in place of a former rule. From the own network only, in which the
+    /// device is.
+    fn set_firewall_rule(&self, options: &Options) -> Outcome {
+        let _ = remove_firewall_rule();
+        let name = format!("name={NAME}");
+        let program = format!("program={}", self.paths.program.display());
+        let mut rule = vec![
+            "advfirewall",
+            "firewall",
+            "add",
+            "rule",
+            &name,
+            "dir=in",
+            "action=allow",
+            "profile=any",
+            "protocol=UDP",
+            "remoteip=localsubnet",
+            &program,
+        ];
+        // 0 lets the system choose one, which only tests do.
+        let port = options.local_port();
+        let port_text = format!("localport={port}");
+        if port != 0 {
+            rule.push(&port_text);
+        }
+        run("netsh.exe", &rule).map_err(|error| {
+            format!("the firewall rule {NAME}, which lets in the answers of the device, is missing: {error}")
+        })
     }
 
     pub(super) fn settings_file(&self) -> PathBuf {
@@ -177,11 +210,9 @@ fn open(access: ServiceAccess) -> Outcome<Option<Service>> {
 /// Runs a program of Windows by its whole path, so that no other one can take its place.
 fn run(program: &str, arguments: &[&str]) -> Outcome {
     let system = env::var_os("SystemRoot").map_or_else(|| r"C:\Windows".into(), PathBuf::from);
-    let output = Command::new(system.join("System32").join(program))
-        .args(arguments)
-        .creation_flags(NEW_GROUP)
-        .output();
-    let output = attempt(format!("run {program}"), output)?;
+    let mut command = Command::new(system.join("System32").join(program));
+    command.args(arguments).creation_flags(NEW_GROUP);
+    let output = attempt(format!("run {program}"), output_of(command, COMMAND_LIMIT))?;
     if output.status.success() {
         return Ok(());
     }
@@ -340,27 +371,12 @@ impl System for Windows {
         create_own_dir(&self.paths.data)?;
         create_own_dir(self.paths.log_dir())?;
 
-        // From the own network only, in which the device is.
-        let _ = remove_firewall_rule();
-        let program = format!("program={}", self.paths.program.display());
-        let port = format!("localport={}", options.local_port());
-        run(
-            "netsh.exe",
-            &[
-                "advfirewall",
-                "firewall",
-                "add",
-                "rule",
-                &format!("name={NAME}"),
-                "dir=in",
-                "action=allow",
-                "profile=any",
-                "protocol=UDP",
-                "remoteip=localsubnet",
-                &port,
-                &program,
-            ],
-        )
+        self.set_firewall_rule(options)
+    }
+
+    /// The rest is the same for every version, but the rule may be missing by now.
+    fn revert(&self, former: &Options) -> Outcome {
+        self.set_firewall_rule(former)
     }
 
     fn entrust(&self, _: &Path) -> Outcome {

@@ -187,7 +187,7 @@ impl System for Linux {
         Ok(())
     }
 
-    fn reload(&self) -> Outcome {
+    fn revert(&self, _: &Options) -> Outcome {
         self.systemctl(&["daemon-reload"]).map(drop)
     }
 

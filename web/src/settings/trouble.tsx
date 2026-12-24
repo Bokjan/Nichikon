@@ -32,7 +32,14 @@ export const TROUBLES: readonly Trouble[] = [
     systems: ['linux', 'macos'],
   },
   {
+    // Of PowerShell 5.1. The rest of the message is in the language of the computer.
     said: 'irm :',
+    help: OFFLINE,
+    systems: ['windows'],
+  },
+  {
+    // The same of PowerShell 7.
+    said: 'Invoke-RestMethod:',
     help: OFFLINE,
     systems: ['windows'],
   },

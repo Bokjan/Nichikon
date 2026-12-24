@@ -27,7 +27,7 @@ use std::fmt::Display;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
+use std::process::{ExitCode, Output, Stdio};
 use std::sync::Mutex;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
@@ -52,6 +52,13 @@ use windows::Windows as ThisSystem;
 /// How long to wait for the connection after the start. The first attempt is made at once, but the
 /// network or a slow disk can take a while.
 const PATIENCE: Duration = Duration::from_secs(30);
+
+/// How long a command of the system may take. systemd itself gives up after 90 seconds for a stop, and
+/// waits for the network before a start.
+const COMMAND_LIMIT: Duration = Duration::from_secs(180);
+
+/// Shown before what can take that long. Ctrl-C has no effect meanwhile.
+const LEAVE_OPEN: &str = "This can take up to two minutes. Leave this window open.";
 
 // What can be done with the service. No text for `--help`, which would take the place of the one about
 // the whole program.
@@ -154,8 +161,9 @@ trait System {
     fn register(&self, options: &Options) -> Outcome;
     /// Lets only the service read a file that nobody can read so far.
     fn entrust(&self, file: &Path) -> Outcome;
-    /// Notices that the definition was changed.
-    fn reload(&self) -> Outcome {
+    /// Puts back what `register` has changed apart from the file of the definition, which is the former
+    /// one again.
+    fn revert(&self, _: &Options) -> Outcome {
         Ok(())
     }
     fn start(&self) -> Outcome;
@@ -261,6 +269,21 @@ impl Interrupts {
     }
 }
 
+/// Runs a command, but not for ever, since Ctrl-C has no effect meanwhile.
+fn output_of(mut command: tokio::process::Command, limit: Duration) -> io::Result<Output> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    runtime.block_on(async {
+        // Unlike that of the standard library, it would have our input.
+        let output = command.stdin(Stdio::null()).kill_on_drop(true).output();
+        tokio::time::timeout(limit, output).await.map_err(|_| {
+            let text = format!("no answer within {} seconds", limit.as_secs());
+            io::Error::new(io::ErrorKind::TimedOut, text)
+        })?
+    })
+}
+
 /// Asks at the terminal, also if the standard input is something else. Nothing is shown.
 fn prompt(question: &str) -> io::Result<String> {
     rpassword::prompt_password(question)
@@ -290,6 +313,8 @@ struct Installation<'a> {
 
 /// What an update replaces, to put it back. The old program is beside the new one.
 struct Former {
+    /// Whether the program is replaced. It is not if it installs itself again with other settings.
+    has_program: bool,
     settings: Option<Settings>,
     definition: Option<Vec<u8>>,
 }
@@ -305,7 +330,10 @@ impl Installation<'_> {
         let stored = Settings::load(&paths.settings());
         let stored = attempt(format!("read {}", paths.settings().display()), stored)?;
         let is_update = stored.is_some() || system.is_registered();
+        let is_itself = fs::canonicalize(self.source)
+            .is_ok_and(|source| fs::canonicalize(&paths.program).is_ok_and(|path| path == source));
         let former = Former {
+            has_program: !is_itself,
             settings: stored.clone(),
             definition: paths
                 .definition
@@ -337,9 +365,9 @@ impl Installation<'_> {
 
         (self.hold)()?;
         let mut is_changed = false;
-        let result = self.prepare().and_then(|is_new| {
+        let result = self.prepare(!is_itself).and_then(|()| {
             is_changed = true;
-            self.replace(is_new, &settings)
+            self.replace(!is_itself, &settings)
         });
         let since = match result {
             Ok(since) => since,
@@ -399,21 +427,21 @@ impl Installation<'_> {
         Ok(answer.to_owned())
     }
 
-    /// Puts the new program beside the old one and stops the service. Says whether there is a new one.
-    fn prepare(&self) -> Outcome<bool> {
+    /// Puts the new program beside the old one if there is one, and stops the service.
+    fn prepare(&self, is_new: bool) -> Outcome {
         let paths = self.system.paths();
-        let is_itself = fs::canonicalize(self.source)
-            .is_ok_and(|source| fs::canonicalize(&paths.program).is_ok_and(|path| path == source));
-        let copy = || {
-            create_parent(&paths.program)?;
-            write_file(&paths.staged(), &fs::read(self.source)?, 0o755)
-        };
-        if !is_itself {
+        if is_new {
+            let copy = || {
+                create_parent(&paths.program)?;
+                write_file(&paths.staged(), &fs::read(self.source)?, 0o755)
+            };
             attempt(format!("write {}", paths.staged().display()), copy())?;
+            attempt("keep the old program", keep(&paths.program, &paths.old()))?;
         }
-        attempt("keep the old program", keep(&paths.program, &paths.old()))?;
-        self.system.stop()?;
-        Ok(!is_itself)
+        if self.system.is_registered() {
+            (self.say)(&format!("Stopping the present service. {LEAVE_OPEN}"));
+        }
+        self.system.stop()
     }
 
     /// Changes the system. Gives the position in the log where the new service begins.
@@ -427,6 +455,7 @@ impl Installation<'_> {
         system.register(&settings.options)?;
         store(system, settings)?;
         let since = log_file::size(&paths.log);
+        (self.say)(&format!("Starting the service. {LEAVE_OPEN}"));
         system.start()?;
         Ok(since)
     }
@@ -436,6 +465,9 @@ impl Installation<'_> {
     fn put_back(&self, error: &str, former: Option<&Former>) -> String {
         let system = self.system;
         let paths = system.paths();
+        (self.say)(&format!(
+            "The update failed. Going back to what was there before. {LEAVE_OPEN}"
+        ));
         let restored = former.map_or(Ok(()), |former| self.restore(former));
         // In any case: better a mixture than none. Address and credential always fit together.
         let state = match (restored, system.start()) {
@@ -462,24 +494,44 @@ impl Installation<'_> {
         )
     }
 
+    /// Tries every step, also after one that fails: each of them is better than nothing.
     fn restore(&self, former: &Former) -> Outcome {
         let system = self.system;
         let paths = system.paths();
-        // The new one may run already, or be about to.
-        system.stop()?;
-        if paths.old().exists() {
+        let program = || {
+            if !former.has_program || !paths.old().exists() {
+                return Ok(());
+            }
             let replaced = replace_program(&paths.old(), &paths.program);
-            attempt("put the old program back", replaced)?;
+            attempt("put the old program back", replaced)
+        };
+        // What is still the same is left alone. It may be the very file that cannot be written.
+        let definition = || match (&paths.definition, &former.definition) {
+            (Some(path), Some(content)) if fs::read(path).ok().as_ref() != Some(content) => {
+                let written = write_file(path, content, 0o644);
+                attempt(format!("write {}", path.display()), written)
+            }
+            _ => Ok(()),
+        };
+        let settings = || match &former.settings {
+            Some(settings) if !is_stored(paths, settings) => store(system, settings),
+            _ => Ok(()),
+        };
+        let options = former.settings.as_ref().map(|settings| &settings.options);
+        let results = [
+            // The new one may run already, or be about to.
+            system.stop(),
+            program(),
+            definition(),
+            settings(),
+            system.revert(options.unwrap_or(&Options::default())),
+        ];
+        let errors: Vec<_> = results.into_iter().filter_map(Result::err).collect();
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors.join("; "))
         }
-        if let (Some(path), Some(content)) = (&paths.definition, &former.definition) {
-            let written = write_file(path, content, 0o644);
-            attempt(format!("write {}", path.display()), written)?;
-            system.reload()?;
-        }
-        former
-            .settings
-            .as_ref()
-            .map_or(Ok(()), |settings| store(system, settings))
     }
 
     /// Finds out from the log whether it works.
@@ -544,6 +596,11 @@ fn keep(program: &Path, old: &Path) -> io::Result<()> {
     fs::hard_link(program, old).or_else(|_| fs::copy(program, old).map(drop))
 }
 
+/// Whether these are the present settings.
+fn is_stored(paths: &Paths, settings: &Settings) -> bool {
+    Settings::load(&paths.settings()).is_ok_and(|stored| stored.as_ref() == Some(settings))
+}
+
 /// Writes the settings with the credential: all of them, or nothing.
 fn store(system: &dyn System, settings: &Settings) -> Outcome {
     let path = system.paths().settings();
@@ -578,6 +635,9 @@ fn replace_program(staged: &Path, program: &Path) -> io::Result<()> {
 fn uninstall(system: &dyn System, delete_data: bool, say: &dyn Fn(&str)) -> Outcome {
     let paths = system.paths();
     system.check()?;
+    if system.is_registered() {
+        say(&format!("Stopping the service. {LEAVE_OPEN}"));
+    }
     // Before anything is removed. What is still in memory is on the disk afterwards.
     let stopped = system.stop();
     let is_stopped = stopped.is_ok();

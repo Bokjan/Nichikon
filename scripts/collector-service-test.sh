@@ -126,6 +126,30 @@ sudo ls -l "${log%/*}/"
 [ "$(sudo ls "${log%/*}/" | wc -l)" -eq 4 ]
 [ "$(sudo cat "$log" | wc -c)" -lt 999999 ]
 
+say "An update that fails after the service was stopped. Everything goes on as before."
+sudo cp "$settings" "$work/settings"
+program=$(ls -i "$installed" | awk '{ print $1 }')
+found=$(sudo grep -c "using the device" "$log" || true)
+# The new settings cannot be written, because a folder has the name of the temporary file.
+sudo mkdir "$settings.tmp"
+output=$(sudo "$new" install --log-level debug 2>&1) && exit 1
+echo "$output"
+echo "$output" | grep -q "the collector goes on as before"
+sudo rmdir "$settings.tmp"
+sudo cmp "$settings" "$work/settings"
+sudo rm "$work/settings"
+# The same file as before, and not a copy of the new one.
+[ "$(ls -i "$installed" | awk '{ print $1 }')" = "$program" ]
+[ ! -e "${installed%/*}/nichikon-collector.old" ]
+status | grep -q "^Service: *running"
+seconds=0
+until [ "$(sudo grep -c "using the device" "$log")" -gt "$found" ]; do
+    [ "$seconds" -lt 60 ]
+    sleep 2
+    seconds=$((seconds + 2))
+done
+[ "$(unsent)" -ge "$before" ]
+
 say "Remove it. The readings stay."
 output=$(sudo "$installed" uninstall)
 echo "$output"

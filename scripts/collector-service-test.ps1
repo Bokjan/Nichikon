@@ -30,6 +30,12 @@ function Invoke-Program([string] $Program, [string[]] $Arguments, [string] $Inpu
 function Assert([bool] $Condition, [string] $What) {
     if (-not $Condition) { throw "FAILED: $What" }
 }
+function Assert-Rule {
+    $rule = Get-NetFirewallRule -DisplayName 'NichikonCollector'
+    Assert (@($rule).Count -eq 1) 'one firewall rule'
+    Assert (($rule | Get-NetFirewallApplicationFilter).Program -eq $installed) 'program of the rule'
+    Assert (($rule | Get-NetFirewallPortFilter).Protocol -eq 'UDP') 'protocol of the rule'
+}
 function Get-Unsent {
     $status = Invoke-Program $installed @('status')
     if ($status -match '(?m)^Not sent: *(\d+) readings') { [int] $Matches[1] } else { -1 }
@@ -76,10 +82,7 @@ try {
         Assert ($canWrite -eq ($place -ne 'settings')) "right to write: $place"
     }
     Assert (Select-String -Quiet 'using the device' (Join-Path $private 'log\collector.log')) 'log'
-    $rule = Get-NetFirewallRule -DisplayName 'NichikonCollector'
-    Assert (@($rule).Count -eq 1) 'one firewall rule'
-    Assert (($rule | Get-NetFirewallApplicationFilter).Program -eq $installed) 'program of the rule'
-    Assert (($rule | Get-NetFirewallPortFilter).Protocol -eq 'UDP') 'protocol of the rule'
+    Assert-Rule
 
     Write-Host '== Readings wait on the disk.'
     $seconds = 0
@@ -125,6 +128,35 @@ try {
     Assert ($logs.Count -eq 4) "files of the log: $($logs.Count)"
     Assert ((Get-Item (Join-Path $private 'log\collector.log')).Length -lt 900000) 'a new file for the log'
     Assert (-not (Test-Path ([IO.Path]::ChangeExtension($installed, 'old')))) 'the old program is gone'
+
+    Write-Host '== An update that fails after the service was stopped. Everything goes on as before.'
+    $log = Join-Path $private 'log\collector.log'
+    $former = Get-Content -Raw $settings
+    $hash = (Get-FileHash $installed).Hash
+    $found = @(Select-String 'using the device' $log).Count
+    # Another program, which works just as well.
+    $other = Join-Path $work 'other.exe'
+    Copy-Item $New $other
+    $stream = [IO.File]::Open($other, 'Append')
+    $stream.WriteByte(0)
+    $stream.Close()
+    # The new settings cannot be written, because a folder has the name of the temporary file.
+    New-Item -ItemType Directory -Path "$settings.tmp" | Out-Null
+    $output = Invoke-Program $other @('install', '--log-level', 'warn')
+    Assert ($code -eq 1 -and $output -match 'the collector goes on as before') 'the failed update'
+    Remove-Item "$settings.tmp"
+    Assert ((Get-Content -Raw $settings) -eq $former) 'the former settings'
+    Assert ((Get-FileHash $installed).Hash -eq $hash) 'the former program'
+    Assert (-not (Test-Path ([IO.Path]::ChangeExtension($installed, 'old')))) 'no other program is left'
+    Assert-Rule
+    Assert ((Invoke-Program $installed @('status')) -match '(?m)^Service: *running') 'running again'
+    $seconds = 0
+    while (@(Select-String 'using the device' $log).Count -le $found) {
+        Assert ($seconds -lt 60) 'the device after the failed update'
+        Start-Sleep 2
+        $seconds += 2
+    }
+    Assert ((Get-Unsent) -ge $before) 'readings after the failed update'
 
     Write-Host '== Remove it. The readings stay.'
     $output = Invoke-Program $installed @('uninstall')
