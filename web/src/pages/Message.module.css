@@ -18,6 +18,11 @@
   margin-top: 8px;
 }
 
+/* Of the same width, beside or below each other. */
+.actions > :not(:only-child) {
+  flex: 1 1 12em;
+}
+
 .waiting {
   padding: calc(48px + var(--safe-top)) 16px;
   color: var(--text-muted);

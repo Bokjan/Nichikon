@@ -23,11 +23,11 @@ interface Props {
 
 /** So far is the list from the control, and from the edges of the window. */
 const GAP = 4;
-/** The border of a control that is not in a form cannot be seen. */
-const UNSEEN = 2;
 /** Of the list. */
 const LONGEST = '18rem';
 const PAGE = 10;
+/** Keys that follow each other within this time are one text. */
+const TYPING_MS = 500;
 
 /**
  * A control that opens a list below it, for the mouse and the keyboard. The focus stays on the control, as with the
@@ -42,6 +42,7 @@ export function ListBox(props: Props) {
   const list = useRef<HTMLDivElement>(null);
   /** Which option would be chosen now. `null` while the list is closed. */
   const [active, setActive] = useState<number | null>(null);
+  const typed = useRef({ text: '', at: 0 });
   const isOpen = active !== null;
   const last = options.length - 1;
   const chosen = Math.max(
@@ -61,11 +62,20 @@ export function ListBox(props: Props) {
     const isOwn = [list, control].some(
       ({ current }) => target instanceof Node && current?.contains(target),
     );
-    if (!isOwn) close();
+    if (isOwn) return;
+    close();
+    // Around a dialog, a press closes only what is on top. See `Sheet`.
+    if (event.type === 'pointerdown' && target instanceof HTMLDialogElement) event.preventDefault();
   });
   useLayoutEffect(() => {
     if (!isOpen || !control.current || !list.current) return;
-    place(list.current, control.current.getBoundingClientRect(), isField ? 0 : UNSEEN);
+    // The border of a control that is not in a form cannot be seen.
+    const { clientLeft: x, clientTop: y } = control.current;
+    place(
+      list.current,
+      control.current.getBoundingClientRect(),
+      isField ? { x: 0, y: 0 } : { x, y },
+    );
     const outside = (event: Event) => closeOutside(event);
     // When something scrolls, the list would stay where it is while the control goes away.
     const events = ['pointerdown', 'scroll', 'resize'];
@@ -113,11 +123,21 @@ export function ListBox(props: Props) {
     event.preventDefault();
     event.stopPropagation();
   };
-  /** The next option that begins with what has been typed. */
+  /** The option that begins with what has been typed. The same key again goes on to the next one. */
   const startingWith = (key: string, from: number): number | null => {
     if (key.length !== 1) return null;
-    const places = options.flatMap(({ name }, index) => (name.startsWith(key) ? [index] : []));
-    return places.find((index) => index > from) ?? places[0] ?? null;
+    const { text: before, at } = typed.current;
+    const now = Date.now();
+    const text = now - at < TYPING_MS ? before + key : key;
+    typed.current = { text, at: now };
+    const find = (text: string, first: number) => {
+      const places = options.flatMap(({ name }, index) => (name.startsWith(text) ? [index] : []));
+      return places.find((index) => index >= first) ?? places[0] ?? null;
+    };
+    const isRepeated = [...text].every((one) => one === key);
+    // 「11」 can also be the month.
+    const whole = text === key ? null : find(text, from);
+    return whole ?? (isRepeated ? find(key, from + 1) : null);
   };
 
   const optionId = (index: number) => `${id}option${index}`;
@@ -180,10 +200,10 @@ export function ListBox(props: Props) {
 }
 
 /** Puts the list below the control, or above it if there is more room and it needs that. */
-function place(list: HTMLElement, box: DOMRect, unseen: number) {
+function place(list: HTMLElement, box: DOMRect, unseen: { x: number; y: number }) {
   const { clientWidth, clientHeight } = document.documentElement;
-  const [left, right] = [box.left + unseen, box.right - unseen];
-  const [top, bottom] = [box.top + unseen - GAP, box.bottom - unseen + GAP];
+  const [left, right] = [box.left + unseen.x, box.right - unseen.x];
+  const [top, bottom] = [box.top + unseen.y - GAP, box.bottom - unseen.y + GAP];
   list.style.maxHeight = LONGEST;
   list.style.minWidth = `${right - left}px`;
   list.style.left = `${Math.max(Math.min(left, clientWidth - GAP - list.offsetWidth), GAP)}px`;

@@ -107,6 +107,39 @@ it('is used with the keyboard', async () => {
   expect(document.activeElement).toBe(screen.getByRole('button', { name: '次' }));
 });
 
+it('finds what is typed', async () => {
+  const months = Array.from({ length: 12 }, (_, index) => {
+    const value = String(index + 1);
+    return { value, name: `${value}月` };
+  });
+  const user = show(<Select isField name="比較" options={months} value="1" onChoose={chosen} />);
+  const now = vi.spyOn(Date, 'now');
+  let time = 1000;
+  const type = async (text: string, pause = 100) => {
+    for (const key of text) {
+      time += pause;
+      now.mockReturnValue(time);
+      await user.keyboard(key);
+    }
+    return active();
+  };
+  control().focus();
+  expect(await type('12')).toBe('12月');
+  time += 1000;
+  expect(await type('2')).toBe('2月');
+  time += 1000;
+  expect(await type('11')).toBe('11月');
+  // Slowly, each key is one of its own, and the same one goes on to the next.
+  time += 1000;
+  expect(await type('1', 600)).toBe('12月');
+  expect(await type('1', 600)).toBe('1月');
+  expect(await type('1', 600)).toBe('10月');
+  expect(await type('12', 600)).toBe('2月');
+  // Nothing begins with that.
+  time += 1000;
+  expect(await type('34')).toBe('3月');
+});
+
 it('closes without a choice', async () => {
   const user = show();
   await user.click(control());
@@ -138,10 +171,21 @@ it('closes before the dialog that it is in', async () => {
   );
   await user.click(screen.getByRole('button', { name: '開く' }));
   await user.click(control());
+  // So does a press beside it.
+  const dialog = screen.getByRole('dialog');
+  const pressBeside = () => {
+    fireEvent.pointerDown(dialog);
+    fireEvent.click(dialog);
+  };
+  pressBeside();
+  expect([isOpen(), screen.queryByRole('dialog')]).toEqual([false, dialog]);
+  await user.click(control());
   // Without this, the browser closes the dialog.
   expect(fireEvent.keyDown(control(), { key: 'Escape' })).toBe(false);
   expect(isOpen()).toBe(false);
   expect(fireEvent.keyDown(control(), { key: 'Escape' })).toBe(true);
+  pressBeside();
+  expect(screen.queryByRole('dialog')).toBeNull();
 });
 
 it('is the one of the system on a phone', () => {

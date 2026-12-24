@@ -334,7 +334,29 @@ describe('moving', () => {
     expect(address()).toBe('/sites/1/history');
   });
 
-  it('goes to a day that is chosen, once that is confirmed', async () => {
+  it('goes to a day that is pressed in the calendar', async () => {
+    await open('/sites/1/history/day/2026-12-20');
+    await press(/日付を選ぶ/);
+    expect(document.activeElement).toBe(button('2026年12月20日（日）'));
+    chooseIn('年', tight(2025, '年'));
+    chooseIn('月', tight(3, '月'));
+    await press('2025年3月4日（火）');
+    expect(address()).toBe('/sites/1/history/day/2025-03-04');
+    expect(document.querySelector('dialog[open]')).toBeNull();
+    // What is only looked at is forgotten.
+    await press(/日付を選ぶ/);
+    await press('次の月');
+    await press('閉じる');
+    await press(/日付を選ぶ/);
+    expect(control('月').textContent).toBe(tight(3, '月'));
+  });
+
+  it('goes to a day in the field of a phone, once that is confirmed', async () => {
+    vi.stubGlobal('matchMedia', () => ({
+      matches: false,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
     await open('/sites/1/history/day/2026-12-20');
     await press(/日付を選ぶ/);
     const input = screen.getByLabelText<HTMLInputElement>('日付');

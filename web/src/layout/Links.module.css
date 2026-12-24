@@ -74,20 +74,6 @@
   padding-inline-start: 8px;
 }
 
-.initial {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border: 1px solid transparent;
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--text) 12%, transparent);
-  font-size: var(--type-medium);
-  font-weight: 600;
-  line-height: 1;
-}
-
 .account .name {
   line-height: 1.35;
 }

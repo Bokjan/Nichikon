@@ -4,9 +4,11 @@ import { type Site, take } from '../api/client';
 import { isNotFound } from '../api/errors';
 import { messageFor, withdrawnText } from '../api/messages';
 import { browserZone, dateIn, formatFullDay, person, withUnit } from '../format';
+import { ReloadIcon } from '../layout/icons';
 import { useSites } from '../layout/Layout';
 import { Notice } from '../present/Notice';
 import { InstallHint } from '../pwa/InstallHint';
+import { isStandalone } from '../pwa/install';
 import { useNewPassword, useSession, useStore } from '../session/context';
 import { Confirm } from '../settings/Confirm';
 import { useDone } from '../settings/Done';
@@ -18,7 +20,7 @@ import ui from '../ui/ui.module.css';
 /** 「アカウント」: what concerns the user and not a home. */
 export function AccountPage() {
   const { account } = useSession();
-  const { username, password_set_at, password_set_with_link } = account;
+  const { username, is_admin, password_set_at, password_set_with_link } = account;
   const setOn = formatFullDay(dateIn(password_set_at, browserZone()));
   return (
     <Page title="アカウント">
@@ -47,13 +49,29 @@ export function AccountPage() {
           label="住まいを追加"
           remark="ご自分の蓄電システムを、このアプリで見られるようにします"
         />
+        {is_admin && <LinkRow to="/admin" label="サーバーの管理" />}
       </Group>
-      <InstallHint />
       <Logout />
       <Group>
+        <ReloadRow />
         <LinkRow to="/licenses" label="ライセンス" />
       </Group>
+      {/* Last, since it can come a moment later than the rest. */}
+      <InstallHint />
     </Page>
+  );
+}
+
+/** Only for a window without the buttons of a browser. Everything on the screen renews itself, but who knows. */
+function ReloadRow() {
+  if (!isStandalone()) return null;
+  return (
+    <li>
+      <button type="button" className={ui.row} onClick={() => window.location.reload()}>
+        画面を再読み込み
+        <ReloadIcon />
+      </button>
+    </li>
   );
 }
 

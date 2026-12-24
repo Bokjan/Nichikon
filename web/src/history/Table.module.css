@@ -45,7 +45,7 @@
   color: var(--text);
   position: sticky;
   /* Below the bar at the top of a phone. */
-  top: calc(52px + var(--safe-top));
+  top: var(--bar);
   z-index: 1;
   background: var(--card);
 }
@@ -145,10 +145,6 @@
 @media (min-width: 60em) {
   .table :is(th, td) {
     padding: 5px 12px;
-  }
-
-  .table thead th {
-    top: 0;
   }
 }
 

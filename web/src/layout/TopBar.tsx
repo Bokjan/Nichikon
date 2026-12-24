@@ -1,6 +1,9 @@
+import { Link, useLocation } from 'react-router';
 import type { Site } from '../api/client';
-import { AccountLinks } from './AccountLinks';
-import { ChevronDownIcon, MenuIcon } from './icons';
+import { useSession } from '../session/context';
+import { isOfAccount } from './account';
+import { Initial } from './Initial';
+import { ChevronDownIcon } from './icons';
 import { Sheet } from './Sheet';
 import { SharedMark, SiteLinks } from './SiteLinks';
 import styles from './TopBar.module.css';
@@ -12,6 +15,8 @@ interface Props {
 
 /** The top of the screen on a phone. */
 export function TopBar({ sites, site }: Props) {
+  const { username } = useSession().account;
+  const isHere = isOfAccount(useLocation().pathname);
   const name = (
     <>
       <span className={styles.name}>{site?.name ?? 'Nichikon'}</span>
@@ -42,9 +47,14 @@ export function TopBar({ sites, site }: Props) {
           <p className={styles.plain}>{name}</p>
         )}
       </div>
-      <Sheet title="メニュー" button={<MenuIcon />} buttonLabel="メニュー">
-        {(close) => <AccountLinks onSelect={close} />}
-      </Sheet>
+      <Link
+        to="/account"
+        className={styles.account}
+        aria-label={`アカウント（${username}）`}
+        aria-current={isHere ? 'page' : undefined}
+      >
+        <Initial username={username} />
+      </Link>
     </header>
   );
 }

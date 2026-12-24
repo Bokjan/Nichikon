@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SessionStore } from '../session/store';
 import { heading, openApp } from '../test/app';
@@ -42,29 +42,44 @@ async function openForm() {
 }
 
 describe('the account', () => {
-  it('is reached from the menu of a phone, which closes', async () => {
+  it('is reached from the top of a phone at once', async () => {
     const { user, path } = openApp('/sites/2');
     await heading('実家');
-    await user.click(screen.getByRole('button', { name: 'メニュー' }));
-    const menu = screen.getByRole('dialog', { name: 'メニュー' });
-    // The first letter is only to look at. Everything else about the account is on its screen.
-    const [link, ...others] = within(menu).getAllByRole('link', { name: 'alice アカウント' });
-    expect(others).toEqual([]);
-    expect(
-      within(menu)
-        .getAllByRole('button')
-        .map(({ textContent }) => textContent),
-    ).toEqual(['閉じる']);
-    await user.click(link as HTMLElement);
+    const link = screen.getByRole('link', { name: 'アカウント（alice）' });
+    expect(link.hasAttribute('aria-current')).toBe(false);
+    await user.click(link);
     const title = await heading('アカウント');
     expect(path()).toBe('/account');
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(link.getAttribute('aria-current')).toBe('page');
     await waitFor(() => expect(document.activeElement).toBe(title));
     expect(document.title).toBe('アカウント - Nichikon');
     // The way back is the home that was shown before.
     const [present] = screen.getAllByRole('link', { name: '現在' });
     expect(present?.getAttribute('href')).toBe('/sites/2');
     expect(present?.hasAttribute('aria-current')).toBe(false);
+  });
+
+  it('leads an administrator to the server, and back', async () => {
+    const { user } = openApp('/account');
+    await heading('アカウント');
+    const main = () => within(screen.getByRole('main'));
+    const row = () => main().queryByRole('link', { name: 'サーバーの管理' });
+    expect(row()).toBeNull();
+    cleanup();
+    server.admins.add('alice');
+    server.overrides.set('GET /api/v1/admin/users', () => json({ users: [] }));
+    server.overrides.set('GET /api/v1/admin/invitations', () => json({ invitations: [] }));
+    openApp('/account');
+    await heading('アカウント');
+    await user.click(row() as HTMLElement);
+    await heading('サーバーの管理');
+    await user.click(main().getByRole('link', { name: 'アカウント' }));
+    await heading('アカウント');
+    expect(document.activeElement).toBe(row());
+    // From the side of a wide screen, there is nothing to go back to.
+    await user.click(screen.getAllByRole('link', { name: 'サーバーの管理' })[0] as HTMLElement);
+    await heading('サーバーの管理');
+    expect(main().queryByRole('link', { name: 'アカウント' })).toBeNull();
   });
 
   it('is there for somebody without a home', async () => {
@@ -400,8 +415,7 @@ describe('the form for a new password', () => {
     server.overrides.set(CHANGE, answer.wait);
     const { fill, user, path } = await openForm();
     await fill(['secret', 'Another-password', 'Another-password']);
-    await user.click(screen.getByRole('button', { name: 'メニュー' }));
-    await user.click(within(screen.getByRole('dialog')).getByRole('link', { name: /アカウント/ }));
+    await user.click(screen.getByRole('link', { name: 'アカウント（alice）' }));
     await user.click(await screen.findByRole('button', { name: 'この端末からログアウト' }));
     expect(screen.getByRole('status').textContent).toMatch(/終わりしだい、ログアウトします/);
     answer.answer(json(passwordSetOf(accountOf('alice'))));

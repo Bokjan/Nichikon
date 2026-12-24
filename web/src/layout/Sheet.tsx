@@ -30,11 +30,15 @@ export function Sheet(props: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const titleId = useId();
+  /** Whether a press beside the dialog has closed something in it. */
+  const isDone = useRef(false);
   const open = () => {
     dialog.current?.showModal();
     onToggle?.(true);
     // This also scrolls back if the browser has gone to a button further down.
     if (isQuestion) heading.current?.focus();
+    // For what does not begin with its first button.
+    else dialog.current?.querySelector<HTMLElement>('[data-start]')?.focus();
   };
   const close = () => {
     dialog.current?.close();
@@ -52,7 +56,7 @@ export function Sheet(props: Props) {
   }, []);
   const closeOutside = (event: MouseEvent) => {
     // The content covers all of the dialog, so only its backdrop is left.
-    if (event.target === dialog.current) close();
+    if (event.target === dialog.current && !isDone.current) close();
   };
   return (
     <>
@@ -71,6 +75,9 @@ export function Sheet(props: Props) {
         ref={dialog}
         className={styles.dialog}
         aria-labelledby={titleId}
+        onPointerDown={(event) => {
+          isDone.current = event.defaultPrevented;
+        }}
         onClick={closeOutside}
         onClose={() => onToggle?.(false)}
       >

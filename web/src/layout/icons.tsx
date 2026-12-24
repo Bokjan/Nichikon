@@ -50,12 +50,6 @@ export const HistoryIcon = () => (
   </Icon>
 );
 
-export const MenuIcon = () => (
-  <Icon>
-    <path d="M4 7h16M4 12h16M4 17h16" />
-  </Icon>
-);
-
 export const CheckIcon = () => (
   <Icon>
     <path d="m5 12 5 5 9-10" />

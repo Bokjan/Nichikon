@@ -2,6 +2,7 @@ import { useId } from 'react';
 import { ChevronDownIcon } from '../layout/icons';
 import { ListBox } from './ListBox';
 import styles from './Select.module.css';
+import ui from './ui.module.css';
 import { useMouse } from './useMouse';
 
 interface Props {
@@ -12,6 +13,8 @@ interface Props {
   onChoose: (value: string) => void;
   /** One of a form, with its name above it. Otherwise that is in it, and can have two letters. */
   isField?: boolean;
+  /** Where the values say themselves what they are: 「2026年」. */
+  isNameHidden?: boolean;
 }
 
 /**
@@ -20,19 +23,21 @@ interface Props {
  * On a phone, the list of the system is the best one there is. With a mouse, some systems lay it over the control,
  * as wide as they like, so there it is our own.
  */
-export function Select({ name, options, value, onChoose, isField = false }: Props) {
+export function Select(props: Props) {
+  const { name, options, value, onChoose, isField = false, isNameHidden = false } = props;
   const isMouse = useMouse();
   const id = useId();
   const nameId = `${id}name`;
+  const nameClass = isNameHidden ? ui.hidden : styles.name;
   const isSet = !isField && value !== options[0]?.value;
   return (
     <div className={isField ? styles.field : styles.select}>
       {isMouse ? (
-        <span id={nameId} className={styles.name}>
+        <span id={nameId} className={nameClass}>
           {name}
         </span>
       ) : (
-        <label htmlFor={id} className={styles.name}>
+        <label htmlFor={id} className={nameClass}>
           {name}
         </label>
       )}

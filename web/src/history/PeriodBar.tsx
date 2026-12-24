@@ -1,15 +1,16 @@
 import { type FormEvent, type ReactNode, useState } from 'react';
 import { useNavigate } from 'react-router';
 import type { Site } from '../api/client';
-import { partsOf, tight } from '../format';
 import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon } from '../layout/icons';
 import { Sheet } from '../layout/Sheet';
 import { STAY } from '../pages/Heading';
 import { Segments } from '../ui/Segments';
-import { Select } from '../ui/Select';
 import ui from '../ui/ui.module.css';
+import { useMouse } from '../ui/useMouse';
 import { useAddress } from './address';
+import { Calendar } from './Calendar';
 import styles from './PeriodBar.module.css';
+import { MonthFields, StepButton } from './parts';
 import {
   type Choice,
   chosenIn,
@@ -20,7 +21,6 @@ import {
   longestTitleOf,
   moved,
   type Period,
-  periodOf,
   titleOf,
   within,
 } from './period';
@@ -49,6 +49,8 @@ export function PeriodBar({ site, choice, period, shown, limits, children }: Pro
   const addressOf = useAddress(site);
   const go = (choice: Choice) => void navigate(addressOf(choice), { state: STAY });
   const { moves } = KINDS[period.kind];
+  /** How often the choice has been closed. */
+  const [count, setCount] = useState(0);
   const step = (count: 1 | -1) => {
     const date = moved(period, count, limits);
     return date === null ? null : () => go({ kind: period.kind, date });
@@ -82,6 +84,7 @@ export function PeriodBar({ site, choice, period, shown, limits, children }: Pro
             </StepButton>
             <Sheet
               title={moves.choose}
+              onToggle={(isOpen) => !isOpen && setCount((count) => count + 1)}
               buttonLabel={`${title}、${moves.choose}`}
               button={
                 <span className={styles.title}>
@@ -92,8 +95,8 @@ export function PeriodBar({ site, choice, period, shown, limits, children }: Pro
             >
               {(close) => (
                 <PeriodForm
-                  // Begins with what is shown, also after moving.
-                  key={`${period.kind} ${period.date}`}
+                  // Begins with what is shown each time.
+                  key={`${period.kind} ${period.date} ${count}`}
                   {...{ period, limits }}
                   onChoose={(date) => {
                     close();
@@ -118,28 +121,6 @@ export function PeriodBar({ site, choice, period, shown, limits, children }: Pro
         {title}
       </p>
     </div>
-  );
-}
-
-interface StepProps {
-  label: string;
-  /** `null` if there is nothing. The button stays, and with it the focus. */
-  run: (() => void) | null;
-  children: ReactNode;
-}
-
-function StepButton({ label, run, children }: StepProps) {
-  return (
-    <button
-      type="button"
-      className={ui.button}
-      data-bare
-      aria-label={label}
-      aria-disabled={run === null}
-      onClick={() => run?.()}
-    >
-      {children}
-    </button>
   );
 }
 
@@ -171,6 +152,7 @@ interface FormProps {
  */
 function PeriodForm({ period, limits, onChoose }: FormProps) {
   const { kind, date } = period;
+  const isMouse = useMouse();
   const [month, setMonth] = useState(() => within(date, limits));
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -179,6 +161,9 @@ function PeriodForm({ period, limits, onChoose }: FormProps) {
     const chosen = new FormData(event.currentTarget).get('date');
     if (typeof chosen === 'string' && isDate(chosen)) onChoose(chosen);
   };
+  if (isMouse && (kind === 'day' || kind === 'week')) {
+    return <Calendar {...{ period, limits, onChoose }} />;
+  }
   return (
     <form className={styles.form} onSubmit={submit}>
       {kind === 'month' || kind === 'year' ? (
@@ -199,55 +184,4 @@ function PeriodForm({ period, limits, onChoose }: FormProps) {
       <button type="submit">表示</button>
     </form>
   );
-}
-
-interface MonthFieldsProps {
-  /** Any day of the month. */
-  month: string;
-  setMonth: (month: string) => void;
-  hasMonths: boolean;
-  limits: Limits;
-}
-
-/** Two lists and not `<input type="month">`, which several browsers do not have. */
-function MonthFields({ month: chosen, setMonth, hasMonths, limits }: MonthFieldsProps) {
-  const today = partsOf(limits.today);
-  // As long as the first one is not known, any that a device can have.
-  const first = partsOf(limits.first ?? periodOf('all', limits.today).from);
-  const { year, month } = partsOf(chosen);
-  const years = range(first.year, today.year);
-  const monthsOf = (year: number) =>
-    range(year === first.year ? first.month : 1, year === today.year ? today.month : 12);
-  const choose = (year: number, month: number) => {
-    const months = monthsOf(year);
-    const nearest = Math.min(Math.max(month, months[0] ?? 1), months.at(-1) ?? 12);
-    setMonth(`${year}-${String(nearest).padStart(2, '0')}-01`);
-  };
-  return (
-    <>
-      <Select
-        isField
-        name="年"
-        options={years.reverse().map((year) => ({ value: String(year), name: tight(year, '年') }))}
-        value={String(year)}
-        onChoose={(value) => choose(Number(value), month)}
-      />
-      {hasMonths && (
-        <Select
-          isField
-          name="月"
-          options={monthsOf(year).map((month) => ({
-            value: String(month),
-            name: tight(month, '月'),
-          }))}
-          value={String(month)}
-          onChoose={(value) => choose(year, Number(value))}
-        />
-      )}
-    </>
-  );
-}
-
-function range(from: number, to: number): number[] {
-  return Array.from({ length: Math.max(to - from + 1, 0) }, (_, index) => from + index);
 }

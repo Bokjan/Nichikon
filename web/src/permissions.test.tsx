@@ -104,7 +104,7 @@ const ADMIN = 'サーバーの管理 /admin';
 const screens = (id: number) => [`現在 /sites/${id}`, `履歴 /sites/${id}/history`];
 const settings = (id: number) => `設定 /sites/${id}/settings`;
 
-/** The links beside the screen, at the first address. That to the account has the name of the user as well. */
+/** The links beside the screen, at the first address. Those to the account have the name of the user as well. */
 const MENU: Record<Role, string[]> = {
   nobody: [],
   stranger: [ACCOUNT],
@@ -187,7 +187,9 @@ describe.each(roles)('%s', (role) => {
     const menu = links().filter((link) => !link.closest('main') && !pathOf(link).startsWith('#'));
     const initial = role.slice(0, 1).toUpperCase();
     const names = menu.map((link) =>
-      `${link.textContent} ${pathOf(link)}`.replace(`${initial}${role} `, ''),
+      `${link.getAttribute('aria-label') ?? link.textContent} ${pathOf(link)}`
+        .replace(`${initial}${role} `, '')
+        .replace(`（${role}）`, ''),
     );
     expect([...new Set(names)].sort()).toEqual([...MENU[role]].sort());
 

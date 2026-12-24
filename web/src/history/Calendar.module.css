@@ -1,0 +1,134 @@
+.calendar {
+  display: grid;
+  gap: 8px;
+  padding: 0 12px;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+/* The year and the month. */
+.head > div {
+  flex: 1 1 0;
+}
+
+/* With very large text, they need a line of their own. */
+@media (max-width: 15em) {
+  .head {
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
+
+  .head > div {
+    flex-basis: 100%;
+    order: -1;
+  }
+}
+
+.grid {
+  width: 100%;
+  table-layout: fixed;
+  border-spacing: 0 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.grid :is(th, td) {
+  padding: 0;
+  text-align: center;
+}
+
+.grid th {
+  height: 2em;
+  color: var(--text-muted);
+  font-size: var(--type-small);
+  font-weight: 400;
+}
+
+.grid button {
+  width: 100%;
+  height: var(--target);
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: none;
+}
+
+.grid button[data-beside] {
+  color: var(--text-muted);
+}
+
+.grid button[aria-current] {
+  border-color: var(--border-control);
+  font-weight: 600;
+}
+
+/* Not `opacity`, which would also take away from the sign of the focus. */
+.grid button[aria-disabled] {
+  color: color-mix(in srgb, var(--text-muted) 55%, transparent);
+  cursor: default;
+}
+
+/* Beside each other, the ring would lie below the next day. */
+.grid button:focus-visible {
+  position: relative;
+  outline-offset: 1px;
+}
+
+/* A week is one area. */
+.grid[data-kind="week"] button {
+  border-radius: 0;
+}
+
+.grid td[aria-selected="true"] button {
+  background: var(--button);
+  color: var(--button-text);
+  font-weight: 600;
+}
+
+.grid[data-kind="week"] td:first-child button {
+  border-radius: var(--radius) 0 0 var(--radius);
+}
+
+.grid[data-kind="week"] td:last-child button {
+  border-radius: 0 var(--radius) var(--radius) 0;
+}
+
+.grid td[aria-selected="false"] > button[aria-current] {
+  border-radius: var(--radius);
+}
+
+/* The present day also within what is filled. */
+.grid td[aria-selected="true"] > button[aria-current] {
+  box-shadow:
+    inset 0 0 0 1px var(--button),
+    inset 0 0 0 2px var(--button-text);
+}
+
+@media (hover: hover) {
+  .grid:not([data-kind="week"]) td[aria-selected="false"] > button:not([aria-disabled]):hover,
+  .grid[data-kind="week"]
+    tr:has(button:not([aria-disabled]):hover)
+    td[aria-selected="false"]
+    > button {
+    background: var(--surface-active);
+  }
+}
+
+@media (forced-colors: active) {
+  .grid button:not([aria-current]) {
+    border-color: Canvas;
+  }
+
+  .grid button[aria-disabled] {
+    color: GrayText;
+  }
+
+  .grid td[aria-selected="true"] button {
+    background: Highlight;
+    color: HighlightText;
+    forced-color-adjust: none;
+  }
+}

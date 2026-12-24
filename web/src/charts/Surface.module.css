@@ -74,7 +74,7 @@
   position: sticky;
   flex: none;
   max-width: 100%;
-  top: calc(60px + var(--safe-top));
+  top: calc(var(--bar) + 8px);
   padding: 6px 10px;
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -83,12 +83,6 @@
   font-size: 0.8125rem;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-}
-
-@media (min-width: 60em) {
-  .readout {
-    top: 8px;
-  }
 }
 
 /* Says that a span can be marked, or that a click leads somewhere. */

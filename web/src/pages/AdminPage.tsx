@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
-import { useParams } from 'react-router';
+import { useLocation, useParams } from 'react-router';
 import { take, type User } from '../api/client';
 import { ApiError } from '../api/errors';
 import { messageFor } from '../api/messages';
@@ -26,6 +26,7 @@ import { NotFoundPage } from './NotFoundPage';
 const INTERVAL_MS = 15_000;
 const KEY = ['admin'];
 
+const ACCOUNT = { to: '/account', label: 'アカウント' };
 const BACK = { to: '/admin', label: 'サーバーの管理' };
 
 /** 「サーバーの管理」, for administrators only. It says nothing about the homes of others. */
@@ -36,6 +37,8 @@ export function AdminPage() {
 
 function Administration() {
   const { section } = useParams();
+  // From the side of a wide screen, there is nothing to go back to.
+  const isDetail = useLocation().state?.from === ACCOUNT.to;
   const { api, clock, account } = useSession();
   const isVisible = useVisible();
   const now = useMinute(clock, isVisible);
@@ -72,7 +75,7 @@ function Administration() {
   switch (section) {
     case undefined:
       return (
-        <Page title="サーバーの管理">
+        <Page title="サーバーの管理" {...(isDetail && { back: ACCOUNT })}>
           {status}
           <p>
             このサーバーのユーザーを管理します。管理者でも、共有されていない住まいのデータは見られません。

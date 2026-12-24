@@ -88,7 +88,7 @@ The web app is in Japanese only. Its everyday screens are 「現在」 (the pres
 ## Settings, account and administration
 
 - An overview has a row for each subject with its present value, and leads to a detail with its own address. A detail has a link back to its overview, because an installed app has no back button.
-- The menu ends with a single row for the account. Logging out and the licences are on its screen; if the list of homes cannot be loaded, the message has its own button to log out.
+- The account is the last row at the side of a PC, and the round button with the first letter at the top of a phone. Logging out, the licences and, for administrators, the way to 「サーバーの管理」 are on its screen. What can appear later than the rest comes last there; if the list of homes cannot be loaded, the message has its own button to log out.
 - One filled button is for the main action of a screen or a question.
 - What cannot be undone is confirmed with an explanation of what is going to happen. The focus is on the title, not on the button.
 - **A credential or link that was issued** is only in the memory of the page that issued it, and gone when the page is left. If it is revoked or used, the page says so and does not show it any more.
@@ -109,7 +109,8 @@ The web app is in Japanese only. Its everyday screens are 「現在」 (the pres
 - **A number and its unit stay on one line.** Use `withUnit` and `tight` of `web/src/format.ts`, or `&nbsp;`; `text.test.ts` finds what was forgotten. Safari even breaks lines within 「12月」.
 - Colours, sizes, radii and distances are only in `tokens.css`, and shared parts in `web/src/ui/`. Style sheets of a screen only place them. Areas and distances separate things, not outlines. Tiles with totals have a padding of `12px 14px` at every width.
 - What fills a row or goes around it (hover, pressed, focus) has the shape of the row: square, with the radius of the card only at the first and the last one.
-- A list to choose from is our own with a mouse (`ui/ListBox.tsx`), because that of macOS is not aligned with its control, and that of the system on a phone.
+- A list to choose from is our own with a mouse (`ui/ListBox.tsx`), because that of macOS is not aligned with its control, and that of the system on a phone. The same goes for choosing a day or a week (`history/Calendar.tsx`).
+- Escape and a press beside it close only what is on top: a list first, then the dialog that it is in.
 - **The ranges of container queries for one property must not overlap.** Otherwise, the order of the rules decides, and a rule for narrow places can win in a wide one.
 
 ## Connection to the server
@@ -135,7 +136,7 @@ The web app is in Japanese only. Its everyday screens are 「現在」 (the pres
 - Everywhere else a notice with a button appears, because somebody may be reading or typing, or a credential may be on the screen. Going to 「現在」 or another period of the history reloads as well, since only the address matters there.
 - Before a reload, the app checks that the server really gives a page, and it reloads by itself at most once in 10 minutes.
 
-**An installed app** has neither an address bar nor the buttons of a browser. So every screen has a way to others, there are no links to other sites, and only there the menu has 「画面を再読み込み」. Keep the edges free with `env(safe-area-inset-*)`, and leave the status bar of iOS as it is: with `black-translucent`, its text is always white and cannot be read in light mode. The icons are made from `web/public/icon.svg` with `pnpm icons`; a test checks that they match.
+**An installed app** has neither an address bar nor the buttons of a browser. So every screen has a way to others, there are no links to other sites, and only there 「アカウント」 has 「画面を再読み込み」. Keep the edges free with `env(safe-area-inset-*)`, and leave the status bar of iOS as it is: with `black-translucent`, its text is always white and cannot be read in light mode. The icons are made from `web/public/icon.svg` with `pnpm icons`; a test checks that they match.
 
 ## Glossary
 

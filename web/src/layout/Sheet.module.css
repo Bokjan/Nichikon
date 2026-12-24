@@ -37,6 +37,11 @@
   color: var(--text);
 }
 
+/* A calendar. */
+.dialog:has(table) {
+  max-width: 24rem;
+}
+
 /* There is no thumb that it has to be near to. */
 @media (min-width: 60em) {
   .dialog {
@@ -87,7 +92,7 @@
 }
 
 /* As wide as the button or the fields above it. */
-.content:is([data-question], :has(> form)) > .close {
+.content:is([data-question], :has(> form), :has(table)) > .close {
   margin: 0 12px 8px;
 }
 

@@ -77,19 +77,24 @@
   font-size: var(--type-medium);
 }
 
+.form :is(input, button) {
+  height: max(var(--target), 2.2em);
+}
+
 .form input {
+  width: 100%;
   min-width: 0;
-  min-height: var(--target);
-  padding: 8px 12px;
+  padding: 0 12px;
   border: 1px solid var(--border-control);
   border-radius: var(--radius);
+  /* As high and as wide as it is told to be, also on an iPhone. */
+  appearance: none;
   background: var(--card);
   /* Phones enlarge the page if this is smaller. */
   font-size: var(--type-body);
 }
 
 .form button {
-  min-height: var(--target);
   padding: 0 24px;
   border: 1px solid var(--button);
   border-radius: var(--radius);

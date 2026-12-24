@@ -65,9 +65,10 @@
 .select .box {
   /* Two letters are before it. */
   padding-left: calc(2em + 24px);
-  /* Lower than what a finger can use. */
-  border: 2px solid transparent;
-  border-radius: calc(var(--radius) + 2px);
+  /* Lower than what a finger can use, and as wide as a card. */
+  border: solid transparent;
+  border-width: 2px 1px;
+  border-radius: calc(var(--radius) + 1px) / calc(var(--radius) + 2px);
   background-clip: padding-box;
 }
 

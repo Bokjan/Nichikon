@@ -232,7 +232,7 @@ describe('the homes', () => {
     await heading('別荘');
     expect(screen.queryByRole('button', { name: /切り替える/ })).toBeNull();
     expect(screen.queryByText('住まい', { selector: 'h2' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'メニュー' })).toBeDefined();
+    expect(screen.getByRole('link', { name: 'アカウント（bob）' })).toBeDefined();
   });
 
   it('can be missing altogether', async () => {
@@ -517,9 +517,9 @@ describe('a sheet', () => {
     server.user = 'alice';
     const user = open('/sites/1');
     await heading('自宅');
-    const button = screen.getByRole('button', { name: 'メニュー' });
+    const button = screen.getByRole('button', { name: /切り替える/ });
     await user.click(button);
-    return { user, button, sheet: screen.getByRole('dialog', { name: 'メニュー' }) };
+    return { user, button, sheet: screen.getByRole('dialog', { name: '住まいの切り替え' }) };
   };
 
   it('closes when the user points outside of it, but not inside', async () => {

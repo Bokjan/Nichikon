@@ -7,6 +7,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  height: var(--bar);
   padding: calc(4px + var(--safe-top)) calc(var(--gutter) - 4px + var(--safe-right)) 4px
     calc(var(--gutter) - 4px + var(--safe-left));
   background: var(--canvas);
@@ -29,8 +30,38 @@
   overflow: hidden;
   font-size: var(--type-large);
   font-weight: 600;
+  line-height: 1.6;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.account {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--target);
+  height: var(--target);
+  border-radius: 50%;
+  color: var(--text);
+  text-decoration: none;
+}
+
+@media (hover: hover) {
+  .account:hover {
+    background: var(--surface-active);
+  }
+}
+
+.account:is(:active, [aria-current]) {
+  background: var(--surface-active);
+}
+
+/* Colours of a background are taken away there. */
+@media (forced-colors: active) {
+  .account[aria-current] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
 }
 
 @media (min-width: 60em) {

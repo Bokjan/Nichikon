@@ -307,7 +307,7 @@ describe('after an update of the server', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     openApp('/sites/1');
     await heading('自宅');
-    fireEvent.click(screen.getByRole('button', { name: 'メニュー' }));
+    fireEvent.click(screen.getByRole('button', { name: /切り替える/ }));
     tell('two');
     await pass(6 * 60_000);
     expect(reload).not.toHaveBeenCalled();
@@ -521,12 +521,9 @@ describe('the hint to install the program', () => {
 
   it('leaves a button to load the page again only where the browser has none', async () => {
     setBrowser({ isStandalone: true });
-    const { user } = await open();
+    await open();
     const name = '画面を再読み込み';
-    // At the side of a wide screen, and in the menu of a phone.
     expect(screen.getAllByRole('button', { name })).toHaveLength(1);
-    await user.click(screen.getByRole('button', { name: 'メニュー' }));
-    expect(screen.getAllByRole('button', { name })).toHaveLength(2);
     cleanup();
     setBrowser({});
     await open();
