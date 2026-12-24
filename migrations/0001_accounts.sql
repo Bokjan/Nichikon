@@ -20,6 +20,15 @@ CREATE TABLE sessions (
 
 CREATE INDEX sessions_user_id ON sessions (user_id);
 
+-- Links with which a user who has forgotten the password sets a new one. One for each user, so that a
+-- new link replaces the former one. Used up or not needed any more, a link is deleted.
+CREATE TABLE password_resets (
+    user_id    bigint PRIMARY KEY REFERENCES users ON DELETE CASCADE,
+    -- SHA-256 of what follows the # in the link, which is 256 random bits.
+    token_hash bytea NOT NULL UNIQUE CHECK (octet_length(token_hash) = 32),
+    expires_at timestamptz NOT NULL
+);
+
 CREATE TABLE sites (
     id             bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     name           text NOT NULL,

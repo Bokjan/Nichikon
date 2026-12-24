@@ -1,4 +1,4 @@
-//! Login, logout, and who is logged in.
+//! Login, logout, who is logged in, and the password.
 
 use axum::{
     Json,
@@ -10,9 +10,9 @@ use tracing::{info, warn};
 use utoipa::ToSchema;
 
 use super::{
-    attempts::{Name, TooMany},
+    attempts::Name,
     error::{ApiError, ErrorBody, ErrorCode},
-    session::{self, CurrentUser},
+    session::{self, CurrentUser, Permission},
 };
 use crate::{UserId, accounts, server::AppState};
 
@@ -34,7 +34,25 @@ pub struct Account {
     pub is_admin: bool,
 }
 
-type SetCookie = [(HeaderName, HeaderValue); 1];
+/// The present password and the one that replaces it.
+// Without `Debug`, because of the passwords.
+#[derive(Deserialize, ToSchema)]
+pub struct PasswordChange {
+    #[schema(format = Password)]
+    current_password: String,
+    #[schema(format = Password, min_length = 10)]
+    new_password: String,
+}
+
+/// How many logins have been ended.
+#[derive(Serialize, ToSchema)]
+pub struct EndedSessions {
+    /// Without those that had expired.
+    #[schema(minimum = 0)]
+    ended: usize,
+}
+
+pub type SetCookie = [(HeaderName, HeaderValue); 1];
 
 /// Log in
 ///
@@ -68,15 +86,14 @@ pub async fn login(
     // The name must not get into the log: people type passwords into this field.
     let username = login.username.to_lowercase();
     let name = Name::new(&username);
-    let too_many = |TooMany(wait)| ApiError::too_many_attempts(wait);
-    app.attempts.check(name).map_err(too_many)?;
+    app.attempts.check(name)?;
 
     let user = accounts::credentials(&app.pool, &username).await?;
     let Some(turn) = app.passwords.turn().await else {
         warn!("login refused: too many at the same time");
         return Err(ErrorCode::Unavailable.into());
     };
-    app.attempts.begin(name).map_err(too_many)?;
+    app.attempts.begin(name)?;
     let hash = user.as_ref().map(|user| user.password_hash.clone());
     let valid = turn.verify(login.password, hash).await?;
     let Some(user) = user.filter(|_| valid) else {
@@ -87,7 +104,7 @@ pub async fn login(
 
     let replaced = app.cookies.read(&headers);
     let id = UserId(user.id);
-    let token = session::create(&app, id, replaced).await?;
+    let token = session::create(&app, id, user.password_hash, replaced).await?;
     info!(user = id.0, "logged in");
     let account = Account {
         username: user.username,
@@ -143,6 +160,83 @@ pub async fn get_account(user: CurrentUser) -> Json<Account> {
     Json(user.account)
 }
 
+/// Change the password
+///
+/// Ends all other sessions of the user, and replaces the one of this browser by a new one.
+#[utoipa::path(
+    post,
+    path = "/account/password",
+    request_body = PasswordChange,
+    responses(
+        (status = 200, description = "Changed", body = Account, headers(
+            ("Set-Cookie" = String, description = "The new session")
+        )),
+        (status = 400, description = "`password_too_short`, `password_too_long` or `invalid_request`", body = ErrorBody),
+        (status = 401, description = "`unauthenticated`", body = ErrorBody),
+        (status = 403, description = "`wrong_password`, if the present one is a different one, or `forbidden_origin`", body = ErrorBody),
+        (status = 413, description = "`request_too_large`", body = ErrorBody),
+        (status = 415, description = "`unsupported_media_type`", body = ErrorBody),
+        (status = 429, description = "`too_many_attempts` with a wrong password", body = ErrorBody, headers(
+            ("Retry-After" = u32, description = "Seconds until the next attempt is possible")
+        )),
+        (status = 500, description = "`internal`", body = ErrorBody),
+        (status = 503, description = "`unavailable`", body = ErrorBody),
+    )
+)]
+pub async fn change_password(
+    State(app): State<AppState>,
+    user: CurrentUser,
+    Json(change): Json<PasswordChange>,
+) -> Result<(SetCookie, Json<Account>), ApiError> {
+    accounts::check_password(&change.new_password)?;
+    let name = Name::of(user.id);
+    app.password_attempts.check(name)?;
+
+    let hash = accounts::password_hash(&app.pool, user.id).await?;
+    let Some(turn) = app.passwords.turn().await else {
+        warn!("change of a password refused: too many at the same time");
+        return Err(ErrorCode::Unavailable.into());
+    };
+    app.password_attempts.begin(name)?;
+    let new = turn.replace(change.current_password, hash, change.new_password);
+    let Some(new) = new.await? else {
+        warn!(
+            user = user.id.0,
+            "change of a password refused: wrong password"
+        );
+        return Err(ErrorCode::WrongPassword.into());
+    };
+
+    let permission = Permission::Session(user.session);
+    let (token, account) = session::set_password(&app, user.id, new, permission).await?;
+    Ok((
+        [(header::SET_COOKIE, app.cookies.set(&token))],
+        Json(account),
+    ))
+}
+
+/// Log out all other browsers
+///
+/// The session of this one goes on.
+#[utoipa::path(
+    delete,
+    path = "/account/sessions",
+    responses(
+        (status = 200, description = "How many there were", body = EndedSessions),
+        (status = 401, description = "`unauthenticated`", body = ErrorBody),
+        (status = 403, description = "`forbidden_origin`", body = ErrorBody),
+        (status = 500, description = "`internal`", body = ErrorBody),
+        (status = 503, description = "`unavailable`", body = ErrorBody),
+    )
+)]
+pub async fn end_other_sessions(
+    State(app): State<AppState>,
+    user: CurrentUser,
+) -> Result<Json<EndedSessions>, ApiError> {
+    let ended = session::end_others(&app, user.id, user.session).await?;
+    Ok(Json(EndedSessions { ended }))
+}
+
 #[cfg(test)]
 mod tests {
     use std::{sync::Arc, time::Duration};
@@ -156,16 +250,17 @@ mod tests {
         Clock, ConnectionLimits, LiveTiming, LoginLimits,
         api::{Attempts, Cookies, Passwords, Streams},
         hub::Hub,
+        token::SessionToken,
     };
 
-    #[tokio::test(start_paused = true)]
-    async fn a_name_at_the_limit_does_not_wait_for_its_turn() {
+    /// A server that allows one wrong password and calculates no hashes.
+    fn app() -> AppState {
         let limits = LoginLimits {
             failures: 1,
             hashes: 0,
             ..LoginLimits::default()
         };
-        let app = AppState {
+        AppState {
             // Not needed, and nothing answers there.
             pool: PgPoolOptions::new()
                 .connect_lazy("postgres://nobody@127.0.0.1:1/none")
@@ -176,11 +271,24 @@ mod tests {
             limits: ConnectionLimits::default(),
             cookies: Cookies { insecure: false },
             attempts: Arc::new(Attempts::new(limits)),
+            password_attempts: Arc::new(Attempts::new(limits)),
             passwords: Passwords::new(limits),
             streams: Arc::new(Streams::new(0)),
             shutdown: Default::default(),
             tasks: Default::default(),
-        };
+        }
+    }
+
+    fn assert_refused_at_once<T>(answer: Result<T, ApiError>, started: Instant) {
+        let response = answer.map(|_| ()).unwrap_err().into_response();
+        assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(response.headers()[header::RETRY_AFTER], "900");
+        assert_eq!(started.elapsed(), Duration::ZERO);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_name_at_the_limit_does_not_wait_for_its_turn() {
+        let app = app();
         app.attempts.begin(Name::new("alice")).unwrap();
         let started = Instant::now();
         let request = Login {
@@ -188,9 +296,27 @@ mod tests {
             password: "made up password".to_owned(),
         };
         let answer = login(State(app), HeaderMap::new(), Json(request)).await;
-        let response = answer.map(|_| ()).unwrap_err().into_response();
-        assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
-        assert_eq!(response.headers()[header::RETRY_AFTER], "900");
-        assert_eq!(started.elapsed(), Duration::ZERO);
+        assert_refused_at_once(answer, started);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn neither_does_a_user_who_changes_the_password() {
+        let app = app();
+        app.password_attempts.begin(Name::of(UserId(1))).unwrap();
+        let started = Instant::now();
+        let user = CurrentUser {
+            id: UserId(1),
+            session: SessionToken::generate().unwrap(),
+            account: Account {
+                username: "alice".to_owned(),
+                is_admin: false,
+            },
+        };
+        let request = PasswordChange {
+            current_password: "made up password".to_owned(),
+            new_password: "another password".to_owned(),
+        };
+        let answer = change_password(State(app), user, Json(request)).await;
+        assert_refused_at_once(answer, started);
     }
 }

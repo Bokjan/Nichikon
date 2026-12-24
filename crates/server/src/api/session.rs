@@ -2,6 +2,13 @@
 //!
 //! A session ends 90 days after it was last used. That time is written at most once an hour, and
 //! the cookie is sent again at the same moment, so the browser and the database forget it together.
+//!
+//! # A new password
+//!
+//! It ends all sessions of the user ([`set_password`]). To miss none, whatever adds one or ends several
+//! of them first locks the row of the user, and the sessions only after that. So a login either is
+//! complete before the change, which then ends its session, or sees that its password does not count any
+//! more.
 
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -11,15 +18,16 @@ use axum::{
 };
 use jiff::{SignedDuration, Timestamp};
 use jiff_sqlx::ToSqlx as _;
-use sqlx::PgPool;
-use tracing::warn;
+use sqlx::{PgConnection, PgExecutor, PgPool};
+use tracing::{info, warn};
 
 use super::{
     access,
     account::Account,
+    attempts::Name,
     error::{ApiError, ErrorCode},
 };
-use crate::{UserId, server::AppState, token::SessionToken};
+use crate::{LinkToken, UserId, resets, server::AppState, token::SessionToken};
 
 /// Name of the cookie. The prefix makes browsers insist on `Secure`, on `Path=/` and on having no
 /// `Domain`, so that no other host of the same domain can set it.
@@ -146,7 +154,7 @@ struct Session {
 }
 
 async fn find(
-    pool: &PgPool,
+    connection: impl PgExecutor<'_>,
     token: &SessionToken,
     now: Timestamp,
 ) -> sqlx::Result<Option<Session>> {
@@ -157,7 +165,7 @@ async fn find(
         &token.hash(),
         (now - LIFETIME).to_sqlx()
     )
-    .fetch_optional(pool)
+    .fetch_optional(connection)
     .await?;
     Ok(row.map(|row| Session {
         user: UserId(row.id),
@@ -188,31 +196,47 @@ async fn renew(pool: &PgPool, token: &SessionToken, now: Timestamp) -> sqlx::Res
     Ok(result.rows_affected() == 1)
 }
 
-/// Creates a session. The one that the browser had before is deleted, since nobody can use it any
-/// more once its cookie has been replaced. The user may have been deleted since the password was
-/// checked, and then the login fails as for any unknown user.
+/// Creates a session after a login. The one that the browser had before is deleted, since nobody can use
+/// it any more once its cookie has been replaced.
+///
+/// `password_hash` is what the password has been compared with. If the user has another one by now, or has
+/// been deleted, the login fails as for a wrong password.
 pub async fn create(
     app: &AppState,
     user: UserId,
+    password_hash: String,
     replaced: Option<SessionToken>,
 ) -> Result<SessionToken, ApiError> {
     let (pool, now) = (app.pool.clone(), app.clock.now());
-    access::change(app, async move { insert(&pool, user, now, replaced).await }).await
+    access::change(app, async move {
+        let mut tx = pool.begin().await?;
+        // Waits for a change that is under way, and makes the next one wait.
+        let is_current = sqlx::query_scalar!(
+            "SELECT id FROM users WHERE id = $1 AND password_hash = $2 FOR SHARE",
+            user.0,
+            password_hash
+        )
+        .fetch_optional(&mut *tx)
+        .await?
+        .is_some();
+        if !is_current {
+            warn!("login refused: the password has just been changed, or the user deleted");
+            return Err(ErrorCode::InvalidCredentials.into());
+        }
+        let logged_out = delete_replaced(&mut tx, replaced).await?;
+        let token = insert(&mut tx, user, now).await?;
+        tx.commit().await?;
+        Ok((token, logged_out))
+    })
+    .await
 }
 
-/// Returns also whose session has been replaced.
 async fn insert(
-    pool: &PgPool,
+    connection: &mut PgConnection,
     user: UserId,
     now: Timestamp,
-    replaced: Option<SessionToken>,
-) -> Result<(SessionToken, Option<UserId>), ApiError> {
+) -> Result<SessionToken, ApiError> {
     let token = SessionToken::generate()?;
-    let mut tx = pool.begin().await?;
-    let logged_out = match replaced {
-        Some(replaced) => delete_row(&mut *tx, &replaced).await?,
-        None => None,
-    };
     sqlx::query!(
         "INSERT INTO sessions (token_hash, user_id, created_at, last_used_at)
          VALUES ($1, $2, $3, $3)",
@@ -220,17 +244,120 @@ async fn insert(
         user.0,
         now.to_sqlx()
     )
-    .execute(&mut *tx)
+    .execute(connection)
+    .await?;
+    Ok(token)
+}
+
+/// Returns whose session has been replaced.
+async fn delete_replaced(
+    connection: &mut PgConnection,
+    replaced: Option<SessionToken>,
+) -> sqlx::Result<Option<UserId>> {
+    match replaced {
+        Some(replaced) => delete_row(connection, &replaced).await,
+        None => Ok(None),
+    }
+}
+
+/// What entitles somebody to set a new password.
+pub enum Permission {
+    /// The session in which the present password has been given.
+    Session(SessionToken),
+    /// A link for the user. The browser may have had a session before, also one of somebody else.
+    Link {
+        token: LinkToken,
+        replaced: Option<SessionToken>,
+    },
+}
+
+/// Sets a new password, ends all sessions of the user, and starts a new one for the browser that has
+/// asked for it. All of it or nothing.
+///
+/// This is the only way to change a password. Whoever could do so has shown who they are, so the failures
+/// that have been counted for the user are forgotten.
+pub async fn set_password(
+    app: &AppState,
+    user: UserId,
+    password_hash: String,
+    permission: Permission,
+) -> Result<(SessionToken, Account), ApiError> {
+    let (pool, now) = (app.pool.clone(), app.clock.now());
+    let with_link = matches!(permission, Permission::Link { .. });
+    let (logins, changes) = (app.attempts.clone(), app.password_attempts.clone());
+    access::change(app, async move {
+        let mut tx = pool.begin().await?;
+        // First, because of the lock. Without the permission, it is rolled back.
+        let account = sqlx::query_as!(
+            Account,
+            "UPDATE users SET password_hash = $2 WHERE id = $1 RETURNING username, is_admin",
+            user.0,
+            password_hash
+        )
+        .fetch_optional(&mut *tx)
+        .await?;
+        // It may have been lost since it was looked at, for example by the same change elsewhere.
+        let (is_valid, refusal, replaced) = match permission {
+            Permission::Session(session) => {
+                let session = find(&mut *tx, &session, now).await?;
+                (session.is_some(), ErrorCode::Unauthenticated, None)
+            }
+            Permission::Link { token, replaced } => {
+                let is_valid = resets::take(&mut *tx, &token).await?;
+                (is_valid, ErrorCode::InvalidLink, replaced)
+            }
+        };
+        let account = account.filter(|_| is_valid).ok_or(refusal)?;
+        resets::withdraw(&mut *tx, user).await?;
+        sqlx::query!("DELETE FROM sessions WHERE user_id = $1", user.0)
+            .execute(&mut *tx)
+            .await?;
+        let logged_out = delete_replaced(&mut tx, replaced).await?;
+        let token = insert(&mut tx, user, now).await?;
+        tx.commit().await?;
+        info!(user = user.0, with_link, "password changed");
+        changes.succeeded(Name::of(user));
+        logins.succeeded(Name::new(&account.username));
+        let logged_out = [Some(user), logged_out].into_iter().flatten();
+        Ok(((token, account), logged_out))
+    })
     .await
-    .map_err(|error| match error.as_database_error() {
-        Some(database) if database.is_foreign_key_violation() => {
-            warn!("login refused: the user has just been deleted");
-            ErrorCode::InvalidCredentials.into()
+}
+
+/// Ends all sessions of a user except this one. Returns how many of them could still have been used.
+pub async fn end_others(
+    app: &AppState,
+    user: UserId,
+    own: SessionToken,
+) -> Result<usize, ApiError> {
+    let (pool, now) = (app.pool.clone(), app.clock.now());
+    access::change(app, async move {
+        let mut tx = pool.begin().await?;
+        // Without the lock, two browsers that do this at the same time would both be logged out.
+        sqlx::query!(
+            "SELECT id FROM users WHERE id = $1 FOR NO KEY UPDATE",
+            user.0
+        )
+        .fetch_optional(&mut *tx)
+        .await?;
+        if find(&mut *tx, &own, now).await?.is_none() {
+            return Err(ErrorCode::Unauthenticated.into());
         }
-        _ => ApiError::from(error),
-    })?;
-    tx.commit().await?;
-    Ok((token, logged_out))
+        let ended = sqlx::query_scalar!(
+            r#"DELETE FROM sessions WHERE user_id = $1 AND token_hash <> $2
+               RETURNING last_used_at > $3 AS "was_valid!""#,
+            user.0,
+            &own.hash(),
+            (now - LIFETIME).to_sqlx()
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        let count = ended.into_iter().filter(|was_valid| *was_valid).count();
+        info!(user = user.0, sessions = count, "other sessions ended");
+        Ok((count, [user]))
+    })
+    .await
 }
 
 /// Ends a session and whatever is being watched with it. It is no error if there is none.

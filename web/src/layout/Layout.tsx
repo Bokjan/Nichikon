@@ -8,7 +8,7 @@ import { useSession } from '../session/context';
 import { BottomBar } from './BottomBar';
 import styles from './Layout.module.css';
 import { Sidebar } from './Sidebar';
-import { findSite } from './sites';
+import { findSite, firstSite } from './sites';
 import { TopBar } from './TopBar';
 
 /**
@@ -26,7 +26,9 @@ export function Layout() {
     retryDelay: (failures) => Math.min(1000 * 2 ** failures, 10_000),
   });
   const sites = query.data ?? [];
-  const site = findSite(sites, useMatch('/sites/:id/*')?.params.id);
+  const match = useMatch('/sites/:id/*');
+  // Beside a screen that belongs to no home, the way back leads to the last one.
+  const site = match ? findSite(sites, match.params.id) : firstSite(sites);
   return (
     <div className={styles.layout}>
       <a href="#main" className={styles.skip}>

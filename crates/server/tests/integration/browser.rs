@@ -19,6 +19,7 @@ pub const LOGIN: &str = "/api/v1/auth/login";
 pub const LOGOUT: &str = "/api/v1/auth/logout";
 pub const ACCOUNT: &str = "/api/v1/account";
 pub const SITES: &str = "/api/v1/sites";
+pub const CHANGE: &str = "/api/v1/account/password";
 
 pub fn get(path: &str) -> Builder {
     Request::get(path)
@@ -32,6 +33,15 @@ pub fn login_request(username: &str, password: &str) -> Request<String> {
     post(LOGIN)
         .header("content-type", "application/json")
         .body(json!({"username": username, "password": password}).to_string())
+        .unwrap()
+}
+
+/// Changes the password of whoever has the cookie, which may be empty.
+pub fn change_request(cookie: &str, present: &str, new: &str) -> Request<String> {
+    post(CHANGE)
+        .header("content-type", "application/json")
+        .header("cookie", cookie)
+        .body(json!({"current_password": present, "new_password": new}).to_string())
         .unwrap()
 }
 

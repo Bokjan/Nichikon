@@ -1,13 +1,16 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { lazy, Suspense, useEffect } from 'react';
-import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router';
+import { Navigate, Outlet, Route, Routes, useLocation, useMatch } from 'react-router';
 import { messageFor } from './api/messages';
 import { Layout } from './layout/Layout';
+import { AccountPage } from './pages/AccountPage';
 import { ErrorBoundary } from './pages/ErrorBoundary';
 import { HomePage } from './pages/HomePage';
 import { LoginPage } from './pages/LoginPage';
 import { Message, Waiting } from './pages/Message';
 import { NotFoundPage } from './pages/NotFoundPage';
+import { PasswordPage } from './pages/PasswordPage';
+import { ResetPage } from './pages/ResetPage';
 import { SitePage } from './pages/SitePage';
 import { SessionContext, StoreContext, useSessionState, useStore } from './session/context';
 import { loginState } from './session/returnTo';
@@ -34,6 +37,10 @@ export function App({ store }: { store: SessionStore }) {
 function Screens() {
   const store = useStore();
   const state = useSessionState();
+  // Works without a login. It also has to come before the answer to who is logged in, because it removes
+  // the secret in the link from the address. `crates/server/src/resets.rs` has the same path.
+  const isReset = useMatch('/password-reset') !== null;
+  if (isReset) return <ResetPage />;
   switch (state.kind) {
     case 'checking':
       return (
@@ -77,6 +84,8 @@ function Screens() {
                   </Suspense>
                 }
               />
+              <Route path="/account" element={<AccountPage />} />
+              <Route path="/account/password" element={<PasswordPage />} />
               <Route path="*" element={<NotFoundPage />} />
             </Route>
           </Route>

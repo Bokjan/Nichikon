@@ -31,6 +31,7 @@ mod passwords;
 mod period;
 mod periods;
 mod power;
+mod reset;
 mod session;
 mod sites;
 mod streams;
@@ -64,8 +65,8 @@ use crate::server::AppState;
 use error::ErrorCode;
 use session::RenewedCookie;
 
-/// Largest body of a request. The longest user name and password fit even if JSON writes each byte
-/// as `\u0000`.
+/// Largest body of a request. The longest user name and password, or two passwords, fit even if JSON
+/// writes each byte as `\u0000`.
 const MAX_BODY_BYTES: usize = 16 * 1024;
 
 /// Shorter answers fit into one packet anyway.
@@ -107,6 +108,10 @@ fn endpoints() -> OpenApiRouter<AppState> {
         .routes(routes!(account::login))
         .routes(routes!(account::logout))
         .routes(routes!(account::get_account))
+        .routes(routes!(account::change_password))
+        .routes(routes!(account::end_other_sessions))
+        .routes(routes!(reset::lookup_reset))
+        .routes(routes!(reset::complete_reset))
         .routes(routes!(sites::list_sites))
         .routes(routes!(current::get_current))
         .routes(routes!(live::get_live))
@@ -201,6 +206,16 @@ mod tests {
             "crates/server/openapi.json is out of date. Update it with:\n\
              cargo run -p nichikon-server -- openapi > crates/server/openapi.json"
         );
+    }
+
+    #[test]
+    fn the_description_has_the_rule_for_new_passwords() {
+        let document: serde_json::Value = serde_json::from_str(&openapi().unwrap()).unwrap();
+        for name in ["PasswordChange", "PasswordReset"] {
+            let path = format!("/components/schemas/{name}/properties/new_password/minLength");
+            let shortest = document.pointer(&path).unwrap();
+            assert_eq!(shortest, crate::accounts::MIN_PASSWORD_CHARS, "{name}");
+        }
     }
 
     #[test]

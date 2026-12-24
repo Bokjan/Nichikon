@@ -8,11 +8,12 @@ use std::{
 
 use anyhow::{Context as _, ensure};
 use clap::{Args, Parser, Subcommand};
+use jiff::Timestamp;
 use nichikon_protocol::LIVE_INTERVAL;
 use nichikon_server::{
     CollectorId, Retention, Server, ServerConfig, SiteId, accounts,
     accounts::{list_collectors, list_sites, list_users},
-    db, openapi,
+    db, openapi, resets,
 };
 use tokio::signal::unix::{SignalKind, signal};
 use tracing_subscriber::EnvFilter;
@@ -87,6 +88,11 @@ enum AdminCommand {
         #[arg(long)]
         admin: bool,
     },
+    /// Print a link with which a user can set a new password. It works once and for 24 hours, and
+    /// replaces the former one.
+    ///
+    /// Only the path is printed, because the server does not know its public address. Put that in front.
+    ResetPassword { username: String },
     /// Create a site.
     CreateSite {
         name: String,
@@ -203,6 +209,16 @@ async fn admin(database_url: &str, command: AdminCommand) -> anyhow::Result<()> 
             let user = accounts::create_user(&pool, &username, &password, admin).await?;
             println!("user {}", user.0);
         }
+        AdminCommand::ResetPassword { username } => {
+            let user = accounts::find_user(&pool, &username).await?;
+            let (token, expires_at) = resets::issue(&pool, user, Timestamp::now()).await?;
+            // Only the link goes to standard output, so that it can be piped to another program.
+            eprintln!(
+                "Pass this link on, with the address of the server in front, such as \
+                 https://battery.example. It works once, until {expires_at:.0}:"
+            );
+            println!("{}#{}", resets::PAGE, token.expose());
+        }
         AdminCommand::CreateSite {
             name,
             owner,
@@ -253,7 +269,7 @@ async fn admin(database_url: &str, command: AdminCommand) -> anyhow::Result<()> 
                 );
             }
             for collector in list_collectors(&pool).await? {
-                let time = |ts: Option<jiff::Timestamp>| {
+                let time = |ts: Option<Timestamp>| {
                     ts.map_or_else(|| "never".to_owned(), |ts| format!("{ts:.0}"))
                 };
                 println!(

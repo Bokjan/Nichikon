@@ -116,6 +116,10 @@ export class FakeServer {
   };
   /** Who is logged in according to the cookie. */
   user: string | null = null;
+  /** Sessions of the same user in other browsers. */
+  others = 0;
+  /** Links for a new password that still work: token and user. */
+  readonly links = new Map<string, string>();
   reading: Reading | null = null;
   /** What was measured on each day. */
   power: Partial<Power> = {};
@@ -163,6 +167,12 @@ export class FakeServer {
     });
   }
 
+  #setPassword(username: string, password: string): void {
+    const user = this.users[username];
+    if (user) user.password = password;
+    this.others = 0;
+  }
+
   /** The limits of the hours, days, months or years from one date to another. */
   *#spans(unit: string | null, date: string, to: string): Generator<[number, number]> {
     const next = (date: string) =>
@@ -195,6 +205,17 @@ export class FakeServer {
       this.user = username;
       return json({ username, is_admin: false });
     }
+    if (name.startsWith('POST /api/v1/password-resets/')) {
+      const { token, new_password } = await request.json();
+      const username = this.links.get(token);
+      if (username === undefined) return failure(404, 'invalid_link');
+      if (what === 'lookup') return json({ username });
+      if (new_password.length < 10) return failure(400, 'password_too_short');
+      this.links.delete(token);
+      this.#setPassword(username, new_password);
+      this.user = username;
+      return json({ username, is_admin: false });
+    }
     if (name === 'POST /api/v1/auth/logout') {
       this.user = null;
       return new Response(null, { status: 204 });
@@ -203,6 +224,18 @@ export class FakeServer {
     if (!user) return failure(401, 'unauthenticated');
     if (name === 'GET /api/v1/account') return json({ username: this.user, is_admin: false });
     if (name === 'GET /api/v1/sites') return json({ sites: user.sites });
+    if (name === 'POST /api/v1/account/password') {
+      const { current_password, new_password } = await request.json();
+      if (user.password !== current_password) return failure(403, 'wrong_password');
+      if (new_password.length < 10) return failure(400, 'password_too_short');
+      this.#setPassword(this.user ?? '', new_password);
+      return json({ username: this.user, is_admin: false });
+    }
+    if (name === 'DELETE /api/v1/account/sessions') {
+      const ended = this.others;
+      this.others = 0;
+      return json({ ended });
+    }
     const id = /^GET \/api\/v1\/sites\/(\d+)\/\w+$/.exec(name)?.[1];
     const site = user.sites.find((site) => String(site.id) === id);
     if (!site) return failure(404, 'not_found');

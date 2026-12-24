@@ -17,7 +17,7 @@ use tokio::{
 };
 
 use crate::{
-    browser::{ACCOUNT, LOGOUT, PASSWORD, login_request, post, site_path},
+    browser::{ACCOUNT, LOGOUT, PASSWORD, change_request, login_request, post, site_path},
     common::{
         Log, PATIENCE, TestServer, Values, discharging, hello, live_report, minutes, recent_minute,
         status, with_server,
@@ -393,8 +393,12 @@ async fn ending_a_session_is_not_given_up_with_the_request() {
             let requests = [
                 post(LOGOUT).body(String::new()).unwrap(),
                 login_request("bob", PASSWORD),
+                change_request("", PASSWORD, "another password"),
             ];
-            let cookies = [cookie, server.cookie("alice").await];
+            let mut cookies = vec![cookie];
+            for _ in 1..requests.len() {
+                cookies.push(server.cookie("alice").await);
+            }
             for (mut request, cookie) in requests.into_iter().zip(&cookies) {
                 let headers = request.headers_mut();
                 headers.insert("cookie", cookie.parse().unwrap());
@@ -408,7 +412,7 @@ async fn ending_a_session_is_not_given_up_with_the_request() {
                     .unwrap();
                 tokio::select! {
                     answer = server.request(request) => panic!("{answer:?}"),
-                    () = wait_for_lock(server) => {}
+                    () = server.wait_for_locks(1) => {}
                 }
                 // For the server to notice that the browser is gone.
                 sleep(Duration::from_millis(100)).await;
@@ -425,22 +429,6 @@ async fn ending_a_session_is_not_given_up_with_the_request() {
         },
     )
     .await;
-}
-
-/// Waits until a statement of the server waits for a lock.
-async fn wait_for_lock(server: &TestServer) {
-    let waiting = async {
-        let query = "SELECT EXISTS (SELECT FROM pg_stat_activity
-             WHERE datname = current_database() AND wait_event_type = 'Lock')";
-        while !sqlx::query_scalar::<_, bool>(query)
-            .fetch_one(&server.pool)
-            .await
-            .unwrap()
-        {
-            sleep(Duration::from_millis(5)).await;
-        }
-    };
-    timeout(PATIENCE, waiting).await.expect("the request waits");
 }
 
 #[tokio::test]
@@ -485,7 +473,7 @@ async fn a_logout_while_a_stream_is_being_opened_is_not_missed() {
             let path = site_path(home.site, "live");
             let open = server.get(&path, &cookie);
             let log_out = async {
-                wait_for_lock(server).await;
+                server.wait_for_locks(1).await;
                 assert_eq!(server.logout(&cookie).await.status, 204);
                 sqlx::raw_sql("ROLLBACK")
                     .execute(&mut outside)

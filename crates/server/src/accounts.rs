@@ -1,5 +1,7 @@
 //! Users, sites, who may see which site, and the tokens of collectors.
 
+use std::fmt;
+
 use anyhow::{Context as _, bail, ensure};
 use argon2::{Argon2, PasswordHasher as _};
 use jiff::{Timestamp, tz::TimeZone};
@@ -13,8 +15,50 @@ use crate::{CollectorId, SiteId, Token, UserId};
 /// Channel on which the server hears that a token has been revoked, also by another process.
 pub(crate) const REVOKED_CHANNEL: &str = "nichikon_collector_revoked";
 
-const MIN_PASSWORD_CHARS: usize = 10;
+/// The pages say it too, before anything is sent (`web/src/api/messages.ts`).
+pub(crate) const MIN_PASSWORD_CHARS: usize = 10;
 pub(crate) const MAX_PASSWORD_BYTES: usize = 1024;
+
+/// Why something cannot be a new password.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum UnfitPassword {
+    TooShort,
+    TooLong,
+}
+
+impl fmt::Display for UnfitPassword {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "a password needs at least {MIN_PASSWORD_CHARS} characters \
+             and at most {MAX_PASSWORD_BYTES} bytes"
+        )
+    }
+}
+
+impl std::error::Error for UnfitPassword {}
+
+/// The rules for every new password, whoever sets it and wherever.
+///
+/// Only the length counts. Rules about digits and signs make people choose what is easy to guess and
+/// hard to remember.
+pub(crate) fn check_password(password: &str) -> Result<(), UnfitPassword> {
+    if password.chars().count() < MIN_PASSWORD_CHARS {
+        Err(UnfitPassword::TooShort)
+    } else if password.len() > MAX_PASSWORD_BYTES {
+        Err(UnfitPassword::TooLong)
+    } else {
+        Ok(())
+    }
+}
+
+/// The hash that is stored for a password. Takes a lot of memory and a processor, on purpose.
+pub(crate) fn hash_password(password: &str) -> anyhow::Result<String> {
+    let hash = Argon2::default()
+        .hash_password(password.as_bytes())
+        .context("cannot hash the password")?;
+    Ok(hash.to_string())
+}
 
 /// What a user may do with a site.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
@@ -62,15 +106,8 @@ pub async fn create_user(
         is_username(&username),
         "a user name consists of 1 to 254 letters, digits and the characters . _ @ + -"
     );
-    ensure!(
-        password.chars().count() >= MIN_PASSWORD_CHARS && password.len() <= MAX_PASSWORD_BYTES,
-        "a password needs at least {MIN_PASSWORD_CHARS} characters \
-         and at most {MAX_PASSWORD_BYTES} bytes"
-    );
-    let hash = Argon2::default()
-        .hash_password(password.as_bytes())
-        .context("cannot hash the password")?
-        .to_string();
+    check_password(password)?;
+    let hash = hash_password(password)?;
     let id = sqlx::query_scalar!(
         "INSERT INTO users (username, password_hash, is_admin) VALUES ($1, $2, $3)
          ON CONFLICT DO NOTHING RETURNING id",
@@ -113,6 +150,25 @@ pub(crate) async fn credentials(
     )
     .fetch_optional(pool)
     .await
+}
+
+/// The hash of the password that a user has now. `None` if there is no such user any more.
+pub(crate) async fn password_hash(pool: &PgPool, user: UserId) -> sqlx::Result<Option<String>> {
+    sqlx::query_scalar!("SELECT password_hash FROM users WHERE id = $1", user.0)
+        .fetch_optional(pool)
+        .await
+}
+
+/// Finds a user by the name, which is not case sensitive.
+pub async fn find_user(pool: &PgPool, username: &str) -> anyhow::Result<UserId> {
+    let id = sqlx::query_scalar!(
+        "SELECT id FROM users WHERE username = $1",
+        username.to_lowercase()
+    )
+    .fetch_optional(pool)
+    .await?
+    .context("there is no user with this name")?;
+    Ok(UserId(id))
 }
 
 /// A site that a user may see.
@@ -393,4 +449,34 @@ fn check_name(name: &str) -> anyhow::Result<()> {
         "a name needs 1 to {MAX_TEXT_CHARS} characters without line breaks"
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_password_is_judged_by_its_length_alone() {
+        let accepted = [
+            "0123456789",
+            // Ten characters of more than one byte.
+            "あいうえおかきくけこ",
+            "          ",
+            &"x".repeat(1024),
+        ];
+        for password in accepted {
+            assert_eq!(check_password(password), Ok(()), "{password}");
+        }
+        for (password, reason) in [
+            ("", UnfitPassword::TooShort),
+            ("012345678", UnfitPassword::TooShort),
+            // 27 bytes.
+            ("あいうえおかきくけ", UnfitPassword::TooShort),
+            (&"x".repeat(1025), UnfitPassword::TooLong),
+            // 342 characters.
+            (&"あ".repeat(342), UnfitPassword::TooLong),
+        ] {
+            assert_eq!(check_password(password), Err(reason), "{password}");
+        }
+    }
 }

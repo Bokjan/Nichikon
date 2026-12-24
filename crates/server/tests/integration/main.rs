@@ -18,6 +18,7 @@ mod live;
 mod made_up;
 mod minutes;
 mod pages;
+mod password;
 mod periods;
 mod protocol;
 mod random;

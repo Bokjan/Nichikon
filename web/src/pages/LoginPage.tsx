@@ -4,27 +4,21 @@ import { ApiError } from '../api/errors';
 import { messageFor } from '../api/messages';
 import { useSessionState, useStore } from '../session/context';
 import { returnPath } from '../session/returnTo';
-import { Heading } from './Heading';
-import styles from './LoginPage.module.css';
+import { Card } from './Card';
+import styles from './Form.module.css';
+import { passwordField, ShowPasswords } from './ShowPasswords';
 
 export function LoginPage() {
   const state = useSessionState();
   const location = useLocation();
   if (state.kind === 'in') return <Navigate to={returnPath(location.state)} replace />;
   return (
-    <main className={styles.page}>
-      <div className={styles.card}>
-        <p className={styles.brand}>
-          <img src="/icon.svg" alt="" width="40" height="40" />
-          Nichikon
-        </p>
-        <Heading title="ログイン" className={styles.title} />
-        {state.kind === 'out' && state.reason === 'ended' && (
-          <p>ログインの状態が終了しました。もう一度ログインしてください。</p>
-        )}
-        <LoginForm />
-      </div>
-    </main>
+    <Card title="ログイン">
+      {state.kind === 'out' && state.reason === 'ended' && (
+        <p>ログインの状態が終了しました。もう一度ログインしてください。</p>
+      )}
+      <LoginForm />
+    </Card>
   );
 }
 
@@ -33,6 +27,7 @@ function LoginForm() {
   const password = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<unknown>(null);
   const [isPending, setPending] = useState(false);
+  const [isShown, setShown] = useState(false);
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -75,11 +70,11 @@ function LoginForm() {
         <input
           ref={password}
           name="password"
-          type="password"
           autoComplete="current-password"
-          required
+          {...passwordField(isShown)}
         />
       </label>
+      <ShowPasswords isShown={isShown} onChange={setShown} />
       <div>
         {/* Always there, because screen readers only notice changes inside of it. */}
         <div role="alert" className={styles.error}>

@@ -10,6 +10,7 @@
 //! * [`hub`] keeps the live state in memory: the newest readings, and which collectors are connected.
 //! * [`minutes`] calculates average and extremes of the power within each minute.
 //! * [`accounts`] manages users, sites and collector tokens.
+//! * [`resets`] manages the links with which users set a new password.
 //! * `api` is what browsers talk to: login, sessions and the data for the screens.
 //! * `web` serves the pages themselves, if the program has been built with the feature `web`.
 //!
@@ -28,6 +29,7 @@ pub mod hub;
 pub mod ingest;
 pub mod minutes;
 pub mod partitions;
+pub mod resets;
 pub mod rollup;
 mod server;
 mod token;
@@ -37,7 +39,7 @@ mod web;
 pub use api::openapi;
 pub use config::{Clock, ConnectionLimits, LiveTiming, LoginLimits, Retention, ServerConfig};
 pub use server::Server;
-pub use token::Token;
+pub use token::{LinkToken, Token};
 
 /// Identifies a site.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

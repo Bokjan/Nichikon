@@ -1,0 +1,85 @@
+.form,
+.field {
+  display: grid;
+}
+
+.form {
+  gap: 16px;
+}
+
+.field {
+  gap: 4px;
+  font-weight: 600;
+}
+
+.hint {
+  color: var(--text-muted);
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+
+.show {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--target);
+  cursor: pointer;
+}
+
+.show input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--button);
+}
+
+.field input {
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 12px;
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius);
+  background: var(--background);
+  /* With less than 16 px, iOS would zoom in. */
+  font-size: 1rem;
+  font-weight: 400;
+}
+
+/* Only shown, to say whose password it is. Password managers look for it. */
+.field input:read-only {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  text-overflow: ellipsis;
+}
+
+.field input[aria-invalid="true"] {
+  border-color: var(--text-error);
+}
+
+.error {
+  color: var(--text-error);
+}
+
+.error > p {
+  margin-bottom: 16px;
+}
+
+.submit {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-height: 48px;
+  /* Where the system chooses the colours, this is all that is left of the area. */
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: var(--button);
+  color: var(--button-text);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.submit:disabled {
+  opacity: 0.6;
+}

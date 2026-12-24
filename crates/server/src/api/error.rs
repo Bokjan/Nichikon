@@ -9,6 +9,9 @@ use serde::Serialize;
 use tracing::error;
 use utoipa::ToSchema;
 
+use super::attempts::TooMany;
+use crate::accounts::UnfitPassword;
+
 /// What went wrong, for programs. The codes stay the same, so clients can rely on them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
@@ -19,6 +22,14 @@ pub enum ErrorCode {
     Unauthenticated,
     /// There is no user with this name and password.
     InvalidCredentials,
+    /// The present password, which is needed for this, is a different one. The session goes on.
+    WrongPassword,
+    /// A new password has too few characters.
+    PasswordTooShort,
+    /// A new password has too many characters.
+    PasswordTooLong,
+    /// The link does not exist, or has been used, replaced or withdrawn, or has expired.
+    InvalidLink,
     /// The request comes from a different web site.
     ForbiddenOrigin,
     NotFound,
@@ -26,7 +37,7 @@ pub enum ErrorCode {
     RequestTooLarge,
     /// The body is not `application/json`.
     UnsupportedMediaType,
-    /// Too many failed logins with this user name.
+    /// Too many wrong passwords for this user.
     TooManyAttempts,
     /// The user is already watching with as many connections as are allowed.
     TooManyStreams,
@@ -45,10 +56,13 @@ pub struct ErrorBody {
 impl ErrorCode {
     fn status(self) -> StatusCode {
         match self {
-            Self::InvalidRequest => StatusCode::BAD_REQUEST,
+            Self::InvalidRequest | Self::PasswordTooShort | Self::PasswordTooLong => {
+                StatusCode::BAD_REQUEST
+            }
             Self::Unauthenticated | Self::InvalidCredentials => StatusCode::UNAUTHORIZED,
-            Self::ForbiddenOrigin => StatusCode::FORBIDDEN,
-            Self::NotFound => StatusCode::NOT_FOUND,
+            // Not 401, which says that nobody is logged in.
+            Self::WrongPassword | Self::ForbiddenOrigin => StatusCode::FORBIDDEN,
+            Self::NotFound | Self::InvalidLink => StatusCode::NOT_FOUND,
             Self::MethodNotAllowed => StatusCode::METHOD_NOT_ALLOWED,
             Self::RequestTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
             Self::UnsupportedMediaType => StatusCode::UNSUPPORTED_MEDIA_TYPE,
@@ -101,20 +115,29 @@ pub struct ApiError {
     retry_after: Option<Duration>,
 }
 
-impl ApiError {
-    pub fn too_many_attempts(retry_after: Duration) -> Self {
-        Self {
-            code: ErrorCode::TooManyAttempts,
-            retry_after: Some(retry_after),
-        }
-    }
-}
-
 impl From<ErrorCode> for ApiError {
     fn from(code: ErrorCode) -> Self {
         Self {
             code,
             retry_after: None,
+        }
+    }
+}
+
+impl From<UnfitPassword> for ApiError {
+    fn from(reason: UnfitPassword) -> Self {
+        match reason {
+            UnfitPassword::TooShort => ErrorCode::PasswordTooShort.into(),
+            UnfitPassword::TooLong => ErrorCode::PasswordTooLong.into(),
+        }
+    }
+}
+
+impl From<TooMany> for ApiError {
+    fn from(TooMany(retry_after): TooMany) -> Self {
+        Self {
+            code: ErrorCode::TooManyAttempts,
+            retry_after: Some(retry_after),
         }
     }
 }
@@ -180,7 +203,7 @@ mod tests {
     #[test]
     fn a_wait_is_rounded_up() {
         for (milliseconds, seconds) in [(1, "1"), (1000, "1"), (1001, "2")] {
-            let error = ApiError::too_many_attempts(Duration::from_millis(milliseconds));
+            let error = ApiError::from(TooMany(Duration::from_millis(milliseconds)));
             assert_eq!(
                 error.into_response().headers()[header::RETRY_AFTER],
                 seconds

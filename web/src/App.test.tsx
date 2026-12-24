@@ -281,6 +281,8 @@ describe('what does not exist', () => {
     const user = open(path);
     await heading('家が見つかりません');
     expect(FakeEventSource.all).toHaveLength(0);
+    // Of which home would they be?
+    expect(screen.queryByRole('link', { name: '現在' })).toBeNull();
     await user.click(screen.getByRole('link', { name: '最初の画面へ' }));
     await heading('自宅');
   });

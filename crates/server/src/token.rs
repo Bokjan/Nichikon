@@ -67,6 +67,40 @@ impl SessionToken {
     }
 }
 
+/// The credential in a link that somebody passes on, and that works once: 256 random bits in hex.
+///
+/// A type of its own, so that it can be neither a session nor the token of a collector. `Debug` hides
+/// the value.
+pub struct LinkToken(String);
+
+impl LinkToken {
+    /// Creates a new token.
+    pub fn generate() -> anyhow::Result<Self> {
+        random_digits().map(Self)
+    }
+
+    /// Reads a token sent by a client. `None` if it cannot be one.
+    pub(crate) fn parse(text: &str) -> Option<Self> {
+        is_digits(text).then(|| Self(text.to_owned()))
+    }
+
+    /// The token in clear text.
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+
+    /// The hash that is stored in the database.
+    pub(crate) fn hash(&self) -> [u8; 32] {
+        Sha256::digest(self.0.as_bytes()).into()
+    }
+}
+
+impl fmt::Debug for LinkToken {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("LinkToken(hidden)")
+    }
+}
+
 fn random_digits() -> anyhow::Result<String> {
     let mut bytes = [0; RANDOM_BYTES];
     getrandom::fill(&mut bytes)?;
@@ -91,6 +125,18 @@ mod tests {
         assert_eq!(Token::parse(token.expose()), Some(token.clone()));
         assert_ne!(Token::generate().unwrap(), token);
         assert!(!format!("{token:?}").contains(&token.expose()[4..]));
+    }
+
+    #[test]
+    fn a_link_token_is_only_what_the_server_generates() {
+        let token = LinkToken::generate().unwrap();
+        let text = token.expose();
+        assert_eq!(LinkToken::parse(text).unwrap().hash(), token.hash());
+        assert_ne!(LinkToken::generate().unwrap().expose(), text);
+        assert!(!format!("{token:?}").contains(text));
+        for wrong in ["", &text[1..], &format!("{text}0"), &"G".repeat(64)] {
+            assert!(LinkToken::parse(wrong).is_none(), "{wrong}");
+        }
     }
 
     #[test]

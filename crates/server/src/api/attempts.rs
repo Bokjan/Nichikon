@@ -7,10 +7,10 @@ use std::{
 use sha2::{Digest as _, Sha256};
 use tokio::time::Instant;
 
-use crate::LoginLimits;
+use crate::{LoginLimits, UserId};
 
-/// A user name as somebody typed it, whether it exists or not. Only its hash is kept, because
-/// people type passwords into the wrong field, and because names can be long.
+/// Whose password somebody tries: a user name as it was typed, whether it exists or not. Only its hash is
+/// kept, because people type passwords into the wrong field, and because names can be long.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Name([u8; 32]);
 
@@ -20,13 +20,19 @@ impl Name {
     pub fn new(lower_case: &str) -> Self {
         Self(Sha256::digest(lower_case).into())
     }
+
+    /// For a user who is logged in. To be counted apart from the names that are typed, which could be the
+    /// same.
+    pub fn of(user: UserId) -> Self {
+        Self(Sha256::digest(user.0.to_be_bytes()).into())
+    }
 }
 
 /// No more attempts for now. The next one is possible after this time.
 #[derive(Debug, PartialEq, Eq)]
 pub struct TooMany(pub Duration);
 
-/// Counts failed logins for each user name, so that nobody can try many passwords.
+/// Counts wrong passwords for each user name, so that nobody can try many of them.
 ///
 /// An attempt counts as failed from its beginning until it succeeds, so that many at the same time
 /// cannot get past the limit.

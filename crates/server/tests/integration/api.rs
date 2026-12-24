@@ -568,17 +568,17 @@ async fn a_user_who_is_deleted_during_the_login_is_unknown() {
         |_| {},
         async |server| {
             server.user("alice").await;
-            // The latest possible moment.
-            sqlx::raw_sql(
-                "CREATE FUNCTION delete_user() RETURNS trigger LANGUAGE plpgsql AS
-                 $$ BEGIN DELETE FROM users WHERE id = NEW.user_id; RETURN NEW; END $$;
-                 CREATE TRIGGER delete_user BEFORE INSERT ON sessions
-                 FOR EACH ROW EXECUTE FUNCTION delete_user()",
-            )
-            .execute(&server.pool)
-            .await
-            .unwrap();
-            let answer = server.login("alice", PASSWORD).await;
+            let mut outside = server.outside().await;
+            sqlx::raw_sql("BEGIN; DELETE FROM users")
+                .execute(&mut outside)
+                .await
+                .unwrap();
+            let delete = async {
+                // The password has been found right by then.
+                server.wait_for_locks(1).await;
+                sqlx::raw_sql("COMMIT").execute(&mut outside).await.unwrap();
+            };
+            let (answer, ()) = tokio::join!(server.login("alice", PASSWORD), delete);
             answer.assert_error(401, "invalid_credentials");
             assert_eq!(answer.header("set-cookie"), None);
         },

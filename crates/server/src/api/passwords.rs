@@ -8,7 +8,10 @@ use tokio::{
     time::timeout,
 };
 
-use crate::{LoginLimits, accounts::MAX_PASSWORD_BYTES};
+use crate::{
+    LoginLimits,
+    accounts::{self, MAX_PASSWORD_BYTES},
+};
 
 /// Compared with the password if there is no user with the given name, so that the time for the
 /// answer does not tell which names exist. It has the parameters of the hashes of real users and
@@ -16,14 +19,14 @@ use crate::{LoginLimits, accounts::MAX_PASSWORD_BYTES};
 const NOBODY: &str = "$argon2id$v=19$m=19456,t=2,p=1$AAAAAAAAAAAAAAAAAAAAAA\
                       $AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 
-/// Checks passwords, a few at a time: each takes a lot of memory and a processor, on purpose.
+/// Calculates the hashes of passwords, a few at a time: each takes a lot of memory and a processor, on purpose.
 #[derive(Clone)]
 pub struct Passwords {
     turns: Arc<Semaphore>,
     limits: LoginLimits,
 }
 
-/// The right to calculate one hash.
+/// The right to calculate hashes, one after the other.
 pub struct Turn(OwnedSemaphorePermit);
 
 impl Passwords {
@@ -46,23 +49,54 @@ impl Turn {
     /// Whether the password belongs to the hash. Takes the same time without a hash, and for a
     /// password that is too long to be right.
     pub async fn verify(self, password: String, hash: Option<String>) -> anyhow::Result<bool> {
+        self.calculate(move || verify(&password, hash.as_deref()))
+            .await
+    }
+
+    /// The hash of a new password.
+    pub async fn hash(self, password: String) -> anyhow::Result<String> {
+        self.calculate(move || accounts::hash_password(&password))
+            .await
+    }
+
+    /// The hash of a new password if the present one belongs to `hash`, and otherwise `None`.
+    pub async fn replace(
+        self,
+        present: String,
+        hash: Option<String>,
+        new: String,
+    ) -> anyhow::Result<Option<String>> {
+        self.calculate(move || {
+            let is_right = verify(&present, hash.as_deref())?;
+            is_right.then(|| accounts::hash_password(&new)).transpose()
+        })
+        .await
+    }
+
+    async fn calculate<T: Send + 'static>(
+        self,
+        calculation: impl FnOnce() -> anyhow::Result<T> + Send + 'static,
+    ) -> anyhow::Result<T> {
         spawn_blocking(move || {
             // Held until the calculation ends, even if the client does not wait for it.
             let _turn = self.0;
-            let possible = hash.is_some() && password.len() <= MAX_PASSWORD_BYTES;
-            let password = if password.len() <= MAX_PASSWORD_BYTES {
-                password.as_bytes()
-            } else {
-                &[]
-            };
-            let hash = hash.as_deref().unwrap_or(NOBODY);
-            match Argon2::default().verify_password(password, hash) {
-                Ok(()) => Ok(possible),
-                Err(password_hash::Error::PasswordInvalid) => Ok(false),
-                Err(error) => Err(anyhow!("cannot check a password: {error}")),
-            }
+            calculation()
         })
         .await?
+    }
+}
+
+fn verify(password: &str, hash: Option<&str>) -> anyhow::Result<bool> {
+    let possible = hash.is_some() && password.len() <= MAX_PASSWORD_BYTES;
+    let password = if password.len() <= MAX_PASSWORD_BYTES {
+        password.as_bytes()
+    } else {
+        &[]
+    };
+    match Argon2::default().verify_password(password, hash.unwrap_or(NOBODY)) {
+        Ok(()) => Ok(possible),
+        Err(password_hash::Error::PasswordInvalid) => Ok(false),
+        Err(error) => Err(anyhow!("cannot check a password: {error}")),
     }
 }
 
@@ -70,15 +104,12 @@ impl Turn {
 mod tests {
     use std::time::Duration;
 
-    use argon2::{PasswordHash, PasswordHasher as _};
+    use argon2::PasswordHash;
 
     use super::*;
 
     fn hash(password: &str) -> String {
-        Argon2::default()
-            .hash_password(password.as_bytes())
-            .unwrap()
-            .to_string()
+        accounts::hash_password(password).unwrap()
     }
 
     async fn verify(password: &str, hash: Option<String>) -> bool {
@@ -96,6 +127,21 @@ mod tests {
         let long = "x".repeat(MAX_PASSWORD_BYTES + 1);
         assert!(!verify(&long, Some(hash(&long))).await);
         assert!(!verify(&long, Some(hash(""))).await);
+    }
+
+    #[tokio::test]
+    async fn a_password_is_replaced_only_by_somebody_who_knows_it() {
+        let passwords = Passwords::new(LoginLimits::default());
+        let replace = async |present: &str, hash: Option<String>| {
+            let turn = passwords.turn().await.unwrap();
+            let new = turn.replace(present.into(), hash, "another password".into());
+            new.await.unwrap()
+        };
+        let real = hash("made up password");
+        let new = replace("made up password", Some(real.clone())).await;
+        assert!(verify("another password", new).await);
+        assert_eq!(replace("wrong password", Some(real)).await, None);
+        assert_eq!(replace("made up password", None).await, None);
     }
 
     #[tokio::test]

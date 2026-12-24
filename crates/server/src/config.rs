@@ -29,7 +29,7 @@ pub struct ServerConfig {
     /// then calculates the rollups.
     pub rollup_interval: Duration,
     /// Time between two runs of the job that creates and drops partitions and deletes
-    /// expired sessions.
+    /// expired sessions and links.
     pub maintenance_interval: Duration,
     /// Time between two checks for revoked tokens. Revocations are announced at once, so this is
     /// only for the case that an announcement got lost.
@@ -187,9 +187,10 @@ impl Default for LiveTiming {
 /// Limits for guessing passwords.
 #[derive(Debug, Clone, Copy)]
 pub struct LoginLimits {
-    /// Failed logins with one user name within `period`, after which the name has to wait.
+    /// Failed logins with one user name within `period`, after which the name has to wait. The same
+    /// number of wrong passwords is allowed when a user changes the password.
     pub failures: usize,
-    /// Time for which a failed login counts.
+    /// Time for which a failure counts.
     pub period: Duration,
     /// User names for which failures are kept at the same time.
     pub names: usize,

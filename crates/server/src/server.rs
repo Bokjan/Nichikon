@@ -28,7 +28,7 @@ use crate::{
     collector, db,
     hub::Hub,
     minutes::{self, Finished, Minutes},
-    partitions, rollup,
+    partitions, resets, rollup,
 };
 
 /// Time for a client to take the rest of the last answer on its connection.
@@ -59,7 +59,11 @@ pub(crate) struct AppState {
     pub clock: Clock,
     pub limits: ConnectionLimits,
     pub cookies: Cookies,
+    /// Wrong passwords at the login, by the name that was typed.
     pub attempts: Arc<Attempts>,
+    /// Wrong passwords of users who are logged in and want to change theirs. Apart from the logins, so
+    /// that neither of them can keep a user from the other.
+    pub password_attempts: Arc<Attempts>,
     pub passwords: Passwords,
     pub streams: Arc<Streams>,
     /// Cancelled when the server is to stop.
@@ -100,6 +104,7 @@ impl Server {
                 insecure: config.insecure_cookies,
             },
             attempts: Arc::new(Attempts::new(config.login)),
+            password_attempts: Arc::new(Attempts::new(config.login)),
             passwords: Passwords::new(config.login),
             streams: Arc::new(Streams::new(config.limits.streams_per_user)),
             shutdown: CancellationToken::new(),
@@ -279,6 +284,9 @@ async fn run_maintenance(app: AppState, jobs: PgPool, config: ServerConfig) {
         }
         if let Err(error) = api::delete_expired_sessions(&jobs, now).await {
             error!(%error, "cannot delete expired sessions");
+        }
+        if let Err(error) = resets::delete_expired(&jobs, now).await {
+            error!(%error, "cannot delete expired links for a new password");
         }
     })
     .await;

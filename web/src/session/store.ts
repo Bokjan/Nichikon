@@ -17,7 +17,7 @@ export type SessionState =
   /** The session still exists, because the server could not be told to end it. */
   | { readonly kind: 'logout_failed'; readonly error: unknown };
 
-/** Tells the other tabs that somebody has logged in or out. */
+/** Tells the other tabs that somebody has logged in or out, or that there is a new cookie. */
 const CHANNEL = 'nichikon.session';
 
 /**
@@ -26,13 +26,16 @@ const CHANNEL = 'nichikon.session';
  * Before a login and a logout it ends everything that is under way. The server renews the cookie
  * from time to time, and an answer to an old request that arrives late would replace the new cookie
  * with the old one.
+ *
+ * With a new password, there is a new cookie as well. If that fails, though, the user goes on with the
+ * same session, so everything else is ended only once it has worked.
  */
 export class SessionStore {
   #state: SessionState = { kind: 'checking' };
   readonly #listeners = new Set<() => void>();
   /** Of the request that is not part of a session. There is never more than one. */
   #request = new AbortController();
-  /** A login or logout is under way, which nothing may disturb. */
+  /** A login, a logout or a new password is under way, which nothing may disturb. */
   #isChanging = false;
   /** Checks that are under way. */
   #checks: Promise<void> | null = null;
@@ -41,6 +44,7 @@ export class SessionStore {
   /** The user has asked for the present check. */
   #isAsked = false;
   #channel: BroadcastChannel | null = null;
+  #hasNewPassword = false;
 
   readonly getState = (): SessionState => this.#state;
 
@@ -136,13 +140,58 @@ export class SessionStore {
   /** Throws an {@link ApiError} if it fails. */
   async login(username: string, password: string): Promise<void> {
     await this.#change(async (api) => {
+      this.#endSession();
       this.#enter(await take(api.POST('/api/v1/auth/login', { body: { username, password } })));
     });
+  }
+
+  /**
+   * Replaces the password, which logs all other devices out. Throws an {@link ApiError} if it fails, and
+   * the session goes on.
+   */
+  async changePassword(current_password: string, new_password: string): Promise<void> {
+    await this.#change(async (api) => {
+      const body = { current_password, new_password };
+      try {
+        const account = await take(api.POST('/api/v1/account/password', { body }));
+        this.#hasNewPassword = true;
+        this.#enter(account);
+      } catch (error) {
+        // Leads to the login if it is true, which it is not if another tab has a new cookie by now.
+        if (error instanceof ApiError && error.code === 'unauthenticated') this.#isCheckDue = true;
+        throw error;
+      }
+    });
+  }
+
+  /**
+   * Sets a password with the token of a link, and logs in as the user for whom it is. Throws an
+   * {@link ApiError} if it fails, and whoever is logged in stays so.
+   */
+  async resetPassword(token: string, new_password: string): Promise<void> {
+    await this.#change(async (api) => {
+      const body = { token, new_password };
+      this.#enter(await take(api.POST('/api/v1/password-resets/complete', { body })));
+    });
+  }
+
+  /**
+   * Whether the user has just changed the password and has not been told yet. All screens begin anew then,
+   * so the form itself cannot say it.
+   */
+  get hasNewPassword(): boolean {
+    return this.#hasNewPassword;
+  }
+
+  /** The user has been told. */
+  forgetNewPassword(): void {
+    this.#hasNewPassword = false;
   }
 
   /** Does not throw. If it fails, the state says so. */
   async logout(): Promise<void> {
     await this.#change(async (api) => {
+      this.#endSession();
       this.#set({ kind: 'leaving' });
       try {
         await take(api.POST('/api/v1/auth/logout'));
@@ -158,7 +207,6 @@ export class SessionStore {
     this.#isChanging = true;
     try {
       const { api } = this.#newRequest();
-      if (this.#state.kind === 'in') this.#state.session.end();
       await change(api);
       this.#channel?.postMessage(null);
     } finally {
@@ -175,10 +223,24 @@ export class SessionStore {
     return { api: createApi({ signal }), signal };
   }
 
-  #enter(account: Account): void {
+  #endSession(): void {
     if (this.#state.kind === 'in') this.#state.session.end();
-    const session = new Session(account, (expired) => this.#expire(expired));
+  }
+
+  #enter(account: Account): void {
+    this.#endSession();
+    const session = new Session(account, (refused) => this.#hearRefusal(refused));
     this.#set({ kind: 'in', session });
+  }
+
+  /**
+   * An answer has said that nobody is logged in. It may be about a cookie that has been replaced since the
+   * request was sent, by this tab or by another one, so the server is asked once more.
+   */
+  #hearRefusal(session: Session): void {
+    // Otherwise the login would appear for a moment while a new password is being set.
+    if (!this.#isChanging) this.#expire(session);
+    void this.check();
   }
 
   #expire(session: Session): void {

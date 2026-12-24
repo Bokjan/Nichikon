@@ -1,5 +1,6 @@
 import type { Site } from '../api/client';
 import { useSession } from '../session/context';
+import { AccountLink } from './AccountLink';
 import { ChevronDownIcon, MenuIcon } from './icons';
 import { LicencesLink } from './LicencesLink';
 import { LogoutButton } from './LogoutButton';
@@ -46,8 +47,9 @@ export function TopBar({ sites, site }: Props) {
         )}
       </div>
       <Sheet title={account.username} buttonLabel="メニュー" button={<MenuIcon />}>
-        {() => (
+        {(close) => (
           <>
+            <AccountLink onSelect={close} />
             <LogoutButton />
             <LicencesLink />
           </>

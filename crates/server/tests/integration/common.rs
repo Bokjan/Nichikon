@@ -196,6 +196,23 @@ impl TestServer {
             .unwrap()
     }
 
+    /// Waits until as many statements of the server wait for a lock.
+    pub async fn wait_for_locks(&self, count: i64) {
+        let waiting = async {
+            let query = "SELECT count(*) FROM pg_stat_activity
+                 WHERE datname = current_database() AND wait_event_type = 'Lock'";
+            while sqlx::query_scalar::<_, i64>(query)
+                .fetch_one(&self.pool)
+                .await
+                .unwrap()
+                < count
+            {
+                sleep(Duration::from_millis(5)).await;
+            }
+        };
+        timeout(PATIENCE, waiting).await.expect("the requests wait");
+    }
+
     /// Revokes a token without telling the server.
     pub async fn revoke_silently(&self, collector: CollectorId) {
         sqlx::query("UPDATE collectors SET revoked_at = now() WHERE id = $1")
