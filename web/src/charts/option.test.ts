@@ -127,6 +127,23 @@ it('has a line at the first and the last time, unless they are at the edges', ()
   expect(edges(50, 130)).toEqual([true, true]);
 });
 
+it('has a stronger line where a day begins, whether or not the first one is drawn', () => {
+  const colors = (from: number) => {
+    const theme = { color: (name: string) => name, font: 'f', fontSize: 12, rem: 16 };
+    const ticks = [720, 1440, 2160].map((at) => ({ at, label: '', isDay: at === 1440 }));
+    const lines = {
+      ...{ series: [], stepMinutes: 1, scale: { max: 1, interval: 1 }, hasHours: true },
+      ...{ view: { from, to: 2200 }, ticks, hasTickLines: true },
+    };
+    const { splitLine } = lineOption(lines, theme).xAxis as {
+      splitLine: { lineStyle: { color: string[] } };
+    };
+    return splitLine.lineStyle.color;
+  };
+  expect(colors(700)).toEqual(['--border', '--border-control', '--border']);
+  expect(colors(720)).toEqual(['--border-control', '--border']);
+});
+
 it('draws an average that has begun before what is visible', () => {
   const points = toPoints([1, 2, 3], 60, 'average', 1440);
   expect(near(points, { from: 1510, to: 1530 })).toEqual([

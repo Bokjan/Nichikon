@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { shortestSpan, spanAround, unlessWhole } from './span';
+import { isSame, shortestSpan, spanAround, unlessWhole } from './span';
 
 const limits = { axis: 1440, shortest: 15 };
 
@@ -22,4 +22,12 @@ it('shows several values, however far they are apart', () => {
 it('takes almost all of the axis for all of it', () => {
   expect(unlessWhole({ from: 20, to: 1430 }, 1440)).toBeNull();
   expect(unlessWhole({ from: 0, to: 1300 }, 1440)).toEqual({ from: 0, to: 1300 });
+});
+
+it('does not tell spans apart that nobody could', () => {
+  const span = { from: 100, to: 200 };
+  expect(isSame(span, { from: 100 + 1e-9, to: 200 })).toBe(true);
+  expect(isSame(span, { from: 100, to: 200.1 })).toBe(false);
+  expect(isSame(span, null)).toBe(false);
+  expect(isSame(null, null)).toBe(true);
 });

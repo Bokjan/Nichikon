@@ -69,6 +69,11 @@ export function lineOption(
   const min = scale.min ?? 0;
   const at = ticks.map((tick) => tick.at);
   const labels = new Map(ticks.map(({ at, label }) => [at, label]));
+  // The edges are clear without a line, and the colours are only for those that there are.
+  const isFirstAtEdge = at[0] === view.from;
+  const colors = ticks
+    .slice(isFirstAtEdge ? 1 : 0)
+    .map(({ isDay }) => theme.color(isDay ? '--border-control' : '--border'));
   return {
     // Something new comes once a minute, and it is one point.
     animation: false,
@@ -95,10 +100,9 @@ export function lineOption(
       },
       splitLine: {
         show: hasTickLines,
-        // The edges are clear without them.
-        showMinLine: at[0] !== view.from,
+        showMinLine: !isFirstAtEdge,
         showMaxLine: at.at(-1) !== view.to,
-        lineStyle: line,
+        lineStyle: { ...line, color: colors },
       },
     },
     yAxis: {

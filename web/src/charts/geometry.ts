@@ -19,6 +19,12 @@ export function widthOf(part: number): string {
   return `calc((100% - ${PLOT.left + PLOT.right}rem) * ${part})`;
 }
 
+/** What is visible of something between two places, which can begin before that and end after it. */
+export function visiblePart(start: number, end: number): { from: number; width: number } {
+  const from = Math.max(start, 0);
+  return { from, width: Math.min(end, 1) - from };
+}
+
 /** Pixels in a rem. */
 export function readRem(): number {
   return Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;

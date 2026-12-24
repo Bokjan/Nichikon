@@ -1,5 +1,5 @@
-import { useCallback, useMemo, useState } from 'react';
-import type { Span } from './span';
+import { type RefObject, useCallback, useMemo, useRef, useState } from 'react';
+import { isSame, type Span } from './span';
 
 /** Which part of a period is visible. `null` stands for all of it. */
 export interface Zoom {
@@ -14,6 +14,8 @@ export interface Zoom {
   /** As a part of a movement, which `settle` has to end. */
   readonly move: (span: Span | null) => void;
   readonly settle: (span: Span | null) => void;
+  /** The charts, for whatever has the focus and disappears with the zoom. */
+  readonly charts: RefObject<HTMLDivElement | null>;
 }
 
 type State = Pick<Zoom, 'key' | 'span' | 'settled' | 'isMoving' | 'hasChanged'>;
@@ -37,17 +39,23 @@ export function useZoom(key: string): Zoom {
   // A gesture that began in another period changes nothing in this one.
   const move = useCallback(
     (span: Span | null) =>
-      setState((state) => (state.key === key ? { ...state, span, isMoving: true } : state)),
+      setState((state) => {
+        // At an end of the axis, or with the shortest span, nothing changes however far one goes.
+        if (state.key !== key || isSame(state.span, span)) return state;
+        return { ...state, span, isMoving: true };
+      }),
     [key],
   );
   const settle = useCallback(
     (span: Span | null) =>
       setState((state) => {
         if (state.key !== key) return state;
+        if (!state.isMoving && isSame(state.settled, span)) return state;
         const hasChanged = state.hasChanged || span !== null;
         return { key, span, settled: span, isMoving: false, hasChanged };
       }),
     [key],
   );
-  return useMemo(() => ({ ...state, move, settle }), [state, move, settle]);
+  const charts = useRef<HTMLDivElement>(null);
+  return useMemo(() => ({ ...state, move, settle, charts }), [state, move, settle]);
 }

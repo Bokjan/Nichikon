@@ -1,4 +1,4 @@
-import { memo, useMemo } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import type { Power, Site } from '../api/client';
 import {
@@ -8,7 +8,7 @@ import {
   signedPowerScale,
   visibleTicks,
 } from '../charts/axis';
-import { leftAt, widthOf } from '../charts/geometry';
+import { leftAt, visiblePart, widthOf } from '../charts/geometry';
 import { type Chart, NoCharts, Stack, stackHeight } from '../charts/Stack';
 import { partOf, type Span } from '../charts/span';
 import { useZoom, type Zoom } from '../charts/useZoom';
@@ -66,10 +66,11 @@ export const Course = memo(function Course(props: CourseProps) {
   );
   const { settled } = zoom;
   // A day has its values by the minute from the beginning, or not at all.
-  const days = useMemo(
+  const wanted = useMemo(
     () => (settled && isWeek ? daysIn(settled, starts, period) : null),
     [settled, isWeek, starts, period],
   );
+  const days = useEnough(wanted);
   const part = usePartOfWeek(site, period, days, canFetch);
   // Until it is there, and wherever it is not enough, the averages of the week stay.
   const isFine =
@@ -151,6 +152,14 @@ function daysIn({ from, to }: Span, starts: readonly number[], period: Period): 
   const last = starts.filter((at) => at < to - TOLERANCE).length - 1;
   if (last - first > 1) return null;
   return { from: addDays(period.from, first), to: addDays(period.from, last + 1) };
+}
+
+/** The days that are wanted, or those from before as long as they contain them, which are there already. */
+function useEnough(wanted: Days | null): Days | null {
+  const [days, setDays] = useState(wanted);
+  if (wanted && days && days.from <= wanted.from && wanted.to <= days.to) return days;
+  if (days !== wanted) setDays(wanted);
+  return wanted;
 }
 
 /** Whether a part of a period has all of what is visible, and is finer than the whole. */
@@ -287,8 +296,8 @@ function DaysBelow({ starts, view, period, site, today }: DaysProps) {
       {starts.slice(0, -1).map((start, index) => {
         const date = addDays(period.from, index);
         const { day, weekdayName } = partsOf(date);
-        const from = Math.max(partOf(view, start), 0);
-        const width = Math.min(partOf(view, starts[index + 1] ?? start), 1) - from;
+        const end = starts[index + 1] ?? start;
+        const { from, width } = visiblePart(partOf(view, start), partOf(view, end));
         if (width < LEAST_PART) return null;
         const text = (
           <>

@@ -83,7 +83,8 @@ describe('a visible part', () => {
     expect(at(700, 940)).toEqual(['12時@720', '13時@780', '14時@840', '15時@900']);
     expect(at(700, 1300)).toEqual(['12時@720', '14時@840', '16時@960', '18時@1080', '20時@1200']);
     expect(at(1380, 1440)).toHaveLength(7);
-    expect(at(1380, 1440).at(-1)).toBe('24時@1440');
+    expect(at(1380, 1440).at(-1)).toBe('24:00@1440');
+    expect(at(1200, 1440).at(-1)).toBe('24時@1440');
   });
 
   it('has the hours of each day of a week, and only the days over most of it', () => {
@@ -93,6 +94,10 @@ describe('a visible part', () => {
       ...['12時@2160', '18時@2520', '0時@2880', '6時@3240'],
     ]);
     expect(at(1000, 1000 + 4 * 1440)).toEqual(['@1440', '@2880', '@4320', '@5760']);
+    // Among the hours, a day begins somewhere.
+    const [start, end] = WEEK.map(Date.parse) as [number, number];
+    const ticks = visibleTicks(start, end, 'Asia/Tokyo', { from: 2040, to: 3480 }, days);
+    expect(ticks.filter(({ isDay }) => isDay).map(({ at }) => at)).toEqual([2880]);
   });
 
   it('is right where the clocks change', () => {

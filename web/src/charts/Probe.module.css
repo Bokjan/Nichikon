@@ -57,13 +57,12 @@
 }
 
 .readout {
-  /* Rather over the title than over the lines. But where the finger is on the last of several charts, the
-     first one may be out of sight, and then it stays below the bar at the top. */
+  /* Begins with the charts, because the visible span and the button to end the zoom are right above.
+     Where the first chart is out of sight, it stays below the bar at the top. */
   position: sticky;
   flex: none;
   max-width: 100%;
   top: calc(60px + var(--safe-top));
-  margin-top: -2rem;
   padding: 6px 10px;
   border: 1px solid var(--border);
   border-radius: 8px;

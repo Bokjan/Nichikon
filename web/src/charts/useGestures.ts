@@ -1,7 +1,7 @@
 import {
+  type MouseEvent,
   type PointerEvent,
   type RefObject,
-  useCallback,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
@@ -23,18 +23,26 @@ export const WHEEL_END_MS = 200;
 const LEAST_DISTANCE_PX = 24;
 /** Turning a wheel by this many pixels makes the span shorter or longer by the factor e. */
 const WHEEL_PX = 100;
+/** What a wheel counts in lines instead of pixels. */
+const LINE_PX = 16;
 /** A wheel with steps sends more than this at once, which would be too much of a jump. */
 const MOST_WHEEL_PX = 50;
 
 type Gesture =
   /** The mouse marks a span. `to` is `null` as long as it can still be a click. */
-  | { kind: 'select'; x: number; from: number; to: number | null }
+  | { kind: 'select'; pointer: number; x: number; from: number; to: number | null }
   /** A finger on zoomed charts, of which nobody knows yet what it wants. */
   | { kind: 'wait'; x: number; y: number }
   /** A finger that slides over the values. */
   | { kind: 'read' }
   /** One or two fingers that hold `minute`. Without a distance, the length stays. */
   | { kind: 'hold'; minute: number; length: number; distance: number | null };
+
+/**
+ * What a wheel does until it stops: zoom, move the charts sideways, or whatever the browser does with it.
+ * With the fingers on a trackpad, the direction is not exact, and the first one counts.
+ */
+type Turn = 'zoom' | 'move' | 'browser';
 
 interface Point {
   readonly x: number;
@@ -66,9 +74,11 @@ export function useGestures({ surface, length, stepMinutes, view, zoom, read, le
   const [selection, setSelection] = useState<Span | null>(null);
   const gesture = useRef<Gesture | null>(null);
   const fingers = useRef(new Map<number, Point>());
+  /** Until a finger has rested long enough. */
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  /** Until a wheel counts as stopped. It is not that of a gesture, which can begin before. */
-  const wheelTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const turn = useRef<Turn | null>(null);
+  /** Until the wheel counts as stopped. */
+  const turnTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   /** Several events can come before the next drawing, and each goes on from the one before. */
   const latest = useRef(view);
   useLayoutEffect(() => {
@@ -94,31 +104,30 @@ export function useGestures({ surface, length, stepMinutes, view, zoom, read, le
     zoom.move(lengthOf(span) < length ? span : null);
   };
   const settle = () => zoom.settle(unlessWhole(latest.current, length));
+  const isBusy = () => gesture.current !== null || fingers.current.size > 0;
 
-  const drop = useCallback(() => {
+  /** Ends the gesture, whichever it is, and leaves the charts as they are by now. */
+  const end = () => {
     clearTimeout(timer.current);
+    const isHeld = gesture.current?.kind === 'hold';
     gesture.current = null;
     setSelection(null);
-  }, []);
+    if (isHeld) settle();
+  };
+  const stopAll = useEffectEvent(() => {
+    clearTimeout(turnTimer.current);
+    turn.current = null;
+    end();
+  });
   // Another period, or the end of the charts.
   // biome-ignore lint/correctness/useExhaustiveDependencies: the key says that it is another one
-  useEffect(
-    () => () => {
-      clearTimeout(wheelTimer.current);
-      drop();
-    },
-    [zoom.key, drop],
-  );
+  useEffect(() => () => stopAll(), [zoom.key]);
 
   /** Begins again with the fingers that are there, wherever these are by now. */
   const hold = () => {
     clearTimeout(timer.current);
     const [first, second] = fingers.current.values();
-    if (!first) {
-      gesture.current = null;
-      settle();
-      return;
-    }
+    if (!first) return;
     const { center, distance } = measure(first, second);
     gesture.current = {
       kind: 'hold',
@@ -129,20 +138,21 @@ export function useGestures({ surface, length, stepMinutes, view, zoom, read, le
     leave();
   };
 
-  const down = (event: PointerEvent<HTMLElement>) => {
-    const { pointerId, clientX: x, clientY: y } = event;
-    if (event.pointerType === 'mouse') {
-      follow(event);
-      // With Ctrl, it opens a menu on a Mac.
-      if (event.button !== 0 || event.ctrlKey) return;
-      // The end of the span may be outside, and the button may be released there.
-      event.currentTarget.setPointerCapture(pointerId);
-      gesture.current = { kind: 'select', x, from: minuteAt(view, partWithin(x)), to: null };
-      return;
-    }
+  const press = (event: PointerEvent<HTMLElement>) => {
+    const { pointerId: pointer, clientX: x } = event;
+    follow(event);
+    // With Ctrl, it opens a menu on a Mac.
+    if (event.button !== 0 || event.ctrlKey) return;
+    // The end of the span may be outside, and the button may be released there.
+    event.currentTarget.setPointerCapture(pointer);
+    gesture.current = { kind: 'select', pointer, x, from: minuteAt(view, partWithin(x)), to: null };
+  };
+
+  const touch = (event: PointerEvent) => {
+    const { clientX: x, clientY: y } = event;
     // The first one that touches the screen. Of others, the end has been missed.
     if (event.isPrimary) fingers.current.clear();
-    fingers.current.set(pointerId, { x, y });
+    fingers.current.set(event.pointerId, { x, y });
     if (fingers.current.size > 1) {
       hold();
     } else if (isZoomed) {
@@ -157,9 +167,17 @@ export function useGestures({ surface, length, stepMinutes, view, zoom, read, le
     }
   };
 
+  // Some computers have a mouse and a touchscreen. Whichever comes second is ignored until the first
+  // one has ended.
+  const down = (event: PointerEvent<HTMLElement>) => {
+    if (event.pointerType !== 'mouse') {
+      if (gesture.current?.kind !== 'select') touch(event);
+    } else if (fingers.current.size === 0) press(event);
+  };
+
   const select = (event: PointerEvent, now: Extract<Gesture, { kind: 'select' }>) => {
     // The button has been released where nobody could tell.
-    if ((event.buttons & 1) === 0) return drop();
+    if ((event.buttons & 1) === 0) return end();
     if (now.to === null && Math.abs(event.clientX - now.x) < CLICK_PX) return follow(event);
     now.to = minuteAt(view, partWithin(event.clientX));
     leave();
@@ -173,11 +191,13 @@ export function useGestures({ surface, length, stepMinutes, view, zoom, read, le
     switch (now?.kind) {
       case 'read':
         return follow(event);
-      case 'wait':
-        if (Math.abs(x - now.x) > REST_PX) return hold();
-        // To scroll the page, which is up to the browser.
-        if (Math.abs(y - now.y) > REST_PX) drop();
-        return;
+      case 'wait': {
+        const [across, along] = [Math.abs(x - now.x), Math.abs(y - now.y)];
+        if (Math.hypot(across, along) <= REST_PX) return;
+        // Rather up or down than sideways is meant for the page, which the browser scrolls. Hardly anybody
+        // does that in a straight line.
+        return across > along ? hold() : end();
+      }
       case 'hold': {
         const [first, second] = fingers.current.values();
         if (!first) return;
@@ -190,70 +210,106 @@ export function useGestures({ surface, length, stepMinutes, view, zoom, read, le
 
   const onMove = (event: PointerEvent) => {
     const now = gesture.current;
-    if (now?.kind === 'select') select(event, now);
-    else if (fingers.current.has(event.pointerId)) moveFinger(event);
-    else follow(event);
+    if (now?.kind === 'select') {
+      if (event.pointerId === now.pointer) select(event, now);
+    } else if (fingers.current.has(event.pointerId)) moveFinger(event);
+    // Not a finger that has been ignored, nor a mouse beside one that has not.
+    else if (event.pointerType !== 'touch' && fingers.current.size === 0) follow(event);
   };
 
-  const up = (event: PointerEvent) => {
+  const lift = (event: PointerEvent) => {
     const now = gesture.current;
     if (now?.kind === 'select') {
-      drop();
-      if (now.to === null) return;
-      const span = between(now.from, now.to);
-      if (lengthOf(span) >= limits.shortest) zoom.settle(unlessWhole(span, length));
-    } else {
-      lift(event);
+      if (event.pointerId === now.pointer) end();
+      return;
     }
+    if (!fingers.current.delete(event.pointerId)) return;
+    if (now?.kind === 'hold' && fingers.current.size > 0) hold();
+    else end();
   };
-  const lift = ({ pointerId }: PointerEvent) => {
-    if (!fingers.current.delete(pointerId)) return;
-    if (gesture.current?.kind === 'hold') hold();
-    else drop();
+  const up = (event: PointerEvent) => {
+    const now = gesture.current;
+    lift(event);
+    if (now?.kind !== 'select' || event.pointerId !== now.pointer || now.to === null) return;
+    const span = between(now.from, now.to);
+    if (lengthOf(span) >= limits.shortest) zoom.settle(unlessWhole(span, length));
+  };
+  /** The mouse or a finger is not over the charts any more. */
+  const out = ({ pointerType }: PointerEvent) => {
+    if (pointerType !== 'mouse' || fingers.current.size === 0) leave();
   };
   /** The browser has taken over, for example to scroll the page. */
   const cancel = (event: PointerEvent) => {
-    if (gesture.current?.kind === 'select') drop();
-    else lift(event);
-    leave();
+    lift(event);
+    out(event);
   };
-
   /** Comes after each release as well, when there is nothing left to end. */
-  const lose = () => {
-    if (gesture.current?.kind === 'select') drop();
+  const lose = (event: PointerEvent) => {
+    if (gesture.current?.kind === 'select') lift(event);
+  };
+  /** After a long press. The one of the right button of a mouse stays. */
+  const openMenu = (event: MouseEvent) => {
+    const { pointerType } = event.nativeEvent as Partial<globalThis.PointerEvent>;
+    const isPressed = pointerType === 'touch' || pointerType === 'pen';
+    if (isPressed || fingers.current.size > 0) event.preventDefault();
   };
 
-  /** A trackpad tells it as a wheel with Ctrl when two fingers move apart. */
-  const turn = useEffectEvent((event: WheelEvent) => {
-    // Without it, the page scrolls.
-    if (!event.ctrlKey) return;
-    // It would zoom the page.
-    event.preventDefault();
-    if (gesture.current) return;
-    const pixels =
-      event.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? event.deltaY : event.deltaY * 16;
-    const turned = Math.min(Math.max(pixels, -MOST_WHEEL_PX), MOST_WHEEL_PX);
-    zoomBy(Math.exp(turned / WHEEL_PX), event.clientX);
-  });
   const zoomBy = (factor: number, x: number) => {
     const now = latest.current;
-    if (factor >= 1 && lengthOf(now) >= length) return;
     const part = partWithin(x);
-    const next = spanAround(minuteAt(now, part), part, lengthOf(now) * factor, limits);
-    move(next);
-    // The mouse is still there, and at the edges, there is another minute below it by now.
-    read(minuteAt(next, part));
-    // Everything else follows when it is over.
-    clearTimeout(wheelTimer.current);
-    wheelTimer.current = setTimeout(settle, WHEEL_END_MS);
+    show(spanAround(minuteAt(now, part), part, lengthOf(now) * factor, limits), part);
   };
-  /** Safari has its own events for the same, with the factor since the last start. */
+  const moveBy = (pixels: number, x: number) => {
+    const now = latest.current;
+    const visible = lengthOf(now);
+    const from = minuteAt(now, partAt(x + pixels) - partAt(x));
+    show(spanAround(from, 0, visible, { axis: length, shortest: visible }), partWithin(x));
+  };
+  /** The mouse is still at `part`, where there can be another minute by now. */
+  const show = (span: Span, part: number) => {
+    move(span);
+    read(minuteAt(span, part));
+  };
+  /** What a turn of the wheel means that is not one with Ctrl. */
+  const judge = (across: number, along: number): Turn =>
+    lengthOf(latest.current) < length && Math.abs(across) > Math.abs(along) ? 'move' : 'browser';
+  /** Everything else follows when the wheel has stopped. */
+  const wait = () => {
+    clearTimeout(turnTimer.current);
+    turnTimer.current = setTimeout(() => {
+      turn.current = null;
+      // Fingers that have come meanwhile do so when they leave.
+      if (gesture.current?.kind !== 'hold') settle();
+    }, WHEEL_END_MS);
+  };
+  const onWheel = useEffectEvent((event: WheelEvent) => {
+    const unit = event.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? 1 : LINE_PX;
+    const [x, y] = [event.deltaX * unit, event.deltaY * unit];
+    // With Shift, most browsers turn it by themselves.
+    const [across, along] = event.shiftKey && x === 0 ? [y, 0] : [x, y];
+    // A trackpad tells it with Ctrl when two fingers move apart.
+    if (event.ctrlKey) turn.current = 'zoom';
+    else if (turn.current === null || turn.current === 'zoom') turn.current = judge(across, along);
+    wait();
+    if (turn.current === 'browser') return;
+    // It would zoom the page, or go back to the one before. Also where the charts cannot go on.
+    event.preventDefault();
+    if (isBusy()) return;
+    if (turn.current === 'move') return moveBy(across, event.clientX);
+    const turned = Math.min(Math.max(y, -MOST_WHEEL_PX), MOST_WHEEL_PX);
+    zoomBy(Math.exp(turned / WHEEL_PX), event.clientX);
+  });
+  /** Safari has its own events for two fingers on a trackpad, with the factor since the last start. */
   const scale = useRef(1);
   const stretch = useEffectEvent((event: Event) => {
     const { scale: next, clientX } = event as Event & { scale: number; clientX: number };
     event.preventDefault();
     // On an iPhone, they come besides those of the fingers, which have done it already.
-    if (event.type === 'gesturechange' && !gesture.current) zoomBy(scale.current / next, clientX);
+    if (event.type === 'gesturechange' && !isBusy()) {
+      turn.current = 'zoom';
+      wait();
+      zoomBy(scale.current / next, clientX);
+    }
     scale.current = next;
   });
   /** Keeps the browser from scrolling with fingers that zoom or move the charts. */
@@ -265,7 +321,7 @@ export function useGestures({ surface, length, stepMinutes, view, zoom, read, le
     const element = surface.current;
     if (!element) return;
     const listeners = {
-      wheel: turn,
+      wheel: onWheel,
       touchmove: claim,
       gesturestart: stretch,
       gesturechange: stretch,
@@ -284,8 +340,9 @@ export function useGestures({ surface, length, stepMinutes, view, zoom, read, le
   const giveUp = useEffectEvent((event: KeyboardEvent) => {
     // One that closes a dialog has done its work.
     if (event.key !== 'Escape' || (event.target as Partial<Element>).closest?.('dialog')) return;
-    if (gesture.current?.kind === 'select') return drop();
-    zoom.settle(null);
+    const isSelecting = gesture.current?.kind === 'select';
+    end();
+    if (!isSelecting) zoom.settle(null);
   });
   const canEscape = selection !== null || isZoomed;
   useEffect(() => {
@@ -304,6 +361,8 @@ export function useGestures({ surface, length, stepMinutes, view, zoom, read, le
       onPointerUp: up,
       onPointerCancel: cancel,
       onLostPointerCapture: lose,
+      onPointerLeave: out,
+      onContextMenu: openMenu,
     },
   };
 }

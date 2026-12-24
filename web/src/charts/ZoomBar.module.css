@@ -40,7 +40,8 @@
 
 .span::after {
   visibility: hidden;
-  content: attr(data-longest) / "";
+  /* Nothing hidden like this is read out. */
+  content: attr(data-longest);
 }
 
 .reset {
@@ -86,8 +87,9 @@
   white-space: nowrap;
 }
 
-/* There, the days of a week and the button just fit beside each other. */
+/* There, the days of a week and the button just fit beside each other, and the hint into its line. */
 @media (max-width: 21.5em) {
+  .hint,
   .span {
     font-size: 0.71875rem;
   }

@@ -36,6 +36,15 @@ export function zoomTo(from: number, to: number): void {
 
 /** Zooms with a trackpad at the left edge: out, or in if it is negative. Until a while later, it goes on. */
 export function turnWheel(deltaY: number): void {
-  const init = { deltaY, clientX: PLOT.left * 16, ctrlKey: true, bubbles: true, cancelable: true };
-  act(() => void screen.getByRole('slider').dispatchEvent(new WheelEvent('wheel', init)));
+  wheel({ deltaY, clientX: PLOT.left * 16, ctrlKey: true });
+}
+
+/** Moves zoomed charts by a multiple of what is visible, to what is later if it is positive. */
+export function pushWheel(by: number): void {
+  wheel({ deltaX: by * WIDTH });
+}
+
+function wheel(init: WheelEventInit): void {
+  const event = new WheelEvent('wheel', { ...init, bubbles: true, cancelable: true });
+  act(() => void screen.getByRole('slider').dispatchEvent(event));
 }

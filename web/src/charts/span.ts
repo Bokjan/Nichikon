@@ -43,6 +43,12 @@ export function partOf({ from, to }: Span, minute: number): number {
   return (minute - from) / (to - from);
 }
 
+/** Whether nobody could tell them apart. The same span is not always calculated in the same way. */
+export function isSame(one: Span | null, other: Span | null): boolean {
+  if (one === null || other === null) return one === other;
+  return Math.abs(one.from - other.from) < 1e-6 && Math.abs(one.to - other.to) < 1e-6;
+}
+
 /** The span, or `null` for the whole axis. What is almost all of it is meant to be all of it. */
 export function unlessWhole(span: Span, axis: number): Span | null {
   return lengthOf(span) > 0.95 * axis ? null : span;

@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import { useEffect } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PLOT } from './geometry';
 import { Probe } from './Probe';
@@ -17,9 +18,17 @@ interface ChartsProps {
   last: number;
 }
 
+/** How often the charts would have been drawn. */
+let drawings = 0;
+
 /** A day in which a pixel is a minute as long as all of it is visible. */
 function Charts({ period, step, last }: ChartsProps) {
   const zoom = useZoom(period);
+  const { span } = zoom;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: it is about how often this changes
+  useEffect(() => {
+    drawings++;
+  }, [span]);
   const { from, to } = zoom.span ?? { from: 0, to: LENGTH };
   return (
     <>
@@ -31,6 +40,7 @@ function Charts({ period, step, last }: ChartsProps) {
         view={{ from, to }}
         zoom={zoom}
         stepMinutes={step}
+        isSpan={step > 1}
         first={0}
         last={last}
         bottom={1.5}
@@ -67,10 +77,17 @@ const isMoving = () => screen.getByTestId('state').textContent === 'moving';
 const reading = () => screen.queryByText(/^読み/)?.textContent ?? null;
 const marked = () => screen.queryByText(/^範囲/)?.textContent ?? null;
 const band = () => document.querySelector('[data-kind]')?.getAttribute('data-kind') ?? null;
+const cursor = () => document.querySelector<HTMLElement>('[class*=cursor]')?.style;
 const pass = (ms: number) => act(() => vi.advanceTimersByTime(ms));
 const x = (minute: number) => minute + PLOT.left * 16;
 
-type Name = 'pointerDown' | 'pointerMove' | 'pointerUp' | 'pointerCancel' | 'pointerLeave';
+type Name =
+  | 'pointerDown'
+  | 'pointerMove'
+  | 'pointerUp'
+  | 'pointerCancel'
+  | 'pointerLeave'
+  | 'lostPointerCapture';
 const surface = () => screen.getByRole('slider');
 
 const mouse = (name: Name, at: number, change = {}) =>
@@ -280,6 +297,26 @@ describe('fingers', () => {
     expect(reading()).toBeNull();
   });
 
+  it.each([
+    [30, 60],
+    [40, 45],
+    [-70, 190],
+  ])('leave a slanted swipe to the page, however far its first event goes: %i, %i', (dx, dy) => {
+    show();
+    zoomIn();
+    finger('pointerDown', 1, 720, 300);
+    finger('pointerMove', 1, 720 + dx, 300 - dy);
+    finger('pointerMove', 1, 720 + 3 * dx, 300 - 2 * dy);
+    expect([view(), isMoving()]).toEqual(['360～1080', false]);
+    finger('pointerUp', 1, 720 + 3 * dx, 300 - 2 * dy);
+    // One that is rather sideways is for the charts.
+    finger('pointerDown', 1, 720, 300);
+    finger('pointerMove', 1, 740, 285);
+    expect(isMoving()).toBe(false);
+    finger('pointerMove', 1, 840, 200);
+    expect([view(), isMoving()]).toEqual(['310～1030', true]);
+  });
+
   it('show the values when one of them is pressed long on zoomed charts', () => {
     show();
     zoomIn();
@@ -368,6 +405,65 @@ describe('fingers', () => {
   });
 });
 
+describe('a mouse and fingers together', () => {
+  it('do not leave a mark behind when fingers come while the mouse marks', () => {
+    show();
+    drag(300, 600);
+    finger('pointerDown', 11, 700);
+    finger('pointerDown', 12, 900);
+    finger('pointerMove', 12, 1200);
+    expect([marked(), view(), reading()]).toEqual(['範囲 300～600', 'all', null]);
+    release(11);
+    finger('lostPointerCapture', 11, 700);
+    mouse('pointerMove', 650);
+    mouse('pointerUp', 650);
+    expect([band(), view()]).toEqual([null, '300～650']);
+    // It was never taken for one of ours.
+    finger('pointerMove', 12, 400);
+    release(12);
+    expect([view(), reading(), isMoving()]).toEqual(['300～650', null, false]);
+  });
+
+  it('ignore the mouse while a finger moves the charts', () => {
+    show();
+    zoomIn();
+    finger('pointerDown', 1, 720);
+    finger('pointerMove', 1, 740);
+    mouse('pointerDown', 200, { pointerId: 9 });
+    mouse('pointerMove', 400, { pointerId: 9 });
+    mouse('pointerUp', 400, { pointerId: 9 });
+    expect([band(), reading()]).toEqual([null, null]);
+    finger('pointerMove', 1, 840);
+    expect([view(), isMoving()]).toEqual(['310～1030', true]);
+    release(1);
+    expect(isMoving()).toBe(false);
+  });
+
+  it('keep the values under a finger when the mouse leaves', () => {
+    show();
+    finger('pointerDown', 1, 500);
+    mouse('pointerMove', 900, { buttons: 0, pointerId: 9 });
+    mouse('pointerLeave', 900, { pointerId: 9 });
+    expect(reading()).toBe('読み 500');
+    finger('pointerLeave', 1, 500);
+    expect(reading()).toBeNull();
+  });
+
+  it('open the menu of the browser only with the mouse', () => {
+    show();
+    const isPrevented = (pointerType: string) => {
+      const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+      Object.assign(event, { pointerType });
+      act(() => void surface().dispatchEvent(event));
+      return event.defaultPrevented;
+    };
+    expect(['mouse', 'pen', 'touch'].map(isPrevented)).toEqual([false, true, true]);
+    // Some browsers do not say with what.
+    finger('pointerDown', 1, 500);
+    expect(isPrevented('')).toBe(true);
+  });
+});
+
 describe('a trackpad', () => {
   it('zooms at the pointer, and settles when it stops', () => {
     show();
@@ -416,6 +512,40 @@ describe('a trackpad', () => {
     expect(view()).toBe(`${Math.round(720 - half)}～${Math.round(720 + half)}`);
   });
 
+  it('zooms at the edge when the pointer is over the numbers beside it', () => {
+    show();
+    zoomIn();
+    wheel(-50, -20);
+    expect(view()).toBe(`360～${Math.round(360 + 720 * Math.exp(-0.5))}`);
+  });
+
+  it('waits for the end of a gesture', () => {
+    show();
+    drag(300, 600);
+    expect(wheel(-50, 600).defaultPrevented).toBe(true);
+    expect(view()).toBe('all');
+    mouse('pointerUp', 600);
+    // A finger that scrolls the page is not a gesture of the charts, but it is there.
+    finger('pointerDown', 1, 720, 100);
+    finger('pointerMove', 1, 720, 300);
+    wheel(-50, 600);
+    expect(view()).toBe('300～600');
+  });
+
+  it('does not settle while fingers go on', () => {
+    show();
+    wheel(-50, 720);
+    finger('pointerDown', 1, 500);
+    finger('pointerDown', 2, 900);
+    pass(WHEEL_END_MS);
+    expect(isMoving()).toBe(true);
+    wheel(-50, 720);
+    pass(WHEEL_END_MS);
+    expect(isMoving()).toBe(true);
+    release(1, 2);
+    expect(isMoving()).toBe(false);
+  });
+
   it('leaves a plain wheel to the page', () => {
     show();
     expect(wheel(-50, 360, { ctrlKey: false }).defaultPrevented).toBe(false);
@@ -441,6 +571,101 @@ describe('a trackpad', () => {
     stretch('gesturechange', 4);
     expect(view()).toBe('360～1080');
   });
+});
+
+describe('a wheel that turns sideways', () => {
+  const push = (deltaX: number, deltaY = 0, change = {}) =>
+    wheel(deltaY, 720, { deltaX, ctrlKey: false, ...change }).defaultPrevented;
+
+  it('moves what is visible, and settles when it stops', () => {
+    show();
+    zoomIn();
+    // Half a minute is a pixel. Farther than one step of zooming could be.
+    expect(push(200, 10)).toBe(true);
+    expect([view(), isMoving(), reading()]).toEqual(['460～1180', true, '読み 820']);
+    push(-100);
+    expect(view()).toBe('410～1130');
+    pass(WHEEL_END_MS);
+    expect(isMoving()).toBe(false);
+  });
+
+  it('is the same with Shift, if the browser does not turn it by itself', () => {
+    show();
+    zoomIn();
+    expect(push(0, 100, { shiftKey: true })).toBe(true);
+    expect(view()).toBe('410～1130');
+    push(100, 0, { shiftKey: true });
+    expect(view()).toBe('460～1180');
+  });
+
+  it('counts lines as well', () => {
+    show();
+    zoomIn();
+    push(5, 0, { deltaMode: WheelEvent.DOM_DELTA_LINE });
+    expect(view()).toBe('400～1120');
+  });
+
+  it('never leads to the page before, also where the axis ends', () => {
+    show();
+    zoomIn();
+    push(5000);
+    expect(view()).toBe('720～1440');
+    expect(push(100)).toBe(true);
+    pass(WHEEL_END_MS);
+    expect(push(100)).toBe(true);
+    expect([view(), isMoving()]).toEqual(['720～1440', false]);
+  });
+
+  it('is left to the browser as long as everything is visible', () => {
+    show();
+    expect(push(100)).toBe(false);
+    expect(view()).toBe('all');
+  });
+
+  it('keeps the direction in which it has begun', () => {
+    show();
+    zoomIn();
+    expect(push(5, 20)).toBe(false);
+    pass(WHEEL_END_MS - 1);
+    expect(push(100, 5)).toBe(false);
+    pass(WHEEL_END_MS - 1);
+    expect(push(100, 5)).toBe(false);
+    expect([view(), isMoving()]).toEqual(['360～1080', false]);
+    pass(WHEEL_END_MS);
+    expect(push(100, 5)).toBe(true);
+    pass(WHEEL_END_MS - 1);
+    // Now it goes on sideways, whatever else it does.
+    expect(push(20, 100)).toBe(true);
+    expect(view()).toBe('420～1140');
+    // Fingers that move apart always zoom, and afterwards it is decided anew.
+    wheel(-50, 720);
+    expect(push(5, 20)).toBe(false);
+  });
+});
+
+it('is not drawn again where nothing can change', () => {
+  show();
+  drag(600, 615);
+  mouse('pointerUp', 615);
+  const before = drawings;
+  for (let i = 0; i < 5; i++) wheel(-50, 700);
+  pass(WHEEL_END_MS);
+  expect([drawings, isMoving()]).toEqual([before, false]);
+  key('0');
+  zoomIn();
+  finger('pointerDown', 1, 700);
+  finger('pointerMove', 1, 720);
+  finger('pointerMove', 1, 1440);
+  expect(view()).toBe('0～720');
+  const atEnd = drawings;
+  for (let i = 0; i < 5; i++) finger('pointerMove', 1, 1450 + i);
+  expect(drawings).toBe(atEnd);
+});
+
+it('says how to use the keyboard', () => {
+  show();
+  const help = document.getElementById(surface().getAttribute('aria-describedby') ?? '');
+  expect(help?.textContent).toMatch(/矢印キー.*「\+」.*「-」.*「0」/);
 });
 
 describe('the keyboard', () => {
@@ -486,6 +711,29 @@ describe('the keyboard', () => {
 });
 
 describe('the position in zoomed charts', () => {
+  it('is within its limits for a screen reader, also where nothing has been measured yet', () => {
+    show({ last: 200 });
+    drag(300, 600);
+    mouse('pointerUp', 600);
+    const [least, now, most] = ['min', 'now', 'max'].map((name) =>
+      Number(surface().getAttribute(`aria-value${name}`)),
+    );
+    expect([least, now, most]).toEqual([0, 300, 300]);
+    key('0');
+    expect(surface().getAttribute('aria-valuemax')).toBe('200');
+  });
+
+  it('marks only what is visible of a longer step', () => {
+    show({ step: 60 });
+    drag(630, 1110);
+    mouse('pointerUp', 1110);
+    // The mark begins at the edge, although the hour began before.
+    mouse('pointerMove', 0, { buttons: 0 });
+    expect(reading()).toBe('読み 10');
+    expect(cursor()?.left).toBe('calc(0% + 2.125rem)');
+    expect(Number.parseFloat(cursor()?.width.slice(5) ?? '')).toBeCloseTo((30 / 480) * 100, 3);
+  });
+
   it('is always one that is visible', () => {
     show({ last: 720 });
     drag(300, 600);

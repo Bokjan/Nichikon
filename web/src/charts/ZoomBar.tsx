@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Span } from './span';
 import type { Zoom } from './useZoom';
 import styles from './ZoomBar.module.css';
@@ -21,30 +21,34 @@ export const ANNOUNCE_MS = 500;
  * It always takes the same room: the charts below it must not move while two fingers are on them.
  */
 export function ZoomBar({ zoom, spanText, longest, isOn }: Props) {
-  const { span, settled, hasChanged } = zoom;
+  const { span, settled, hasChanged, charts } = zoom;
+  const button = useRef<HTMLButtonElement>(null);
+  const isZoomed = span !== null;
+  useLayoutEffect(() => {
+    // The button has just disappeared, whatever has ended the zoom. The browser would let go of the focus.
+    if (!isZoomed && document.activeElement === button.current) {
+      charts.current?.focus({ preventScroll: true });
+    }
+  }, [isZoomed, charts]);
   const news = settled ? `${spanText(settled)}を拡大` : hasChanged ? '全体を表示' : '';
   return (
     <div className={styles.bar}>
       <p className={styles.said} role="status">
         {useLater(news, zoom.isMoving ? null : ANNOUNCE_MS)}
       </p>
-      <p className={styles.hint} data-hidden={span !== null || !isOn || undefined}>
+      <p className={styles.hint} data-hidden={isZoomed || !isOn || undefined}>
         <span className={styles.mouse}>横にドラッグして拡大</span>
-        <span className={styles.touch}>2 本指で拡大、拡大中は長押しで値を表示</span>
+        <span className={styles.touch}>2 本指で拡大。拡大中は 1 本指で移動、長押しで値</span>
       </p>
-      <p className={styles.zoomed} data-hidden={span === null || !isOn || undefined}>
+      <p className={styles.zoomed} data-hidden={!isZoomed || !isOn || undefined}>
         <span className={styles.span} data-longest={longest}>
           <span>{span && spanText(span)}</span>
         </span>
         <button
+          ref={button}
           type="button"
           className={styles.reset}
-          onClick={({ currentTarget }) => {
-            zoom.settle(null);
-            // The button disappears, and the focus with it. The charts are next to it.
-            const charts = currentTarget.closest('section')?.querySelector('[role=slider]');
-            (charts as HTMLElement | null | undefined)?.focus({ preventScroll: true });
-          }}
+          onClick={() => zoom.settle(null)}
         >
           元に戻す
         </button>

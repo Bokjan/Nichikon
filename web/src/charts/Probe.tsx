@@ -1,12 +1,5 @@
-import {
-  type CSSProperties,
-  type KeyboardEvent,
-  type ReactNode,
-  useId,
-  useRef,
-  useState,
-} from 'react';
-import { leftAt, widthOf } from './geometry';
+import { type CSSProperties, type KeyboardEvent, type ReactNode, useId, useState } from 'react';
+import { leftAt, visiblePart, widthOf } from './geometry';
 import styles from './Probe.module.css';
 import { lengthOf, partOf, type Span, shortestSpan, spanAround, unlessWhole } from './span';
 import { useGestures } from './useGestures';
@@ -84,7 +77,7 @@ const clamp = (value: number, least: number, most: number) =>
 export function Probe(props: Props) {
   const { label, length, view, zoom, stepMinutes, offset = 0, first, last, isSpan } = props;
   const { bottom, describe, readout, spanText, children } = props;
-  const surface = useRef<HTMLDivElement>(null);
+  const surface = zoom.charts;
   const help = useId();
 
   // In minutes, so that it stays the same when the steps become longer or shorter.
@@ -178,18 +171,18 @@ export function Probe(props: Props) {
         tabIndex={0}
         aria-label={label}
         aria-describedby={help}
-        aria-valuemin={first}
-        aria-valuemax={last}
+        // Where nothing has been measured yet, the position is after the last value.
+        aria-valuemin={Math.min(first, startOf(said))}
+        aria-valuemax={Math.max(last, startOf(said))}
         aria-valuenow={startOf(said)}
         aria-valuetext={describe(said)}
         {...handlers}
-        onPointerLeave={leave}
         onKeyDown={press}
         onFocus={() => setSpoken(startOf(said))}
         onBlur={leave}
       />
       <p id={help} hidden>
-        「+」で拡大、「-」で縮小、「0」で全体を表示します。
+        矢印キーで時刻を選びます。「+」で拡大、「-」で縮小、「0」で全体を表示します。
       </p>
       {selection !== null ? (
         <Overlay
@@ -219,8 +212,8 @@ interface OverlayProps {
 
 function Overlay({ start, end, bottom, kind, children }: OverlayProps) {
   // An average can have begun before what is visible.
-  const [from, to] = [Math.max(start, 0), Math.min(end, 1)];
-  const middle = (from + to) / 2;
+  const { from, width } = visiblePart(start, end);
+  const middle = from + width / 2;
   return (
     <div
       className={styles.overlay}
@@ -230,7 +223,7 @@ function Overlay({ start, end, bottom, kind, children }: OverlayProps) {
     >
       <div
         className={styles.cursor}
-        style={{ left: leftAt(from), width: widthOf(to - from), bottom: `${bottom}rem` }}
+        style={{ left: leftAt(from), width: widthOf(width), bottom: `${bottom}rem` }}
         data-kind={kind}
       />
       {children && <div className={styles.readout}>{children}</div>}

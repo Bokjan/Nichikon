@@ -5,6 +5,8 @@ export interface Tick {
   /** Minutes since the start of the axis. */
   readonly at: number;
   readonly label: string;
+  /** Among times of day, whether a day begins there. */
+  readonly isDay?: boolean;
 }
 
 const MINUTE_MS = 60_000;
@@ -51,7 +53,8 @@ function timeTicks(
     last = { at, label };
     if (at >= view.from) ticks.push(last);
   }
-  return view.to < length ? ticks : [...ticks, { at: length, label: '24時' }];
+  const midnight = { at: length, label: everyMinutes % 60 === 0 ? '24時' : '24:00' };
+  return view.to < length ? ticks : [...ticks, midnight];
 }
 
 /** How far apart the times on an axis can be, in minutes. */
@@ -71,7 +74,10 @@ export function visibleTicks(
   days: readonly number[] = [],
 ): Tick[] {
   const step = TIME_STEPS.find((step) => lengthOf(view) / step <= MOST_STEPS);
-  if (step !== undefined) return timeTicks(start, end, timeZone, view, step);
+  if (step !== undefined) {
+    const ticks = timeTicks(start, end, timeZone, view, step);
+    return ticks.map((tick) => (days.includes(tick.at) ? { ...tick, isDay: true } : tick));
+  }
   return days.filter((at) => view.from <= at && at <= view.to).map((at) => ({ at, label: '' }));
 }
 

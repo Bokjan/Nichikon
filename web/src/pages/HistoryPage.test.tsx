@@ -6,7 +6,7 @@ import type { EnergyItem } from '../api/client';
 import type { Lines } from '../charts/option';
 import { HOLD_MS } from '../history/useShown';
 import { SessionStore } from '../session/store';
-import { mark, release, turnWheel, zoomTo } from '../test/drag';
+import { mark, pushWheel, release, turnWheel, zoomTo } from '../test/drag';
 import { FakeEventSource } from '../test/eventSource';
 import { setVisibility } from '../test/page';
 import { FakeServer, failure, HOME, json, later, powerOf } from '../test/server';
@@ -575,6 +575,30 @@ describe('zooming', () => {
     expect(document.activeElement).toBe(screen.getByRole('slider'));
   });
 
+  it.each(['Escape', '0', 'the wheel'])(
+    'gives the focus to the charts after %s as well',
+    async (by) => {
+      await open('/sites/1/history/day/2026-12-20');
+      zoomTo(0.25, 0.75);
+      back()?.focus();
+      if (by === '0') fireEvent.keyDown(screen.getByRole('slider'), { key: by });
+      else if (by === 'Escape') fireEvent.keyDown(back() as HTMLElement, { key: by });
+      else for (let i = 0; i < 3; i++) turnWheel(50);
+      await pass(300);
+      expect(isZoomed()).toBe(false);
+      expect(document.activeElement).toBe(screen.getByRole('slider'));
+    },
+  );
+
+  it('does not take the focus from anything else', async () => {
+    await open('/sites/1/history/day/2026-12-20');
+    zoomTo(0.25, 0.75);
+    button('前の日').focus();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(isZoomed()).toBe(false);
+    expect(document.activeElement).toBe(button('前の日'));
+  });
+
   it('says from which to which time up to the end of the day', async () => {
     await open('/sites/1/history/day/2026-12-20');
     zoomTo(0.75, 1);
@@ -616,6 +640,50 @@ describe('zooming', () => {
     expect(scales()).toEqual(calm);
     await pass(300);
     expect(scales()[0]).toEqual([0, 6]);
+  });
+
+  it('fits them to the parts of the lines that lead out of it, but not to averages beside it', async () => {
+    const pv_power_w = new Array(1440).fill(500);
+    pv_power_w[720] = 5000;
+    server.power = { ...POWER, pv_power_w };
+    await open('/sites/1/history/day/2026-12-20');
+    const scale = () =>
+      drawn.filter(({ series }) => series[0]?.color === '--solar').at(-1)?.scale.max;
+    // The line to 12:00 is visible up to its end.
+    zoomTo(0.25, 0.5);
+    expect(scale()).toBe(6);
+    server.power = {
+      ...POWER,
+      step_s: 3600,
+      pv_power_w: pv_power_w.map((_, i) => (i === 12 ? 5000 : 500)),
+    };
+    await press('前の日');
+    zoomTo(0.25, 0.5);
+    expect(scale()).toBe(1);
+  });
+
+  it('has dots only on what is visible', async () => {
+    server.power = { ...POWER, step_s: 3600 };
+    for (const name of [
+      'pv_power_w',
+      'house_power_w',
+      'grid_power_w',
+      'battery_power_w',
+    ] as const) {
+      server.power[name] = new Array(24).fill(500);
+    }
+    server.power.soc_percent = new Array(24).fill(50);
+    await open('/sites/1/history/day/2026-12-20');
+    const dots = () => document.querySelectorAll('[style*="background"]').length;
+    // From 6:42 to 13:42. The middle of the first hour is before it, but its end is not.
+    zoomTo(402 / 1440, 822 / 1440);
+    fireEvent.pointerMove(screen.getByRole('slider'), { pointerType: 'mouse', clientX: 40 });
+    expect(value()).toContain('6:00～7:00');
+    expect(dots()).toBe(1);
+    // The end of the last one is after it.
+    fireEvent.pointerMove(screen.getByRole('slider'), { pointerType: 'mouse', clientX: 1470 });
+    expect(value()).toContain('13:00～14:00');
+    expect(dots()).toBe(4);
   });
 
   it('ends with the period, and does not come back with it', async () => {
@@ -723,6 +791,28 @@ describe('zooming', () => {
       await pass(0);
       expect(powers().at(-1)).toBe('power 2026-12-08 2026-12-10');
       expect(values()).toEqual([1, 1, 2]);
+    });
+
+    it('does not ask again for a part of the days that are there', async () => {
+      await open(WEEK);
+      zoomTo(1.5 / 7, 2.5 / 7);
+      await pass(0);
+      const count = powers().length;
+      zoomTo(0.6, 0.9);
+      await pass(0);
+      expect(bar()).toContain('9日（水） 2:24～9:36');
+      expect(powers()).toHaveLength(count);
+      expect(values()).toEqual([1, 1, 2]);
+      // Others are not in it.
+      fireEvent.click(back() as HTMLElement);
+      zoomTo(4.2 / 7, 4.8 / 7);
+      await pass(0);
+      expect(powers().at(-1)).toBe('power 2026-12-11 2026-12-12');
+      // From 0.6 of a day on the 11th to the same on the 8th.
+      pushWheel(-5);
+      await pass(300);
+      expect(bar()).toContain('8日（火） 4:48～19:12');
+      expect(powers().at(-1)).toBe('power 2026-12-08 2026-12-09');
     });
 
     it('keeps the averages until the minutes are there', async () => {
@@ -968,7 +1058,8 @@ describe('fetching', () => {
     await pass(12 * 60 * MINUTE);
     expect(totals()).toContain('12:00 時点');
     expect(totals()).not.toContain('途切れた');
-  });
+    // So many minutes take seconds, and more than the usual limit on a busy computer.
+  }, 30_000);
 
   it('says of which day old values of a week are', async () => {
     await open('/sites/1/history/week');
