@@ -1,13 +1,23 @@
 import type { EnergyItem } from '../../api/client';
 import { selfConsumption, selfSufficiency } from '../../energy/shares';
-import { formatEnergy } from '../../format';
+import { formatEnergy, withUnit } from '../../format';
+import { SPACE } from '../../noBreak';
 
 /** A part of an amount of energy. */
 export interface Part {
   /** In kWh as it is shown, so that the parts add up to the amount. */
   readonly amount: string;
-  /** In percent as it is shown. Both together are 100. */
+  /** In percent. */
   readonly percent: number;
+  /** The same as it is shown. */
+  readonly share: string;
+}
+
+/** A share in percent. What is there must not look like nothing, and what lacks something not like all. */
+export function shareText(percent: number): string {
+  if (percent > 0 && percent < 1) return `${withUnit(1, '%')}${SPACE}未満`;
+  if (percent > 99 && percent < 100) return `${withUnit(99, '%')}${SPACE}以上`;
+  return withUnit(Math.round(percent), '%');
 }
 
 export interface Split {
@@ -29,15 +39,17 @@ function split(whole: number | null, grid: number | null, share: number | null):
   if (Number(total) === 0) return { total, parts: null, problem: 'nothing' };
   if (share === null) return { total, parts: null, problem: 'more_sold' };
   const gridAmount = formatEnergy(grid);
-  const own = Math.round(share);
+  const ownAmount = Math.max(Number(total) - Number(gridAmount), 0).toFixed(1);
+  // An amount that is shown as nothing has no share either.
+  const percent = Number(gridAmount) === 0 ? 100 : Number(ownAmount) === 0 ? 0 : share;
+  const own = shareText(percent);
+  // Both together are 100, also if both are rounded up.
+  const rest = percent >= 1 && percent <= 99 ? 100 - Math.round(percent) : 100 - percent;
   return {
     total,
     parts: {
-      own: {
-        amount: Math.max(Number(total) - Number(gridAmount), 0).toFixed(1),
-        percent: own,
-      },
-      grid: { amount: gridAmount, percent: 100 - own },
+      own: { amount: ownAmount, percent, share: own },
+      grid: { amount: gridAmount, percent: 100 - percent, share: shareText(rest) },
     },
     problem: grid > whole ? 'more_bought' : null,
   };

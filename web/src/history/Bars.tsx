@@ -505,7 +505,12 @@ function Labels({ period, rows, dates, site, limits, left }: LabelsProps) {
 const MOST_YEARS = 6;
 
 /** 0 if it is always written, 1 if it needs some room, and 2 if it needs much of it. */
-function levelOf(unit: keyof typeof UNITS, date: string, index: number, count: number): 0 | 1 | 2 {
+export function levelOf(
+  unit: keyof typeof UNITS,
+  date: string,
+  index: number,
+  count: number,
+): 0 | 1 | 2 {
   switch (unit) {
     case 'day':
       // Where the lines are.

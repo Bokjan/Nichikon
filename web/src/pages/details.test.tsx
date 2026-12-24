@@ -51,6 +51,9 @@ const MONTH = '/sites/1/history/month/2026-11-05';
 const YEAR = '/sites/1/history/year/2025-06-01';
 
 let isWide: boolean;
+/** Paper is narrow. */
+let isPrinting: boolean;
+const changes = new Set<() => void>();
 /** Tells every element that is watched whether it is near the screen. */
 let come: (isNear: boolean) => void;
 
@@ -64,10 +67,12 @@ beforeEach(() => {
   heats.length = 0;
   bars.length = 0;
   isWide = false;
+  isPrinting = false;
+  changes.clear();
   vi.stubGlobal('matchMedia', (query: string) => ({
-    matches: query.includes('min-width') && isWide,
-    addEventListener: () => {},
-    removeEventListener: () => {},
+    matches: isPrinting ? query === 'print' : query.includes('min-width') && isWide,
+    addEventListener: (_: string, tell: () => void) => void changes.add(tell),
+    removeEventListener: (_: string, tell: () => void) => void changes.delete(tell),
   }));
   const watched = new Set<IntersectionObserverCallback>();
   come = (isIntersecting) => {
@@ -208,6 +213,23 @@ describe('on a wide screen', () => {
     expect(within(details()).queryAllByText(/月と年で見られます/)).toHaveLength(hints);
   });
 
+  it('everything stays open on paper', async () => {
+    await open(MONTH);
+    const print = (isNow: boolean) => {
+      isPrinting = isNow;
+      act(() => changes.forEach((tell) => void tell()));
+    };
+    print(true);
+    expect(within(details()).queryAllByRole('button', { expanded: false })).toEqual([]);
+    expect(text(item(FLOWS))).toContain('kWh');
+    // The charts are as wide as they were painted.
+    expect(item(FLOWS).parentElement?.dataset.wide).toBe('true');
+    print(false);
+    isWide = false;
+    act(() => changes.forEach((tell) => void tell()));
+    expect(folded()).toHaveLength(5);
+  });
+
   it('says that the details are only of this period if it is compared', async () => {
     await open(MONTH);
     expect(text(details())).not.toContain('だけの値です');
@@ -225,6 +247,20 @@ describe('on a wide screen', () => {
     await pass(33 * MINUTE);
     expect(asked()).toBe(2);
     expect(text(item(HEAT))).not.toContain('時点');
+  });
+
+  it('takes hours that cannot be out of date yet from before', async () => {
+    await open('/sites/1/history/month');
+    await press('前の月');
+    expect(asked()).toBe(2);
+    await pass(10 * MINUTE);
+    await press('次の月');
+    expect(asked()).toBe(2);
+    await press('前の月');
+    await pass(55 * MINUTE);
+    const before = asked();
+    await press('次の月');
+    expect(asked()).toBe(before + 1);
   });
 
   it('says from when the hours are if there are no newer ones', async () => {
@@ -263,6 +299,107 @@ describe('the hours', () => {
       ...{ left: 0, top: 0, width: 300 + 56, height: 240 },
     } as DOMRect);
 
+  it('say how much the colours are, in numbers', async () => {
+    server.items = () => ({ house_wh: 1700 });
+    // The style sheets are not loaded here.
+    const style = document.documentElement.style;
+    style.setProperty('--house-shades', '#0 #1 #2 #3 #4 #5 #6');
+    await open(MONTH);
+    style.removeProperty('--house-shades');
+    const legend = [...item(HEAT).querySelectorAll('[style*="--shade"]')].map(text);
+    expect(legend).toEqual(['0', '', '0.3', '0.6', '0.9', '1.2', '1.5～']);
+    expect(text(item(HEAT))).toContain(
+      '色は 6 段階で、0.3 kWhごとに濃くなります。最も濃い色は 1.5 kWh以上です。',
+    );
+  });
+
+  it('are marked where they are, and end where there is nothing more', async () => {
+    server.items = () => ({});
+    server.extent = { first_day: '2026-11-05', last_day: '2026-12-24' };
+    await open(MONTH);
+    // Nothing before the first reading: in the test server, all of them have one.
+    expect(slider().getAttribute('aria-valuemin')).toBe('0');
+    expect(slider().getAttribute('aria-valuemax')).toBe('719');
+    key('End');
+    const mark = () => (document.querySelector('[data-kind=cell]') as HTMLElement).style;
+    expect([mark().top, mark().height]).toEqual(['14.375rem', '0.625rem']);
+    key('Home');
+    expect(mark().top).toBe('0rem');
+    key('ArrowDown');
+    expect(mark().top).toBe('0.625rem');
+  });
+
+  it('begin with the first reading of a home', async () => {
+    server.extent = { first_day: '2026-11-05', last_day: '2026-12-24' };
+    server.items = (start, unit) =>
+      unit === 'hour' && start < '2026-11-05T04:00:00'
+        ? {
+            pv_wh: null,
+            house_wh: null,
+            bought_wh: null,
+            sold_wh: null,
+            has_data: false,
+            samples: 0,
+          }
+        : {};
+    await open(MONTH);
+    expect(slider().getAttribute('aria-valuemin')).toBe(String(4 * 24 + 13));
+    key('Home');
+    expect(value()).toContain('11月5日（木） 13時');
+  });
+
+  it('have the days of the weeks or the months below them', async () => {
+    await open(MONTH);
+    const below = () => {
+      const map = slider().parentElement?.nextElementSibling as Element;
+      return [...map.children].map((label) => text(label));
+    };
+    expect(below()).toEqual(['2日', '9日', '16日', '23日', '30日']);
+    await press('年');
+    expect(below()).toEqual(Array.from({ length: 12 }, (_, month) => String(month + 1)));
+  });
+
+  it('keep the values on their side while a finger goes on by days', async () => {
+    await open(MONTH);
+    show();
+    const finger = { pointerType: 'touch', isPrimary: true };
+    const side = () => document.querySelector('[data-kind=cell]')?.parentElement?.dataset.side;
+    const touch = (day: number) => {
+      fireEvent.pointerDown(slider(), { ...finger, ...at(day, 5) });
+      fireEvent.pointerUp(slider(), { ...finger, ...at(day, 5) });
+    };
+    touch(15);
+    expect(side()).toBe('right');
+    const next = () =>
+      fireEvent.click(screen.getByRole('button', { name: '次の日', hidden: true }));
+    next();
+    next();
+    next();
+    expect(value()).toContain('11月18日');
+    expect(side()).toBe('right');
+    // Where the finger comes down again, there is a new one.
+    touch(20);
+    expect(side()).toBe('left');
+  });
+
+  it('are not there yet in the first hour of a home', async () => {
+    const none = {
+      pv_wh: null,
+      house_wh: null,
+      bought_wh: null,
+      sold_wh: null,
+      has_data: false,
+      samples: 0,
+    };
+    server.extent = { first_day: '2026-12-24', last_day: '2026-12-24' };
+    server.items = (start) => (start < '2026-12-24T03:00:00' ? none : {});
+    await open('/sites/1/history/month');
+    expect(text(item(HEAT))).toContain('最初の 1 時間の測定が終わると、表示します。');
+    expect(text(item(AVERAGE))).toContain(
+      '平日が 5 日分そろうと、表示します。今はまだありません。',
+    );
+  });
+
   beforeEach(() => {
     isWide = true;
     // The 3rd at 19:00 has more than others, and at 20:00, 21:00 it is known in part and not at all.
@@ -287,10 +424,11 @@ describe('the hours', () => {
     expect(text(item(HEAT))).toContain('分からない時間です');
     await press('買電');
     expect([...new Set(cells())]).toEqual([2, -1]);
-    // The first one, if there are several.
+    // Many hours have the same, and some are not known.
     expect(text(item(HEAT))).toContain(
-      '最も多かった時間は、11月1日（日） 0時～1時の 0.1 kWhです。',
+      '量が分かる時間の中では、1 時間の買電は最大 0.1 kWhで、718 回ありました。',
     );
+    expect(text(item(HEAT))).not.toContain('平均すると');
     expect(slider().getAttribute('aria-label')).toBe('日と時刻ごとの買電');
   });
 
@@ -424,7 +562,94 @@ describe('the average day', () => {
     isWide = true;
     vi.setSystemTime(Date.parse('2026-12-04T03:00:00Z'));
     await open('/sites/1/history/month');
-    expect(text(item(AVERAGE))).toContain('平日が 5 日分以上そろうと、表示します。');
+    expect(text(item(AVERAGE))).toContain(
+      '平日が 5 日分そろうと、表示します。今は最大 4 日分です。',
+    );
+  });
+});
+
+describe('what is usual before all hours have enough days', () => {
+  beforeEach(() => {
+    isWide = true;
+    server.items = (start, unit) => {
+      const hour = new Date(Date.parse(start) + 9 * HOUR).getUTCHours();
+      return unit === 'hour' ? { house_wh: { 3: 1100, 18: 1300 }[hour] ?? 300 } : {};
+    };
+  });
+
+  it('says nothing that the missing ones could contradict', async () => {
+    // A Monday: until 10:00, there are five weekdays, and four later.
+    vi.setSystemTime(Date.parse('2026-12-07T01:05:00Z'));
+    await open('/sites/1/history/month');
+    const all = text(item(AVERAGE));
+    expect(all).not.toContain('最も多い');
+    expect(all).toContain('まだ途中です。5 日分そろった時刻から表示します。');
+    expect(all).toContain('この月の平日 最大 5 日分と土日 2 日分の');
+    // All days together have enough.
+    expect(text(item(HEAT))).toContain('平均すると 18時～19時が最も多く');
+  });
+
+  it('says it once they have', async () => {
+    vi.setSystemTime(Date.parse('2026-12-08T01:05:00Z'));
+    await open('/sites/1/history/month');
+    const all = text(item(AVERAGE));
+    expect(all).toContain('消費が最も多い時間は、平日が 18時～19時（1.3 kWh）です。');
+    expect(all).not.toContain('途中');
+  });
+
+  it('does not promise more for a period that is over', async () => {
+    server.extent = { first_day: '2026-11-24', last_day: '2026-12-24' };
+    const none = {
+      pv_wh: null,
+      house_wh: null,
+      bought_wh: null,
+      sold_wh: null,
+      has_data: false,
+      samples: 0,
+    };
+    server.items = (start) => (start < '2026-11-24T01:00:00' ? none : {});
+    await open(MONTH);
+    expect(text(item(AVERAGE))).toContain('5 日分に満たない時刻は、示しません。');
+    expect(text(item(AVERAGE))).toContain('最大 5 日分');
+  });
+
+  it('has no average of a last week, and does not promise one', async () => {
+    server.extent = { first_day: '2026-11-26', last_day: '2026-12-24' };
+    const none = {
+      pv_wh: null,
+      house_wh: null,
+      bought_wh: null,
+      sold_wh: null,
+      has_data: false,
+      samples: 0,
+    };
+    server.items = (start) => (start < '2026-11-26T01:00:00' ? none : {});
+    await open(MONTH);
+    expect(text(item(AVERAGE))).toContain('平日が 5 日分に満たないため、示しません。');
+  });
+
+  it('has a scale of its own for large amounts', async () => {
+    server.items = () => ({ house_wh: 4300, pv_wh: 0 });
+    await open(MONTH);
+    const scales = bars.filter(({ count }) => count === 24).slice(-2);
+    expect(scales.map(({ scale }) => scale.max)).toEqual([6, 1]);
+    expect(text(item(AVERAGE))).not.toContain('最も多い');
+  });
+});
+
+describe('the bars of what went where', () => {
+  it.each([
+    [0, 1],
+    [6600, 2],
+    [300_000, 2],
+  ])('have a part for everything that is not nothing: %s', async (sold_wh, count) => {
+    server.energy = { ...KNOWN, pv_wh: 1_000_000, sold_wh };
+    await open(MONTH);
+    if (!isWide) fireEvent.click(within(item(FLOWS)).getByRole('button'));
+    const parts = [...item(FLOWS).querySelectorAll('[data-place][style]')];
+    expect(parts.filter((part) => part.parentElement === parts[0]?.parentElement)).toHaveLength(
+      count,
+    );
   });
 });
 
@@ -465,6 +690,14 @@ describe('the battery and the peaks', () => {
     const [, value, about] = facts(BATTERY)[2] ?? [];
     expect(value).toBe('－');
     expect(about).toMatch(reason);
+    // Nothing more comes in a month that is over.
+    expect(about).not.toContain('まだ');
+  });
+
+  it('says that there may still be an efficiency in a period that goes on', async () => {
+    server.summary = { no_efficiency: 'too_little_charged' };
+    await open('/sites/1/history/month');
+    expect(facts(BATTERY)[2]?.[2]).toContain('まだ計算できません');
   });
 
   it('does not speak of the efficiency of a day', async () => {
@@ -487,6 +720,20 @@ describe('the battery and the peaks', () => {
     fireEvent.keyDown(slider, { key: 'Enter' });
     await pass(0);
     expect(address()).toBe('/sites/1/history/month/2025-01-01');
+  });
+
+  it('leaves out years below it where there is no room, but never the last', async () => {
+    server.extent = { first_day: '2017-05-01', last_day: '2026-12-24' };
+    const none = { pv_wh: null, house_wh: null, bought_wh: null, sold_wh: null };
+    server.items = (start) =>
+      start < '2016-12-31T15:00:00'
+        ? { ...none, charged_wh: null, discharged_wh: null, has_data: false, samples: 0 }
+        : { discharge_capacity_wh: 9000 };
+    await open('/sites/1/history/all');
+    const labels = [...item(BATTERY).querySelectorAll<HTMLElement>('[data-level]')];
+    const always = labels.filter(({ dataset }) => dataset.level === '0').map(text);
+    expect(labels).toHaveLength(10);
+    expect(always).toEqual(['2018', '2022', '2026']);
   });
 
   it('has no course of a month', async () => {
@@ -520,11 +767,27 @@ describe('the battery and the peaks', () => {
     await open('/sites/1/history/day/2026-12-01');
     expect(facts(PEAKS)).toEqual([
       ['消費', '－', '測定値がありません。'],
-      ['発電', '－', '発電はありませんでした。'],
+      ['発電', '－', '測定できた時間には、発電がありませんでした。'],
     ]);
     expect(text(item(PEAKS))).not.toContain('時刻はこの範囲');
     expect(text(item(PEAKS))).toContain('一部欠測');
     expect(text(item(BATTERY))).toContain('一部欠測');
+  });
+
+  it.each([
+    [40, false, '発電はありませんでした。'],
+    // While nobody measured, the counter went on.
+    [22_400, false, '測定できた時間には、発電がありませんでした。'],
+    [null, false, '測定できた時間には、発電がありませんでした。'],
+    [0, true, '測定できた時間には、発電がありませんでした。'],
+  ])('says that there was no generation only if the counter agrees: %s', async (...given) => {
+    const [pv_wh, is_partial, about] = given;
+    server.energy = { ...KNOWN, pv_wh };
+    server.summary = {
+      ...{ pv_power_max: { power_w: 0, at: '2026-12-01T00:00:00Z', step_s: 900 }, is_partial },
+    };
+    await open('/sites/1/history/day/2026-12-01');
+    expect(facts(PEAKS)[1]).toEqual(['発電', '－', about]);
   });
 
   it('has no link from a day to itself', async () => {

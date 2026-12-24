@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 import type { EnergyItem } from '../../api/client';
 import { addDays, startOf } from '../../format';
 import { energyOf } from '../../test/server';
-import { averageOf, isWeekend, LEAST_DAYS } from './average';
+import { averageOf, highestOf, isWeekend, LEAST_DAYS } from './average';
 import { EMPTY, heatOf, meanOf, placesOf, UNKNOWN } from './heat';
+import { cellValue, heatText } from './hoursText';
 import { HOURS, type Hour, hoursOf } from './knownHours';
 
 const HOUR = 3_600_000;
@@ -151,6 +152,17 @@ describe('the steps of colour', () => {
     expect(cells[100]).toBe(6);
   });
 
+  it('leave out one hour of a hundred that have something, but not two', () => {
+    // Nothing at night must not make room for more of them.
+    const day = (high: number) => [
+      ...new Array(100 - high).fill(550),
+      ...new Array(high).fill(1100),
+    ];
+    const night = new Array(140).fill(0);
+    expect(heat([...day(1), ...night]).size).toBe(100);
+    expect(heat([...day(2), ...night]).size).toBe(200);
+  });
+
   it('do not count hours of which nobody knows how much was in them', () => {
     const { cells, size } = heatOf(
       places({
@@ -204,12 +216,12 @@ describe('the average day', () => {
     const change = (index: number) => ({
       house_wh: (Math.floor(index / 24) + 1) * 100 + (index % 24),
     });
-    const { values, days } = average(14, change, (day) => !isWeekend(FROM, day));
+    const { values, fewest, most } = average(14, change, (day) => !isWeekend(FROM, day));
     // Of 1 to 5 and 8 to 12.
     expect(values.map((value) => Math.round(value ?? 0))).toEqual(
       Array.from({ length: 24 }, (_, hour) => 650 + hour),
     );
-    expect(days).toBe(10);
+    expect([fewest, most]).toEqual([10, 10]);
   });
 
   it('leaves out an hour that has the energy of a gap, and needs five days for each', () => {
@@ -219,9 +231,112 @@ describe('the average day', () => {
       if (hour === 4 && day < 2) return NOTHING;
       return { house_wh: 100 };
     };
-    const { values, days } = average(LEAST_DAYS + 1, change);
+    const { values, fewest, most } = average(LEAST_DAYS + 1, change);
     expect(values.slice(2, 6)).toEqual([100, 100, null, 100]);
-    expect(days).toBe(6);
+    expect([fewest, most]).toEqual([4, 6]);
     expect(average(LEAST_DAYS - 1, change).values).toEqual(new Array(24).fill(null));
+  });
+
+  it('has a highest hour only once all of them are known', () => {
+    const evening = (index: number) => ({ house_wh: index % 24 === 18 ? 1200 : 300 });
+    expect(highestOf(average(5, evening))).toEqual({ hours: [18], value: 1200 });
+    // At 10:00 of the fifth day, the evening has four days, and the morning would win.
+    const early = averageOf(
+      places({ from: FROM, count: 30, begun: 4 * 24 + 11, change: evening }),
+      house,
+      () => true,
+    );
+    expect([early.values[3], early.values[18]]).toEqual([300, null]);
+    expect(highestOf(early)).toBeNull();
+  });
+
+  it('has no clear winner if others look the same', () => {
+    const highest = (...values: number[]) =>
+      highestOf(average(5, (index) => ({ house_wh: values[index % 24] ?? 100 })));
+    // 1.0 is what is shown of both.
+    expect(highest(1040, 960)?.hours).toEqual([0, 1]);
+    expect(highest(1040, 949)?.hours).toEqual([0]);
+    expect(highest(1000, 1000, 1000)?.hours).toHaveLength(3);
+    expect(highest(1000, 1000, 1000, 1000)).toBeNull();
+    expect(highestOf(average(5, () => ({ house_wh: 40 })))).toBeNull();
+  });
+});
+
+describe('what the colours say in words', () => {
+  const FROM = '2026-06-01';
+  const say = (given: Given, hasUnknown = false) =>
+    heatText(given.from ?? FROM, places({ from: FROM, ...given }), house, '消費', hasUnknown);
+  const usual = (index: number) => ({ house_wh: index % 24 === 18 ? 1200 : 300 });
+
+  it('is what is usual, and the highest hour', () => {
+    const change = (index: number) => (index === 30 ? { house_wh: 2000 } : usual(index));
+    expect(say({ count: 5, change })).toBe(
+      '平均すると 18時～19時が最も多く、1 時間に 1.2 kWhです。消費が最も多かった時間は、6月2日（火） 6時～7時の 2.0 kWhです。',
+    );
+    expect(say({ count: 5, change }, true)).toContain(
+      'です。量が分かる時間の中では、消費が最も多かった時間は、6月2日',
+    );
+  });
+
+  it('takes hours that follow each other for one time', () => {
+    const change = (index: number) => ({ house_wh: [3, 18, 19].includes(index % 24) ? 1200 : 300 });
+    expect(say({ count: 5, change })).toContain('平均すると 3時～4時と18時～20時が最も多く');
+  });
+
+  it('claims nothing that a few days cannot support', () => {
+    const change = usual;
+    expect(say({ count: 30, begun: 5 * 24 - 2, change })).not.toContain('平均');
+    expect(say({ count: 30, begun: 5 * 24 + 1, change })).toContain('平均すると 18時～19時');
+    // 24 hours that are over, and one that goes on.
+    expect(say({ count: 30, begun: 25, change })).toBe(
+      '消費が最も多かった時間は、6月1日（月） 18時～19時の 1.2 kWhです。',
+    );
+    expect(say({ count: 30, begun: 24, change })).toBe('');
+    expect(say({ count: 30, begun: 0, change })).toBe('');
+  });
+
+  it('names all of the highest hours, or says how many there were', () => {
+    const highest = (count: number) => (index: number) => ({
+      house_wh: index < count ? 1010 - 10 * index : 300,
+    });
+    expect(say({ change: highest(2) })).toBe(
+      '消費が最も多かった時間は、6月1日（月） 0時～1時と6月1日（月） 1時～2時の 1.0 kWhです。',
+    );
+    expect(say({ change: highest(4) })).toBe('1 時間の消費は最大 1.0 kWhで、4 回ありました。');
+    expect(say({ change: () => ({ house_wh: 49 }) })).toBe('');
+  });
+});
+
+describe('an hour that came twice', () => {
+  const twice = (...change: Partial<EnergyItem>[]) =>
+    cellValue(
+      places({
+        ...{ from: '2026-11-01', timeZone: 'America/New_York' },
+        change: (index) => change[index - 1] ?? {},
+      })[1] ?? [],
+      house,
+    );
+  const GAP = { house_wh: 900, gap_from: '2026-10-31T12:00:00Z' };
+
+  it('has the average, or the only one that is known', () => {
+    expect(twice({ house_wh: 200 }, { house_wh: 400 })).toEqual({
+      ...{
+        value: '0.3 kWh',
+        notes: ['時計を戻した日のため、この時刻は 2 回ありました。その平均です。'],
+      },
+    });
+    for (const change of [
+      [{ house_wh: 200 }, GAP],
+      [NOTHING, { house_wh: 200 }],
+    ]) {
+      expect(twice(...change)).toEqual({
+        value: '0.2 kWh',
+        notes: ['時計を戻した日のため、この時刻は 2 回ありました。量が分かる 1 回分です。'],
+      });
+    }
+    expect(twice(GAP, NOTHING)).toEqual({
+      value: null,
+      notes: ['時計を戻した日のため、この時刻は 2 回ありましたが、どちらも量が分かりません。'],
+    });
   });
 });

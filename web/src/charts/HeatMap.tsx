@@ -1,7 +1,7 @@
-import { type KeyboardEvent, lazy, type ReactNode, Suspense, useRef } from 'react';
+import { type KeyboardEvent, lazy, type ReactNode, Suspense, useRef, useState } from 'react';
 import { leftAt, partAt, widthOf } from './geometry';
 import styles from './HeatMap.module.css';
-import { Overlay, Surface } from './Surface';
+import { Overlay, type Side, Surface, sideOf } from './Surface';
 import { type Shaded, useShades } from './shades';
 import { usePosition } from './usePosition';
 import { useReading } from './useReading';
@@ -102,15 +102,25 @@ export function HeatMap(props: Props) {
   };
 
   const column = Math.floor((selected ?? 0) / rows);
+  /** Where the values were when a finger began to go on by a column: the buttons must not run away from it. */
+  const [kept, setKept] = useState<{ side: Side; held: number } | null>(null);
+  const move = (by: number) => {
+    if (selected === null) return;
+    const next = nearest(beside(selected, by));
+    setKept({ side: side ?? sideOf((column + 0.5) / columns), held: next });
+    select(next);
+  };
+  const side = kept?.held === selected ? kept.side : null;
   const overlay = selected !== null && (
     <Overlay
       start={column / columns}
       end={(column + 1) / columns}
       bottom={0}
       left={LEFT}
+      side={side}
       row={{ top: `${(HEIGHT * (selected % rows)) / rows}rem`, height: `${HEIGHT / rows}rem` }}
     >
-      {readout(selected, isHeld, (by) => select(nearest(beside(selected, by))))}
+      {readout(selected, isHeld, move)}
     </Overlay>
   );
   return (

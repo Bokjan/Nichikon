@@ -68,9 +68,9 @@ function Divided({ place, name, split, own, grid, share }: Props) {
             )}
           </div>
           <ul className={styles.keys}>
-            {rows.map(({ name, place, amount, percent, about }) => (
+            {rows.map(({ name, place, amount, share, about }) => (
               <li key={name} data-place={place}>
-                <span className={styles.key}>{name}</span> <strong>{withUnit(percent, '%')}</strong>
+                <span className={styles.key}>{name}</span> <strong>{share}</strong>
                 {about} <span className={styles.amount}>{withUnit(amount, 'kWh')}</span>
               </li>
             ))}

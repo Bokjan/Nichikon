@@ -37,6 +37,8 @@ describe('the shades', () => {
     steps: colors.split(/\s+/).map(lightness),
   }));
 
+  const unknowns = [...tokens.matchAll(/--unknown: ([^;]+);/g)].map(([, color = '']) => color);
+
   it('are there for three amounts, in the light and in the dark', () => {
     const names = ['solar', 'grid', 'house'];
     expect(all.map(({ name }) => name)).toEqual([...names, ...names]);
@@ -50,6 +52,10 @@ describe('the shades', () => {
         const changes = values.slice(1).map((value, at) => value - (values[at] ?? 0));
         const smallest = Math.min(...changes.map((change) => (isDark ? change : -change)));
         expect(smallest, `${name}`).toBeGreaterThan(0.07);
+        // Between two of them: nobody can take what is not known for an amount.
+        const unknown = lightness(unknowns[isDark ? 1 : 0] ?? '');
+        const nearest = Math.min(...values.map((value) => Math.abs(value - unknown)));
+        expect(nearest, `unknown and ${name}`).toBeGreaterThan(0.035);
       }
     }
   });

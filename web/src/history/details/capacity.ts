@@ -1,6 +1,8 @@
 import type { EnergyItem, Summary } from '../../api/client';
 import { withUnit } from '../../format';
+import { SPACE } from '../../noBreak';
 import { durationText } from '../events';
+import { shareText } from './split';
 
 /** Longer times are rounded to hours. Nobody needs the minutes of a hundred of them. */
 const EXACT_MINUTES = 10 * 60;
@@ -18,17 +20,24 @@ export function emptyTime({ empty_minutes, energy, soc_min }: Summary) {
   const percent = (empty_minutes / energy.samples) * 100;
   return {
     time: longText(empty_minutes),
-    // What is there must not be nothing.
-    share: percent > 0 && percent < 1 ? '1\u00a0%\u00a0未満' : withUnit(Math.round(percent), '%'),
+    share: shareText(percent),
   };
 }
 
-export const NO_EFFICIENCY: Record<NonNullable<Summary['no_efficiency']>, string> = {
-  too_little_charged:
-    '充電した量が少ないため、まだ計算できません。残量は 1\u00a0%\u00a0単位でしか分からず、その影響が大きいためです。',
-  disturbed: '機器の交換か、積算値のリセットまたは異常があったため、計算できません。',
-  unknown: '計算に必要な測定値がありません。',
-};
+/** Why there is no efficiency. Only in a period that goes on, more can still be charged. */
+export function noEfficiencyText(
+  reason: NonNullable<Summary['no_efficiency']>,
+  isOver: boolean,
+): string {
+  switch (reason) {
+    case 'too_little_charged':
+      return `充電した量が少ないため、${isOver ? '' : 'まだ'}計算できません。残量は ${withUnit(1, '%')}${SPACE}単位でしか分からず、その影響が大きいためです。`;
+    case 'disturbed':
+      return '機器の交換か、積算値のリセットまたは異常があったため、計算できません。';
+    case 'unknown':
+      return '計算に必要な測定値がありません。';
+  }
+}
 
 /** With fewer, there is no course to see. */
 const LEAST_KNOWN = 3;

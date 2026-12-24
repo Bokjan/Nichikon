@@ -9,10 +9,16 @@ function subscribe(onChange: () => void): () => void {
   return () => query.removeEventListener('change', onChange);
 }
 
-/** Whether there is room for everything, so that nothing is folded. */
-export function useWide(): boolean {
-  return useSyncExternalStore(subscribe, () => matchMedia(WIDE).matches);
+let wasWide = false;
+
+/** As it was before the page is printed: paper is narrow, but what was open on the screen belongs on it. */
+function readWide(): boolean {
+  if (!matchMedia('print').matches) wasWide = matchMedia(WIDE).matches;
+  return wasWide;
 }
+
+/** Whether there is room for everything, so that nothing is folded. */
+export const useWide = () => useSyncExternalStore(subscribe, readWide);
 
 /** Whether an element has ever been on the screen, or nearly: what it needs is then fetched before one sees it. */
 export function useSeen(element: RefObject<HTMLElement | null>): boolean {

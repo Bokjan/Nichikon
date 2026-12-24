@@ -5,12 +5,14 @@ import { energyScale } from '../../charts/axis';
 import { BarStack, type BarsOf } from '../../charts/BarStack';
 import { leftAt, PLOT, widthOf } from '../../charts/geometry';
 import { Readout } from '../../charts/parts';
+import { limitsOf } from '../../energy/power';
 import { formatEnergy, partsOf, withUnit } from '../../format';
 import { useAddress } from '../address';
+import { levelOf } from '../Bars';
 import { KINDS, type Limits } from '../period';
 import { addressBehind, NAMES, rowsOf } from '../rows';
 import type { PeriodData } from '../usePeriod';
-import { capacitiesOf, emptyTime, NO_EFFICIENCY } from './capacity';
+import { capacitiesOf, emptyTime, noEfficiencyText } from './capacity';
 import styles from './Details.module.css';
 import { Fact, Loading, Partial } from './parts';
 
@@ -23,10 +25,11 @@ interface Props {
 /** The charge of the battery, how long it was empty, and how well it does. */
 export function Battery({ data, limits, site }: Props) {
   const { period, summary: part } = data;
-  const { value: summary, hasFailed } = part;
+  const { value: summary, time, hasFailed } = part;
   if (!summary) return <Loading hasFailed={hasFailed} height={12} />;
   const { soc_min, soc_max, efficiency_percent, no_efficiency, energy, is_partial } = summary;
   const empty = emptyTime(summary);
+  const isOver = time !== null && limitsOf(energy).end <= time;
   const capacity = energy.discharge_capacity_wh;
   return (
     <>
@@ -54,7 +57,7 @@ export function Battery({ data, limits, site }: Props) {
             about={
               no_efficiency === null
                 ? '充電した量のうち、放電したか、まだ残っている割合です。変化を見るための目安です。'
-                : NO_EFFICIENCY[no_efficiency]
+                : noEfficiencyText(no_efficiency, isOver)
             }
           />
         )}
@@ -136,8 +139,12 @@ function Course({ data, limits, site }: Props) {
           const date = rows[index]?.date;
           const text = period.kind === 'all' ? date && partsOf(date).year : index + 1;
           return (
-            // biome-ignore lint/suspicious/noArrayIndexKey: that is what they are
-            <span key={index} style={{ left: leftAt(index / count), width: widthOf(1 / count) }}>
+            <span
+              // biome-ignore lint/suspicious/noArrayIndexKey: that is what they are
+              key={index}
+              data-level={unit === 'year' ? levelOf(unit, '', index, count) : 0}
+              style={{ left: leftAt(index / count), width: widthOf(1 / count) }}
+            >
               {text}
             </span>
           );

@@ -90,34 +90,45 @@
   padding: 4px 16px 16px;
 }
 
-/* Two of them beside each other, except for the one that needs the width. */
-@media (min-width: 60em) {
-  .items {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 16px;
-    border: 0;
+@media print {
+  /* The canvas of a chart cannot be divided, and would leave its axis on the page before. */
+  .item {
+    break-inside: avoid;
   }
 
-  .item,
-  .item + .item {
-    padding: 16px;
-    border: 1px solid var(--border);
-    border-radius: 14px;
+  /* Nor does it follow the width of the paper, which its axis does. */
+  .items canvas,
+  .items div:has(> canvas) {
+    /* biome-ignore lint/complexity/noImportantStyles: ECharts writes the width into the element */
+    width: 100% !important;
   }
+}
 
-  .item[data-name="hours"] {
-    grid-column: 1 / -1;
-  }
+/* Two of them beside each other, except for the one that needs the width. Also on paper, if they were on the screen. */
+.items[data-wide] {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  border: 0;
+}
 
-  /* Beside the two others, if there are only three. */
-  .items[data-few] [data-name="battery"] {
-    grid-row: span 2;
-  }
+.items[data-wide] .item {
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
 
-  .content {
-    padding: 8px 0 0;
-  }
+.items[data-wide] [data-name="hours"] {
+  grid-column: 1 / -1;
+}
+
+/* Beside the two others, if there are only three. */
+.items[data-wide][data-few] [data-name="battery"] {
+  grid-row: span 2;
+}
+
+.items[data-wide] .content {
+  padding: 8px 0 0;
 }
 
 .bar {
@@ -281,7 +292,7 @@
   height: 0.8em;
   margin-right: 0.4em;
   background: repeating-linear-gradient(135deg, var(--border-control) 0 1px, transparent 1px 5px)
-    var(--border);
+    var(--unknown);
   vertical-align: -0.05em;
   forced-color-adjust: none;
 }
@@ -300,6 +311,17 @@
   display: grid;
   justify-content: center;
   white-space: nowrap;
+}
+
+.columns [data-level="2"] {
+  visibility: hidden;
+}
+
+/* As below the bars. */
+@container (max-width: 17.5rem) {
+  .columns [data-level="1"] {
+    visibility: hidden;
+  }
 }
 
 .divided + .divided {

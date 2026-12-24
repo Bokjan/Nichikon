@@ -69,6 +69,8 @@ export function Surface(props: Props) {
   );
 }
 
+export type Side = 'left' | 'right';
+
 interface OverlayProps {
   /** Which part of the plots is marked, from 0 to 1. A line if both are the same. */
   start: number;
@@ -80,9 +82,14 @@ interface OverlayProps {
   kind?: 'selection' | 'short' | undefined;
   /** If only a cell between the top and the bottom is marked: where it is there, for the style sheets. */
   row?: { readonly top: string; readonly height: string };
+  /** On which side it is written, if not where there is more room. */
+  side?: Side | null;
   /** What is written beside it. */
   children: ReactNode;
 }
+
+/** Where there is more room beside a place, from 0 to 1. */
+export const sideOf = (place: number): Side => (place > 0.5 ? 'left' : 'right');
 
 export function Overlay({
   start,
@@ -91,12 +98,13 @@ export function Overlay({
   left = PLOT.left,
   kind,
   row,
+  side,
   children,
 }: OverlayProps) {
   // An average can have begun before what is visible.
   const { from, width } = visiblePart(start, end);
   const middle = from + width / 2;
-  const isLate = middle > 0.5;
+  const isLate = side ? side === 'left' : sideOf(middle) === 'left';
   // Beside the mark, and not over it. What the mouse marks can be too wide for that.
   const at = kind ? middle : isLate ? from : from + width;
   return (

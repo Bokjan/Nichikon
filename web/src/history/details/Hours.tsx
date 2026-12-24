@@ -41,7 +41,7 @@ interface Props {
 
 /** Each hour of each day as a colour, so that one sees at which times and on which days there was a lot. */
 export function Hours({ period, hours, site, shown, choose }: Props) {
-  const { places, hasFailed, asOf } = hours;
+  const { places, isOver, hasFailed, asOf } = hours;
   return (
     <>
       <div className={styles.bar}>
@@ -66,7 +66,7 @@ export function Hours({ period, hours, site, shown, choose }: Props) {
         </p>
       </div>
       {places ? (
-        <Cells {...{ period, places, site, shown }} />
+        <Cells {...{ period, places, isOver, site, shown }} />
       ) : (
         <Loading hasFailed={hasFailed} height={HEIGHT} />
       )}
@@ -76,15 +76,20 @@ export function Hours({ period, hours, site, shown, choose }: Props) {
 
 interface CellsProps extends Omit<Props, 'hours' | 'choose'> {
   places: NonNullable<DayHours['places']>;
+  isOver: boolean;
 }
 
-function Cells({ period, places, site, shown }: CellsProps) {
+function Cells({ period, places, isOver, site, shown }: CellsProps) {
   const { from } = period;
   const addressOf = useAddress(site);
   const navigate = useNavigate();
   const { name, of } = SHOWN.find(({ place }) => place === shown) ?? SHOWN[0];
   const heat = useMemo(() => heatOf(places, of), [places, of]);
-  const text = useMemo(() => heatText(from, places, of, name), [from, places, of, name]);
+  const hasUnknown = heat.cells.includes(UNKNOWN);
+  const text = useMemo(
+    () => heatText(from, places, of, name, hasUnknown),
+    [from, places, of, name, hasUnknown],
+  );
   const labels = useMemo(() => columnLabels(period), [period]);
   const [first, last] = useMemo(() => {
     const isKnown = (place: (typeof places)[number]) =>
@@ -93,9 +98,13 @@ function Cells({ period, places, site, shown }: CellsProps) {
     while (last >= 0 && !places[last]?.length) last--;
     return [places.findIndex(isKnown), last];
   }, [places]);
-  const hasUnknown = heat.cells.includes(UNKNOWN);
   if (first === -1 || heat.cells.every((cell) => cell < 0)) {
-    return <NoCharts text={`${name}の量が分かる時間はありません。`} height={HEIGHT} />;
+    // In its first hour, a home has nothing yet.
+    const isNew = !isOver && !hasUnknown;
+    const text = isNew
+      ? `最初の ${withUnit(1, '時間')}の測定が終わると、表示します。`
+      : `${name}の量が分かる時間はありません。`;
+    return <NoCharts text={text} height={HEIGHT} />;
   }
   const dateAt = (cell: number) => addDays(from, Math.floor(cell / HOURS));
   const addressAt = (cell: number) => addressOf({ kind: 'day', date: dateAt(cell) });

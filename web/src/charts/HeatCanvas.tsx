@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef } from 'react';
+import { memo, useLayoutEffect, useRef } from 'react';
 import styles from './Canvas.module.css';
 import { useLook } from './look';
 import { type Edges, edgesOf } from './shades';
@@ -23,7 +23,7 @@ export default memo(function HeatCanvas(props: HeatCanvasProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const look = useLook();
   // biome-ignore lint/correctness/useExhaustiveDependencies: the colours of the hatching depend on the look
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = canvas.current;
     const host = element?.parentElement;
     if (!element || !host) return;
@@ -35,7 +35,8 @@ export default memo(function HeatCanvas(props: HeatCanvasProps) {
       const context = element.getContext('2d');
       if (context) draw(context, props, look.resolution, getComputedStyle(host));
     };
-    // Which also calls it once at the start.
+    // At once, since paper does not wait: a dark page is printed in light colours.
+    paint();
     const observer = new ResizeObserver(paint);
     observer.observe(host);
     return () => observer.disconnect();
@@ -66,8 +67,8 @@ function draw(
     });
   };
   for (const [step, color] of shades.entries()) fill(color, (cell) => cell === step);
-  // On a grey of its own, which none of the colours is: of a single hour, there is not one line to be seen.
-  fill(style.getPropertyValue('--border').trim(), (cell) => cell === hatched);
+  // On a grey as light as none of the colours: of a single hour, there is not one line to be seen.
+  fill(style.getPropertyValue('--unknown').trim(), (cell) => cell === hatched);
   const hatching = hatch(context, style.getPropertyValue('--border-control').trim(), scale);
   if (hatching) fill(hatching, (cell) => cell === hatched);
 }

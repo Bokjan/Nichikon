@@ -1,15 +1,23 @@
 import { useMemo } from 'react';
 import type { EnergyItem } from '../../api/client';
-import { energyScale, powerScale } from '../../charts/axis';
+import { powerScale } from '../../charts/axis';
 import { BarStack, type BarsOf } from '../../charts/BarStack';
 import { leftAt, PLOT, widthOf } from '../../charts/geometry';
 import type { Color } from '../../charts/option';
 import { inWords, NoCharts, Readout, type Row, stackHeight } from '../../charts/parts';
 import { formatEnergy, tight, withUnit } from '../../format';
 import { KINDS, type Period } from '../period';
-import { type Average, averageOf, isWeekend, LEAST_DAYS } from './average';
+import {
+  type Average,
+  averageOf,
+  highestOf,
+  isComplete,
+  isStarted,
+  isWeekend,
+  LEAST_DAYS,
+} from './average';
 import styles from './Details.module.css';
-import { hourText } from './hoursText';
+import { hoursText, hourText } from './hoursText';
 import { HOURS } from './knownHours';
 import { Loading } from './parts';
 import type { DayHours } from './useDayHours';
@@ -30,7 +38,7 @@ const SHOWN = [
 
 /** What was usual at each hour of the clock, on weekdays and on weekends. */
 export function AverageDay({ period, hours }: { period: Period; hours: DayHours }) {
-  const { places, hasFailed } = hours;
+  const { places, isOver, hasFailed } = hours;
   const averages = useMemo(
     () =>
       places &&
@@ -44,7 +52,7 @@ export function AverageDay({ period, hours }: { period: Period; hours: DayHours 
   const hasUnknown = places?.some((place) =>
     place.some(({ known }) => known === 'partly' || known === 'nothing'),
   );
-  return <Averages {...{ period, averages }} hasUnknown={hasUnknown === true} />;
+  return <Averages {...{ period, averages, isOver }} hasUnknown={hasUnknown === true} />;
 }
 
 interface Pair {
@@ -52,27 +60,42 @@ interface Pair {
   readonly weekends: Average;
 }
 
-const isKnown = ({ values }: Average) => values.some((value) => value !== null);
+const ENOUGH = withUnit(LEAST_DAYS, '日分');
+
+/** The days of several amounts together, so that nothing is said to be from more days than it is. */
+const mostOf = (all: readonly Average[]): Average => ({
+  values: [],
+  fewest: Math.min(...all.map(({ fewest }) => fewest)),
+  most: Math.max(...all.map(({ most }) => most)),
+});
+
+/** 「21 日分」, 「最大 5 日分」 if some hours have fewer. */
+const daysText = ({ fewest, most }: Average) =>
+  `${fewest < most ? '最大 ' : ''}${withUnit(most, '日分')}`;
 
 interface AveragesProps {
   period: Period;
   averages: readonly Pair[];
+  isOver: boolean;
   /** Whether there are hours that are left out. */
   hasUnknown: boolean;
 }
 
-function Averages({ period, averages, hasUnknown }: AveragesProps) {
+function Averages({ period, averages, isOver, hasUnknown }: AveragesProps) {
   const charts = useMemo(() => averages.map(chartOf), [averages]);
-  const days = (of: (pair: Pair) => Average) => Math.max(...averages.map((pair) => of(pair).days));
-  const [weekdays, weekends] = [days((pair) => pair.weekdays), days((pair) => pair.weekends)];
-  if (!averages.some((pair) => isKnown(pair.weekdays))) {
-    return (
-      <NoCharts
-        text={`平日が ${withUnit(LEAST_DAYS, '日分')}以上そろうと、表示します。`}
-        height={HEIGHT}
-      />
-    );
+  const [weekdays, weekends] = [
+    mostOf(averages.map((pair) => pair.weekdays)),
+    mostOf(averages.map((pair) => pair.weekends)),
+  ];
+  if (!isStarted(weekdays)) {
+    const now = weekdays.most === 0 ? 'まだありません' : `${daysText(weekdays)}です`;
+    const text = isOver
+      ? `平日が ${ENOUGH}に満たないため、示しません。`
+      : `平日が ${ENOUGH}そろうと、表示します。今は${now}。`;
+    return <NoCharts text={text} height={HEIGHT} />;
   }
+  /** Some hours have enough days, and others do not. */
+  const isPartial = [weekdays, weekends].some((days) => isStarted(days) && !isComplete(days));
   const rowsAt = (hour: number): Row[] =>
     averages.flatMap(({ weekdays, weekends }, index) => {
       const { place, name } = SHOWN[index] ?? SHOWN[0];
@@ -80,11 +103,17 @@ function Averages({ period, averages, hasUnknown }: AveragesProps) {
         const value = average.values[hour] ?? null;
         return { place, name: `${name}（${when}）`, value: withUnit(formatEnergy(value), 'kWh') };
       };
-      return [row(weekdays, '平日'), ...(isKnown(weekends) ? [row(weekends, '土日')] : [])];
+      return [row(weekdays, '平日'), ...(isStarted(weekends) ? [row(weekends, '土日')] : [])];
     });
   return (
     <>
-      <p className={styles.text}>{textOf(averages[0])}</p>
+      <p className={styles.text}>
+        {textOf(averages[0])}
+        {isPartial &&
+          (isOver
+            ? `${ENOUGH}に満たない時刻は、示しません。`
+            : `まだ途中です。${ENOUGH}そろった時刻から表示します。`)}
+      </p>
       <BarStack
         axis={`average ${period.kind} ${period.from}`}
         charts={charts}
@@ -110,10 +139,9 @@ function Averages({ period, averages, hasUnknown }: AveragesProps) {
         ))}
       </p>
       <p className={styles.note}>
-        {KINDS[period.kind].self}の平日 {withUnit(weekdays, '日分')}と土日{' '}
-        {withUnit(weekends, '日分')}の、{withUnit(1, '時間')}ごとの平均です。祝日は平日に数えます。
-        {weekends < LEAST_DAYS &&
-          `土日は ${withUnit(LEAST_DAYS, '日分')}に満たないため、示しません。`}
+        {KINDS[period.kind].self}の平日 {daysText(weekdays)}と土日 {daysText(weekends)}の、
+        {withUnit(1, '時間')}ごとの平均です。祝日は平日に数えます。
+        {!isStarted(weekends) && `土日は ${ENOUGH}に満たないため、示しません。`}
         {hasUnknown && '量が分からない時間は除いています。'}
       </p>
     </>
@@ -126,7 +154,7 @@ const LINES = [6, 12, 18];
 function chartOf({ weekdays, weekends }: Pair, index: number): BarsOf {
   const { place, color, name } = SHOWN[index] ?? SHOWN[0];
   const inKwh = ({ values }: Average) => values.map((value) => value && value / 1000);
-  const hasWeekends = isKnown(weekends);
+  const hasWeekends = isStarted(weekends);
   const all = [weekdays.values, ...(hasWeekends ? [weekends.values] : [])];
   return {
     keys: [{ place, name: `${name}（平日）` }],
@@ -137,23 +165,18 @@ function chartOf({ weekdays, weekends }: Pair, index: number): BarsOf {
       ...(hasWeekends ? [{ color, values: inKwh(weekends), isPale: true }] : []),
     ],
     // As much in an hour as so many kW all of the time, and mostly less than one.
-    scale:
-      Math.max(...all.flat().map((value) => value ?? 0)) > 4000
-        ? energyScale(all)
-        : powerScale(all),
+    scale: powerScale(all),
   };
 }
 
-/** When the most is used, for everybody to read. */
+/** When the most is used, for everybody to read. Empty if nothing stands out, or if that is not known yet. */
 function textOf(pair: Pair | undefined): string {
-  const most = (average: Average | undefined) => {
-    const values = average?.values.map((value) => value ?? 0) ?? [];
-    const highest = Math.max(...values);
-    return highest > 0
-      ? `${hourText(values.indexOf(highest))}（${withUnit(formatEnergy(highest), 'kWh')}）`
-      : null;
+  const most = (when: string, average: Average | undefined) => {
+    const highest = average && highestOf(average);
+    if (!highest) return [];
+    const { hours, value } = highest;
+    return [`${when}が ${hoursText(hours)}（${withUnit(formatEnergy(value), 'kWh')}）`];
   };
-  const [weekdays, weekends] = [most(pair?.weekdays), most(pair?.weekends)];
-  if (weekdays === null) return '';
-  return `消費が最も多い時間は、平日が ${weekdays}${weekends ? `、土日が ${weekends}` : ''}です。`;
+  const all = [...most('平日', pair?.weekdays), ...most('土日', pair?.weekends)];
+  return all.length === 0 ? '' : `消費が最も多い時間は、${all.join('、')}です。`;
 }

@@ -66,7 +66,12 @@ export default memo(function Details({ data, site, limits, state, change, canFet
         </h2>
         {hasOther(data) && <p className={styles.remark}>{KINDS[period.kind].self}だけの値です。</p>}
       </div>
-      <div className={styles.items} ref={place} data-few={!hasHours || undefined}>
+      <div
+        className={styles.items}
+        ref={place}
+        data-wide={isWide || undefined}
+        data-few={!hasHours || undefined}
+      >
         {hasHours &&
           item('hours', () => (
             <Hours

@@ -271,6 +271,14 @@ async fn energy_is_not_known_while_the_counters_are_missing() {
             store(1200, 1680, false).await;
             assert_eq!(first().await, (Value::Null, text(1199)));
             assert_eq!(second().await, (Value::Null, Value::Null));
+            // There are readings all the same.
+            let hours = "energy?from=2026-12-25&to=2026-12-26&unit=hour";
+            let hour = &ask(server, home.site, cookie, hours).await["items"][1];
+            assert_eq!(hour["pv_wh"], Value::Null);
+            assert_eq!(
+                (&hour["samples"], &hour["has_data"]),
+                (&json!(60), &json!(true))
+            );
         },
     )
     .await;
@@ -846,8 +854,11 @@ async fn long_periods_add_up() {
         "Asia/Tokyo",
         async |server, storage, cookie, home| {
             let days = ["2026-01-05", "2026-01-31", "2026-02-01", "2026-11-30"];
+            let socs = [30, 20, 60, 50];
             for ((n, day), capacity) in (1..).zip(days).zip([11_900, 12_000, 11_800, 11_700]) {
                 let values = Values {
+                    soc: Some(socs[n as usize - 1]),
+                    dischargeable: Some(if n == 4 { 1 } else { 0 }),
                     discharge_capacity: Some(capacity),
                     ..Values::counters(1000 * n)
                 };
@@ -862,6 +873,11 @@ async fn long_periods_add_up() {
             assert_eq!(summary["energy"], year["items"][0]);
             assert_eq!(summary["energy"]["pv_wh"], json!(3000));
             assert_eq!(summary["energy"]["samples"], json!(4));
+            assert_eq!(
+                (&summary["soc_min"], &summary["soc_max"]),
+                (&json!(20), &json!(60))
+            );
+            assert_eq!(summary["empty_minutes"], json!(3));
             assert_eq!(summary["energy"]["discharge_capacity_wh"], json!(12_000));
             let capacities = async |question: &str| -> Vec<Value> {
                 let energy = ask(server, home.site, cookie, question).await;
