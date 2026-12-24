@@ -55,7 +55,7 @@ const CONTEXT: usize = 40;
 type Minute = (Reading, MinutePower);
 
 /// What to make up.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct Options {
     /// Another number gives another history.
     pub seed: u64,
@@ -65,12 +65,13 @@ pub struct Options {
     pub now: Timestamp,
     /// What is older than this is dropped, as the server would do it.
     pub retention: Retention,
+    /// The device that the site has in the end. Without one it has none, and its owner has to register the
+    /// next one that a collector finds.
+    pub next_device: Option<HexBytes>,
 }
 
 /// Fills a site that has a collector. No site of the database may have a device or readings yet, since
 /// what is too old is dropped for all of them.
-///
-/// Afterwards, the site has no device, so that it accepts whatever is connected next.
 pub async fn fill(pool: &PgPool, site: SiteId, options: &Options) -> anyhow::Result<()> {
     let Options { days, now, .. } = *options;
     ensure!(
@@ -132,8 +133,7 @@ pub async fn fill(pool: &PgPool, site: SiteId, options: &Options) -> anyhow::Res
             let at = day.readings[replaced_at].0.ts;
             store(pool, last.0.ts, site, collector, &[last]).await?;
             rollup::run_pending(pool).await?;
-            release_device(pool, site).await?;
-            bind(pool, at, site, &next_device()).await?;
+            replace(pool, at, site, &next_device()).await?;
         }
         if date >= recent {
             new.extend_from_slice(&day.readings);
@@ -162,7 +162,10 @@ pub async fn fill(pool: &PgPool, site: SiteId, options: &Options) -> anyhow::Res
     store(pool, now, site, collector, &new).await?;
     rollup::run_pending(pool).await?;
     partitions::drop_expired(pool, now, options.retention).await?;
-    release_device(pool, site).await?;
+    match &options.next_device {
+        Some(device) => replace(pool, now, site, device).await?,
+        None => release_device(pool, now, site).await?,
+    }
     Ok(())
 }
 
@@ -269,6 +272,12 @@ async fn store(
 async fn bind(pool: &PgPool, now: Timestamp, site: SiteId, id: &HexBytes) -> anyhow::Result<()> {
     let is_bound = device::bind(pool, now, site, id, Some("SAMPLE"), None).await?;
     ensure!(is_bound, "the site does not accept the device");
+    Ok(())
+}
+
+async fn replace(pool: &PgPool, now: Timestamp, site: SiteId, id: &HexBytes) -> anyhow::Result<()> {
+    let is_replaced = device::replace(pool, now, site, id).await?;
+    ensure!(is_replaced, "the device belongs to another site");
     Ok(())
 }
 

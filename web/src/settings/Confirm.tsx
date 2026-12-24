@@ -15,8 +15,6 @@ interface Props {
   labels: readonly [string, string];
   /** What will happen. */
   children: ReactNode;
-  /** Why it cannot be done right now. */
-  obstacle?: string | null;
   /** Throws if it fails. */
   run: () => Promise<void>;
   /** Once it is done and the question has gone. */
@@ -30,7 +28,7 @@ interface Props {
 
 /** A button for something that cannot be undone. It asks first, and says what will happen. */
 export function Confirm(props: Props) {
-  const { title, button, buttonLabel, labels, children, obstacle, run } = props;
+  const { title, button, buttonLabel, labels, children, run } = props;
   const action = useAction();
   const isOpen = useRef(false);
   const last = useRef(props);
@@ -57,16 +55,13 @@ export function Confirm(props: Props) {
       {(close) => (
         <div className={styles.confirm}>
           {children}
-          <p role="status" className={styles.obstacle}>
-            {obstacle}
-          </p>
           <p role="alert" className={page.error}>
             {action.error !== null && messageFor(action.error)}
           </p>
           <button
             type="button"
             className={styles.danger}
-            disabled={action.isPending || Boolean(obstacle)}
+            disabled={action.isPending}
             onClick={async () => {
               if (!(await action.run(run))) return;
               close();

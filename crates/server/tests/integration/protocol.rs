@@ -174,14 +174,24 @@ async fn a_replaced_device_can_be_released() {
         |_| {},
         async |server| {
             let site = server.site().await;
-            assert!(release_device(&server.pool, site.site).await.is_err());
+            assert!(
+                release_device(&server.pool, Timestamp::now(), site.site)
+                    .await
+                    .is_err()
+            );
             let mut old = server.connect_device(&site.token, 1).await;
             old.store(vec![Values::default().at(recent_minute(-2))])
                 .await;
             let mut new = server.connect_device(&site.token, 2).await;
             assert_eq!(new.refused().await.code, RejectCode::DeviceMismatch);
 
-            release_device(&server.pool, site.site).await.unwrap();
+            release_device(&server.pool, Timestamp::now(), site.site)
+                .await
+                .unwrap();
+            // The next one can be that of a neighbour, so its owner has to decide.
+            let mut new = server.connect_device(&site.token, 2).await;
+            assert_eq!(new.refused().await.code, RejectCode::DeviceMismatch);
+            server.assign(site.site, 2).await;
             let mut new = server.connect_device(&site.token, 2).await;
             new.store(vec![Values::default().at(recent_minute(-1))])
                 .await;
@@ -207,46 +217,42 @@ async fn hello_only_confirms_the_device_of_the_site() {
                 let query = sqlx::query_scalar::<_, i64>(query);
                 query.fetch_one(&server.pool).await.unwrap() == 1
             };
-            for _ in 0..2 {
+            let connect = async |device| {
                 let mut client = server.connect(&site.token).await;
-                client.send(&hello(Some(1))).await;
+                client.send(&hello(Some(device))).await;
                 client
-                    .send(&device_status(DeviceState::NotFound, Some(1)))
-                    .await;
-                client.report(vec![]).await;
-                assert_eq!(client.refused().await.code, unknown);
-                assert!(!has_device().await);
-                // Once it has been found, hello is enough, also while it does not answer.
-                server
-                    .connect_device(&site.token, 1)
-                    .await
-                    .store(vec![])
-                    .await;
-                let mut client = server.connect(&site.token).await;
-                client.send(&hello(Some(1))).await;
-                client.store(vec![]).await;
-                assert!(has_device().await);
-                release_device(&server.pool, site.site).await.unwrap();
-            }
-            // With a different device than the site has, nothing is taken either.
-            server
-                .connect_device(&site.token, 2)
-                .await
-                .store(vec![])
+            };
+            let mut client = connect(1).await;
+            client
+                .send(&device_status(DeviceState::NotFound, Some(1)))
                 .await;
-            let mut client = server.connect(&site.token).await;
-            client.send(&hello(Some(1))).await;
             client.report(vec![]).await;
             assert_eq!(client.refused().await.code, unknown);
-            // The new address is told instead of "found" if it has changed as well.
-            release_device(&server.pool, site.site).await.unwrap();
-            let mut client = server.connect(&site.token).await;
-            client.send(&hello(Some(1))).await;
+            assert!(!has_device().await);
+            // Once it has been found, hello is enough, also while it does not answer. The new address is
+            // told instead of "found" if it has changed as well.
+            let mut client = connect(1).await;
             client
                 .send(&device_status(DeviceState::IpChanged, Some(1)))
                 .await;
             client.store(vec![]).await;
+            connect(1).await.store(vec![]).await;
             assert!(has_device().await);
+
+            // With a different device than the site has, nothing is taken either.
+            let mut client = connect(2).await;
+            client.report(vec![]).await;
+            assert_eq!(client.refused().await.code, unknown);
+            // After a release, not even finding it is enough.
+            release_device(&server.pool, Timestamp::now(), site.site)
+                .await
+                .unwrap();
+            for state in [DeviceState::Found, DeviceState::IpChanged] {
+                let mut client = connect(1).await;
+                client.send(&device_status(state, Some(1))).await;
+                assert_eq!(client.refused().await.code, RejectCode::DeviceMismatch);
+            }
+            assert!(!has_device().await);
         },
     )
     .await;
@@ -296,7 +302,7 @@ async fn the_serial_number_is_kept_with_the_device_and_never_logged() {
             assert_eq!(numbers().await, [some("MADE-UP-0002")]);
 
             // It stays in the history when a device that gave readings is replaced.
-            release_device(&server.pool, site.site).await.unwrap();
+            server.assign(site.site, 2).await;
             let mut client = server.connect(&site.token).await;
             client.send(&hello(None)).await;
             let message = with_number(device_status(DeviceState::Found, Some(2)), "MADE-UP-0003");

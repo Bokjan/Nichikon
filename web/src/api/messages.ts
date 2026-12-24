@@ -18,7 +18,6 @@ const MESSAGES: Record<ErrorCode | ClientErrorCode, string> = {
   name_taken: '同じ名前の家を、すでに持っています。別の名前にしてください。',
   too_many_sites: `持てる家は ${withUnit(10, '軒')}までです。`,
   too_many_collectors: `認証情報は ${withUnit(1, '軒')}に ${withUnit(10, '件')}までです。使っていないものを失効させてください。`,
-  collector_connected: 'collector がつながっているため、機器を外せません。先に止めてください。',
   device_changed:
     '切り替えられませんでした。見つかった機器か、登録されている機器の状態が変わっています。画面の内容を確かめてから、もう一度お試しください。',
   device_elsewhere: 'この機器は、別の家に登録されています。',

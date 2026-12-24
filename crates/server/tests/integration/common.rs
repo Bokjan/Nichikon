@@ -13,7 +13,7 @@ use jiff::{SignedDuration, Timestamp};
 use jiff_sqlx::ToSqlx as _;
 use nichikon_protocol::{
     Ack, COLLECTOR_PATH, CollectorMessage, Delivery, DeviceState, Hello, HexBytes, Live,
-    PROTOCOL_VERSION, RawValues, Reject, Report, Sample, ServerMessage, Status,
+    PROTOCOL_VERSION, RawValues, Reject, Report, Sample, ServerMessage, Status, SwitchDevice,
     properties::{
         BATTERY, BATTERY_CHARGEABLE, BATTERY_CHARGED_AC, BATTERY_DISCHARGE_CAPACITY,
         BATTERY_DISCHARGEABLE, BATTERY_DISCHARGED_AC, BATTERY_MODE, BATTERY_POWER, BATTERY_SOC,
@@ -194,6 +194,13 @@ impl TestServer {
         PgConnection::connect_with(&self.pool.connect_options())
             .await
             .unwrap()
+    }
+
+    /// Has a site have this device, as if its owner had decided so. Collectors are not told.
+    pub async fn assign(&self, site: SiteId, device: u8) {
+        let id = device_id(device);
+        let replaced = device::replace(&self.pool, Timestamp::now(), site, &id);
+        assert!(replaced.await.unwrap());
     }
 
     /// Waits until as many statements of the server wait for a lock.
@@ -381,17 +388,34 @@ impl Client {
         self.receive_within(PATIENCE).await.expect("a message")
     }
 
-    /// The next message other than those for live mode, or `None` if there is none in the given time.
+    /// The next message other than those for live mode, and those that only confirm the device which the
+    /// collector remembers. `None` if there is none in the given time.
     pub async fn receive_within(&mut self, time: Duration) -> Option<ServerMessage> {
         let message = async {
             loop {
                 match self.receive_any().await {
                     ServerMessage::Live(_) => {}
+                    ServerMessage::SwitchDevice(switch)
+                        if switch.to.as_ref() == Some(&switch.from) => {}
                     message => return message,
                 }
             }
         };
         timeout(time, message).await.ok()
+    }
+
+    /// The next message about the device to use, which has to be the next one but for live mode.
+    pub async fn receive_switch(&mut self) -> SwitchDevice {
+        let message = async {
+            loop {
+                match self.receive_any().await {
+                    ServerMessage::Live(_) => {}
+                    ServerMessage::SwitchDevice(switch) => return switch,
+                    other => panic!("expected a message about the device, got {other:?}"),
+                }
+            }
+        };
+        timeout(PATIENCE, message).await.expect("a message")
     }
 
     /// The next command for live mode, which has to be the next message, or `None` if there is no
@@ -751,8 +775,11 @@ impl Storage {
 
     /// Replaces the device of the site by another one, or by the same one.
     pub async fn rebind(&self, now: Timestamp, device: u8) {
-        release_device(&self.pool, self.site).await.unwrap();
-        assert!(self.bind(now, device).await);
+        // By way of nothing, so that this works for the same one as well.
+        release_device(&self.pool, now, self.site).await.unwrap();
+        let id = device_id(device);
+        let replaced = device::replace(&self.pool, now, self.site, &id);
+        assert!(replaced.await.unwrap());
     }
 
     pub async fn roll_up(&self) -> usize {

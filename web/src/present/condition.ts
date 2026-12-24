@@ -6,7 +6,7 @@ import type { LiveSnapshot } from '../live/connection';
 export const OLD_S = 3 * 60;
 
 /** Why the values on the screen are not those of the present. */
-export type Cause = 'server' | 'collector' | 'device' | 'other_device' | 'old';
+export type Cause = 'server' | 'collector' | 'device' | 'other_device' | 'several_devices' | 'old';
 
 /** Why there are no values at all. It is not a fault, but takes some time or an installation. */
 export type Reason = 'no_collector' | 'no_reading';
@@ -45,6 +45,7 @@ export function judge(
     }
     if (device === 'not_found') return notice('device');
     if (device === 'other_device_found') return notice('other_device');
+    if (device === 'several_devices_found') return notice('several_devices');
     if (!reading && isSettled) return { notice: 'no_reading', isStale: false };
   }
   if (!reading || !isOld) return { notice: null, isStale: false };
@@ -95,6 +96,14 @@ export function noticeText(notice: Cause | Reason, role: Site['role']): NoticeTe
           ? '機器を交換したときは、登録の変更が必要です。'
           : '機器を交換したときは、家の所有者による登録の変更が必要です。',
         ...settings,
+      };
+    case 'several_devices':
+      return {
+        title: '蓄電システムが複数見つかりました',
+        advice: isOwner
+          ? 'どれを使うかを、選ぶ必要があります。'
+          : 'どれを使うかを、家の所有者が選ぶ必要があります。',
+        ...setup,
       };
     case 'old':
       return {

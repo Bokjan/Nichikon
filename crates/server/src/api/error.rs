@@ -46,9 +46,6 @@ pub enum ErrorCode {
     TooManySites,
     /// The home has as many credentials as are allowed. One has to be revoked first.
     TooManyCollectors,
-    /// The device cannot be released, because a collector of the home is connected. It would bind the same
-    /// device again.
-    CollectorConnected,
     /// The device cannot be registered: no collector reports it any more, or that of the home is not the
     /// one that was to be replaced, or is still being read.
     DeviceChanged,
@@ -94,7 +91,6 @@ impl ErrorCode {
             Self::NameTaken
             | Self::TooManySites
             | Self::TooManyCollectors
-            | Self::CollectorConnected
             | Self::DeviceChanged
             | Self::DeviceElsewhere => StatusCode::CONFLICT,
             Self::MethodNotAllowed => StatusCode::METHOD_NOT_ALLOWED,

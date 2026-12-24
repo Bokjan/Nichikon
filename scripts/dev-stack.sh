@@ -37,6 +37,8 @@ bin=${NICHIKON_PG_BIN:-/opt/homebrew/opt/postgresql@18/bin}
 target=${CARGO_TARGET_DIR:-$root/target}/debug
 port=${NICHIKON_DEV_SERVER_PORT:-8080}
 device_port=13610
+# The made-up device, whose manufacturer code is the usual one.
+device_id=FE00006C53494D554C41544F5230303031
 
 built=
 reset=
@@ -145,7 +147,8 @@ if [ -n "$reset" ] || [ -z "$exists" ] || [ ! -s "$login" ] || [ ! -s "$token" ]
     "$target/nichikon-server" admin create-collector --site "${site#site }" >"$token"
     if [ -n "$history" ]; then
         echo "Making up five years of history..."
-        "$target/nichikon-history" --database-url "$DATABASE_URL" --site "${site#site }"
+        "$target/nichikon-history" --database-url "$DATABASE_URL" --site "${site#site }" \
+            --device "$device_id"
     fi
     # Last, because it says that everything is there.
     printf 'ユーザー名: demo\nパスワード: %s\n' "$password" >"$login"
@@ -156,7 +159,8 @@ fi
 rm -f "$stack/simulator.in"
 mkfifo "$stack/simulator.in"
 exec 3<>"$stack/simulator.in"
-start simulator "$target/nichikon-simulator" --bind "127.0.0.1:$device_port"
+start simulator "$target/nichikon-simulator" --bind "127.0.0.1:$device_port" \
+    --unique-id "$device_id"
 # Cookies without Secure, because Safari does not accept those over plain HTTP, not even from
 # localhost.
 start server "$target/nichikon-server" --listen "127.0.0.1:$port" --insecure-cookies

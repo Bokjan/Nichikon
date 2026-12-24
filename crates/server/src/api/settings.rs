@@ -34,6 +34,9 @@ pub struct SiteSettings {
     /// `null` until a collector has found one, and after it has been released.
     #[schema(required)]
     device: Option<Device>,
+    /// Whether the home has ever had one. If not, the first one that a collector finds is registered without
+    /// a question.
+    had_device: bool,
     /// Set if the last device that a collector found does not become that of the home.
     #[schema(required)]
     refused_device: Option<RefusedDevice>,
@@ -101,6 +104,8 @@ pub struct OtherDevice {
     product_code: Option<String>,
     #[schema(required)]
     serial_number: Option<String>,
+    /// Whether the home has had it before.
+    was_registered: bool,
     registration: Registration,
 }
 
@@ -204,6 +209,7 @@ pub async fn get_settings(
     Ok(Json(SiteSettings {
         other_device: other_device(&app, site, &credentials).await?,
         credentials,
+        had_device: device::had_any(&app.pool, site).await?,
         device: registered_device(&app, site).await?,
         refused_device: refused_device(&app, site).await?,
         refused_connection: refusal.map(|(refusal, at)| RefusedConnection {
@@ -281,8 +287,8 @@ async fn refused_device(app: &AppState, site: SiteId) -> sqlx::Result<Option<Ref
 struct Seen {
     /// One that is connected reads the device of the site.
     is_registered_in_use: bool,
-    /// The others, and whether the collector is connected.
-    others: Vec<(hub::OtherDevice, bool)>,
+    /// What the others have found instead, also shortly after they have lost the connection.
+    others: Vec<hub::OtherDevice>,
 }
 
 fn seen(app: &AppState, collectors: impl IntoIterator<Item = i64>) -> Seen {
@@ -293,7 +299,8 @@ fn seen(app: &AppState, collectors: impl IntoIterator<Item = i64>) -> Seen {
     for id in collectors {
         match app.hub.seen_device(CollectorId(id)) {
             Some((SeenDevice::Registered, is_online)) => seen.is_registered_in_use |= is_online,
-            Some((SeenDevice::Other(other), is_online)) => seen.others.push((other, is_online)),
+            // It is told what to do when it is back.
+            Some((SeenDevice::Other(other), _)) => seen.others.push(other),
             None => {}
         }
     }
@@ -307,12 +314,7 @@ async fn other_device(
 ) -> sqlx::Result<Option<OtherDevice>> {
     let seen = seen(app, credentials.iter().map(|credential| credential.id));
     let mut found: Option<OtherDevice> = None;
-    for (other, is_online) in seen.others {
-        // One that waits for the former device can only be told while it is there. The other kind is
-        // refused until the device is registered, so it is never connected for long.
-        if !is_online && !other.is_read {
-            continue;
-        }
+    for other in seen.others {
         let owner = device::owner(&app.pool, &other.id).await?;
         let registration = match owner {
             // The collector only has to change to it.
@@ -323,8 +325,10 @@ async fn other_device(
             None => Registration::ByHand,
         };
         if found.is_none() || registration == Registration::Possible {
+            let released = device::released_at(&app.pool, site, &other.id).await?;
             found = Some(OtherDevice {
                 key: key_of(site, other.id.as_bytes()),
+                was_registered: released.is_some(),
                 product_code: other.product_code,
                 serial_number: other.serial_number.map(|n| n.expose().to_owned()),
                 registration,
@@ -459,9 +463,9 @@ pub async fn register_device(
         let others = seen(&app, collectors.iter().copied()).others;
         let is_wanted = |other: &hub::OtherDevice| key_of(site, other.id.as_bytes()) == new.key;
         let can_be_used = |other: &hub::OtherDevice| other.is_read || other.can_switch;
-        // Also if its collector has lost the connection a moment ago. It is told when it is back.
-        let mut others = others.into_iter().map(|(other, _)| other);
-        let wanted = others.find(|other| is_wanted(other) && can_be_used(other));
+        let wanted = others
+            .into_iter()
+            .find(|other| is_wanted(other) && can_be_used(other));
         let Some(wanted) = wanted else {
             // The collector may have changed to it since the first time.
             let present = device::of_site(&app.pool, site).await?;
@@ -488,11 +492,12 @@ pub async fn register_device(
 
 /// Release the device of a home
 ///
-/// For a device that has been replaced or has moved. The next one that a collector finds becomes that of
-/// the home, and this one can become that of another home. The readings stay.
+/// For a device that is not that of the home, or has moved. It can then become that of another home. The
+/// readings stay.
 ///
-/// Refused while a collector of the home is connected or connecting, because that could bind the same
-/// device again at once.
+/// Collectors stop reading it and search for others. From now on no device is registered without a question:
+/// what they find is in `other_device` of the settings. That is the same one if there is no other.
+///
 /// Doing it twice is no error, and never concerns the device that has taken its place.
 #[utoipa::path(
     delete,
@@ -506,7 +511,6 @@ pub async fn register_device(
         (status = 401, description = "`unauthenticated`", body = ErrorBody),
         (status = 403, description = "`not_owner` or `forbidden_origin`", body = ErrorBody),
         (status = 404, description = "`not_found`, also if the user may not see the site, or the device belongs to another one", body = ErrorBody),
-        (status = 409, description = "`collector_connected`", body = ErrorBody),
         (status = 500, description = "`internal`", body = ErrorBody),
         (status = 503, description = "`unavailable`", body = ErrorBody),
     )
@@ -519,11 +523,10 @@ pub async fn release_device(
     let device = parse_number(&device).ok_or(ErrorCode::NotFound)?;
     let (app_, site) = (app.clone(), access.site);
     access::change(&app, async move {
-        let is_allowed = || !app_.hub.has_connection(site);
-        if !accounts::release_device_of(&app_.pool, site, device, is_allowed).await? {
-            return Err(ErrorCode::CollectorConnected.into());
-        }
+        let now = app_.clock.now();
+        accounts::release_device_of(&app_.pool, now, site, device).await?;
         info!(site = site.0, "device released");
+        app_.hub.device_changed(site);
         Ok(((), NOBODY))
     })
     .await?;

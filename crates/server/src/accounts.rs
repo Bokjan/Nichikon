@@ -9,6 +9,7 @@ use icu_properties::{
     props::{BidiControl, DefaultIgnorableCodePoint, GeneralCategory, GeneralCategoryGroup},
 };
 use jiff::{Timestamp, tz::TimeZone};
+use jiff_sqlx::ToSqlx as _;
 use serde::Serialize;
 use sqlx::{PgConnection, PgExecutor, PgPool};
 use utoipa::ToSchema;
@@ -16,7 +17,7 @@ use utoipa::ToSchema;
 use crate::{CollectorId, SiteId, Token, UserId};
 
 /// Channel on which the server hears that a token has been revoked, also by another process.
-pub(crate) const REVOKED_CHANNEL: &str = "nichikon_collector_revoked";
+pub(crate) const CHANGED_CHANNEL: &str = "nichikon_collectors_changed";
 
 pub(crate) const MIN_PASSWORD_CHARS: usize = 8;
 /// Nobody types that many. Only there so that nobody can have a whole book hashed.
@@ -566,24 +567,53 @@ async fn revoke(
     }
     // Delivered when the transaction is committed, so the server is sure to see the change.
     sqlx::query("SELECT pg_notify($1, '')")
-        .bind(REVOKED_CHANNEL)
+        .bind(CHANGED_CHANNEL)
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
     Ok(())
 }
 
-/// Takes the device away from a site, so that the next one a collector reports is bound to it, and
-/// the device can be bound to another site. For a device that has been replaced or has moved. The
-/// readings stay. If the same device is bound again, its energy is counted on without a gap.
+/// Takes the device away from a site, so that another site can have it. For a device that has been
+/// replaced or has moved. The readings stay. If the same device is registered again, its energy is counted
+/// on without a gap.
 ///
-/// A collector that is connected goes on until it reports a device again. If that is still the old
-/// one, it is bound again. A collector keeps the device in a file, so that also happens if it is only
-/// restarted.
-pub async fn release_device(pool: &PgPool, site: SiteId) -> Result<(), SiteError> {
+/// The server hears of it through PostgreSQL. Collectors that read the device are told to stop, and the
+/// owner of the site decides about the next one, also if that is the same.
+pub async fn release_device(pool: &PgPool, now: Timestamp, site: SiteId) -> Result<(), SiteError> {
+    let mut tx = pool.begin().await?;
     let result = sqlx::query!(
-        "UPDATE devices SET released_at = now() WHERE site_id = $1 AND released_at IS NULL",
-        site.0
+        "UPDATE devices SET released_at = $2 WHERE site_id = $1 AND released_at IS NULL",
+        site.0,
+        now.to_sqlx()
+    )
+    .execute(&mut *tx)
+    .await?;
+    if result.rows_affected() == 0 {
+        return Err(SiteError::UnknownDevice);
+    }
+    // Delivered when the transaction is committed.
+    sqlx::query("SELECT pg_notify($1, '')")
+        .bind(CHANGED_CHANNEL)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Like [`release_device`], but only this device, given by its number in the table. So it never hits one
+/// that has taken its place, and releasing it twice is no error. Collectors are not told.
+pub(crate) async fn release_device_of(
+    pool: &PgPool,
+    now: Timestamp,
+    site: SiteId,
+    device: i64,
+) -> Result<(), SiteError> {
+    let result = sqlx::query!(
+        "UPDATE devices SET released_at = coalesce(released_at, $3) WHERE id = $1 AND site_id = $2",
+        device,
+        site.0,
+        now.to_sqlx()
     )
     .execute(pool)
     .await?;
@@ -591,42 +621,6 @@ pub async fn release_device(pool: &PgPool, site: SiteId) -> Result<(), SiteError
         return Err(SiteError::UnknownDevice);
     }
     Ok(())
-}
-
-/// Like [`release_device`], but only this device, given by its number in the table. So it never hits one
-/// that has taken its place, and releasing it twice is no error.
-///
-/// `is_allowed` is asked only if there is something to release. Returns `false` if it refuses.
-pub(crate) async fn release_device_of(
-    pool: &PgPool,
-    site: SiteId,
-    device: i64,
-    is_allowed: impl FnOnce() -> bool,
-) -> Result<bool, SiteError> {
-    let mut tx = pool.begin().await?;
-    let is_released = sqlx::query_scalar!(
-        r#"SELECT released_at IS NOT NULL AS "is_released!" FROM devices
-           WHERE id = $1 AND site_id = $2 FOR UPDATE"#,
-        device,
-        site.0
-    )
-    .fetch_optional(&mut *tx)
-    .await?
-    .ok_or(SiteError::UnknownDevice)?;
-    if is_released {
-        return Ok(true);
-    }
-    if !is_allowed() {
-        return Ok(false);
-    }
-    sqlx::query!(
-        "UPDATE devices SET released_at = now() WHERE id = $1",
-        device
-    )
-    .execute(&mut *tx)
-    .await?;
-    tx.commit().await?;
-    Ok(true)
 }
 
 /// To whom a token belongs.

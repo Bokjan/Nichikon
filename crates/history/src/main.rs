@@ -3,6 +3,7 @@
 use clap::Parser;
 use jiff::Timestamp;
 use nichikon_history::{Options, fill, open};
+use nichikon_protocol::HexBytes;
 use nichikon_server::{Retention, SiteId};
 
 /// Fills a new site of a development database with some years of made-up history.
@@ -27,6 +28,11 @@ struct Cli {
     /// Another number gives another history.
     #[arg(long, default_value_t = 1)]
     seed: u64,
+
+    /// Identification number of the device that the site has in the end, in hexadecimal digits. Without it
+    /// the site has none, and its owner has to register the next one that a collector finds.
+    #[arg(long)]
+    device: Option<HexBytes>,
 }
 
 #[tokio::main]
@@ -38,6 +44,7 @@ async fn main() -> anyhow::Result<()> {
         days: cli.days,
         now: Timestamp::now(),
         retention: Retention::default(),
+        next_device: cli.device,
     };
     fill(&pool, SiteId(cli.site), &options).await?;
     pool.close().await;

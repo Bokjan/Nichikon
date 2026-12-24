@@ -6,7 +6,7 @@ use nichikon_history::{Options, fill, open};
 use nichikon_server::{Retention, SiteId, db, partitions, rollup};
 use sqlx::{AssertSqlSafe, PgPool, Row as _};
 
-use crate::common::{Storage, at, minutes, with_database, with_database_url};
+use crate::common::{Storage, at, device_id, minutes, with_database, with_database_url};
 
 /// Short enough for a test, and with all three tiers all the same.
 const OPTIONS: Options = Options {
@@ -19,6 +19,7 @@ const OPTIONS: Options = Options {
         samples_raw_days: 8,
         rollup_15m_days: 40,
     },
+    next_device: None,
 };
 
 /// Everything about a site in a table, in a form that can be compared.
@@ -37,7 +38,14 @@ async fn rows(pool: &PgPool, table: &str, site: SiteId, key: &str) -> Vec<String
 async fn it_is_believable_and_what_the_server_would_have_left() {
     with_database(async |pool| {
         let site = Storage::new(pool.clone(), "Asia/Tokyo").await.site;
-        fill(&pool, site, &OPTIONS).await.unwrap();
+        let options = Options {
+            next_device: Some(device_id(7)),
+            ..OPTIONS
+        };
+        fill(&pool, site, &options).await.unwrap();
+        let present = "SELECT unique_id FROM devices WHERE released_at IS NULL";
+        let present: Vec<u8> = sqlx::query_scalar(present).fetch_one(&pool).await.unwrap();
+        assert_eq!(present, device_id(7).as_bytes());
         check_tiers(&pool, site).await;
         check_energy(&pool, site).await;
         check_events(&pool, site).await;

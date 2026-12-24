@@ -1341,7 +1341,7 @@
     "/api/v1/sites/{id}/devices/{device_id}": {
       "delete": {
         "summary": "Release the device of a home",
-        "description": "For a device that has been replaced or has moved. The next one that a collector finds becomes that of\nthe home, and this one can become that of another home. The readings stay.\n\nRefused while a collector of the home is connected or connecting, because that could bind the same\ndevice again at once.\nDoing it twice is no error, and never concerns the device that has taken its place.",
+        "description": "For a device that is not that of the home, or has moved. It can then become that of another home. The\nreadings stay.\n\nCollectors stop reading it and search for others. From now on no device is registered without a question:\nwhat they find is in `other_device` of the settings. That is the same one if there is no other.\n\nDoing it twice is no error, and never concerns the device that has taken its place.",
         "operationId": "release_device",
         "parameters": [
           {
@@ -1391,16 +1391,6 @@
           },
           "404": {
             "description": "`not_found`, also if the user may not see the site, or the device belongs to another one",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "`collector_connected`",
             "content": {
               "application/json": {
                 "schema": {
@@ -2282,6 +2272,7 @@
           "found",
           "not_found",
           "other_device_found",
+          "several_devices_found",
           "unknown"
         ]
       },
@@ -2511,7 +2502,6 @@
           "name_taken",
           "too_many_sites",
           "too_many_collectors",
-          "collector_connected",
           "device_changed",
           "device_elsewhere",
           "forbidden_origin",
@@ -2782,6 +2772,7 @@
           "key",
           "product_code",
           "serial_number",
+          "was_registered",
           "registration"
         ],
         "properties": {
@@ -2803,6 +2794,10 @@
               "string",
               "null"
             ]
+          },
+          "was_registered": {
+            "type": "boolean",
+            "description": "Whether the home has had it before."
           }
         }
       },
@@ -3362,6 +3357,7 @@
           "site",
           "credentials",
           "device",
+          "had_device",
           "refused_device",
           "other_device",
           "refused_connection",
@@ -3385,6 +3381,10 @@
                 "type": "null"
               }
             ]
+          },
+          "had_device": {
+            "type": "boolean",
+            "description": "Whether the home has ever had one. If not, the first one that a collector finds is registered without\na question."
           },
           "has_reading": {
             "type": "boolean",

@@ -135,8 +135,11 @@ pub enum DeviceState {
     NotFound,
     /// The device answers again, at a different address.
     IpChanged,
-    /// The expected device is missing, but a different one answers.
+    /// The expected device is missing, but a different one answers. Also if the expected one may not be
+    /// used, see [`SwitchDevice`].
     OtherDeviceFound,
+    /// No device is expected yet, and several answer. The collector uses none of them.
+    SeveralDevicesFound,
     /// A state added by a newer collector.
     #[serde(untagged)]
     Other(String),
@@ -171,20 +174,28 @@ impl Live {
     }
 }
 
-/// Tells the collector that its device has been replaced.
+/// Tells the collector which device to use instead of the one that it remembers.
 ///
-/// It forgets the old one, remembers the new one instead, and searches for it at once. This only changes
-/// what the collector remembers; nothing is written to a device. The message has no answer: the
-/// collector sends a [`Status`] as soon as it has found the new device.
+/// With `to`, it forgets the old one, remembers the new one instead, and searches for it at once.
 ///
-/// It can arrive late or twice. A collector that does not remember the old device (any more) ignores
-/// it, so it can never lose the new one.
+/// Without `to`, the old one is not that of the site (any more), and it is not known which one is. The
+/// collector stops reading it and searches as if it were missing: whatever else it finds is reported as
+/// [`DeviceState::OtherDeviceFound`]. If there is nothing else, that is the old device itself. It still
+/// remembers the old one, but not that it was told, so the server says it again on the next connection.
+/// The same device as `from` and `to` ends this.
+///
+/// This only changes what the collector remembers; nothing is written to a device. The message has no
+/// answer: the collector sends a [`Status`] as soon as it has found something.
+///
+/// It can arrive late or twice. A collector that does not remember the device in `from` (any more)
+/// ignores it, so it can never lose the new one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SwitchDevice {
-    /// Identification number of the device to forget.
+    /// Identification number of the device that the collector remembers.
     pub from: HexBytes,
     /// Identification number of the device to read, as the collector has reported it.
-    pub to: HexBytes,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<HexBytes>,
 }
 
 /// Tells the collector that something was refused, and why.

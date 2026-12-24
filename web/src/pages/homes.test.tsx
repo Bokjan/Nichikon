@@ -28,6 +28,7 @@ const OTHER = {
   key: 'a1',
   product_code: 'NEW-MODEL',
   serial_number: 'MADE-UP-0002',
+  was_registered: false,
   registration: 'possible',
 } as const;
 const ONLINE = credentialOf({
@@ -208,6 +209,21 @@ describe('adding a home', () => {
     await heading('別荘の準備');
   });
 
+  it('takes no home for the lost one that is only shared', async () => {
+    const { user } = await open();
+    server.overrides.set(ADD, () => {
+      server.users.alice = { password: '', sites: [HOME, { ...PARENTS, name: '別荘' }] };
+      return failure(503, 'unavailable');
+    });
+    await user.type(field('家の名前'), '別荘{Enter}');
+    // The list is there with the other home.
+    await waitFor(() =>
+      expect(screen.getAllByRole('link', { name: /別荘/ }).length).toBeGreaterThan(0),
+    );
+    expect(alerts()).toMatch(/追加できたかどうかは分かりません/);
+    expect(main().queryByRole('link', { name: /準備に進む/ })).toBeNull();
+  });
+
   it('takes no home for the lost one that was there before', async () => {
     const { user } = await open();
     server.overrides.set(ADD, () => failure(503, 'unavailable'));
@@ -264,11 +280,18 @@ describe('the steps of the installation', () => {
     expect(path()).toBe('/sites/1');
   });
 
-  it('lead to the values at once if nothing is left to save', async () => {
+  it('lead to the values at once only if they were done before', async () => {
     set({ credentials: [ONLINE] });
-    const { path } = await open();
-    set({ credentials: [ONLINE], has_reading: true });
+    const { path, go } = await open();
+    set({ credentials: [ONLINE], device: DEVICE, had_device: true, has_reading: true });
     await pass(2000);
+    // The device is still to be compared.
+    expect(status()).toContain('準備は終わりです');
+    expect(text()).toContain('MADE-UP-0001');
+    expect(text()).not.toContain('認証情報を保存');
+    act(() => void go('/account'));
+    await heading('アカウント');
+    act(() => void go('/sites/1/settings/setup'));
     await heading('自宅');
     expect(path()).toBe('/sites/1');
   });
@@ -364,12 +387,63 @@ describe('the steps of the installation', () => {
     set({ credentials: [{ ...ONLINE, device: 'other_device_found' }], other_device: OTHER });
     const { user } = await open();
     expect(current()).toContain('MADE-UP-0002');
-    expect(status()).toContain('新しい蓄電システムが見つかりました');
-    await user.click(button('新しい機器に切り替える…'));
-    const question = within(screen.getByRole('dialog', { name: 'この機器に切り替えますか' }));
-    await user.click(question.getByRole('button', { name: '新しい機器に切り替える' }));
+    expect(status()).toContain('ご自分の機器なら');
+    await user.click(button('この機器を登録する…'));
+    const question = within(screen.getByRole('dialog', { name: 'この機器を登録しますか' }));
+    // There is none that would lose its place.
+    expect(question.queryByText(/元の機器は/)).toBeNull();
+    await user.click(question.getByRole('button', { name: 'この機器を登録する' }));
     await waitFor(() => expect(document.activeElement?.textContent).toMatch(/登録しました/));
     expect(server.changes[0]?.body).toEqual({ key: 'a1', replaces: null });
+  });
+
+  it('ask whether the device is the right one, and lead back if not', async () => {
+    const wrong = { credentials: [ONLINE], device: DEVICE, had_device: true };
+    set(wrong);
+    const { user, path } = await open();
+    expect(current()).toContain('最初の測定値を受け取る');
+    expect(current()).toContain('この機器は、ご自分のものですか');
+    expect(current()).toContain('MADE-UP-0001');
+    // The first reading may be faster than the user.
+    set({ ...wrong, has_reading: true });
+    await user.click(button('違う機器なので外す…'));
+    const question = within(screen.getByRole('dialog', { name: '蓄電システムを外しますか' }));
+    await user.click(question.getByRole('button', { name: 'この機器を外す' }));
+    await waitFor(() => expect(document.activeElement?.textContent).toMatch(/外しました/));
+    expect(server.changes.map(({ name }) => name)).toEqual(['DELETE /api/v1/sites/1/devices/5']);
+    expect(path()).toBe('/sites/1/settings/setup');
+    expect(current()).toContain('蓄電システムを見つける');
+
+    const waiting = { ...ONLINE, device: 'other_device_found' } as const;
+    const found = { credentials: [waiting], had_device: true, has_reading: true };
+    set({ ...found, other_device: { ...OTHER, was_registered: true } });
+    await pass(2000);
+    expect(status()).toContain('前に登録していた機器だけです');
+    expect(current()).toContain('device.json');
+    set({ ...found, other_device: OTHER });
+    await pass(2000);
+    expect(status()).toContain('ご自分の機器なら');
+    expect(current()).not.toContain('device.json');
+  });
+
+  it('still show the device when the first reading has come', async () => {
+    const { user } = await open();
+    await user.click(button('認証情報を発行'));
+    await waitFor(() => expect(text()).toContain('nck_made-up-20'));
+    const credentials = [{ ...ONLINE, id: 20 }];
+    set({ credentials, device: DEVICE, had_device: true, has_reading: true });
+    await pass(2000);
+    expect(status()).toContain('準備は終わりです');
+    expect(text()).toContain('この機器は、ご自分のものですか');
+    expect(button('違う機器なので外す…')).toBeDefined();
+  });
+
+  it('say how to choose from several devices', async () => {
+    set({ credentials: [{ ...ONLINE, device: 'several_devices_found' }] });
+    await open();
+    expect(status()).toContain('蓄電システムが複数見つかりました');
+    expect(status()).not.toContain('見つかりません');
+    expect(current()).toContain('export DEVICE_IP=');
   });
 
   it('forget the credential with the screen', async () => {
@@ -697,15 +771,17 @@ describe('the settings', () => {
     const { user } = await open({ credentials: [waiting], other_device: OTHER });
     expect(text()).toContain('新しい蓄電システムが見つかりました');
     expect(text()).toContain('応答せず、別の機器が見つかりました');
-    const ask = () => user.click(button('新しい機器に切り替える…'));
+    const ask = () => user.click(button('この機器に切り替える…'));
     const question = () => dialog('この機器に切り替えますか');
     const agree = () =>
-      user.click(question().getByRole('button', { name: '新しい機器に切り替える' }));
+      user.click(question().getByRole('button', { name: 'この機器に切り替える' }));
     await ask();
     for (const expected of ['NEW-MODEL', 'MADE-UP-0002', 'MADE-UP-0001']) {
       expect(question().getByText(expected)).toBeDefined();
     }
     expect(question().getByText(/これまでの測定値は、すべて残ります/)).toBeDefined();
+    expect(question().getByText(/元の機器は、この家の登録から外れます/)).toBeDefined();
+    expect(question().getByText(/ここに表示されるのは一台だけです/)).toBeDefined();
     const path = 'POST /api/v1/sites/1/devices';
     server.overrides.set(path, () => failure(409, 'device_elsewhere'));
     await agree();
@@ -748,6 +824,47 @@ describe('the settings', () => {
     },
   );
 
+  it('help with a device that does not tell its serial number', async () => {
+    const { user } = await open({ other_device: { ...OTHER, serial_number: null } });
+    await user.click(button('この機器に切り替える…'));
+    const question = dialog('この機器に切り替えますか');
+    expect(question.getByText(/製造番号を読み取れませんでした/)).toBeDefined();
+    expect(question.queryByText(/製造番号と比べて/)).toBeNull();
+  });
+
+  it('offer the way back to a former device', async () => {
+    await open({
+      credentials: [{ ...ONLINE, device: 'other_device_found' }],
+      other_device: { ...OTHER, was_registered: true },
+    });
+    expect(text()).toContain('前に登録していた蓄電システムが見つかりました');
+    expect(text()).not.toContain('device.json');
+    expect(button('この機器に切り替える…')).toBeDefined();
+  });
+
+  it('say how long it takes until a new device is found', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await open();
+    expect(text()).not.toContain('ここで切り替えられます');
+    const missing = { ...ONLINE, device: 'not_found' } as const;
+    set({ credentials: [missing], device: DEVICE, has_reading: true });
+    await pass(5000);
+    expect(text()).toContain('最長 1 時間ほどかかります。見つかると、ここで切り替えられます。');
+    expect(text()).toContain('collector を起動し直してください');
+  });
+
+  it('say what happens with the next device', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await open({ device: null });
+    expect(text()).toContain('自動で登録されます');
+    const several = { ...ONLINE, device: 'several_devices_found' } as const;
+    set({ credentials: [several], had_device: true, has_reading: true });
+    await pass(5000);
+    expect(text()).toContain('確かめてから登録します');
+    expect(text()).not.toContain('自動で登録されます');
+    expect(text()).toContain('export DEVICE_IP=');
+  });
+
   it('do not ask about the next device what was asked about the last one', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const { user } = await open({ credentials: [credentialOf()] });
@@ -758,28 +875,19 @@ describe('the settings', () => {
     expect(document.activeElement?.textContent).toMatch(/機器が変わりました/);
   });
 
-  it('release the device only while no collector is connected', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+  it('release the device after a question', async () => {
     const { user } = await open();
     await user.click(button('機器を外す…'));
     const question = () => dialog('蓄電システムを外しますか');
     const release = () =>
       question().getByRole<HTMLButtonElement>('button', { name: 'この機器を外す' });
-    expect(release().disabled).toBe(true);
-    expect(question().getByRole('status').textContent).toMatch(/つながっています/);
     expect(question().getByText(/これまでの測定値は、すべて残ります/)).toBeDefined();
     expect(question().getByText(/交換したときは、外す必要はありません/)).toBeDefined();
 
-    set({ credentials: [{ ...ONLINE, connection: 'offline' }], device: DEVICE });
-    await pass(5000);
-    expect(release().disabled).toBe(false);
-    // It may have come back in the meantime.
     const path = 'DELETE /api/v1/sites/1/devices/5';
-    server.overrides.set(path, () => failure(409, 'collector_connected'));
+    server.overrides.set(path, () => failure(503, 'unavailable'));
     await user.click(release());
-    await waitFor(() =>
-      expect(question().getByRole('alert').textContent).toMatch(/先に止めてください/),
-    );
+    await waitFor(() => expect(question().getByRole('alert').textContent).toMatch(/混み合って/));
     server.overrides.clear();
     await user.click(release());
     await main().findByText(/まだ登録されていません/);
@@ -795,6 +903,11 @@ describe('the settings', () => {
     expect(text()).toContain('11:30');
     set({ credentials: [ONLINE], refused_connection });
     await pass(5000);
+    expect(text()).not.toContain('時計がずれています');
+    // The question about a device comes first, since only the owner can answer it.
+    set({ credentials: [credentialOf()], refused_connection, other_device: OTHER });
+    await pass(5000);
+    expect(text()).toContain('ご自分の機器なら');
     expect(text()).not.toContain('時計がずれています');
   });
 

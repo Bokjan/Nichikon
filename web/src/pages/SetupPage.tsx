@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import { Link, Navigate } from 'react-router';
 import { type SiteSettings, take } from '../api/client';
 import { messageFor } from '../api/messages';
@@ -10,9 +10,11 @@ import { useSession } from '../session/context';
 import { useDone } from '../settings/Done';
 import { OtherDevice } from '../settings/OtherDevice';
 import { PROBLEMS, progressOf, STEPS, type Step } from '../settings/progress';
+import { ReleaseDevice } from '../settings/ReleaseDevice';
 import { RunCollector } from '../settings/RunCollector';
 import styles from '../settings/Settings.module.css';
 import { SettingsFrame } from '../settings/SettingsFrame';
+import { SeveralDevices } from '../settings/SeveralDevices';
 import { useAction } from '../settings/useAction';
 import { useIssued } from '../settings/useIssued';
 import page from './AccountPage.module.css';
@@ -52,7 +54,7 @@ interface StepsProps {
 }
 
 function Steps({ settings, updatedAt }: StepsProps) {
-  const { site, credentials } = settings;
+  const { site, credentials, device } = settings;
   const { api } = useSession();
   const queries = useQueryClient();
   const issue = useAction();
@@ -61,7 +63,13 @@ function Steps({ settings, updatedAt }: StepsProps) {
   const { step, problem } = progressOf(settings);
 
   const refresh = () => queries.invalidateQueries({ queryKey: ['settings', site.id] });
-  if (step === null && token === null) return <Navigate to={`/sites/${site.id}`} replace />;
+  const finish = (text: string) => {
+    say(text);
+    void refresh();
+  };
+  // Whoever has seen the steps still has to compare the device, and that takes longer than a reading.
+  const [wasDone] = useState(step === null);
+  if (step === null && wasDone) return <Navigate to={`/sites/${site.id}`} replace />;
 
   const issueCredential = () =>
     issue
@@ -127,14 +135,28 @@ function Steps({ settings, updatedAt }: StepsProps) {
         {issueError}
       </>
     ),
-    device: settings.other_device && (
-      <OtherDevice
-        settings={settings}
-        onDone={(text) => {
-          say(text);
-          void refresh();
-        }}
-      />
+    device:
+      problem === 'several_devices' ? (
+        <SeveralDevices />
+      ) : (
+        settings.other_device && <OtherDevice settings={settings} onDone={finish} />
+      ),
+    reading: device && (
+      <div className={styles.other}>
+        <h3>この機器は、ご自分のものですか</h3>
+        <dl className={styles.facts}>
+          <dt>型番</dt>
+          <dd>{device.product_code ?? '不明'}</dd>
+          <dt>製造番号</dt>
+          <dd>{device.serial_number ?? '不明'}</dd>
+        </dl>
+        <p>
+          同じネットワークにある、よその機器が見つかることもあります。本体や書類に書かれた製造番号と比べてください。違うときは、外すと、ほかの機器を探します。
+        </p>
+        <div>
+          <ReleaseDevice site={site} device={device} button="違う機器なので外す…" onDone={finish} />
+        </div>
+      </div>
     ),
   };
   const position = step === null ? STEPS.length : STEPS.indexOf(step);
@@ -152,7 +174,7 @@ function Steps({ settings, updatedAt }: StepsProps) {
           </p>
           {step === null && (
             <p>
-              認証情報を保存してから、
+              {token ? '認証情報を保存し、機器を確かめてから、' : '機器を確かめてから、'}
               <Link to={`/sites/${site.id}`}>「現在」を開いてください</Link>。
             </p>
           )}
@@ -169,7 +191,11 @@ function Steps({ settings, updatedAt }: StepsProps) {
           const state = index < position ? 'done' : index === position ? 'current' : 'open';
           // The credential stays in sight until the user leaves, to be saved. Without it, the command
           // is still there for whoever has closed the window in which it ran.
-          const isShown = state === 'current' || (name === 'connection' && token !== null);
+          // The first reading may come before the user has compared the device.
+          const isShown =
+            state === 'current' ||
+            (name === 'connection' && token !== null) ||
+            (name === 'reading' && step === null);
           const isFolded = state === 'done' && name === 'connection' && token === null;
           return (
             <StepItem

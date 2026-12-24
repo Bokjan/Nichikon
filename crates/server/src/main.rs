@@ -122,8 +122,8 @@ enum AdminCommand {
     },
     /// Take the device away from a site after it has been replaced or has moved.
     ///
-    /// The site then accepts a new device, and another site can have this one. If a device was
-    /// refused because it belongs to another site, "list" shows which site that is.
+    /// Another site can then have it, and the owner of this one is asked which device to register instead.
+    /// If a device was refused because it belongs to another site, "list" shows which site that is.
     ReleaseDevice {
         /// Number of the site.
         #[arg(long)]
@@ -242,8 +242,8 @@ async fn admin(database_url: &str, command: AdminCommand) -> anyhow::Result<()> 
             println!("collector {collector} revoked");
         }
         AdminCommand::ReleaseDevice { site } => {
-            accounts::release_device(&pool, SiteId(site)).await?;
-            println!("site {site} accepts a new device");
+            accounts::release_device(&pool, Timestamp::now(), SiteId(site)).await?;
+            println!("site {site} has no device any more");
         }
         AdminCommand::List => {
             for user in list_users(&pool).await? {

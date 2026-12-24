@@ -14,20 +14,22 @@
 //!
 //! # The device
 //!
-//! A site has one device. The first `hello`, or `status` with the state `found` or `ip_changed`,
-//! that carries an identification number binds that device to the site. (Reports do not carry
-//! one.) From then on, a different number is refused with `device_mismatch`, as is a device that
-//! belongs to another site.
+//! A site has one device. The first `status` with the state `found` or `ip_changed` binds its device to
+//! the site, unless that has had one before or the device belongs to another site. All others are
+//! registered by the owner of the site. A collector that reads something else than the device of the site
+//! is told so with `switch_device`. One that does not know this message is refused with
+//! `device_mismatch`.
 //!
-//! As long as the connection has not given a number:
+//! Reports do not say from which device they are, so that follows from `hello` and `status`:
 //!
 //! * `status` is always accepted.
-//! * If the site already has a device, reports are accepted. The collector identifies its device
-//!   before reading it, and after a restart it may have samples to send while the device cannot be
-//!   found.
-//! * If the site has no device yet, a stored report ends the connection with the reason
-//!   `device_unknown`. It is not refused by its number, because the collector would then drop the
-//!   samples. They are welcome once the device is known. Live reports are ignored.
+//! * From the device of the site, all samples are accepted, also if the collector names none and the site
+//!   has one. After a restart, it may have samples to send while the device cannot be found.
+//! * From one that the site had before, only those from before its release are stored. The others are acked
+//!   and dropped. This ends when the collector has found the device of the site.
+//! * From any other, a stored report ends the connection with the reason `device_unknown`. It is not
+//!   refused by its number, because the collector would then drop the samples. They are welcome if the
+//!   device is registered. Live reports are ignored.
 //!
 //! # Broken messages
 //!

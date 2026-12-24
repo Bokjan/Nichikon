@@ -39,11 +39,12 @@
 //!
 //! The server takes samples once it knows that the collector reads the device of the site. The device in
 //! `hello` is what the collector remembers. It may be gone, so that only confirms a device that the
-//! site has already. A new one is taken from a [`Status`], which says that it has been found.
+//! site has already. The first one of a site is taken from a [`Status`], which says that it has been
+//! found. Every other one is only taken when the owner of the site says so.
 //!
-//! If the owner of the site has it changed to a device that the collector has reported as
-//! [`DeviceState::OtherDeviceFound`], the server sends a [`SwitchDevice`]. It does so each time the
-//! collector reports that device while it remembers another one, so a lost message does no harm.
+//! With a [`SwitchDevice`] the server tells the collector to change to the device of the site, or not to
+//! use the one that it reads. Whether that is necessary is seen from each [`Status`] alone, so a lost
+//! message does no harm.
 //!
 //! # Compatibility
 //!

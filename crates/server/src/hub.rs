@@ -6,7 +6,7 @@
 //! the database.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::{Arc, Mutex, MutexGuard, PoisonError},
     time::Duration,
 };
@@ -31,6 +31,10 @@ const REPLACEMENT_LIMIT: u32 = 3;
 
 /// Longer than the longest pause of a collector between two attempts.
 const REFUSAL_VALIDITY: SignedDuration = SignedDuration::from_mins(60 + 5);
+
+/// Time for which it counts what a collector has reported about devices after its connection has ended.
+/// One that is refused comes back within a quarter of an hour, one that is gone does not.
+const SEEN_VALIDITY: Duration = Duration::from_secs(16 * 60);
 
 /// Period in which replaced connections are counted, and in which there is one warning at most.
 const REPLACEMENT_PERIOD: Duration = Duration::from_secs(60 * 60);
@@ -70,7 +74,7 @@ struct SiteState {
     newest: watch::Sender<Option<Arc<TimedReading>>>,
     /// Whatever else viewers are shown has changed.
     changes: watch::Sender<()>,
-    /// The device of the site has been changed by its owner.
+    /// The device of the site may have been changed by its owner or an administrator.
     device: watch::Sender<()>,
     /// The last connection that was refused, unless one has been accepted since.
     refusal: Option<(Refusal, Timestamp)>,
@@ -317,13 +321,6 @@ impl Hub {
         connections.any(|connection| connection.site == site && connection.accepted)
     }
 
-    /// Whether there is any connection of a collector of the site, also one that has not said hello yet.
-    /// It may be about to have a device bound.
-    pub(crate) fn has_connection(&self, site: SiteId) -> bool {
-        let state = self.state();
-        state.collectors.values().any(|c| c.site == site)
-    }
-
     /// Notes which device a collector has reported. `None` if it has not found any.
     pub(crate) fn saw_device(&self, collector: CollectorId, device: Option<SeenDevice>) {
         let mut state = self.state();
@@ -333,17 +330,27 @@ impl Hub {
         };
     }
 
-    /// What this collector has reported about devices, unless it has not found any, and whether it is
-    /// connected now.
-    pub(crate) fn seen_device(&self, collector: CollectorId) -> Option<(SeenDevice, bool)> {
-        let state = self.state();
-        let connection = state.collectors.get(&collector);
-        let is_online = connection.is_some_and(|connection| connection.accepted);
-        Some((state.devices.get(&collector)?.clone(), is_online))
+    /// Notes whether a collector remembers the device of its site, according to its `hello`. Until it says
+    /// more, it counts as reading that one, unless it has just reported another one.
+    pub(crate) fn remembers_registered(&self, collector: CollectorId, is_registered: bool) {
+        let mut state = self.state();
+        let seen = state.seen_device(collector);
+        let is_current = matches!(seen, Some((SeenDevice::Other(_), _)));
+        if is_registered && !is_current {
+            state.devices.insert(collector, SeenDevice::Registered);
+        } else if !is_current {
+            state.devices.remove(&collector);
+        }
     }
 
-    /// Has the collectors of a site compare their device with that of the site, once a change is
-    /// committed.
+    /// What this collector has reported about devices, unless it has not found any or is gone, and whether
+    /// it is connected now.
+    pub(crate) fn seen_device(&self, collector: CollectorId) -> Option<(SeenDevice, bool)> {
+        self.state().seen_device(collector)
+    }
+
+    /// Has the connected collectors of a site compare their device with that of the site, once a change is
+    /// committed. Does no harm if nothing has changed.
     pub(crate) fn device_changed(&self, site: SiteId) {
         let mut state = self.state();
         state.sites.entry(site).or_default().device.send_replace(());
@@ -434,6 +441,11 @@ impl Hub {
         self.state().collectors.keys().copied().collect()
     }
 
+    pub(crate) fn connected_sites(&self) -> HashSet<SiteId> {
+        let state = self.state();
+        state.collectors.values().map(|c| c.site).collect()
+    }
+
     /// Ends the connection of a collector whose token has been revoked.
     pub(crate) fn revoke(&self, collector: CollectorId) {
         let mut state = self.state();
@@ -454,6 +466,17 @@ impl Hub {
 }
 
 impl State {
+    fn seen_device(&self, collector: CollectorId) -> Option<(SeenDevice, bool)> {
+        let device = self.devices.get(&collector)?.clone();
+        let connection = self.collectors.get(&collector);
+        let is_online = connection.is_some_and(|connection| connection.accepted);
+        let is_recent = || {
+            let lost = self.lost.get(&collector);
+            lost.is_some_and(|at| at.elapsed() < SEEN_VALIDITY)
+        };
+        (is_online || is_recent()).then_some((device, is_online))
+    }
+
     fn changed(&mut self, site: SiteId) {
         self.sites.entry(site).or_default().changes.send_replace(());
     }
@@ -543,10 +566,6 @@ impl Session {
         {
             connection.accepted = true;
             let site = connection.site;
-            // It has to say so again: the device of the site may have been changed meanwhile.
-            if state.devices.get(&self.collector) == Some(&SeenDevice::Registered) {
-                state.devices.remove(&self.collector);
-            }
             state.lost.remove(&self.collector);
             state.sites.entry(site).or_default().refusal = None;
             state.changed(site);
@@ -836,6 +855,54 @@ mod tests {
         hub.publish(A, fast, reading(1058));
         hub.publish(A, right, reading(1003));
         assert_eq!(shown().await, None);
+    }
+
+    fn other() -> SeenDevice {
+        SeenDevice::Other(OtherDevice {
+            id: HexBytes::new([1]).unwrap(),
+            product_code: None,
+            serial_number: None,
+            is_read: false,
+            can_switch: true,
+        })
+    }
+
+    /// The owner can only be asked about a device while its collector may still come back.
+    #[tokio::test(start_paused = true)]
+    async fn what_a_collector_has_found_is_forgotten_some_time_after_it_has_gone() {
+        let hub = hub();
+        let session = hub.connect(COLLECTOR, A);
+        session.accept();
+        assert_eq!(hub.seen_device(COLLECTOR), None);
+        hub.saw_device(COLLECTOR, Some(other()));
+        advance(2 * SEEN_VALIDITY).await;
+        assert_eq!(hub.seen_device(COLLECTOR), Some((other(), true)));
+        drop(session);
+        // Longer than the pause of one that was refused.
+        advance(Duration::from_secs(15 * 60 + 30)).await;
+        assert_eq!(hub.seen_device(COLLECTOR), Some((other(), false)));
+        advance(Duration::from_secs(60)).await;
+        assert_eq!(hub.seen_device(COLLECTOR), None);
+
+        // What it remembers counts only if it has not said anything better a moment ago.
+        for (is_registered, expected) in [(true, Some(SeenDevice::Registered)), (false, None)] {
+            let session = hub.connect(COLLECTOR, A);
+            hub.remembers_registered(COLLECTOR, is_registered);
+            session.accept();
+            let seen = || hub.seen_device(COLLECTOR).map(|(device, _)| device);
+            assert_eq!(seen(), expected);
+            hub.saw_device(COLLECTOR, Some(other()));
+            hub.remembers_registered(COLLECTOR, is_registered);
+            assert_eq!(seen(), Some(other()));
+            drop(session);
+            advance(2 * SEEN_VALIDITY).await;
+        }
+        // Nor does it count as reading the device of the site after that was released.
+        let session = hub.connect(COLLECTOR, A);
+        session.accept();
+        hub.saw_device(COLLECTOR, Some(SeenDevice::Registered));
+        hub.remembers_registered(COLLECTOR, false);
+        assert_eq!(hub.seen_device(COLLECTOR), None);
     }
 
     #[tokio::test]

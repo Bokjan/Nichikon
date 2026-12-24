@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE devices SET released_at = coalesce(released_at, $3) WHERE id = $1 AND site_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ea2854ceaad0a52a88a56f0d715e8f4ca5c288cad4fc514f78987203d79af81a"
+}

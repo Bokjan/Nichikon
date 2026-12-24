@@ -84,6 +84,11 @@ pub(crate) struct Monitor<'a, C, D> {
     eager_until: Option<Instant>,
     /// The last device that answered instead of the one in `known`.
     other: Option<(Remembered, Labels)>,
+    /// A device that may not be used, because the server says that it is not that of the site. If it is
+    /// the one in `known`, everything goes on as if that one did not answer.
+    barred: Option<UniqueId>,
+    /// A change to another device that could not be stored yet.
+    unsaved: Option<SwitchDevice>,
     status: Option<Status>,
     events: mpsc::Sender<Event>,
 }
@@ -105,6 +110,8 @@ impl<'a, C: Clock, D: Device> Monitor<'a, C, D> {
             announced: None,
             eager_until: known.is_none().then(|| Instant::now() + EAGER),
             other: None,
+            barred: None,
+            unsaved: None,
             known,
             failures: 0,
             labels: Labels::default(),
@@ -120,6 +127,12 @@ impl<'a, C: Clock, D: Device> Monitor<'a, C, D> {
 
     pub(crate) fn is_up(&self) -> bool {
         matches!(self.link, Link::Up(_))
+    }
+
+    /// Whether the remembered device may not be used.
+    fn is_barred(&self) -> bool {
+        let known = self.known.as_ref().map(|known| &known.id);
+        known.is_some() && known == self.barred.as_ref()
     }
 
     /// The unique ID of the device in use.
@@ -152,12 +165,15 @@ impl<'a, C: Clock, D: Device> Monitor<'a, C, D> {
             self.save();
             self.announce().await;
         }
+        if let Some(switch) = self.unsaved.take() {
+            self.switch(&switch).await;
+        }
         let Link::Down { search_at, pause } = self.link else {
             return;
         };
         if Instant::now() >= search_at {
             self.search(pause).await;
-        } else if let Some(known) = &self.known {
+        } else if let Some(known) = self.known.as_ref().filter(|_| !self.is_barred()) {
             let node = self.device.identify(known.addr).await;
             if let Some(node) = node.filter(|node| node.unique_id.as_ref() == Some(&known.id)) {
                 self.adopt(node).await;
@@ -165,51 +181,86 @@ impl<'a, C: Clock, D: Device> Monitor<'a, C, D> {
         }
     }
 
-    /// Whether a new device should be searched for now, without waiting for the next full minute.
+    /// Whether a device should be searched for now, without waiting for the next full minute.
     pub(crate) fn is_eager(&self) -> bool {
         matches!(self.link, Link::Down { search_at, .. } if Instant::now() >= search_at)
             && self.eager_until.is_some_and(|until| Instant::now() < until)
     }
 
-    /// Replaces the device by another one, because its owner says so. Only the file is changed.
+    /// Does what the server says about the device to use. Nothing but the file is changed.
     ///
-    /// Nothing happens if the device to forget is not the one in use: the message was late or came twice.
-    /// Nothing happens either if the file cannot be written. Otherwise the old device would come back
-    /// with the next start, and nobody would know why. The server asks again when it hears that the
-    /// other device is still not in use.
+    /// Nothing happens if the remembered device is not the one that the server means: the message was
+    /// late or came twice.
     pub(crate) async fn switch(&mut self, switch: &SwitchDevice) {
-        let to = UniqueId::new(switch.to.as_bytes());
-        let Some(known) = &self.known else {
+        self.unsaved = None;
+        let Some(known) = self.known.clone() else {
             return;
         };
-        if known.id.as_bytes() != switch.from.as_bytes() || known.id == to {
-            tracing::debug!("not changing the device: another one is in use");
+        let to = switch.to.as_ref().map(|to| UniqueId::new(to.as_bytes()));
+        let is_done = match &to {
+            None => self.is_barred(),
+            Some(to) => *to == known.id && !self.is_barred(),
+        };
+        if known.id.as_bytes() != switch.from.as_bytes() || is_done {
+            tracing::debug!("not changing the device: this is done, or another one is in use");
             return;
         }
-        let other = self.other.take().filter(|(other, _)| other.id == to);
-        // Without a better idea, the search begins where the old one was.
-        let addr = other.map_or(known.addr, |(other, _)| other.addr);
-        let device = Remembered { id: to, addr };
-        if let Err(error) = self.file.save(&device) {
-            tracing::error!(
-                %error,
-                file = %self.file.path().display(),
-                "the device was replaced, but this cannot be stored; still waiting for the old one"
-            );
-            return;
+        match to {
+            None => {
+                tracing::warn!(
+                    id = ?known.id,
+                    "this device is not registered for the home; not using it, and searching for others"
+                );
+                self.barred = Some(known.id);
+            }
+            Some(to) if to == known.id => {
+                tracing::info!(id = ?known.id, "the device is registered now; using it");
+                self.barred = None;
+            }
+            Some(to) => {
+                if !self.replace(known, to) {
+                    self.unsaved = Some(switch.clone());
+                    return;
+                }
+            }
         }
-        tracing::warn!(old = ?known.id, new = ?device.id, "changing to another device");
-        self.known = Some(device);
-        self.is_saved = true;
-        self.is_certain = true;
-        self.failures = 0;
-        self.labels = Labels::default();
         self.eager_until = Some(Instant::now() + EAGER);
         self.link = Link::Down {
             search_at: Instant::now(),
             pause: FIRST_PAUSE,
         };
         self.announce().await;
+    }
+
+    /// Remembers another device. Returns `false` if the file cannot be written. Then nothing has changed:
+    /// the old device would come back with the next start, and nobody would know why.
+    fn replace(&mut self, known: Remembered, id: UniqueId) -> bool {
+        let other = self.other.as_ref().filter(|(other, _)| other.id == id);
+        // Without a better idea, the search begins where the old one was.
+        let addr = other.map_or(known.addr, |(other, _)| other.addr);
+        let device = Remembered { id, addr };
+        if let Err(error) = self.file.save(&device) {
+            // This is tried every minute.
+            if self.failures.is_multiple_of(60) {
+                tracing::error!(
+                    %error,
+                    file = %self.file.path().display(),
+                    "the device was replaced, but this cannot be stored; still waiting for the old \
+                     one, and trying again"
+                );
+            }
+            self.failures += 1;
+            return false;
+        }
+        tracing::warn!(old = ?known.id, new = ?device.id, "changing to another device");
+        self.known = Some(device);
+        self.is_saved = true;
+        self.is_certain = true;
+        self.failures = 0;
+        self.other = None;
+        self.barred = None;
+        self.labels = Labels::default();
+        true
     }
 
     /// Reads the required values. `None` means that the device is not up, perhaps only since now.
@@ -263,9 +314,13 @@ impl<'a, C: Clock, D: Device> Monitor<'a, C, D> {
 
     async fn search(&mut self, pause: Duration) {
         tracing::info!("searching for the device");
-        let known = self.known.clone();
-        let (id, addr) = known.map(|known| (known.id, known.addr)).unzip();
-        let outcome = self.device.search(id, addr).await;
+        let outcome = if self.is_barred() {
+            self.search_others().await
+        } else {
+            let known = self.known.clone();
+            let (id, addr) = known.map(|known| (known.id, known.addr)).unzip();
+            self.device.search(id, addr).await
+        };
         if let Outcome::Found(node) = outcome {
             if self.adopt(node).await {
                 return;
@@ -286,6 +341,30 @@ impl<'a, C: Clock, D: Device> Monitor<'a, C, D> {
         };
     }
 
+    /// Searches for devices other than the remembered one, which may not be used. If there is none, the
+    /// result is that one, so that its owner can still decide for it.
+    async fn search_others(&self) -> Outcome {
+        let known = self.known.as_ref();
+        let found = self
+            .device
+            .search(None, known.map(|known| known.addr))
+            .await;
+        let nodes = match found {
+            Outcome::Found(node) => vec![node],
+            Outcome::Ambiguous(nodes) | Outcome::DifferentDevice(nodes) => nodes,
+            Outcome::NotFound => Vec::new(),
+        };
+        let (same, others): (Vec<_>, Vec<_>) = nodes
+            .into_iter()
+            .filter(|node| node.unique_id.is_some())
+            .partition(|node| node.unique_id.as_ref() == known.map(|known| &known.id));
+        match (others.is_empty(), same.is_empty()) {
+            (false, _) => Outcome::DifferentDevice(others),
+            (true, false) => Outcome::DifferentDevice(same),
+            (true, true) => Outcome::NotFound,
+        }
+    }
+
     /// Reports a search that did not lead to a device that may be used.
     async fn explain(&mut self, outcome: Outcome) {
         let mut status = self.new_status(DeviceState::NotFound);
@@ -294,9 +373,9 @@ impl<'a, C: Clock, D: Device> Monitor<'a, C, D> {
                 tracing::error!(
                     addresses = addresses(&nodes),
                     file = %self.file.path().display(),
-                    "the remembered device is missing, but another storage system answers; \
-                     if the device was replaced, change to the new one in the settings of the home, \
-                     or delete the file and restart the collector"
+                    is_barred = self.is_barred(),
+                    "the remembered device is missing or not registered for the home, but this \
+                     storage system answers; if it is yours, register it in the settings of the home"
                 );
                 status.state = DeviceState::OtherDeviceFound;
                 // The same one as before if there are several, so that it does not change while
@@ -314,15 +393,14 @@ impl<'a, C: Clock, D: Device> Monitor<'a, C, D> {
                     status.device_id = device_id(other);
                     add_labels(&mut status, labels);
                 }
-                status.detail = Some(format!(
-                    "another device answers at {}; delete {} to use it",
-                    addresses(&nodes),
-                    self.file
-                        .path()
-                        .file_name()
-                        .unwrap_or_default()
-                        .to_string_lossy(),
-                ));
+                let addresses = addresses(&nodes);
+                status.detail = Some(if self.is_barred() {
+                    format!("a device that is not registered answers at {addresses}")
+                } else {
+                    let file = self.file.path().file_name().unwrap_or_default();
+                    let file = file.to_string_lossy();
+                    format!("another device answers at {addresses}; delete {file} to use it")
+                });
             }
             Outcome::Ambiguous(nodes) => {
                 tracing::error!(
@@ -330,6 +408,7 @@ impl<'a, C: Clock, D: Device> Monitor<'a, C, D> {
                     "several storage systems answer; set DEVICE_IP to the address of the one to \
                      use and restart the collector"
                 );
+                status.state = DeviceState::SeveralDevicesFound;
                 status.detail = Some(format!(
                     "several devices answer: {}; set DEVICE_IP to choose one",
                     addresses(&nodes)

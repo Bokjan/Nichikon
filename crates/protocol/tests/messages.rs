@@ -107,12 +107,19 @@ fn switch_device() {
     server_golden(
         ServerMessage::SwitchDevice(SwitchDevice {
             from: hex("FE00006C00112233445566778899AABBCC"),
-            to: hex("FE00006C00112233445566778899AABBDD"),
+            to: Some(hex("FE00006C00112233445566778899AABBDD")),
         }),
         json!({
             "type": "switch_device", "from": "FE00006C00112233445566778899AABBCC",
             "to": "FE00006C00112233445566778899AABBDD",
         }),
+    );
+    server_golden(
+        ServerMessage::SwitchDevice(SwitchDevice {
+            from: hex("FE00006C00112233445566778899AABBCC"),
+            to: None,
+        }),
+        json!({"type": "switch_device", "from": "FE00006C00112233445566778899AABBCC"}),
     );
 }
 
@@ -168,6 +175,7 @@ fn status() {
         (DeviceState::NotFound, "not_found"),
         (DeviceState::IpChanged, "ip_changed"),
         (DeviceState::OtherDeviceFound, "other_device_found"),
+        (DeviceState::SeveralDevicesFound, "several_devices_found"),
         (DeviceState::Other("overheated".into()), "overheated"),
     ] {
         collector_golden(

@@ -38,7 +38,9 @@ async fn the_counters_of_a_new_device_are_not_compared_with_those_of_the_old_one
             assert_eq!(second, Bucket::plain(2, 1), "{new}");
             assert_eq!(storage.house().await[2], [Some(0), Some(0)], "{new}");
             assert_eq!(storage.replacements().await, [1, 1, 1], "{new}");
-            release_device(&pool, storage.site).await.unwrap();
+            release_device(&pool, day_after, storage.site)
+                .await
+                .unwrap();
         }
     })
     .await;
@@ -118,7 +120,7 @@ async fn a_new_device_does_not_count_from_the_baseline_of_the_old_one() {
             assert_eq!(day.pv, energy, "device {device}");
             let replacements = usize::from(energy.is_none());
             assert_eq!(storage.replacements().await, [replacements; 3], "{device}");
-            release_device(&pool, storage.site).await.unwrap();
+            release_device(&pool, back, storage.site).await.unwrap();
         }
     })
     .await;
@@ -149,7 +151,7 @@ async fn the_operator_can_find_the_site_that_has_a_refused_device() {
         assert_eq!(refused(&real_site).await, (false, true, owner));
         assert_eq!(refused(&test_site).await, (true, false, None));
 
-        release_device(&pool, test_site.site).await.unwrap();
+        release_device(&pool, now, test_site.site).await.unwrap();
         assert!(real_site.bind(now, 1).await);
         assert_eq!(refused(&real_site).await, (true, false, None));
         assert_eq!(refused(&test_site).await, (false, false, None));

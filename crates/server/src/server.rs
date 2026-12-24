@@ -23,7 +23,7 @@ use tracing::{debug, error, info, warn};
 
 use crate::{
     Clock, ConnectionLimits, ServerConfig,
-    accounts::{self, REVOKED_CHANNEL},
+    accounts::{self, CHANGED_CHANNEL},
     api::{self, Attempts, Cookies, Passwords, Streams},
     collector, db,
     hub::Hub,
@@ -152,7 +152,7 @@ impl Server {
             config.rollup_interval,
         ));
         tasks.spawn(run_maintenance(app.clone(), jobs.clone(), config.clone()));
-        tasks.spawn(watch_revocations(
+        tasks.spawn(watch_collectors(
             app.clone(),
             config.revocation_check_interval,
         ));
@@ -306,12 +306,13 @@ async fn repeat<F: Future<Output = ()>>(app: &AppState, period: Duration, job: i
     }
 }
 
-/// Closes the connections of collectors whose tokens have been revoked.
-async fn watch_revocations(app: AppState, check_interval: Duration) {
+/// Closes the connections of collectors whose tokens have been revoked, and has the others compare their
+/// device with that of their site after an administrator has released one.
+async fn watch_collectors(app: AppState, check_interval: Duration) {
     let watch = async {
         loop {
-            if let Err(error) = listen_for_revocations(&app, check_interval).await {
-                error!(%error, "cannot listen for revoked tokens");
+            if let Err(error) = listen_for_changes(&app, check_interval).await {
+                error!(%error, "cannot listen for revoked tokens and released devices");
             }
             sleep(Duration::from_secs(1)).await;
         }
@@ -319,9 +320,11 @@ async fn watch_revocations(app: AppState, check_interval: Duration) {
     app.shutdown.run_until_cancelled(watch).await;
 }
 
-async fn listen_for_revocations(app: &AppState, check_interval: Duration) -> sqlx::Result<()> {
+async fn listen_for_changes(app: &AppState, check_interval: Duration) -> sqlx::Result<()> {
     let mut listener = PgListener::connect_with(&app.pool).await?;
-    listener.listen(REVOKED_CHANNEL).await?;
+    listener.listen(CHANGED_CHANNEL).await?;
+    // Something may have been announced before.
+    let mut is_announced = true;
     loop {
         // After each kind of wake-up, look at the table: an announcement can get lost while the
         // connection to the database is down.
@@ -330,7 +333,14 @@ async fn listen_for_revocations(app: &AppState, check_interval: Duration) -> sql
             info!(collector = collector.0, "token revoked");
             app.hub.revoke(collector);
         }
-        if let Ok(result) = timeout(check_interval, listener.try_recv()).await {
+        if is_announced {
+            for site in app.hub.connected_sites() {
+                app.hub.device_changed(site);
+            }
+        }
+        let received = timeout(check_interval, listener.try_recv()).await;
+        is_announced = received.is_ok();
+        if let Ok(result) = received {
             result?;
         }
     }

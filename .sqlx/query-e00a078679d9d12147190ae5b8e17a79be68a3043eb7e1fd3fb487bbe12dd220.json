@@ -1,18 +1,17 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT released_at IS NOT NULL AS \"is_released!\" FROM devices\n           WHERE id = $1 AND site_id = $2 FOR UPDATE",
+  "query": "SELECT EXISTS (SELECT FROM devices WHERE site_id = $1) AS \"had_any!\"",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "is_released!",
+        "name": "had_any!",
         "type_info": "Bool",
         "origin": "Expression"
       }
     ],
     "parameters": {
       "Left": [
-        "Int8",
         "Int8"
       ]
     },
@@ -20,5 +19,5 @@
       null
     ]
   },
-  "hash": "be19b9afbaa078c3f046923a471ea451b022d11f0df0f17198fec4f074df079e"
+  "hash": "e00a078679d9d12147190ae5b8e17a79be68a3043eb7e1fd3fb487bbe12dd220"
 }

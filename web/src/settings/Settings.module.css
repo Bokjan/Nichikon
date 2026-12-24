@@ -125,11 +125,6 @@
   padding-left: 1.5em;
 }
 
-.obstacle {
-  font-weight: 600;
-}
-
-.obstacle:empty,
 .confirm > [role="alert"]:empty {
   /* Out of the way, but still there for screen readers to notice what comes. */
   margin-top: -12px;

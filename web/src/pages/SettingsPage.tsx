@@ -8,7 +8,7 @@ import {
   type SiteSettings,
   take,
 } from '../api/client';
-import { dateIn, formatFullDay, formatMoment } from '../format';
+import { dateIn, formatFullDay, formatMoment, withUnit } from '../format';
 import { useMinute } from '../live/useMinute';
 import { useVisible } from '../live/useVisible';
 import { Notice } from '../present/Notice';
@@ -17,11 +17,13 @@ import { Confirm } from '../settings/Confirm';
 import { dataDir } from '../settings/command';
 import { useDone } from '../settings/Done';
 import { NameForm } from '../settings/NameForm';
-import { DEVICE_CHANGED, OtherDevice } from '../settings/OtherDevice';
+import { OtherDevice } from '../settings/OtherDevice';
 import { deviceProblem, PROBLEMS, type Problem } from '../settings/progress';
+import { ReleaseDevice } from '../settings/ReleaseDevice';
 import { RunCollector } from '../settings/RunCollector';
 import styles from '../settings/Settings.module.css';
 import { SettingsFrame } from '../settings/SettingsFrame';
+import { SeveralDevices } from '../settings/SeveralDevices';
 import { useIssued } from '../settings/useIssued';
 import page from './AccountPage.module.css';
 import { Heading } from './Heading';
@@ -171,20 +173,13 @@ interface DeviceProps {
 }
 
 function Device({ settings, now, onDone }: DeviceProps) {
-  const { api } = useSession();
-  const { site, device, credentials } = settings;
+  const { site, device, had_device, credentials } = settings;
   const state = deviceState(settings);
   const isChanging = device !== null && state === CHANGING;
-  const isConnected = credentials.some(({ connection }) => connection === 'online');
   const seen = credentials
     .map(({ last_seen_at }) => last_seen_at ?? '')
     .sort()
     .at(-1);
-  const release = async () => {
-    if (!device) return;
-    const path = { id: site.id, device_id: device.id };
-    await take(api.DELETE('/api/v1/sites/{id}/devices/{device_id}', { params: { path } }));
-  };
   return (
     <section className={styles.section} aria-labelledby="device">
       <h2 id="device">蓄電システム</h2>
@@ -206,48 +201,27 @@ function Device({ settings, now, onDone }: DeviceProps) {
               </>
             )}
           </dl>
+          {state === MISSING && (
+            <p className={styles.muted}>
+              機器を交換したときは、新しい機器が見つかるまで、最長 {withUnit(1, '時間')}
+              ほどかかります。見つかると、ここで切り替えられます。すぐに探すには、collector
+              を起動し直してください。
+            </p>
+          )}
           <div>
-            <Confirm
-              key={device.id}
-              title="蓄電システムを外しますか"
-              button="機器を外す…"
-              labels={['この機器を外す', '外しています…']}
-              obstacle={
-                isConnected
-                  ? 'collector がつながっています。止めると、ここで外せるようになります。'
-                  : null
-              }
-              run={release}
-              onDone={() =>
-                onDone(
-                  '蓄電システムを外しました。次に collector が見つけた機器が、この家に登録されます。',
-                )
-              }
-              onVanish={() => onDone(DEVICE_CHANGED)}
-            >
-              <p>
-                機器を別の家へ移すときや、手放すときに使います。これまでの測定値は、すべて残ります。
-              </p>
-              <p>
-                交換したときは、外す必要はありません。新しい機器をネットワークにつないで、collector
-                を動かしておいてください。見つかると、この画面で切り替えられます。
-              </p>
-              <p>次の順に進めてください。</p>
-              <ol>
-                <li>collector を止める（止められないときは、認証情報を失効させる）</li>
-                <li>下のボタンで、今の機器を外す</li>
-                <li>
-                  この家で測定を続けるなら、次の機器がネットワークにつながってから、collector
-                  を起動する。元の機器が同じネットワークに残っていると、もう一度登録されます
-                </li>
-              </ol>
-            </Confirm>
+            <ReleaseDevice site={site} device={device} button="機器を外す…" onDone={onDone} />
           </div>
         </>
       ) : (
-        <p>まだ登録されていません。collector が見つけた機器が、自動で登録されます。</p>
+        <p>
+          まだ登録されていません。
+          {had_device
+            ? 'collector が見つけた機器は、確かめてから登録します。'
+            : 'collector が最初に見つけた機器が、自動で登録されます。'}
+        </p>
       )}
       <OtherDevice settings={settings} onDone={onDone} />
+      {deviceProblem(settings) === 'several_devices' && <SeveralDevices />}
       {isChanging && (
         <p className={styles.muted}>
           数分たっても変わらないときは、collector
@@ -259,6 +233,7 @@ function Device({ settings, now, onDone }: DeviceProps) {
   );
 }
 
+const MISSING = '応答していません';
 const CHANGING = 'collector が新しい機器に切り替わるのを待っています';
 
 /** The collector that is connected knows best. Without one, nobody knows. */
@@ -270,7 +245,7 @@ function deviceState({ credentials, other_device }: SiteSettings): string {
     // What it has found is that of the home by now, but it still waits for the former one.
     return other_device ? '応答せず、別の機器が見つかりました' : CHANGING;
   }
-  return online.some(({ device }) => device === 'not_found') ? '応答していません' : '探しています';
+  return online.some(({ device }) => device === 'not_found') ? MISSING : '探しています';
 }
 
 const CONNECTIONS: Record<Credential['connection'], string> = {

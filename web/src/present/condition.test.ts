@@ -34,6 +34,7 @@ describe('with values', () => {
       [withCollector({ connection: 'offline' }), false, 'collector'],
       [withCollector({ device: 'not_found' }), false, 'device'],
       [withCollector({ device: 'other_device_found' }), false, 'other_device'],
+      [withCollector({ device: 'several_devices_found' }), false, 'several_devices'],
       [FINE, true, 'old'],
     ] as const;
     for (const [live, isOld, notice] of cases) {
@@ -109,7 +110,7 @@ describe('without values', () => {
 it('tells the owner and the others what they can do', () => {
   const { title } = noticeText('collector', 'viewer');
   expect(title).toBe('家の収集機器（collector）と通信できません');
-  for (const notice of ['no_collector', 'other_device'] as const) {
+  for (const notice of ['no_collector', 'other_device', 'several_devices'] as const) {
     expect(noticeText(notice, 'viewer').advice).toContain('家の所有者');
     expect(noticeText(notice, 'owner').advice).not.toContain('家の所有者');
   }

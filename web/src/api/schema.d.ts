@@ -282,11 +282,12 @@ export interface paths {
         post?: never;
         /**
          * Release the device of a home
-         * @description For a device that has been replaced or has moved. The next one that a collector finds becomes that of
-         *     the home, and this one can become that of another home. The readings stay.
+         * @description For a device that is not that of the home, or has moved. It can then become that of another home. The
+         *     readings stay.
          *
-         *     Refused while a collector of the home is connected or connecting, because that could bind the same
-         *     device again at once.
+         *     Collectors stop reading it and search for others. From now on no device is registered without a question:
+         *     what they find is in `other_device` of the settings. That is the same one if there is no other.
+         *
          *     Doing it twice is no error, and never concerns the device that has taken its place.
          */
         delete: operations["release_device"];
@@ -535,7 +536,7 @@ export interface components {
          * @description What the collector has last said about the device.
          * @enum {string}
          */
-        DeviceState: "found" | "not_found" | "other_device_found" | "unknown";
+        DeviceState: "found" | "not_found" | "other_device_found" | "several_devices_found" | "unknown";
         /** @description How many logins have been ended. */
         EndedSessions: {
             /** @description Without those that had expired. */
@@ -665,7 +666,7 @@ export interface components {
          * @description What went wrong, for programs. The codes stay the same, so clients can rely on them.
          * @enum {string}
          */
-        ErrorCode: "invalid_request" | "unauthenticated" | "invalid_credentials" | "wrong_password" | "password_too_short" | "password_too_long" | "password_too_simple" | "password_invalid_characters" | "invalid_link" | "not_owner" | "invalid_name" | "invalid_timezone" | "name_taken" | "too_many_sites" | "too_many_collectors" | "collector_connected" | "device_changed" | "device_elsewhere" | "forbidden_origin" | "not_found" | "method_not_allowed" | "request_too_large" | "unsupported_media_type" | "too_many_attempts" | "too_many_streams" | "internal" | "unavailable";
+        ErrorCode: "invalid_request" | "unauthenticated" | "invalid_credentials" | "wrong_password" | "password_too_short" | "password_too_long" | "password_too_simple" | "password_invalid_characters" | "invalid_link" | "not_owner" | "invalid_name" | "invalid_timezone" | "name_taken" | "too_many_sites" | "too_many_collectors" | "device_changed" | "device_elsewhere" | "forbidden_origin" | "not_found" | "method_not_allowed" | "request_too_large" | "unsupported_media_type" | "too_many_attempts" | "too_many_streams" | "internal" | "unavailable";
         /** @description When the battery will be empty or full if it goes on as in the last 15 minutes. */
         Estimate: {
             kind: components["schemas"]["EstimateKind"];
@@ -772,6 +773,8 @@ export interface components {
             product_code: string | null;
             registration: components["schemas"]["Registration"];
             serial_number: string | null;
+            /** @description Whether the home has had it before. */
+            was_registered: boolean;
         };
         /** @description The present password and the one that replaces it. */
         PasswordChange: {
@@ -1006,6 +1009,11 @@ export interface components {
             /** @description Those that have not been revoked, the oldest first. */
             credentials: components["schemas"]["Credential"][];
             device: components["schemas"]["Device"] | null;
+            /**
+             * @description Whether the home has ever had one. If not, the first one that a collector finds is registered without
+             *     a question.
+             */
+            had_device: boolean;
             /** @description Whether there is any reading of the home. */
             has_reading: boolean;
             other_device: components["schemas"]["OtherDevice"] | null;
@@ -2231,15 +2239,6 @@ export interface operations {
             };
             /** @description `not_found`, also if the user may not see the site, or the device belongs to another one */
             404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description `collector_connected` */
-            409: {
                 headers: {
                     [name: string]: unknown;
                 };

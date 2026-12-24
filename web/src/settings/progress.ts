@@ -11,7 +11,11 @@ export type Problem =
   | 'collector_too_new'
   | 'clock_skew'
   | 'device_not_found'
+  | 'several_devices'
   | 'new_device'
+  | 'former_device'
+  | 'unconfirmed_device'
+  | 'released_device'
   | 'new_device_by_hand'
   | 'device_in_use'
   | 'device_of_other_site'
@@ -25,10 +29,12 @@ export interface Progress {
 }
 
 /** What is wrong about which device the home has. */
-export function deviceProblem({ refused_device, other_device }: SiteSettings): Problem | null {
+export function deviceProblem(settings: SiteSettings): Problem | null {
+  const { credentials, device, refused_device, other_device } = settings;
   switch (other_device?.registration) {
     case 'possible':
-      return 'new_device';
+      if (device) return other_device.was_registered ? 'former_device' : 'new_device';
+      return other_device.was_registered ? 'released_device' : 'unconfirmed_device';
     case 'by_hand':
       return 'new_device_by_hand';
     case 'device_in_use':
@@ -38,7 +44,11 @@ export function deviceProblem({ refused_device, other_device }: SiteSettings): P
   }
   // Which one it was is forgotten when the server is restarted.
   if (refused_device === 'other_site') return 'device_of_other_site';
-  return refused_device === 'other_device' ? 'device_of_this_site_differs' : null;
+  if (refused_device === 'other_device') return 'device_of_this_site_differs';
+  const online = credentials.filter(({ connection }) => connection === 'online');
+  const isFound = online.some(({ device }) => device === 'found');
+  const hasSeveral = online.some(({ device }) => device === 'several_devices_found');
+  return hasSeveral && !isFound ? 'several_devices' : null;
 }
 
 /**
@@ -48,8 +58,9 @@ export function deviceProblem({ refused_device, other_device }: SiteSettings): P
  * it would seem as if it had never been there.
  */
 export function progressOf(settings: SiteSettings): Progress {
-  const { credentials, refused_connection, has_reading } = settings;
-  if (has_reading) return { step: null, problem: null };
+  const { credentials, device, had_device, refused_connection, has_reading } = settings;
+  // The readings may be those of a device that has been released.
+  if (has_reading && device) return { step: null, problem: null };
   if (credentials.length === 0) return { step: 'credential', problem: null };
   const problem = deviceProblem(settings);
   // Another collector reads the right one then, and goes on.
@@ -58,7 +69,11 @@ export function progressOf(settings: SiteSettings): Progress {
   if (online.length === 0) {
     return { step: 'connection', problem: refused_connection?.reason ?? null };
   }
-  if (online.some(({ device }) => device === 'found')) return { step: 'reading', problem: null };
+  // Right after a release, the collector has not said yet that it searches again.
+  const isReleased = had_device && !device;
+  if (!isReleased && online.some(({ device }) => device === 'found')) {
+    return { step: 'reading', problem: null };
+  }
   const isMissing = online.some(({ device }) => device === 'not_found');
   return { step: 'device', problem: isMissing ? 'device_not_found' : null };
 }
@@ -92,10 +107,29 @@ export const PROBLEMS: Record<Problem, ProblemText> = {
     title: '蓄電システムが見つかりません',
     advice: `蓄電システムの電源と、collector と同じ家のネットワークにつながっていることを確認してください。collector を動かしているコンピューターのファイアウォールは、UDP ${withUnit(3610, '番')}の受信を許可してください。自動で探し続けます。はじめて探すときは、最初の ${withUnit(15, '分')}は約 ${withUnit(1, '分')}ごとに、その後は間隔をだんだん長くします（最長 ${withUnit(1, '時間')}）。すぐに探すには、collector を起動し直してください。`,
   },
+  several_devices: {
+    title: '蓄電システムが複数見つかりました',
+    advice:
+      '同じネットワークに、よその機器が見えているのかもしれません。どれがご自分の機器かは、collector には分かりません。下の手順で選んでください。',
+  },
+  former_device: {
+    title: '前に登録していた蓄電システムが見つかりました',
+    advice:
+      '登録されている機器は、応答していません。前の機器に戻すときは、「この機器に切り替える」を押してください。戻さないときは、登録されている機器の電源と、家のネットワークへの接続を確認してください。',
+  },
+  unconfirmed_device: {
+    title: '蓄電システムが見つかりました',
+    advice: '製造番号を確かめて、ご自分の機器なら、「この機器を登録する」を押してください。',
+  },
+  released_device: {
+    title: '見つかったのは、前に登録していた機器だけです',
+    advice:
+      'この機器に戻すときは、「この機器を登録する」を押してください。別の機器を登録するときは、その機器の電源と、家のネットワークへの接続を確認してください。見つかると、ここに表示されます。すぐに探すには、collector を起動し直してください。',
+  },
   new_device: {
     title: '新しい蓄電システムが見つかりました',
     advice:
-      '機器を交換したときは、「新しい機器に切り替える」を押してください。交換していないときは、元の機器の電源と、家のネットワークへの接続を確認してください。',
+      '機器を交換したときは、「この機器に切り替える」を押してください。交換していないときは、元の機器の電源と、家のネットワークへの接続を確認してください。',
   },
   new_device_by_hand: {
     title: '新しい蓄電システムが見つかりました',

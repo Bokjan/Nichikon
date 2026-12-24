@@ -4,14 +4,14 @@ use std::time::Duration;
 
 use futures_util::future::join_all;
 use hyper::Request;
-use jiff::SignedDuration;
+use jiff::{SignedDuration, Timestamp};
 use jiff_sqlx::Timestamp as SqlxTimestamp;
 use nichikon_protocol::{
-    CollectorMessage, DeviceState, RejectCode, SerialNumber, ServerMessage, SwitchDevice,
+    Ack, CollectorMessage, DeviceState, RejectCode, SerialNumber, ServerMessage, SwitchDevice,
 };
 use nichikon_server::{
     SiteId, Token,
-    accounts::{create_site, create_user},
+    accounts::{create_site, create_user, release_device},
 };
 use serde_json::{Value, json};
 use sqlx::Connection as _;
@@ -102,6 +102,17 @@ impl TestServer {
         client
     }
 
+    /// Connects as a collector that reads a device and can be told to use another one.
+    async fn connect_reading(&self, token: &Token, device: u8) -> Client {
+        let mut client = self.connect(token).await;
+        let mut message = hello(Some(device));
+        if let CollectorMessage::Hello(hello) = &mut message {
+            hello.can_switch_device = true;
+        }
+        client.introduce(&message).await;
+        client
+    }
+
     /// Waits until the settings are as expected.
     async fn wait_for(&self, site: SiteId, cookie: &str, is_right: impl Fn(&Value) -> bool) {
         let waiting = async {
@@ -134,8 +145,24 @@ fn other_device_found(device: u8) -> CollectorMessage {
 fn switch(from: u8, to: u8) -> ServerMessage {
     ServerMessage::SwitchDevice(SwitchDevice {
         from: device_id(from),
-        to: device_id(to),
+        to: Some(device_id(to)),
     })
+}
+
+/// Tells the collector not to use its device.
+fn bar(device: u8) -> SwitchDevice {
+    SwitchDevice {
+        from: device_id(device),
+        to: None,
+    }
+}
+
+/// Tells the collector that it may use its device again.
+fn resume(device: u8) -> SwitchDevice {
+    SwitchDevice {
+        from: device_id(device),
+        to: Some(device_id(device)),
+    }
 }
 
 fn token_of(issued: &Answer) -> Token {
@@ -687,8 +714,9 @@ async fn the_device_is_shown_to_the_owner_only() {
     .await;
 }
 
+/// An old collector cannot be told, so its connection ends.
 #[tokio::test]
-async fn a_replaced_device_can_be_released_by_the_owner() {
+async fn a_device_can_be_released_by_the_owner() {
     with_server(
         |_| {},
         async |server| {
@@ -700,39 +728,36 @@ async fn a_replaced_device_can_be_released_by_the_owner() {
                 .await;
             let old = server.settings(home.site, &cookie).await["device"]["id"].clone();
 
-            // While readings arrive, the same device would come back at once.
-            let (answer, ()) = tokio::join!(
-                server.release(home.site, &cookie, &old),
-                client.store(vec![Values::default().at(recent_minute(-2))])
-            );
-            answer.assert_error(409, "collector_connected");
-            assert_eq!(
-                server.settings(home.site, &cookie).await["device"]["id"],
-                old
-            );
-            assert_eq!(count(&server.pool, "samples_1m", home.site).await, 2);
-
-            drop(client);
-            server.wait_until_offline(home.site).await;
+            assert_eq!(server.release(home.site, &cookie, &old).await.status, 204);
+            assert_eq!(client.refused().await.code, RejectCode::DeviceMismatch);
+            let released_at = async || -> SqlxTimestamp {
+                let query = "SELECT max(released_at) FROM devices";
+                let query = sqlx::query_scalar(query);
+                query.fetch_one(&server.pool).await.unwrap()
+            };
+            let first = released_at().await;
+            assert_eq!(server.release(home.site, &cookie, &old).await.status, 204);
+            assert_eq!(released_at().await, first);
             for _ in 0..2 {
-                assert_eq!(server.release(home.site, &cookie, &old).await.status, 204);
+                // It comes back with the same one, which is not registered again without a question.
+                let settings = server.settings(home.site, &cookie).await;
+                assert_eq!(settings["device"], Value::Null);
+                assert_eq!(settings["has_reading"], true, "the readings stay");
+                assert_eq!(settings["other_device"]["was_registered"], true);
+                assert_eq!(settings["other_device"]["registration"], "possible");
+                let mut client = server.connect_device(&home.token, 1).await;
+                assert_eq!(client.refused().await.code, RejectCode::DeviceMismatch);
             }
-            let settings = server.settings(home.site, &cookie).await;
-            assert_eq!(settings["device"], Value::Null);
-            assert_eq!(settings["has_reading"], true, "the readings stay");
-            assert_eq!(count(&server.pool, "samples_1m", home.site).await, 2);
+            assert_eq!(count(&server.pool, "samples_1m", home.site).await, 1);
 
+            server.assign(home.site, 2).await;
             let mut client = server.connect_device(&home.token, 2).await;
-            client
-                .store(vec![Values::default().at(recent_minute(-1))])
-                .await;
+            client.store(vec![]).await;
             let new = server.settings(home.site, &cookie).await["device"]["id"].clone();
             assert!(new != old && new.is_i64());
-            // A page that still shows the old one does no harm, whether or not the collector is there.
+            // A page that still shows the old one does no harm.
             assert_eq!(server.release(home.site, &cookie, &old).await.status, 204);
-            drop(client);
-            server.wait_until_offline(home.site).await;
-            assert_eq!(server.release(home.site, &cookie, &old).await.status, 204);
+            client.store(vec![]).await;
             assert_eq!(
                 server.settings(home.site, &cookie).await["device"]["id"],
                 new
@@ -740,6 +765,205 @@ async fn a_replaced_device_can_be_released_by_the_owner() {
             // The old one is free for somebody else.
             let mut client = server.connect_device(&other.token, 1).await;
             client.store(vec![]).await;
+        },
+    )
+    .await;
+}
+
+/// The only device that answered at first was that of a neighbour.
+#[tokio::test]
+async fn the_owner_finds_the_way_back_from_a_wrong_device() {
+    with_server(
+        |_| {},
+        async |server| {
+            let (home, cookie) = server.home("alice", "Asia/Tokyo").await;
+            let mut client = server.connect_reading(&home.token, 2).await;
+            let live = live_report(vec![Values::default().at(Timestamp::now())]);
+            client
+                .store(vec![Values::default().at(recent_minute(-2))])
+                .await;
+            let wrong = server.settings(home.site, &cookie).await["device"]["id"].clone();
+            let mut readings = server.hub.subscribe(home.site);
+
+            assert_eq!(server.release(home.site, &cookie, &wrong).await.status, 204);
+            assert_eq!(client.receive_switch().await, bar(2));
+            // What was read before belongs to the home, what is read from now on does not. Live readings
+            // are not shown either.
+            client.send(&live).await;
+            client
+                .store(vec![
+                    Values::default().at(recent_minute(-1)),
+                    Values::default().at(recent_minute(1)),
+                ])
+                .await;
+            assert_eq!(count(&server.pool, "samples_1m", home.site).await, 2);
+            let shown = timeout(PATIENCE, readings.next()).await.unwrap();
+            assert_eq!(shown.reading.ts, recent_minute(-1));
+            // Until the collector has found something else, the same one is offered, but not taken.
+            let is_offered = |was_registered: bool| {
+                move |settings: &Value| {
+                    settings["device"].is_null()
+                        && settings["other_device"]["registration"] == "possible"
+                        && settings["other_device"]["was_registered"] == was_registered
+                }
+            };
+            server.wait_for(home.site, &cookie, is_offered(true)).await;
+
+            // The collector may be started again meanwhile.
+            drop(client);
+            let mut client = server.connect_reading(&home.token, 2).await;
+            assert_eq!(client.receive_switch().await, bar(2));
+            // There is no other one yet, and the owner may have been wrong.
+            client.send(&other_device_found(2)).await;
+            client.store(vec![]).await;
+            let settings = server.settings(home.site, &cookie).await;
+            assert!(is_offered(true)(&settings), "{settings}");
+            let key = &settings["other_device"]["key"];
+            let answer = server.register(home.site, &cookie, key, &Value::Null).await;
+            assert_eq!(answer.status, 204);
+            assert_eq!(client.receive_switch().await, resume(2));
+            client
+                .send(&device_status(DeviceState::Found, Some(2)))
+                .await;
+            client
+                .store(vec![Values::default().at(recent_minute(1))])
+                .await;
+            assert_eq!(count(&server.pool, "samples_1m", home.site).await, 3);
+
+            // Once more, and now with the right one.
+            let wrong = server.settings(home.site, &cookie).await["device"]["id"].clone();
+            assert_eq!(server.release(home.site, &cookie, &wrong).await.status, 204);
+            assert_eq!(client.receive_switch().await, bar(2));
+            client.send(&other_device_found(1)).await;
+            server.wait_for(home.site, &cookie, is_offered(false)).await;
+            let key = &server.other_device(home.site, &cookie).await["key"];
+            let answer = server.register(home.site, &cookie, key, &Value::Null).await;
+            assert_eq!(answer.status, 204);
+            assert_eq!(client.receive().await, switch(2, 1));
+            // The neighbour can use the other one.
+            let (bobs, _) = server.home("bob", "Asia/Tokyo").await;
+            let mut client = server.connect_device(&bobs.token, 2).await;
+            client.store(vec![]).await;
+        },
+    )
+    .await;
+}
+
+/// It is registered again in the moment between the message and the search.
+#[tokio::test]
+async fn a_collector_that_was_told_not_to_use_its_device_is_told_when_it_may() {
+    with_server(
+        |_| {},
+        async |server| {
+            let (home, cookie) = server.home("alice", "Asia/Tokyo").await;
+            for state in [DeviceState::OtherDeviceFound, DeviceState::NotFound] {
+                let mut client = server.connect_reading(&home.token, 1).await;
+                client.store(vec![]).await;
+                let device = server.settings(home.site, &cookie).await["device"]["id"].clone();
+                server.release(home.site, &cookie, &device).await;
+                assert_eq!(client.receive_switch().await, bar(1));
+                let key = &server.other_device(home.site, &cookie).await["key"];
+                let answer = server.register(home.site, &cookie, key, &Value::Null).await;
+                assert_eq!(answer.status, 204);
+                client.store(vec![]).await;
+                client.send(&device_status(state, Some(3))).await;
+                assert_eq!(client.receive_switch().await, resume(1));
+            }
+        },
+    )
+    .await;
+}
+
+/// The command runs in another process than the server.
+#[tokio::test]
+async fn a_release_by_the_administrator_reaches_the_collectors() {
+    with_server(
+        |_| {},
+        async |server| {
+            let (home, cookie) = server.home("alice", "Asia/Tokyo").await;
+            let second = token_of(&server.issue(home.site, &cookie, "Second").await);
+            let mut client = server.connect_reading(&home.token, 1).await;
+            client.store(vec![]).await;
+            let mut old = server.connect_device(&second, 1).await;
+            old.store(vec![]).await;
+            release_device(&server.pool, Timestamp::now(), home.site)
+                .await
+                .unwrap();
+            assert_eq!(client.receive_switch().await, bar(1));
+            assert_eq!(old.refused().await.code, RejectCode::DeviceMismatch);
+
+            // Another home has it from now on, and only that one.
+            let (bobs, _) = server.home("bob", "Asia/Tokyo").await;
+            let sample = || vec![Values::default().at(recent_minute(1))];
+            server
+                .connect_device(&bobs.token, 1)
+                .await
+                .store(sample())
+                .await;
+            client.store(sample()).await;
+            assert_eq!(count(&server.pool, "samples_1m", home.site).await, 0);
+            assert_eq!(count(&server.pool, "samples_1m", bobs.site).await, 1);
+            let other = server.other_device(home.site, &cookie).await;
+            assert_eq!(other["registration"], "other_site");
+        },
+    )
+    .await;
+}
+
+/// Without a connection to the database, the server does not hear of it.
+#[tokio::test]
+async fn a_release_that_was_not_heard_of_is_noticed_later() {
+    with_server(
+        |_| {},
+        async |server| {
+            let (home, _) = server.home("alice", "Asia/Tokyo").await;
+            let mut client = server.connect_reading(&home.token, 1).await;
+            client.store(vec![]).await;
+            sqlx::query("UPDATE devices SET released_at = now()")
+                .execute(&server.pool)
+                .await
+                .unwrap();
+            client.store(vec![]).await;
+            let ended = sqlx::query(
+                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+                 WHERE datname = current_database() AND query ILIKE 'LISTEN%'",
+            );
+            let ended = ended.execute(&server.pool).await.unwrap();
+            assert_eq!(ended.rows_affected(), 1);
+            assert_eq!(client.receive_switch().await, bar(1));
+        },
+    )
+    .await;
+}
+
+/// It still has readings of the released device, and has already found another one.
+#[tokio::test]
+async fn a_collector_without_a_connection_still_offers_what_it_has_found() {
+    with_server(
+        |_| {},
+        async |server| {
+            let (home, cookie) = server.home("alice", "Asia/Tokyo").await;
+            let mut client = server.connect_reading(&home.token, 1).await;
+            client.store(vec![]).await;
+            let old = server.settings(home.site, &cookie).await["device"]["id"].clone();
+            drop(client);
+            server.wait_until_offline(home.site).await;
+            assert_eq!(server.release(home.site, &cookie, &old).await.status, 204);
+
+            let mut client = server.connect_waiting(&home.token, 1, 2).await;
+            client
+                .store(vec![
+                    Values::default().at(recent_minute(-1)),
+                    // Read after the release.
+                    Values::default().at(recent_minute(1)),
+                ])
+                .await;
+            assert_eq!(count(&server.pool, "samples_1m", home.site).await, 1);
+            let other = server.other_device(home.site, &cookie).await;
+            assert_eq!(other["registration"], "possible");
+            drop(client);
+            server.wait_until_offline(home.site).await;
+            assert_eq!(server.other_device(home.site, &cookie).await, other);
         },
     )
     .await;
@@ -956,7 +1180,7 @@ async fn a_collector_is_told_of_the_new_device_until_it_knows() {
             server
                 .connect_device(&home.token, 1)
                 .await
-                .store(vec![])
+                .store(vec![Values::default().at(recent_minute(-2))])
                 .await;
             let mut client = server.connect_waiting(&home.token, 1, 2).await;
             client.store(vec![]).await;
@@ -965,11 +1189,11 @@ async fn a_collector_is_told_of_the_new_device_until_it_knows() {
             // The connection ends while the owner reads the question.
             drop(client);
             server.wait_until_offline(home.site).await;
-            assert_eq!(server.other_device(home.site, &cookie).await, Value::Null);
             assert_eq!(
                 server.register(home.site, &cookie, key, old).await.status,
                 204
             );
+            assert_eq!(server.other_device(home.site, &cookie).await, Value::Null);
 
             for _ in 0..2 {
                 let mut client = server.connect_waiting(&home.token, 1, 2).await;
@@ -983,15 +1207,12 @@ async fn a_collector_is_told_of_the_new_device_until_it_knows() {
             let mut client = server.connect(&home.token).await;
             client.send(&hello(Some(1))).await;
             client.send(&other_device_found(2)).await;
-            client.report(vec![]).await;
-            let code = RejectCode::Other("device_unknown".to_owned());
-            assert_eq!(client.refused().await.code, code);
+            client.store(vec![]).await;
             // Not if it has changed already, nor for a device that is not that of the home.
             let mut client = server.connect_waiting(&home.token, 2, 2).await;
             client.store(vec![]).await;
             let mut client = server.connect_waiting(&home.token, 1, 3).await;
-            client.report(vec![]).await;
-            assert_eq!(client.refused().await.code, code);
+            client.store(vec![]).await;
         },
     )
     .await;
@@ -1056,6 +1277,17 @@ async fn a_device_is_not_replaced_while_it_is_read() {
             let old = server.settings(home.site, &cookie).await["device"]["id"].clone();
             let mut waiting = server.connect_waiting(&second, 1, 2).await;
             waiting.store(vec![]).await;
+            // One that has just connected counts as well. It says later what it has found.
+            drop(reader);
+            server
+                .wait_for(home.site, &cookie, |settings| {
+                    settings["other_device"]["registration"] == "possible"
+                })
+                .await;
+            let third = token_of(&server.issue(home.site, &cookie, "Third").await);
+            let mut reader = server.connect(&third).await;
+            reader.send(&hello(Some(1))).await;
+            reader.store(vec![]).await;
             let other = server.other_device(home.site, &cookie).await;
             assert_eq!(other["registration"], "device_in_use");
             let register = async || {
@@ -1164,47 +1396,18 @@ async fn a_home_without_a_device_can_take_the_one_that_was_found() {
     .await;
 }
 
-/// It has the token accepted, and its device would be bound again right after the release.
+/// Its `hello` is compared with the device of the home while that is being released.
 #[tokio::test]
-async fn a_device_is_not_released_while_a_collector_connects() {
+async fn a_device_that_is_released_while_a_collector_connects_is_not_used() {
     with_server(
         |_| {},
         async |server| {
             let (home, cookie) = server.home("alice", "Asia/Tokyo").await;
-            let mut client = server.connect_device(&home.token, 1).await;
-            client.store(vec![]).await;
-            let device = server.settings(home.site, &cookie).await["device"]["id"].clone();
-            drop(client);
-            server.wait_until_offline(home.site).await;
-
-            // The request waits for the row, and the connection is there before it can go on.
-            let mut outside = server.outside().await;
-            let mut blocker = outside.begin().await.unwrap();
-            sqlx::query("SELECT FROM devices FOR UPDATE")
-                .execute(&mut *blocker)
-                .await
-                .unwrap();
-            let connect = async {
-                server.wait_for_locks(1).await;
-                let client = server.connect(&home.token).await;
-                blocker.commit().await.unwrap();
-                client
-            };
-            let (answer, client) =
-                tokio::join!(server.release(home.site, &cookie, &device), connect);
-            assert!(!server.hub.is_online(home.site));
-            answer.assert_error(409, "collector_connected");
-
-            // The other way round: it is there after the release has looked for it, and that is over
-            // before the collector is taken for one that reads the device of the home.
-            drop(client);
             for remembered in [Some(1), None] {
-                let mut client = server.connect_device(&home.token, 1).await;
-                client.store(vec![]).await;
-                drop(client);
-                server.wait_until_offline(home.site).await;
+                server.assign(home.site, 1).await;
+                let mut outside = server.outside().await;
                 let mut blocker = outside.begin().await.unwrap();
-                sqlx::query("UPDATE devices SET released_at = now()")
+                sqlx::query("UPDATE devices SET released_at = now() WHERE released_at IS NULL")
                     .execute(&mut *blocker)
                     .await
                     .unwrap();
@@ -1212,12 +1415,237 @@ async fn a_device_is_not_released_while_a_collector_connects() {
                 client.send(&hello(remembered)).await;
                 server.wait_for_locks(1).await;
                 blocker.commit().await.unwrap();
-                client.report(vec![]).await;
-                let code = RejectCode::Other("device_unknown".to_owned());
-                assert_eq!(client.refused().await.code, code);
+                client
+                    .report(vec![Values::default().at(recent_minute(1))])
+                    .await;
+                if remembered.is_none() {
+                    let code = RejectCode::Other("device_unknown".to_owned());
+                    assert_eq!(client.refused().await.code, code);
+                } else {
+                    assert_eq!(client.receive().await, ServerMessage::Ack(Ack { seq: 1 }));
+                }
                 let settings = server.settings(home.site, &cookie).await;
                 assert_eq!(settings["device"], Value::Null);
+                assert_eq!(settings["has_reading"], false);
             }
+        },
+    )
+    .await;
+}
+
+/// The old device comes back just before the owner presses the button for the new one.
+#[tokio::test]
+async fn the_owner_can_go_back_to_the_old_device() {
+    with_server(
+        |_| {},
+        async |server| {
+            let (home, cookie) = server.home("alice", "Asia/Tokyo").await;
+            server.assign(home.site, 1).await;
+            let mut client = server.connect_waiting(&home.token, 1, 2).await;
+            client
+                .store(vec![Values::default().at(recent_minute(-2))])
+                .await;
+            let settings = server.settings(home.site, &cookie).await;
+            let register = async |settings: &Value| {
+                let (key, old) = (&settings["other_device"]["key"], &settings["device"]["id"]);
+                let answer = server.register(home.site, &cookie, key, old).await;
+                assert_eq!(answer.status, 204, "{:?}", answer.body);
+            };
+            register(&settings).await;
+            assert_eq!(client.receive().await, switch(1, 2));
+
+            // It has followed, and does not find the new one.
+            client.send(&other_device_found(1)).await;
+            client.store(vec![]).await;
+            let settings = server.settings(home.site, &cookie).await;
+            let other = &settings["other_device"];
+            assert_eq!(
+                (&other["registration"], &other["was_registered"]),
+                (&json!("possible"), &json!(true))
+            );
+            register(&settings).await;
+            assert_eq!(client.receive().await, switch(2, 1));
+        },
+    )
+    .await;
+}
+
+/// The counters of two devices have nothing to do with each other.
+#[tokio::test]
+async fn late_readings_of_the_old_device_end_with_its_replacement() {
+    with_server(
+        |_| {},
+        async |server| {
+            let (home, cookie) = server.home("alice", "Asia/Tokyo").await;
+            server.assign(home.site, 1).await;
+            let sample = |offset| Values::default().at(recent_minute(offset));
+            server
+                .connect_device(&home.token, 1)
+                .await
+                .store(vec![sample(-3)])
+                .await;
+            // One that the home never had gives nothing at all.
+            for (remembered, earlier) in [(1, -2), (3, -1)] {
+                let expected = 2;
+                let mut client = server.connect_waiting(&home.token, remembered, 2).await;
+                if remembered == 1 {
+                    client.store(vec![]).await;
+                    let settings = server.settings(home.site, &cookie).await;
+                    let (key, old) = (&settings["other_device"]["key"], &settings["device"]["id"]);
+                    server.register(home.site, &cookie, key, old).await;
+                }
+                assert_eq!(client.receive().await, switch(remembered, 2));
+                client.store(vec![sample(earlier), sample(1)]).await;
+                assert_eq!(count(&server.pool, "samples_1m", home.site).await, expected);
+                // It has not found the new one yet, so this can only be from the old one as well.
+                client
+                    .send(&device_status(DeviceState::NotFound, None))
+                    .await;
+                client.store(vec![sample(1)]).await;
+                assert_eq!(count(&server.pool, "samples_1m", home.site).await, expected);
+            }
+            let mut client = server.connect_waiting(&home.token, 1, 2).await;
+            assert_eq!(client.receive().await, switch(1, 2));
+            client
+                .send(&device_status(DeviceState::Found, Some(2)))
+                .await;
+            client.store(vec![sample(1)]).await;
+            assert_eq!(count(&server.pool, "samples_1m", home.site).await, 3);
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn two_homes_do_not_wait_for_each_other_when_they_exchange_their_devices() {
+    with_server(
+        |_| {},
+        async |server| {
+            let (home, cookie) = server.home("alice", "Asia/Tokyo").await;
+            let (bobs, bob) = server.home("bob", "Asia/Tokyo").await;
+            let mut first = server.connect_waiting(&home.token, 1, 2).await;
+            let mut second = server.connect_waiting(&bobs.token, 2, 1).await;
+            // The keys are only told as long as the devices are free, but may be used later.
+            let mut keys = Vec::new();
+            for (site, cookie, client) in [
+                (home.site, &cookie, &mut first),
+                (bobs.site, &bob, &mut second),
+            ] {
+                client
+                    .send(&device_status(DeviceState::NotFound, None))
+                    .await;
+                let other = if site == home.site { 2 } else { 1 };
+                client.send(&other_device_found(other)).await;
+                server
+                    .wait_for(site, cookie, |settings| {
+                        settings["other_device"].is_object()
+                    })
+                    .await;
+                keys.push(server.other_device(site, cookie).await["key"].clone());
+            }
+            server.assign(home.site, 1).await;
+            server.assign(bobs.site, 2).await;
+            let mine = server.settings(home.site, &cookie).await["device"]["id"].clone();
+            let bobs_device = server.settings(bobs.site, &bob).await["device"]["id"].clone();
+            for _ in 0..5 {
+                let mut outside = server.outside().await;
+                let mut blocker = outside.begin().await.unwrap();
+                sqlx::query("SELECT FROM devices FOR UPDATE")
+                    .execute(&mut *blocker)
+                    .await
+                    .unwrap();
+                let go = async {
+                    server.wait_for_locks(2).await;
+                    blocker.commit().await.unwrap();
+                };
+                let (first, second, ()) = tokio::join!(
+                    server.register(home.site, &cookie, &keys[0], &mine),
+                    server.register(bobs.site, &bob, &keys[1], &bobs_device),
+                    go
+                );
+                first.assert_error(409, "device_elsewhere");
+                second.assert_error(409, "device_elsewhere");
+            }
+        },
+    )
+    .await;
+}
+
+/// The last reading of the old device is kept with the new one, so none may be stored in between.
+#[tokio::test]
+async fn a_device_is_not_replaced_while_a_reading_is_stored() {
+    with_server(
+        |_| {},
+        async |server| {
+            let (home, cookie) = server.home("alice", "Asia/Tokyo").await;
+            server.assign(home.site, 1).await;
+            let mut client = server.connect_waiting(&home.token, 1, 2).await;
+            client
+                .store(vec![Values::default().at(recent_minute(-2))])
+                .await;
+            let settings = server.settings(home.site, &cookie).await;
+            let (key, old) = (&settings["other_device"]["key"], &settings["device"]["id"]);
+
+            let mut outside = server.outside().await;
+            let mut storing = outside.begin().await.unwrap();
+            sqlx::query("SELECT FROM sites FOR NO KEY UPDATE")
+                .execute(&mut *storing)
+                .await
+                .unwrap();
+            let go = async {
+                server.wait_for_locks(1).await;
+                sqlx::query("UPDATE site_latest SET ts = ts + interval '1 minute'")
+                    .execute(&mut *storing)
+                    .await
+                    .unwrap();
+                storing.commit().await.unwrap();
+            };
+            let (answer, ()) = tokio::join!(server.register(home.site, &cookie, key, old), go);
+            assert_eq!(answer.status, 204);
+            let query = "SELECT previous_until = ts FROM devices, site_latest
+                         WHERE released_at IS NULL";
+            let is_last: Option<bool> = sqlx::query_scalar(query)
+                .fetch_one(&server.pool)
+                .await
+                .unwrap();
+            assert_eq!(is_last, Some(true));
+        },
+    )
+    .await;
+}
+
+/// With several collectors, what can be done goes first, and then the oldest one.
+#[tokio::test]
+async fn the_owner_is_asked_about_the_device_that_can_be_registered() {
+    with_server(
+        |_| {},
+        async |server| {
+            let (home, cookie) = server.home("alice", "Asia/Tokyo").await;
+            let (bobs, _) = server.home("bob", "Asia/Tokyo").await;
+            server.assign(bobs.site, 9).await;
+            server.assign(home.site, 1).await;
+            let second = token_of(&server.issue(home.site, &cookie, "Second").await);
+            let third = token_of(&server.issue(home.site, &cookie, "Third").await);
+            let mut clients = Vec::new();
+            for (token, found) in [(&home.token, 9), (&second, 2), (&third, 3)] {
+                let mut client = server.connect_waiting(token, 1, found).await;
+                client.store(vec![]).await;
+                clients.push(client);
+            }
+            let settings = server.settings(home.site, &cookie).await;
+            let (other, old) = (&settings["other_device"], &settings["device"]["id"]);
+            assert_eq!(other["registration"], "possible");
+            let answer = server
+                .register(home.site, &cookie, &other["key"], old)
+                .await;
+            assert_eq!(answer.status, 204);
+            assert_eq!(clients[1].receive().await, switch(1, 2));
+
+            // Of several that cannot be registered, the first one is shown as well.
+            clients[2].send(&other_device_found(2)).await;
+            assert_eq!(clients[2].receive().await, switch(1, 2));
+            let other = server.other_device(home.site, &cookie).await;
+            assert_eq!(other["registration"], "other_site");
         },
     )
     .await;

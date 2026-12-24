@@ -78,8 +78,10 @@ pub enum DeviceState {
     Found,
     /// It does not answer.
     NotFound,
-    /// It does not answer, but a different one does.
+    /// It does not answer or is not registered, but a different one answers.
     OtherDeviceFound,
+    /// None is registered yet, and several answer.
+    SeveralDevicesFound,
     /// Nothing that this server knows.
     Unknown,
 }
@@ -90,6 +92,7 @@ impl DeviceState {
             Some("found" | "ip_changed") => Self::Found,
             Some("not_found") => Self::NotFound,
             Some("other_device_found") => Self::OtherDeviceFound,
+            Some("several_devices_found") => Self::SeveralDevicesFound,
             _ => Self::Unknown,
         }
     }

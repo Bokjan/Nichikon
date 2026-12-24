@@ -5,6 +5,7 @@ import type { components, paths } from './schema';
 export type Api = Client<paths>;
 export type Account = components['schemas']['Account'];
 export type Current = components['schemas']['Current'];
+export type Device = components['schemas']['Device'];
 export type EnergyItem = components['schemas']['EnergyItem'];
 export type Extent = components['schemas']['Extent'];
 export type LiveState = components['schemas']['LiveState'];

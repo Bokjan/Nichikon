@@ -135,6 +135,7 @@ export const settingsOf = (change: Partial<SiteSettings> = {}): SiteSettings => 
   site: HOME,
   credentials: [],
   device: null,
+  had_device: false,
   refused_device: null,
   other_device: null,
   refused_connection: null,
@@ -258,7 +259,7 @@ export class FakeServer {
     }
     this.settings =
       what === 'devices'
-        ? { ...this.settings, device: null }
+        ? { ...this.settings, device: null, had_device: true }
         : { ...this.settings, credentials: credentials.filter((one) => String(one.id) !== part) };
     return new Response(null, { status: 204 });
   }

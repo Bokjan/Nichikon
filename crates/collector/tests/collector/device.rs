@@ -326,7 +326,15 @@ fn id(name: &[u8; 13]) -> HexBytes {
 fn switch(from: &[u8; 13], to: &[u8; 13]) -> ServerMessage {
     ServerMessage::SwitchDevice(SwitchDevice {
         from: id(from),
-        to: id(to),
+        to: Some(id(to)),
+    })
+}
+
+/// Tells the collector not to use a device.
+fn bar(device: &[u8; 13]) -> ServerMessage {
+    ServerMessage::SwitchDevice(SwitchDevice {
+        from: id(device),
+        to: None,
     })
 }
 
@@ -341,6 +349,9 @@ async fn the_owner_can_have_a_replaced_device_forgotten() {
         let old = simulator(b"DEVICE-A-0001").await;
         let new = simulator(b"DEVICE-B-0001").await;
         let neighbour = simulator(b"DEVICE-C-0001").await;
+        for eoj in [PCS, SOLAR] {
+            new.set_property(eoj, Epc(0x8D), *b"MADE-UP-0002");
+        }
         new.set_online(false);
         neighbour.set_online(false);
         let home = Arc::new(Home::new(&[&old, &neighbour, &new]).await);
@@ -373,7 +384,7 @@ async fn the_owner_can_have_a_replaced_device_forgotten() {
         let status = last_status(&world);
         assert_eq!(status.state, DeviceState::Found);
         assert_eq!(status.device_id, Some(id(b"DEVICE-B-0001")));
-        assert_eq!(status.serial_number.unwrap().expose(), "SIMULATED001");
+        assert_eq!(status.serial_number.unwrap().expose(), "MADE-UP-0002");
         world.clock.wait_until(62, 1).await;
         assert_eq!(world.server.received(), world.minutes([1, 61, 62]));
 
@@ -404,6 +415,104 @@ async fn the_owner_can_have_a_replaced_device_forgotten() {
     .await;
 }
 
+/// The way back from the device of a neighbour, also while that one answers.
+#[tokio::test(start_paused = true)]
+async fn a_device_that_is_not_that_of_the_site_is_not_used() {
+    check(async {
+        let own = simulator(b"DEVICE-A-0001").await;
+        let foreign = simulator(b"DEVICE-B-0001").await;
+        own.set_online(false);
+        let home = Arc::new(Home::new(&[&foreign, &own]).await);
+        let world = World::with(Arc::clone(&foreign), home);
+        let collector = world.start();
+        world.clock.wait_until(1, 1).await;
+        let other = |name| (DeviceState::OtherDeviceFound, Some(id(name)));
+        let last = |world: &World| {
+            let status = last_status(world);
+            (status.state, status.device_id)
+        };
+        assert_eq!(
+            last(&world),
+            (DeviceState::Found, Some(id(b"DEVICE-B-0001")))
+        );
+
+        // A message about another device means nothing.
+        world.server.send(bar(b"DEVICE-A-0001"));
+        world.clock.wait_until(2, 1).await;
+        assert_eq!(world.server.received(), world.minutes([1, 2]));
+
+        // There is no other one yet, so this one is reported with all that its owner can tell it by.
+        world.server.send(bar(b"DEVICE-B-0001"));
+        world.clock.wait_until(2, 30).await;
+        assert_eq!(last(&world), other(b"DEVICE-B-0001"));
+        let status = last_status(&world);
+        assert_eq!(status.serial_number.unwrap().expose(), "SIMULATED001");
+        assert!(!status.detail.unwrap().contains("delete"));
+        // Saying it again does not start another search.
+        let before = searches(&world);
+        world.server.send(bar(b"DEVICE-B-0001"));
+        world.clock.wait_until(2, 50).await;
+        assert_eq!(searches(&world), before);
+
+        // It is not used, although it answers at its last address.
+        world.clock.wait_until(5, 1).await;
+        assert_eq!(world.server.received(), world.minutes([1, 2]));
+        // The own one is noticed beside it.
+        own.set_online(true);
+        world.clock.wait_until(7, 1).await;
+        assert_eq!(last(&world), other(b"DEVICE-A-0001"));
+
+        // Its owner may have been wrong as well.
+        world
+            .server
+            .send(switch(b"DEVICE-B-0001", b"DEVICE-B-0001"));
+        world.clock.wait_until(8, 1).await;
+        assert_eq!(last(&world).0, DeviceState::Found);
+        assert_eq!(world.server.received(), world.minutes([1, 2, 8]));
+        world.server.send(bar(b"DEVICE-B-0001"));
+        world.clock.wait_until(9, 1).await;
+        assert_eq!(last(&world), other(b"DEVICE-A-0001"));
+
+        world
+            .server
+            .send(switch(b"DEVICE-B-0001", b"DEVICE-A-0001"));
+        world.clock.wait_until(10, 1).await;
+        assert_eq!(last(&world).1, Some(id(b"DEVICE-A-0001")));
+        assert_eq!(world.server.received(), world.minutes([1, 2, 8, 10]));
+        collector.stop().await;
+        vec![own, foreign]
+    })
+    .await;
+}
+
+/// What the server has said is not kept, so that a restart is always a way out.
+#[tokio::test(start_paused = true)]
+async fn a_barred_device_is_used_again_after_a_restart() {
+    check(async {
+        let world = World::new().await;
+        let collector = world.start();
+        world.clock.wait_until(1, 1).await;
+        world.server.send(bar(b"DEVICE-A-0001"));
+        world.clock.wait_until(1, 30).await;
+        world.simulator.set_online(false);
+        world.clock.wait_until(4, 1).await;
+        assert_eq!(last_status(&world).state, DeviceState::NotFound);
+        assert_eq!(world.server.received(), world.minutes([1]));
+        world.simulator.set_online(true);
+        collector.stop().await;
+
+        let collector = world.start();
+        world.clock.wait_until(6, 1).await;
+        let hello = world.server.state().hellos.last().unwrap().clone();
+        assert_eq!(hello.device_id, Some(id(b"DEVICE-A-0001")));
+        assert_eq!(last_status(&world).state, DeviceState::Found);
+        assert_eq!(world.server.received().last(), Some(&world.minutes([6])[0]));
+        collector.stop().await;
+        vec![world.simulator]
+    })
+    .await;
+}
+
 /// Otherwise the old device would come back with the next start.
 #[tokio::test(start_paused = true)]
 async fn a_switch_that_cannot_be_stored_is_not_made() {
@@ -420,10 +529,8 @@ async fn a_switch_that_cannot_be_stored_is_not_made() {
         world.clock.wait_until(3, 1).await;
         assert_eq!(world.server.received(), world.minutes([1, 2, 3]));
 
+        // The server says it only once.
         std::fs::remove_dir(&temporary).unwrap();
-        world
-            .server
-            .send(switch(b"DEVICE-A-0001", b"DEVICE-B-0001"));
         world.clock.wait_until(4, 1).await;
         assert_eq!(world.server.received(), world.minutes([1, 2, 3]));
         assert_eq!(last_status(&world).state, DeviceState::OtherDeviceFound);
@@ -490,7 +597,7 @@ async fn several_devices_are_not_chosen_from() {
         let collector = world.start();
         world.clock.wait_until(2, 30).await;
         assert_eq!(world.server.received(), []);
-        assert_eq!(states(&world), [DeviceState::NotFound]);
+        assert_eq!(states(&world), [DeviceState::SeveralDevicesFound]);
         assert!(last_status(&world).detail.unwrap().contains("DEVICE_IP"));
         assert!(!world.dir.path().join("device.json").exists());
         collector.stop().await;
