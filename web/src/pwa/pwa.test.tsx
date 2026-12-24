@@ -606,11 +606,16 @@ describe('the licences', () => {
     );
     const { user, path } = openApp('/account');
     await heading('アカウント');
-    await user.click(screen.getAllByRole('link', { name: 'ライセンス' })[0] as HTMLElement);
+    await user.click(screen.getByRole('link', { name: 'ライセンス' }));
     await heading('ライセンス');
     expect(path()).toBe('/licenses');
     expect(screen.getByText('MIT License')).toBeDefined();
-    expect(screen.getAllByRole('link', { name: '現在' }).length).toBeGreaterThan(0);
+    // They belong to the account.
+    for (const link of screen.getAllByRole('link', { name: 'alice アカウント' })) {
+      expect(link.getAttribute('aria-current')).toBe('page');
+    }
+    await user.click(screen.getByRole('link', { name: 'アカウント' }));
+    await heading('アカウント');
   });
 
   it('can be asked for again', async () => {

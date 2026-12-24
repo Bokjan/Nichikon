@@ -50,6 +50,9 @@ export function AccountPage() {
       </Group>
       <InstallHint />
       <Logout />
+      <Group>
+        <LinkRow to="/licenses" label="ライセンス" />
+      </Group>
     </Page>
   );
 }

@@ -9,7 +9,9 @@ import {
   inWords,
   type Key,
   NoCharts,
+  Remarks as Notes,
   Readout,
+  roomFor,
   stackHeight,
   type Row as Value,
 } from '../charts/parts';
@@ -194,11 +196,17 @@ function Bars(props: Props) {
     // Still to come. Only the other period has something there.
     if (!row) return theirs;
     const words = wordsOf(events, row, period, timeZone);
-    if (isMissing(row)) return ['測定値がありません。', ...words, ...theirs];
-    return [...row.marks.map((mark) => `＊${MARKS[mark]}`), ...words, ...theirs];
+    if (isMissing(row)) return ['測定値がありません。', ...theirs, ...words];
+    return [...row.marks.map((mark) => `＊${MARKS[mark]}`), ...theirs, ...words];
   };
   // The days to come have something to compare with.
   const last = others ? Math.max(Math.min(others.length, count), rows.length) - 1 : rows.length - 1;
+  const readingAt = (index: number) => ({
+    time: titleAt(index),
+    rows: valuesAt(index),
+    otherTime: otherTimeAt(index),
+  });
+  const room = roomFor(Array.from({ length: last + 1 }, (_, index) => readingAt(index)));
   return (
     <>
       <p className={ui.hidden}>
@@ -230,17 +238,8 @@ function Bars(props: Props) {
           const address = addressAt(index);
           return (
             <>
-              <Readout
-                time={titleAt(index)}
-                rows={valuesAt(index)}
-                otherTime={otherTimeAt(index)}
-                isOfBars
-              />
-              {remarksAt(index).map((remark) => (
-                <p key={remark} className={styles.remark}>
-                  {remark}
-                </p>
-              ))}
+              <Readout {...readingAt(index)} room={room} isOfBars />
+              <Notes texts={remarksAt(index)} />
               {isHeld && address !== null && (
                 // The keyboard has Enter, and the table has links for everybody.
                 <Link to={address} tabIndex={-1} className={styles.behind}>

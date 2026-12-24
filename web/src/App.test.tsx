@@ -39,7 +39,8 @@ const address = () => screen.getByTestId('address').textContent;
 const heading = (name: string) => screen.findByRole('heading', { level: 1, name });
 /** Both arrangements are in the document, and CSS shows one of them. */
 const sidebar = () => screen.getByText('住まい', { selector: 'h2' }).closest('nav') as HTMLElement;
-const logoutButton = () => screen.getAllByRole('button', { name: 'ログアウト' })[0] as HTMLElement;
+/** As with the button in 「アカウント」, but wherever one is. */
+const logout = () => act(async () => void store.logout());
 
 async function login(user: ReturnType<typeof userEvent.setup>, name: string, password: string) {
   await user.type(await screen.findByLabelText('ユーザー名'), name);
@@ -258,6 +259,15 @@ describe('the homes', () => {
       await heading('自宅');
     });
 
+    it('leave a way out, since no other screen is there', async () => {
+      const user = open('/account', vi.advanceTimersByTime);
+      await act(() => vi.advanceTimersByTimeAsync(1000));
+      await heading(title);
+      await user.click(screen.getByRole('button', { name: 'ログアウト' }));
+      await heading('ログイン');
+      expect(server.user).toBeNull();
+    });
+
     it('appear by themselves later on', async () => {
       open('/');
       await act(() => vi.advanceTimersByTimeAsync(60_000));
@@ -314,7 +324,7 @@ describe('the end of a session', () => {
   });
 
   it('ends everything else before the logout is sent', async () => {
-    const user = open('/sites/1');
+    open('/sites/1');
     await heading('自宅');
     // Still under way: the reason why the stream was refused.
     server.overrides.set('GET /api/v1/sites/1/current', later().wait);
@@ -326,7 +336,7 @@ describe('the end of a session', () => {
       abortedAtLogout = [...server.aborted];
       return new Response(null, { status: 204 });
     });
-    await user.click(logoutButton());
+    await logout();
     await heading('ログイン');
     expect(openAtLogout).toBe(0);
     expect(abortedAtLogout).toContain('GET /api/v1/sites/1/current');
@@ -334,7 +344,7 @@ describe('the end of a session', () => {
   });
 
   it('closes the stream before the logout is sent', async () => {
-    const user = open('/sites/1');
+    open('/sites/1');
     await heading('自宅');
     expect(FakeEventSource.open).toHaveLength(1);
     let openAtLogout = -1;
@@ -342,7 +352,7 @@ describe('the end of a session', () => {
       openAtLogout = FakeEventSource.open.length;
       return new Response(null, { status: 204 });
     });
-    await user.click(logoutButton());
+    await logout();
     await heading('ログイン');
     expect(openAtLogout).toBe(0);
   });
@@ -352,7 +362,7 @@ describe('the end of a session', () => {
     await heading('実家');
     FakeEventSource.last.send('reading', reading({ pv_power_w: 7770 }));
     await screen.findByText('7.77');
-    await user.click(logoutButton());
+    await logout();
 
     // The answer is held back, so that old data would be seen.
     const sites = later();
@@ -381,7 +391,7 @@ describe('the end of a session', () => {
     const user = open('/sites/1');
     await heading('自宅');
     server.overrides.set('POST /api/v1/auth/logout', () => failure(503, 'unavailable'));
-    await user.click(logoutButton());
+    await logout();
     await heading('ログアウトできませんでした');
     expect(FakeEventSource.open).toHaveLength(0);
     // Nobody has asked for this.
@@ -393,7 +403,7 @@ describe('the end of a session', () => {
     await user.click(screen.getByRole('button', { name: '元の画面に戻る' }));
     await heading('自宅');
 
-    await user.click(logoutButton());
+    await logout();
     server.overrides.clear();
     await user.click(await screen.findByRole('button', { name: 'もう一度ログアウト' }));
     await heading('ログイン');
@@ -509,7 +519,7 @@ describe('a sheet', () => {
     await heading('自宅');
     const button = screen.getByRole('button', { name: 'メニュー' });
     await user.click(button);
-    return { user, button, sheet: screen.getByRole('dialog', { name: 'alice' }) };
+    return { user, button, sheet: screen.getByRole('dialog', { name: 'メニュー' }) };
   };
 
   it('closes when the user points outside of it, but not inside', async () => {

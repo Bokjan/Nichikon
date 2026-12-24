@@ -1,3 +1,4 @@
+import { NONE, withUnit } from '../format';
 import { leftAt, PLOT } from './geometry';
 import styles from './parts.module.css';
 
@@ -12,7 +13,7 @@ export interface Key {
 /** A value beside the selected time. */
 export interface Row extends Key {
   readonly value: string;
-  /** How high it was within the step, if that is worth mentioning. */
+  /** How high it was within the step, in kW, if that is worth mentioning. */
   readonly most?: string | undefined;
   /** The same of another period. */
   readonly other?: string | undefined;
@@ -32,9 +33,16 @@ export function stackHeight(heights: readonly number[]): number {
   return heights.reduce((sum, height) => sum + LEGEND_HEIGHT + height, 0);
 }
 
+const mostText = (most: string) => `最大 ${most}`;
+
 /** A row for screen readers. */
 export function inWords({ name, value, most, other }: Row, compared?: string): string {
-  const also = [most, other !== undefined && `${compared} ${other}`].filter(Boolean).join('、');
+  const also = [
+    most && mostText(withUnit(most, 'kW')),
+    other !== undefined && `${compared} ${other}`,
+  ]
+    .filter(Boolean)
+    .join('、');
   return `${name} ${value}${also ? `（${also}）` : ''}`;
 }
 
@@ -94,20 +102,71 @@ export function PresentLine(props: PresentProps) {
 /** Whether a place is visible. */
 export const isWithin = (part: number) => part >= 0 && part <= 1;
 
-interface ReadoutProps {
-  time: string;
-  rows: readonly Row[];
-  isOfBars?: boolean;
+/** The values at a place. */
+export interface Reading {
+  readonly time: string;
+  readonly rows: readonly Row[];
   /** When the values of another period were, that are beside them. */
-  otherTime?: string | undefined;
+  readonly otherTime?: string | undefined;
+}
+
+const COLUMNS = ['name', 'most', 'value', 'other'] as const;
+
+/** What has to fit beside a chart at any of its places: the texts above the values, and those of each column. */
+export interface Room {
+  readonly times: readonly string[];
+  readonly otherTimes: readonly string[];
+  readonly columns: Readonly<Record<(typeof COLUMNS)[number], readonly string[]>>;
+}
+
+/**
+ * The room for all readings of a chart. With it, they are all as wide as the widest one, and nothing jumps while
+ * somebody moves over the chart.
+ *
+ * All digits are equally wide, and so are the names of the weekdays. So only a few different texts are left, and
+ * the browser finds the widest of them.
+ */
+export function roomFor(readings: readonly Reading[]): Room {
+  const texts = (of: (reading: Reading) => readonly (string | undefined)[]) => [
+    ...new Set(readings.flatMap(of).flatMap((text) => (text ? [shapeOf(text)] : []))),
+  ];
+  const column = (of: (row: Row) => string | undefined) => texts(({ rows }) => rows.map(of));
+  return {
+    times: texts(({ time }) => [time]),
+    otherTimes: texts(({ otherTime }) => [otherTime]),
+    columns: {
+      name: column(({ name }) => name),
+      most: column(({ most }) => most && mostText(most)),
+      value: column(({ value }) => value),
+      other: column(({ other }) => other),
+    },
+  };
+}
+
+const shapeOf = (text: string) =>
+  text.replace(/\d/g, '0').replace(/（[月火水木金土日]）/g, '（日）');
+
+/** Takes the width of the widest of some texts, and no height. */
+export function RoomFor({ texts }: { texts: readonly string[] }) {
+  return texts.map((text) => <div key={text} className={styles.room} data-text={text} />);
+}
+
+interface ReadoutProps extends Reading {
+  room: Room;
+  isOfBars?: boolean;
 }
 
 /** The values at the selected place, to look at. */
-export function Readout({ time, rows, isOfBars, otherTime }: ReadoutProps) {
+export function Readout({ time, rows, otherTime, room, isOfBars }: ReadoutProps) {
+  const { columns } = room;
+  const isCompared = columns.other.length > 0;
+  const longest = Math.max(...COLUMNS.map((column) => columns[column].length));
   return (
     <>
+      <RoomFor texts={[...room.times, ...room.otherTimes]} />
       <p className={styles.time}>{time}</p>
-      {otherTime !== undefined && <p className={styles.other}>{otherTime}</p>}
+      {/* The line stays, so that the values do not go up where there is nothing to compare with. */}
+      {room.otherTimes.length > 0 && <p className={styles.other}>{otherTime ?? '\u00a0'}</p>}
       <table className={styles.values}>
         <tbody>
           {rows.map(({ place, name, value, most, other }) => (
@@ -115,14 +174,47 @@ export function Readout({ time, rows, isOfBars, otherTime }: ReadoutProps) {
               <td className={styles.key} data-place={place} data-bar={isOfBars}>
                 {name}
               </td>
+              <td className={styles.most}>{most && mostText(most)}</td>
               <td className={styles.value}>{value}</td>
-              {other !== undefined && <td className={styles.other}>{other}</td>}
-              {most && <td className={styles.most}>{most}</td>}
+              {isCompared && <td className={styles.other}>{other ?? NONE}</td>}
+            </tr>
+          ))}
+        </tbody>
+        <tbody>
+          {Array.from({ length: longest }, (_, index) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: that is what they are
+            <tr key={index}>
+              <Reserved className={styles.key} text={columns.name[index]} />
+              <Reserved className={styles.most} text={columns.most[index]} />
+              <Reserved className={styles.value} text={columns.value[index]} />
+              {isCompared && <Reserved className={styles.other} text={columns.other[index]} />}
             </tr>
           ))}
         </tbody>
       </table>
     </>
+  );
+}
+
+function Reserved({
+  className,
+  text,
+}: {
+  className: string | undefined;
+  text?: string | undefined;
+}) {
+  return <td className={`${className} ${styles.room}`} data-text={text} />;
+}
+
+/** What is to be known about a place, below its values. It never makes them wider. */
+export function Remarks({ texts }: { texts: readonly string[] }) {
+  if (texts.length === 0) return null;
+  return (
+    <div className={styles.remarks}>
+      {texts.map((text) => (
+        <p key={text}>{text}</p>
+      ))}
+    </div>
   );
 }
 

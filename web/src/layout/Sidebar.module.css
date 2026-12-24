@@ -39,9 +39,3 @@
   padding-top: 8px;
   border-top: 1px solid var(--border);
 }
-
-.user {
-  padding: 4px 12px;
-  color: var(--text-muted);
-  font-size: var(--type-medium);
-}

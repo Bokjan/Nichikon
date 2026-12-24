@@ -1,4 +1,5 @@
 import type { KeyboardEvent, ReactNode } from 'react';
+import { RoomFor } from './parts';
 import { Overlay, Surface } from './Surface';
 import { lengthOf, partOf, type Span, shortestSpan, spanAround, unlessWhole } from './span';
 import { useGestures } from './useGestures';
@@ -31,6 +32,8 @@ interface Props {
   readout: (index: number) => ReactNode;
   /** A part of the axis in words. */
   spanText: (span: Span) => string;
+  /** The longest that this can say. */
+  longestSpan: string;
   /** The charts, with the selected step if there is one. */
   children: (index: number | null) => ReactNode;
 }
@@ -73,7 +76,7 @@ function keyMinutes(key: string, visible: number): number | null {
 export function Probe(props: Props) {
   const { label, length, view, zoom, stepMinutes, offset = 0, first, last } = props;
   const { usual = last } = props;
-  const { isSpan = false, bottom, describe, readout, spanText, children } = props;
+  const { isSpan = false, bottom, describe, readout, spanText, longestSpan, children } = props;
   const surface = zoom.charts;
   const position = usePosition({
     ...{ surface, view, offset, first, last, usual, isSpan },
@@ -136,7 +139,12 @@ export function Probe(props: Props) {
         end={partOf(view, selection.to)}
         kind={isTooShort ? 'short' : 'selection'}
       >
-        {!isTooShort && spanText(selection)}
+        {!isTooShort && (
+          <>
+            <RoomFor texts={[longestSpan]} />
+            {spanText(selection)}
+          </>
+        )}
       </Overlay>
     ) : (
       selected !== null && <Overlay {...{ start, end, bottom }}>{readout(selected)}</Overlay>

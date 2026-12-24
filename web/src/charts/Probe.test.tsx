@@ -21,6 +21,7 @@ function Charts({ last, ...change }: Partial<ComponentProps<typeof Probe>> & { l
       bottom={1.5}
       describe={(index) => `値 ${index}`}
       readout={(index) => `読み ${index}`}
+      longestSpan="00:00～00:00"
       spanText={({ from, to }) => `${from}～${to}`}
       {...change}
     >

@@ -13,8 +13,12 @@ import {
   Legend,
   type PaleKey,
   PresentLine,
+  type Reading,
   Readout,
+  Remarks,
+  type Room,
   type Row,
+  roomFor,
 } from './parts';
 import styles from './Stack.module.css';
 import { partOf, type Span } from './span';
@@ -58,13 +62,15 @@ interface Props {
   otherTimeOf?: (index: number) => string | undefined;
   /** How one speaks of that period. */
   otherName?: string | undefined;
-  /** What was different from usual at a step. */
-  remarksAt?: (index: number) => readonly string[];
+  /** What was different from usual at a step. `isShown` says that it is to look at, and can be shorter. */
+  remarksAt?: (index: number, isShown?: boolean) => readonly string[];
   /** The same to look at, behind the lines and below them. In minutes since the start of the axis. */
   marks?: readonly Mark[];
   lanes?: readonly Lane[];
   /** A part of the axis in words. */
   spanText: (span: Span) => string;
+  /** The longest that this can say. */
+  longestSpan: string;
   /** The present time, in minutes since the start of the axis. It may be outside of it. */
   present: number;
 }
@@ -81,7 +87,8 @@ interface Props {
  */
 export function Stack(props: Props) {
   const { charts, length, zoom, stepMinutes, offset = 0, ticks, hasTickLines = false } = props;
-  const { first, last, usual = last, timeOf, rowsAt, spanText, present, otherName } = props;
+  const { first, last, usual = last, timeOf, rowsAt, spanText, longestSpan } = props;
+  const { present, otherName } = props;
   const { otherTimeOf = () => undefined, remarksAt = () => [], marks = [], lanes = [] } = props;
   const isSpan = charts.some(({ series }) => series.some(({ meaning }) => meaning === 'average'));
   const whole = useMemo(() => ({ from: 0, to: length }), [length]);
@@ -101,6 +108,24 @@ export function Stack(props: Props) {
       .filter(Boolean)
       .join('、');
   };
+  const readingAt = (index: number): Reading => ({
+    time: timeOf(index),
+    rows: rowsAt(index),
+    otherTime: otherTimeOf(index),
+  });
+  // Only when somebody looks at the values, since there can be many of them.
+  let room: Room | null = null;
+  const findRoom = () => {
+    const [from = 0, to = 0] = [first, last].map((at) => Math.round((at - offset) / stepMinutes));
+    const steps = Array.from({ length: to - from + 1 }, (_, at) => from + at);
+    // Times take long to write, and some of them have all the lengths that there are.
+    const every = Math.ceil(steps.length / MOST_TIMES);
+    return roomFor(
+      steps.map((step, at) =>
+        at % every === 0 ? readingAt(step) : { time: '', rows: rowsAt(step) },
+      ),
+    );
+  };
   return (
     <Probe
       label="時刻ごとの値"
@@ -116,18 +141,18 @@ export function Stack(props: Props) {
         usual,
         describe,
         spanText,
+        longestSpan,
       }}
       bottom={HOURS_HEIGHT + lanesHeight(lanes)}
-      readout={(index) => (
-        <>
-          <Readout time={timeOf(index)} rows={rowsAt(index)} otherTime={otherTimeOf(index)} />
-          {remarksAt(index).map((remark) => (
-            <p key={remark} className={styles.remark}>
-              {remark}
-            </p>
-          ))}
-        </>
-      )}
+      readout={(index) => {
+        room ??= findRoom();
+        return (
+          <>
+            <Readout {...readingAt(index)} room={room} />
+            <Remarks texts={remarksAt(index, true)} />
+          </>
+        );
+      }}
     >
       {(index) => [
         ...charts.map((chart, position) => {
@@ -157,6 +182,9 @@ export function Stack(props: Props) {
     </Probe>
   );
 }
+
+/** An hour has 60 minutes, so with this, those of a day are not always the same ones of an hour. */
+const MOST_TIMES = 200;
 
 const NO_SCALE: Scale = { max: 1, interval: 1 };
 

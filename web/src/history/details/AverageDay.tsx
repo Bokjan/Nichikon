@@ -4,7 +4,7 @@ import { powerScale } from '../../charts/axis';
 import { BarStack, type BarsOf } from '../../charts/BarStack';
 import { leftAt, PLOT, widthOf } from '../../charts/geometry';
 import type { Color } from '../../charts/option';
-import { inWords, NoCharts, Readout, type Row, stackHeight } from '../../charts/parts';
+import { inWords, NoCharts, Readout, type Row, roomFor, stackHeight } from '../../charts/parts';
 import { formatEnergy, tight, withUnit } from '../../format';
 import { KINDS, type Period } from '../period';
 import {
@@ -105,6 +105,8 @@ function Averages({ period, averages, isOver, hasUnknown }: AveragesProps) {
       };
       return [row(weekdays, '平日'), ...(isStarted(weekends) ? [row(weekends, '土日')] : [])];
     });
+  const readingAt = (hour: number) => ({ time: hourText(hour), rows: rowsAt(hour) });
+  const room = roomFor(Array.from({ length: HOURS }, (_, hour) => readingAt(hour)));
   return (
     <>
       <p className={styles.text}>
@@ -127,7 +129,7 @@ function Averages({ period, averages, isOver, hasUnknown }: AveragesProps) {
         help="矢印キーで時刻を選びます。"
         page={6}
         describe={(hour) => [hourText(hour), ...rowsAt(hour).map((row) => inWords(row))].join('、')}
-        readout={(hour) => <Readout time={hourText(hour)} rows={rowsAt(hour)} isOfBars />}
+        readout={(hour) => <Readout {...readingAt(hour)} room={room} isOfBars />}
         open={() => {}}
         canOpen={() => false}
       />

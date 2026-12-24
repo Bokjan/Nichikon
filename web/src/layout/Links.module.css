@@ -1,5 +1,7 @@
 .list {
   display: grid;
+  /* Long names are cut, and do not make it wider. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 2px;
 }
 
@@ -19,12 +21,18 @@
   text-decoration: none;
 }
 
+:is(.link, .home):active {
+  background: var(--surface-active);
+}
+
 :is(.link, .home) > svg {
   flex: none;
 }
 
-:is(.link, .home):hover {
-  background: var(--surface);
+@media (hover: hover) {
+  :is(.link, .home):hover {
+    background: var(--surface);
+  }
 }
 
 /* Where one is. */
@@ -54,8 +62,41 @@
 }
 
 .small {
+  display: block;
   color: var(--text-muted);
   font-size: var(--type-small);
+  font-weight: 400;
+}
+
+/* The first letter of the name, with its middle and its text where those of the icons are. */
+.account {
+  gap: 6px;
+  padding-inline-start: 8px;
+}
+
+.initial {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid transparent;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--text) 12%, transparent);
+  font-size: var(--type-medium);
+  font-weight: 600;
+  line-height: 1;
+}
+
+.account .name {
+  line-height: 1.35;
+}
+
+.username {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .check {
@@ -93,8 +134,10 @@
   border-radius: 999px;
 }
 
-.tab:hover > svg {
-  background: var(--surface);
+@media (hover: hover) {
+  .tab:hover > svg {
+    background: var(--surface);
+  }
 }
 
 .tab[aria-current] {

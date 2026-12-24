@@ -148,6 +148,7 @@ function Charts({ powerHeight, height, power, zoom, timeZone, now }: ChartsProps
         timeOf={(index) => stepText(power, index, timeZone)}
         rowsAt={(index) => rowsAt(power, index)}
         spanText={(span) => spanText(span, start, timeZone)}
+        longestSpan={longestSpanText()}
         present={(now - start) / MINUTE_MS}
       />
     </>

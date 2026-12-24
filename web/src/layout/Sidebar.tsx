@@ -1,10 +1,6 @@
 import type { Site } from '../api/client';
-import { useSession } from '../session/context';
 import ui from '../ui/ui.module.css';
 import { AccountLinks } from './AccountLinks';
-import { LicencesLink } from './LicencesLink';
-import { LogoutButton } from './LogoutButton';
-import { ReloadButton } from './ReloadButton';
 import { ScreenLinks } from './ScreenLinks';
 import styles from './Sidebar.module.css';
 import { SiteLinks } from './SiteLinks';
@@ -16,7 +12,6 @@ interface Props {
 
 /** The left side on a wide screen. */
 export function Sidebar({ sites, site }: Props) {
-  const { account } = useSession();
   return (
     <div className={styles.sidebar}>
       <p className={styles.brand}>
@@ -37,11 +32,7 @@ export function Sidebar({ sites, site }: Props) {
         </nav>
       )}
       <div className={styles.account}>
-        <p className={styles.user}>{account.username}</p>
         <AccountLinks />
-        <LogoutButton />
-        <LicencesLink />
-        <ReloadButton />
       </div>
     </div>
   );

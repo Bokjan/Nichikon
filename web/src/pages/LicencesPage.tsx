@@ -27,7 +27,7 @@ export function LicencesPage() {
   });
   if (data !== undefined) {
     return (
-      <Page title="ライセンス">
+      <Page title="ライセンス" back={{ to: '/account', label: 'アカウント' }}>
         {/* biome-ignore lint/a11y/noNoninteractiveTabindex: it can be wider than the screen, and has to be scrolled */}
         <pre className={`${ui.card} ${styles.text}`} lang="en" tabIndex={0}>
           {data}

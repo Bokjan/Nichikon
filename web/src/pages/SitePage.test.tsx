@@ -45,10 +45,13 @@ async function pass(ms: number) {
   for (let i = 0; i < 10; i++) await act(() => vi.advanceTimersByTimeAsync(1));
 }
 
+let store: SessionStore;
+
 async function open(path = '/sites/1') {
+  store = new SessionStore();
   render(
     <MemoryRouter initialEntries={[path]}>
-      <App store={new SessionStore()} />
+      <App store={store} />
     </MemoryRouter>,
   );
   await pass(0);
@@ -567,18 +570,20 @@ describe('the totals and curves of today', () => {
     expect(slider.getAttribute('aria-valuetext')).toBe(
       '0:00、発電 0.00 kW、消費 0.50 kW、残量 40 %',
     );
-    expect(document.querySelectorAll('table td')).toHaveLength(6);
+    expect(document.querySelectorAll('table td:not([class*=_room_])')).toHaveLength(9);
     // Less than four hours are visible then, and the keys go from minute to minute.
     for (let i = 0; i < 3; i++) fireEvent.keyDown(slider, { key: '+' });
     fireEvent.keyDown(slider, { key: 'ArrowRight' });
     expect(slider.getAttribute('aria-valuetext')).toBe(
       '0:01、発電 1.50 kW、消費 0.40 kW（最大 1.90 kW）、残量 41 %',
     );
-    const cells = [...document.querySelectorAll('table td')].map((cell) => cell.textContent);
+    const cells = [...document.querySelectorAll('table td:not([class*=_room_])')].map(
+      (cell) => cell.textContent,
+    );
     expect(cells).toEqual([
-      ...['発電', '1.50 kW'],
-      ...['消費', '0.40 kW', '最大 1.90 kW'],
-      ...['残量', '41 %'],
+      ...['発電', '', '1.50 kW'],
+      ...['消費', '最大 1.90', '0.40 kW'],
+      ...['残量', '', '41 %'],
     ]);
   });
 
@@ -902,7 +907,7 @@ describe('the totals and curves of today', () => {
 it('ends with the logout', async () => {
   await open();
   const before = server.requests.length;
-  act(() => screen.getAllByRole('button', { name: 'ログアウト' })[0]?.click());
+  await act(async () => void store.logout());
   await pass(300_000);
   expect(server.requests.slice(before)).toEqual(['POST /api/v1/auth/logout']);
   expect(FakeEventSource.open).toHaveLength(0);

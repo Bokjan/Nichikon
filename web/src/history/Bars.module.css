@@ -23,16 +23,6 @@
   }
 }
 
-/* Below the values. */
-.remark {
-  max-width: 10.5rem;
-  margin-top: 2px;
-  color: var(--text-muted);
-  font-size: 0.75rem;
-  line-height: 1.4;
-  white-space: normal;
-}
-
 /* Everything else that is beside the charts lets the finger through. */
 .behind {
   display: grid;
@@ -110,8 +100,10 @@
   color: var(--text-muted);
 }
 
-.labels a:hover {
-  background: var(--surface-active);
+@media (hover: hover) {
+  .labels a:hover {
+    background: var(--surface-active);
+  }
 }
 
 .number {

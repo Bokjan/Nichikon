@@ -84,13 +84,6 @@ export const SettingsIcon = () => (
   </Icon>
 );
 
-export const AccountIcon = () => (
-  <Icon>
-    <circle cx="12" cy="8" r="4" />
-    <path d="M4 21c0-4 3.5-6 8-6s8 2 8 6" />
-  </Icon>
-);
-
 export const UsersIcon = () => (
   <Icon>
     <circle cx="9" cy="8" r="3.5" />
@@ -98,9 +91,9 @@ export const UsersIcon = () => (
   </Icon>
 );
 
-export const LogoutIcon = () => (
+export const ReloadIcon = () => (
   <Icon>
-    <path d="M14 4H6a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h8M10 12h10m-4-4 4 4-4 4" />
+    <path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3L20 9.4M20 4v5.4h-5.4" />
   </Icon>
 );
 

@@ -2,7 +2,6 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { Notes } from './Notes';
 import { Segments } from './Segments';
-import { Select } from './Select';
 
 const OPTIONS = [
   { value: 'day', name: '日' },
@@ -20,20 +19,6 @@ it('tells which segment is chosen, and calls only for another one', () => {
   expect(choose).not.toHaveBeenCalled();
   fireEvent.click(week);
   expect(choose.mock.calls).toEqual([['week']]);
-});
-
-it('has the name of a list, and marks what is not the usual choice', () => {
-  const choose = vi.fn();
-  const list = (value: string) => (
-    <Select name="比較" options={OPTIONS} value={value} onChoose={choose} />
-  );
-  const { rerender } = render(list('day'));
-  const select = screen.getByRole<HTMLSelectElement>('combobox', { name: '比較' });
-  expect([select.value, 'set' in select.dataset]).toEqual(['day', false]);
-  fireEvent.change(select, { target: { value: 'week' } });
-  expect(choose.mock.calls).toEqual([['week']]);
-  rerender(list('week'));
-  expect([select.value, 'set' in select.dataset]).toEqual(['week', true]);
 });
 
 it('shows a single note, and folds several of them behind what they have in common', () => {

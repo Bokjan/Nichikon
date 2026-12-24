@@ -22,9 +22,20 @@
 .inner > summary {
   min-height: var(--target);
   padding-inline: 0;
-  border-radius: 0;
+}
+
+/* Its text begins where that around it does, and would touch the edge of an area. */
+.inner > summary:is(:hover, :active) {
+  background: none;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .inner > .body {
   padding: 0 0 12px;
+}
+
+/* Closed, it is the last row as well. */
+.fold:not([open], .inner) > summary {
+  --bottom: var(--round);
 }

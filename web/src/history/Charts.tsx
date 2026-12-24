@@ -261,11 +261,12 @@ function Charts(props: Props) {
           return `${otherName}：${yearText(date, beside)}${stepText(values, at, timeZone, true)}`;
         }}
         otherName={otherName}
-        remarksAt={(index) => {
+        remarksAt={(index, isShown) => {
           const [from, to] = [index, index + 1].map((step) => timeAt(drawn, step));
-          return wordsAt(events, { start: from ?? 0, end: to ?? 0 });
+          return wordsAt(events, { start: from ?? 0, end: to ?? 0 }, isShown);
         }}
         spanText={(span) => spanText(span, start, timeZone, isWeek)}
+        longestSpan={longestSpanText(isWeek)}
         present={(now - start) / MINUTE_MS}
       />
       {isWeek && <DaysBelow {...{ starts, view, period, site, today }} />}

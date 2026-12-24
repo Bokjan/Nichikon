@@ -29,8 +29,10 @@
   display: none;
 }
 
-.notes summary:hover {
-  color: var(--text);
+@media (hover: hover) {
+  .notes summary:hover {
+    color: var(--text);
+  }
 }
 
 .notes summary svg {

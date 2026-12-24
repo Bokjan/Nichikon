@@ -6,7 +6,7 @@ import { useVisible } from '../live/useVisible';
 import { ErrorBoundary } from '../pages/ErrorBoundary';
 import { Message, Waiting } from '../pages/Message';
 import { UpdateNotice } from '../pwa/UpdateNotice';
-import { useSession } from '../session/context';
+import { useSession, useStore } from '../session/context';
 import { BeforeProvider, useVisited } from '../ui/visited';
 import { BottomBar } from './BottomBar';
 import styles from './Layout.module.css';
@@ -20,6 +20,7 @@ import { TopBar } from './TopBar';
  */
 export function Layout() {
   const { api, signal, queries, seenSites } = useSession();
+  const store = useStore();
   const { pathname } = useLocation();
   const before = useVisited();
   const isVisible = useVisible();
@@ -62,6 +63,8 @@ export function Layout() {
               label: 'もう一度試す',
               run: () => void queries.resetQueries({ queryKey: ['sites'] }),
             }}
+            // The screen of the account, where that is otherwise, needs the list as well.
+            secondAction={{ label: 'ログアウト', run: () => void store.logout() }}
           />
         ) : (
           <Waiting />

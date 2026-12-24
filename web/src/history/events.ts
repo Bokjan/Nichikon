@@ -121,15 +121,17 @@ const EDGE = 0.15;
 
 const isWithin = (time: Time, { start, end }: Time) => time.start < end && time.end > start;
 
-/** What was different from usual at some time, in words. */
-export function wordsAt(events: Events, time: Time): string[] {
+/** What was different from usual at some time, in words. `isShown` leaves out what one can see. */
+export function wordsAt(events: Events, time: Time, isShown = false): string[] {
   const of = <T extends Time>(some: readonly T[]) => some.filter((one) => isWithin(one, time));
   const words = hasModes(events) ? of(events.modes).map(({ mode }) => modeText(mode)) : [];
+  // Most of them say themselves that they are modes.
+  const name = isShown && words.some((word) => word?.includes('モード')) ? '' : 'モード：';
   return [
     ...(of(events.missing).length > 0 ? ['測定が途切れた時間'] : []),
-    ...(words.length > 0 ? [`モード：${words.join(' → ')}`] : []),
     ...(of(events.restraint).length > 0 ? ['出力抑制'] : []),
     ...new Set(of(events.faults).map(({ code }) => `異常${codeText(code)}`)),
+    ...(words.length > 0 ? [`${name}${words.join(' → ')}`] : []),
   ];
 }
 
@@ -172,13 +174,13 @@ export function wordsOf(events: Events, { item }: Row, period: Period, timeZone:
   const when = (time: number) =>
     period.kind === 'month' ? formatMinute(time, timeZone) : momentText(time, timeZone, period);
   return [
-    ...(changes.length > MOST_CHANGES
-      ? [`モードの切り替え：${withUnit(changes.length, '回')}`]
-      : changes.map(({ start, mode }) => `${withUnit(when(start), 'から')}${modeText(mode)}`)),
     ...(isRestrained(item) ? [`出力抑制：${durationText(restrainedIn([item]))}`] : []),
     ...(isFaulty(item)
       ? [`異常：${durationText(faultyIn([item]))}${codeText(...codesIn(events, [item]))}`]
       : []),
+    ...(changes.length > MOST_CHANGES
+      ? [`モードの切り替え：${withUnit(changes.length, '回')}`]
+      : changes.map(({ start, mode }) => `${withUnit(when(start), 'から')}${modeText(mode)}`)),
   ];
 }
 

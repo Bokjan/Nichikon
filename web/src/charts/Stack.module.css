@@ -20,12 +20,3 @@
   margin: -4px 0 0 -4px;
   border-width: 1px;
 }
-
-/* Below the values. */
-.remark {
-  max-width: 13rem;
-  margin-top: 2px;
-  font-size: 0.75rem;
-  line-height: 1.4;
-  white-space: normal;
-}

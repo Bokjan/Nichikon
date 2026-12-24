@@ -67,14 +67,17 @@
   padding: 0 12px;
 }
 
+.form > :is(label, div) {
+  flex: 1 1 6rem;
+}
+
 .form label {
   display: grid;
-  flex: 1 1 12rem;
   gap: 4px;
   font-size: var(--type-medium);
 }
 
-.form :is(input, select) {
+.form input {
   min-width: 0;
   min-height: var(--target);
   padding: 8px 12px;

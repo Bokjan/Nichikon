@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { Link, useNavigate } from 'react-router';
 import type { Site } from '../../api/client';
 import { type ColumnLabel, HeatMap } from '../../charts/HeatMap';
-import { NoCharts } from '../../charts/parts';
+import { NoCharts, RoomFor, roomFor } from '../../charts/parts';
 import { type Shaded, useShades } from '../../charts/shades';
 import { addDays, partsOf, tight, withUnit } from '../../format';
 import { Segments } from '../../ui/Segments';
@@ -104,6 +104,10 @@ function Cells({ period, places, isOver, site, shown }: CellsProps) {
     return <NoCharts text={text} height={HEIGHT} />;
   }
   const dateAt = (cell: number) => addDays(from, Math.floor(cell / HOURS));
+  // The same hour of each day, which has two digits: that is the widest there is.
+  const texts = roomFor(
+    places.map((_, day) => ({ time: cellText(from, (day + 1) * HOURS - 2), rows: [] })),
+  ).times;
   const addressAt = (cell: number) => addressOf({ kind: 'day', date: dateAt(cell) });
   return (
     <>
@@ -133,14 +137,15 @@ function Cells({ period, places, isOver, site, shown }: CellsProps) {
           const { value, notes } = cellValue(places[cell] ?? [], of);
           return (
             <>
-              <p className={styles.cell}>{cellText(from, cell)}</p>
+              <RoomFor texts={texts} />
+              <p>{cellText(from, cell)}</p>
               {value !== null && (
                 <p>
                   {name} <strong>{value}</strong>
                 </p>
               )}
               {notes.map((note) => (
-                <p key={note} className={styles.about}>
+                <p key={note} className={styles.beside}>
                   {note}
                 </p>
               ))}

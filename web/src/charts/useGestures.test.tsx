@@ -46,6 +46,7 @@ function Charts({ period, step, last }: ChartsProps) {
         bottom={1.5}
         describe={(index) => `値 ${index}`}
         readout={(index) => `読み ${index}`}
+        longestSpan="00:00～00:00"
         spanText={({ from, to }) => `範囲 ${from}～${to}`}
       >
         {() => null}

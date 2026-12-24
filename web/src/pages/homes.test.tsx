@@ -124,18 +124,6 @@ describe('adding a home', () => {
     expect(screen.getAllByRole('link', { name: /別荘/ }).length).toBeGreaterThan(0);
   });
 
-  it('suggests the time zone of Japan and has others', async () => {
-    const { user } = await open();
-    const zone = screen.getByRole<HTMLSelectElement>('combobox', { name: /タイムゾーン/ });
-    expect(zone.value).toBe('Asia/Tokyo');
-    const names = [...zone.options].map((option) => option.value);
-    expect(new Set(names).size).toBe(names.length);
-    await user.selectOptions(zone, 'Europe/Paris');
-    await user.type(field('住まいの名前'), 'Paris{Enter}');
-    await heading('Parisの準備');
-    expect(server.changes[0]?.body).toEqual({ name: 'Paris', timezone: 'Europe/Paris' });
-  });
-
   it('finds a wrong name before the server does', async () => {
     const { user } = await open();
     await user.type(field('住まいの名前'), '　 {Enter}');
@@ -621,6 +609,13 @@ describe('the settings', () => {
     },
   );
 
+  it('name the time zone of a home that is elsewhere', async () => {
+    server.users.alice = { password: '', sites: [{ ...HOME, timezone: 'Europe/Paris' }] };
+    await open();
+    expect(text()).toContain('Europe/Paris');
+    expect(text()).not.toContain('日本');
+  });
+
   it('show what is set, and keep it up to date', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     server.viewers = [{ id: 2, username: 'bob', since: '2026-12-20T00:00:00Z' }];
@@ -629,7 +624,11 @@ describe('the settings', () => {
     expect(row('住まいの名前')).toBe('住まいの名前 自宅');
     expect(row('蓄電システム')).toBe('蓄電システム 通信中');
     expect(row('コレクター')).toBe('コレクター 接続中');
-    expect(text()).toContain('Asia/Tokyo');
+    const fact = () =>
+      main()
+        .getByText(/^タイムゾーン/)
+        .closest('li')?.textContent;
+    expect(fact()).toMatch(/変更できません 日本$/);
     // It is for the detail alone.
     expect(text()).not.toContain('MADE-UP-0001');
     expect(text()).not.toContain('準備の手順');

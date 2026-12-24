@@ -46,6 +46,8 @@
   background: none;
 }
 
-.button:hover {
-  background: var(--surface-active);
+@media (hover: hover) {
+  .button:hover {
+    background: var(--surface-active);
+  }
 }

@@ -29,6 +29,6 @@
   font-size: var(--type-small);
 }
 
-.fact:hover {
+.fact:is(:hover, :active) {
   background: none;
 }

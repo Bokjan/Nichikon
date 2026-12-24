@@ -234,7 +234,7 @@ describe('on a wide screen', () => {
   it('says that the details are only of this period if it is compared', async () => {
     await open(MONTH);
     expect(text(details())).not.toContain('だけの値です');
-    act(() => compareWith('前月'));
+    compareWith('前月');
     await pass(0);
     expect(text(details())).toContain('この月だけの値です。');
     expect(asked()).toBe(1);
@@ -807,7 +807,7 @@ it('puts the comparison at the top if there is nothing else to say', async () =>
   await open(MONTH);
   const isHidden = () => screen.getByRole('region', { name: 'この月の合計' }).className;
   const before = isHidden();
-  act(() => compareWith('前月'));
+  compareWith('前月');
   await pass(0);
   expect(isHidden()).not.toBe(before);
   // With a note about it, it stays.

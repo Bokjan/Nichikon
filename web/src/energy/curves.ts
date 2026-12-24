@@ -38,7 +38,7 @@ function mostAt(power: Power, average: number | null, most: number | null): stri
   if (isAveraged(power) || average === null || most === null) return undefined;
   const excess = most - average;
   const isClear = excess >= LEAST_EXCESS_W && excess >= average * LEAST_EXCESS;
-  return isClear ? `最大 ${withUnit(formatPower(most), 'kW')}` : undefined;
+  return isClear ? formatPower(most) : undefined;
 }
 
 /**

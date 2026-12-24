@@ -5,11 +5,19 @@ import { App } from '../App';
 import type { EnergyItem } from '../api/client';
 import { PLOT, WIDE_LEFT } from '../charts/geometry';
 import type { Bars, Lines } from '../charts/option';
+import { tight } from '../format';
 import { HOLD_MS } from '../history/useShown';
 import { SessionStore } from '../session/store';
 import { mark, pushWheel, release, turnWheel, zoomTo } from '../test/drag';
 import { FakeEventSource } from '../test/eventSource';
-import { compareList, compareWith, setVisibility } from '../test/page';
+import {
+  chooseIn,
+  compareList,
+  compareWith,
+  control,
+  optionsOf,
+  setVisibility,
+} from '../test/page';
 import {
   energyOf,
   FakeServer,
@@ -626,20 +634,24 @@ describe('longer periods', () => {
   });
 
   describe('chosen directly', () => {
-    const list = (name: string) => screen.getByLabelText<HTMLSelectElement>(name);
-    const options = (name: string) => [...list(name).options].map(({ value }) => Number(value));
-    const choose = (name: string, value: number) =>
-      fireEvent.change(list(name), { target: { value: String(value) } });
+    const numberIn = ({ textContent }: HTMLElement) => Number.parseInt(textContent, 10);
+    const chosen = (name: string) => numberIn(control(name));
+    const options = (name: string) => {
+      const numbers = optionsOf(name).map(numberIn);
+      fireEvent.keyDown(control(name), { key: 'Escape' });
+      return numbers;
+    };
+    const choose = (name: string, value: number) => chooseIn(name, tight(value, name));
 
     it('are a month of a year, within the limits', async () => {
       await open('/sites/1/history/month/2026-03-31');
       await press(/月を選ぶ/);
-      expect([list('年').value, list('月').value]).toEqual(['2026', '3']);
+      expect([chosen('年'), chosen('月')]).toEqual([2026, 3]);
       expect(options('年')).toEqual([2026, 2025, 2024, 2023, 2022, 2021]);
       expect(options('月')).toHaveLength(12);
       // There, only one has data.
       choose('年', 2021);
-      expect([options('月'), list('月').value]).toEqual([[12], '12']);
+      expect([options('月'), chosen('月')]).toEqual([[12], 12]);
       choose('年', 2024);
       choose('月', 2);
       expect(address()).toBe('/sites/1/history/month/2026-03-31');
@@ -654,7 +666,7 @@ describe('longer periods', () => {
       await press(/月を選ぶ/);
       choose('年', 2026);
       expect(options('月')).toEqual([1, 2, 3, 4, 5]);
-      expect(list('月').value).toBe('5');
+      expect(chosen('月')).toBe(5);
       await press('表示');
       expect(address()).toBe('/sites/1/history/month/2026-05-10');
     });
@@ -665,13 +677,13 @@ describe('longer periods', () => {
       choose('月', 7);
       await press('前の月');
       await press(/月を選ぶ/);
-      expect(list('月').value).toBe('2');
+      expect(chosen('月')).toBe(2);
     });
 
     it('are a year', async () => {
       await open('/sites/1/history/year/2026-03-31');
       await press(/年を選ぶ/);
-      expect(screen.queryByLabelText('月')).toBeNull();
+      expect(screen.queryByRole('combobox', { name: '月' })).toBeNull();
       choose('年', 2023);
       await press('表示');
       expect(address()).toBe('/sites/1/history/year/2023-03-31');
@@ -1661,10 +1673,14 @@ describe('a period without data', () => {
 
 describe('comparing', () => {
   const comparison = () => section('比較');
-  const chosen = () => compareList().selectedOptions[0]?.textContent;
-  const names = () => [...compareList().options].map(text);
+  const chosen = () => compareList().textContent;
+  const names = () => {
+    const names = optionsOf('比較').map(text);
+    fireEvent.keyDown(compareList(), { key: 'Escape' });
+    return names;
+  };
   const choose = async (name: string) => {
-    act(() => compareWith(name));
+    compareWith(name);
     await pass(0);
   };
   const difference = (name: string) =>
@@ -1897,10 +1913,10 @@ describe('comparing', () => {
     act(() => setVisibility('hidden'));
     const { length } = server.periods;
     // Not even for something else that is chosen meanwhile.
-    act(() => compareWith('前年の同じ月'));
+    compareWith('前年の同じ月');
     await pass(MINUTE);
     expect(server.periods).toHaveLength(length);
-    act(() => compareWith('前月'));
+    compareWith('前月');
     await pass(0);
     expect(difference('発電')?.[1]).toBe('283.8');
     expect(bars.at(-1)?.series).toHaveLength(4);

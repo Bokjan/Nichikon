@@ -43,12 +43,12 @@ describe('the highest power within a minute', () => {
 
   it('is given beside the average if it is clearly higher', () => {
     // A kettle for 40 seconds.
-    expect(rowsOf(1100, 1500)).toEqual(['1.10 kW', '最大 1.50 kW']);
-    expect(rowsOf(300, 500)[1]).toBe('最大 0.50 kW');
+    expect(rowsOf(1100, 1500)).toEqual(['1.10 kW', '1.50']);
+    expect(rowsOf(300, 500)[1]).toBe('0.50');
     expect(rowsOf(300, 499)[1]).toBeUndefined();
     // With much power, more goes up and down by itself.
     expect(rowsOf(4000, 4399)[1]).toBeUndefined();
-    expect(rowsOf(4000, 4400)[1]).toBe('最大 4.40 kW');
+    expect(rowsOf(4000, 4400)[1]).toBe('4.40');
     // Less than nothing is shown as nothing.
     expect(rowsOf(-10, 195)).toEqual(['0.00 kW', undefined]);
   });
@@ -70,7 +70,7 @@ describe('the highest power within a minute', () => {
       battery_power_w: [0],
     });
     const most = rowsAt(power, 0, true).map((row) => row.most);
-    expect(most).toEqual(['最大 3.00 kW', '最大 2.00 kW', undefined, undefined, undefined]);
+    expect(most).toEqual(['3.00', '2.00', undefined, undefined, undefined]);
   });
 });
 

@@ -99,20 +99,20 @@ function ofSite(owner: string, viewer: string) {
   };
 }
 
-const ACCOUNT = ['アカウント /account', 'ライセンス /licenses'];
+const ACCOUNT = 'アカウント /account';
 const ADMIN = 'サーバーの管理 /admin';
 const screens = (id: number) => [`現在 /sites/${id}`, `履歴 /sites/${id}/history`];
 const settings = (id: number) => `設定 /sites/${id}/settings`;
 
-/** The links beside the screen, at the first address. */
+/** The links beside the screen, at the first address. That to the account has the name of the user as well. */
 const MENU: Record<Role, string[]> = {
   nobody: [],
-  stranger: ACCOUNT,
-  elsewhere: [...ACCOUNT, ...screens(2), settings(2)],
-  viewer: [...ACCOUNT, ...screens(1)],
-  owner: [...ACCOUNT, ...screens(1), settings(1)],
-  admin: [...ACCOUNT, ADMIN],
-  'admin and viewer': [...ACCOUNT, ADMIN, ...screens(1)],
+  stranger: [ACCOUNT],
+  elsewhere: [ACCOUNT, ...screens(2), settings(2)],
+  viewer: [ACCOUNT, ...screens(1)],
+  owner: [ACCOUNT, ...screens(1), settings(1)],
+  admin: [ACCOUNT, ADMIN],
+  'admin and viewer': [ACCOUNT, ADMIN, ...screens(1)],
 };
 
 let server: FakeServer;
@@ -185,7 +185,10 @@ describe.each(roles)('%s', (role) => {
     await waitFor(() => screen.getByRole('heading', { level: 1 }));
     await settle();
     const menu = links().filter((link) => !link.closest('main') && !pathOf(link).startsWith('#'));
-    const names = menu.map((link) => `${link.textContent} ${pathOf(link)}`);
+    const initial = role.slice(0, 1).toUpperCase();
+    const names = menu.map((link) =>
+      `${link.textContent} ${pathOf(link)}`.replace(`${initial}${role} `, ''),
+    );
     expect([...new Set(names)].sort()).toEqual([...MENU[role]].sort());
 
     // From there, everything that a link leads to.

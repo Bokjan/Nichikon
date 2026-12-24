@@ -53,8 +53,10 @@
   white-space: nowrap;
 }
 
-.reset:hover {
-  background: var(--surface-active);
+@media (hover: hover) {
+  .reset:hover {
+    background: var(--surface-active);
+  }
 }
 
 /* Large enough for a finger. The line would look empty if the button itself were as high. */

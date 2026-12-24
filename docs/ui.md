@@ -53,7 +53,7 @@ The web app is in Japanese only. Its everyday screens are 「現在」 (the pres
 - **Bars** have a place for days that are still to come. A day without a reading is hatched, since a missing bar would look like 0. Days before the first reading are not missing and stay empty.
 - **A bar after a gap is cut** if it contains the energy of the gap and is more than 1.5 times the scale of the normal bars, and has its value written beside it. Otherwise, one bar would make all others tiny. The energy is not divided among the days, because nobody knows when it flowed.
 - The charge is not shown for months and years: nearly every day goes from empty to full.
-- **Reading a value** works with the mouse, a finger, and the keyboard, for all charts of a period at once. A finger that just taps should not leave the page, so the bubble stays and has a link to the day. Moving up and down always scrolls the page.
+- **Reading a value** works with the mouse, a finger, and the keyboard, for all charts of a period at once. A finger that just taps should not leave the page, so the bubble stays and has a link to the day. Moving up and down always scrolls the page. The bubble has the same width at all places of a chart, so that it does not jump: `roomFor` finds the widest texts.
 - **Zoom** (days and weeks): drag with the mouse, two fingers on a phone or trackpad, or `+`, `-` and `0`. Totals and table stay those of the whole period. New values never move the visible part. While a finger moves, the vertical axis stays as it is. The shortest range is 15 minutes, or 6 values. Within a week, a range that lies within two calendar days loads the minutes.
 - Zoom, bubbles and the heat map are not those of ECharts. One bubble has to serve several charts, work with the keyboard, and let the page scroll, and the Content-Security-Policy forbids the default one. The heat map would need thousands of objects. Charts are drawn on a canvas, so they have to be drawn again when the colour scheme changes.
 - The chart code is loaded only when it is needed, since it is larger than the rest of the app.
@@ -88,11 +88,12 @@ The web app is in Japanese only. Its everyday screens are 「現在」 (the pres
 ## Settings, account and administration
 
 - An overview has a row for each subject with its present value, and leads to a detail with its own address. A detail has a link back to its overview, because an installed app has no back button.
+- The menu ends with a single row for the account. Logging out and the licences are on its screen; if the list of homes cannot be loaded, the message has its own button to log out.
 - One filled button is for the main action of a screen or a question.
 - What cannot be undone is confirmed with an explanation of what is going to happen. The focus is on the title, not on the button.
 - **A credential or link that was issued** is only in the memory of the page that issued it, and gone when the page is left. If it is revoked or used, the page says so and does not show it any more.
 - **If an answer did not arrive**, the page says that the outcome is not known, and how to find out. Sending again could create a second home that cannot be deleted.
-- **Adding a home**: the steps follow from the state on the server, not from what the page remembers, so they can be continued later or on another device. The time zone is Japan by default and not that of the browser, since it cannot be changed later and the device is used in Japan. The first device is registered without a question, so the last step asks whether it is the right one. See [collector.md](collector.md#which-device-belongs-to-a-home).
+- **Adding a home**: the steps follow from the state on the server, not from what the page remembers, so they can be continued later or on another device. The time zone is always Japan, where the device is sold. The first device is registered without a question, so the last step asks whether it is the right one. See [collector.md](collector.md#which-device-belongs-to-a-home).
 - A new password is typed twice, because only an administrator can help after a typing error. The rule is visible before typing, pasting is allowed, and nothing is cut off. The fields are marked for password managers, and spelling is not checked, because that can send the text elsewhere.
 - Pages of links for invitations and passwords have no menu, and work whoever is logged in. They say first who invites to what.
 - If sharing ends while somebody is watching, that is explained and not treated as an error.
@@ -107,6 +108,8 @@ The web app is in Japanese only. Its everyday screens are 「現在」 (the pres
 - A control that has reached its end is `aria-disabled`, not `disabled`; otherwise it would lose the focus. If something with the focus disappears, the focus goes to what took its place.
 - **A number and its unit stay on one line.** Use `withUnit` and `tight` of `web/src/format.ts`, or `&nbsp;`; `text.test.ts` finds what was forgotten. Safari even breaks lines within 「12月」.
 - Colours, sizes, radii and distances are only in `tokens.css`, and shared parts in `web/src/ui/`. Style sheets of a screen only place them. Areas and distances separate things, not outlines. Tiles with totals have a padding of `12px 14px` at every width.
+- What fills a row or goes around it (hover, pressed, focus) has the shape of the row: square, with the radius of the card only at the first and the last one.
+- A list to choose from is our own with a mouse (`ui/ListBox.tsx`), because that of macOS is not aligned with its control, and that of the system on a phone.
 - **The ranges of container queries for one property must not overlap.** Otherwise, the order of the rules decides, and a rule for narrow places can win in a wide one.
 
 ## Connection to the server

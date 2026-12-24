@@ -46,17 +46,25 @@ describe('the account', () => {
     const { user, path } = openApp('/sites/2');
     await heading('実家');
     await user.click(screen.getByRole('button', { name: 'メニュー' }));
-    const menu = screen.getByRole('dialog', { name: 'alice' });
-    await user.click(within(menu).getByRole('link', { name: 'アカウント' }));
+    const menu = screen.getByRole('dialog', { name: 'メニュー' });
+    // The first letter is only to look at. Everything else about the account is on its screen.
+    const [link, ...others] = within(menu).getAllByRole('link', { name: 'alice アカウント' });
+    expect(others).toEqual([]);
+    expect(
+      within(menu)
+        .getAllByRole('button')
+        .map(({ textContent }) => textContent),
+    ).toEqual(['閉じる']);
+    await user.click(link as HTMLElement);
     const title = await heading('アカウント');
     expect(path()).toBe('/account');
     expect(screen.queryByRole('dialog')).toBeNull();
     await waitFor(() => expect(document.activeElement).toBe(title));
     expect(document.title).toBe('アカウント - Nichikon');
     // The way back is the home that was shown before.
-    const [link] = screen.getAllByRole('link', { name: '現在' });
-    expect(link?.getAttribute('href')).toBe('/sites/2');
-    expect(link?.hasAttribute('aria-current')).toBe(false);
+    const [present] = screen.getAllByRole('link', { name: '現在' });
+    expect(present?.getAttribute('href')).toBe('/sites/2');
+    expect(present?.hasAttribute('aria-current')).toBe(false);
   });
 
   it('is there for somebody without a home', async () => {
@@ -264,7 +272,7 @@ describe('the form for a new password', () => {
 
     await user.click(screen.getAllByRole('link', { name: '現在' })[0] as HTMLElement);
     await heading('自宅');
-    await user.click(screen.getAllByRole('link', { name: 'アカウント' })[0] as HTMLElement);
+    await user.click(screen.getAllByRole('link', { name: 'alice アカウント' })[0] as HTMLElement);
     await heading('アカウント');
     expect(screen.queryByText(/パスワードを変更しました/)).toBeNull();
   });
@@ -393,9 +401,8 @@ describe('the form for a new password', () => {
     const { fill, user, path } = await openForm();
     await fill(['secret', 'Another-password', 'Another-password']);
     await user.click(screen.getByRole('button', { name: 'メニュー' }));
-    await user.click(
-      within(screen.getByRole('dialog')).getByRole('button', { name: 'ログアウト' }),
-    );
+    await user.click(within(screen.getByRole('dialog')).getByRole('link', { name: /アカウント/ }));
+    await user.click(await screen.findByRole('button', { name: 'この端末からログアウト' }));
     expect(screen.getByRole('status').textContent).toMatch(/終わりしだい、ログアウトします/);
     answer.answer(json(passwordSetOf(accountOf('alice'))));
     await heading('ログイン');

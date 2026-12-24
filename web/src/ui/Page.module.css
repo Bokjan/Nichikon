@@ -35,9 +35,11 @@
   flex: none;
 }
 
-.back:hover {
-  color: var(--text);
-  text-decoration: underline;
+@media (hover: hover) {
+  .back:hover {
+    color: var(--text);
+    text-decoration: underline;
+  }
 }
 
 @media (min-width: 60em) {

@@ -6,10 +6,9 @@ import { ApiError, isTemporary } from '../api/errors';
 import { useSites } from '../layout/Layout';
 import { useSession } from '../session/context';
 import { NameForm } from '../settings/NameForm';
-import { TIME_ZONES } from '../settings/timeZones';
+import { JAPAN } from '../settings/timeZone';
 import { Page } from '../ui/Page';
 import { Section } from '../ui/Section';
-import form from './Form.module.css';
 
 /** Adds a home. After that, the steps of the installation follow. */
 export function NewHomePage() {
@@ -21,11 +20,10 @@ export function NewHomePage() {
   // deleted if a second one was added under another name.
   const [lost, setLost] = useState<string | null>(null);
   const added = sites.find(({ name, role }) => name === lost && role === 'owner');
-  const save = async (name: string, data: FormData) => {
-    const timezone = String(data.get('timezone'));
+  const save = async (name: string) => {
     let site: Site;
     try {
-      site = await take(api.POST('/api/v1/sites', { body: { name, timezone } }));
+      site = await take(api.POST('/api/v1/sites', { body: { name, timezone: JAPAN } }));
     } catch (error) {
       // It may have been added all the same.
       if (isTemporary(error)) {
@@ -61,21 +59,7 @@ export function NewHomePage() {
             )
           }
           save={save}
-        >
-          <label className={form.field}>
-            タイムゾーン
-            <select name="timezone" defaultValue={TIME_ZONES[0]?.name} aria-describedby="zone-hint">
-              {TIME_ZONES.map(({ name, label }) => (
-                <option key={name} value={name}>
-                  {label}
-                </option>
-              ))}
-            </select>
-            <span id="zone-hint" className={form.hint}>
-              1&nbsp;日の区切りに使います。あとから変更できません。
-            </span>
-          </label>
-        </NameForm>
+        />
       </Section>
     </Page>
   );

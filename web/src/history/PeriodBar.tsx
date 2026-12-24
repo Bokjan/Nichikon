@@ -6,6 +6,7 @@ import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon } from '../layout/icons
 import { Sheet } from '../layout/Sheet';
 import { STAY } from '../pages/Heading';
 import { Segments } from '../ui/Segments';
+import { Select } from '../ui/Select';
 import ui from '../ui/ui.module.css';
 import { useAddress } from './address';
 import styles from './PeriodBar.module.css';
@@ -224,35 +225,24 @@ function MonthFields({ month: chosen, setMonth, hasMonths, limits }: MonthFields
   };
   return (
     <>
-      <label>
-        年
-        <select
-          name="year"
-          value={year}
-          onChange={({ target }) => choose(Number(target.value), month)}
-        >
-          {years.reverse().map((year) => (
-            <option key={year} value={year}>
-              {tight(year, '年')}
-            </option>
-          ))}
-        </select>
-      </label>
+      <Select
+        isField
+        name="年"
+        options={years.reverse().map((year) => ({ value: String(year), name: tight(year, '年') }))}
+        value={String(year)}
+        onChoose={(value) => choose(Number(value), month)}
+      />
       {hasMonths && (
-        <label>
-          月
-          <select
-            name="month"
-            value={month}
-            onChange={({ target }) => choose(year, Number(target.value))}
-          >
-            {monthsOf(year).map((month) => (
-              <option key={month} value={month}>
-                {tight(month, '月')}
-              </option>
-            ))}
-          </select>
-        </label>
+        <Select
+          isField
+          name="月"
+          options={monthsOf(year).map((month) => ({
+            value: String(month),
+            name: tight(month, '月'),
+          }))}
+          value={String(month)}
+          onChoose={(value) => choose(year, Number(value))}
+        />
       )}
     </>
   );

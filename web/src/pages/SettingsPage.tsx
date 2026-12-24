@@ -11,6 +11,7 @@ import { HomeName } from '../settings/HomeName';
 import { deviceProblem, PROBLEMS } from '../settings/progress';
 import { SettingsFrame } from '../settings/SettingsFrame';
 import { Sharing } from '../settings/Sharing';
+import { zoneName } from '../settings/timeZone';
 import { useSharing } from '../settings/useSharing';
 import { Page } from '../ui/Page';
 import { FactRow, Group, LinkRow } from '../ui/Rows';
@@ -84,7 +85,7 @@ function Overview({ settings, now }: { settings: SiteSettings; now: number }) {
         <FactRow
           label="タイムゾーン"
           remark={<>1&nbsp;日の区切りに使うため、変更できません</>}
-          value={site.timezone}
+          value={zoneName(site.timezone)}
         />
       </Group>
     </Page>

@@ -103,9 +103,15 @@ describe('on a time axis', () => {
     expect(words('03:29', '03:30')).toEqual(['モード：グリーンモード']);
     expect(words('03:15', '03:45')).toEqual(['モード：グリーンモード → 蓄電池充電']);
     expect(words('06:54', '06:55')).toEqual(['モード：グリーンモード']);
-    expect(words('06:55', '06:56')).toEqual(['モード：グリーンモード', '異常（コード 101）']);
+    expect(words('06:55', '06:56')).toEqual(['異常（コード 101）', 'モード：グリーンモード']);
     expect(words('08:50', '08:51')).toEqual(['モード：グリーンモード']);
     expect(words('12:29', '12:30')).toContain('出力抑制');
+    // Beside the values, it is only called a mode if it does not say so itself.
+    const shown = (from: string, to: string) =>
+      wordsAt(events, { start: time(`2026-11-28T${from}`), end: time(`2026-11-28T${to}`) }, true);
+    expect(shown('03:29', '03:30')).toEqual(['グリーンモード']);
+    expect(shown('03:15', '03:45')).toEqual(['グリーンモード → 蓄電池充電']);
+    expect(shown('03:45', '03:46')).toEqual(['モード：蓄電池充電']);
     expect(words('20:00', '20:15')).toContain('測定が途切れた時間');
   });
 
@@ -191,9 +197,9 @@ describe('below bars', () => {
     };
     expect(words(3)).toEqual(['出力抑制：1 時間 35 分']);
     expect(words(28)).toEqual([
+      '異常：1 時間 55 分（コード 101）',
       '3:30 から蓄電池充電',
       '6:30 からグリーンモード',
-      '異常：1 時間 55 分（コード 101）',
     ]);
     expect(words(29)).toEqual([]);
   });

@@ -16,8 +16,10 @@
   flex: none;
 }
 
-.button:hover {
-  background: var(--surface-active);
+@media (hover: hover) {
+  .button:hover {
+    background: var(--surface-active);
+  }
 }
 
 .dialog {
@@ -55,6 +57,7 @@
 
 .content {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   padding: 20px calc(12px + var(--safe-right)) calc(12px + var(--safe-bottom))
     calc(12px + var(--safe-left));
@@ -77,12 +80,14 @@
   background: var(--surface-active);
 }
 
-.close:hover {
-  background: var(--track);
+@media (hover: hover) {
+  .close:hover {
+    background: var(--track);
+  }
 }
 
-/* As wide as the button above it. */
-.content[data-question] > .close {
+/* As wide as the button or the fields above it. */
+.content:is([data-question], :has(> form)) > .close {
   margin: 0 12px 8px;
 }
 

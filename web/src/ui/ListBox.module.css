@@ -1,0 +1,70 @@
+.control {
+  display: inline-grid;
+  align-content: center;
+  overflow: hidden;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.control > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.room::before {
+  display: block;
+  height: 0;
+  overflow: hidden;
+  /* Nothing hidden like this is read out. */
+  content: attr(data-text);
+  font-weight: 600;
+  visibility: hidden;
+}
+
+/* A card above the others. The script says where. */
+.list {
+  position: fixed;
+  z-index: 3;
+  max-width: calc(100vw - 8px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+  box-shadow: var(--shadow-float);
+  color: var(--text);
+  font-size: var(--type-medium);
+  font-weight: 400;
+}
+
+.list > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 38px;
+  padding: 4px 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.list > div[aria-selected="true"] {
+  font-weight: 600;
+}
+
+.list > div[data-active] {
+  background: var(--surface-active);
+}
+
+.list svg {
+  flex: none;
+  width: 16px;
+}
+
+/* Colours of a background are taken away there. */
+@media (forced-colors: active) {
+  .list > div[data-active] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}

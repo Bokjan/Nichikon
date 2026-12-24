@@ -30,8 +30,10 @@
   content: "";
 }
 
-.segments button:hover {
-  color: var(--text);
+@media (hover: hover) {
+  .segments button:hover {
+    color: var(--text);
+  }
 }
 
 /* Not only the area tells it: that alone would be too faint a sign. */

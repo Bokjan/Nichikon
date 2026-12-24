@@ -2,13 +2,14 @@
   container-type: inline-size;
 }
 
-.note {
-  color: var(--text-muted);
-  font-size: var(--type-small);
+.section > div:first-child {
+  padding-inline: 4px;
 }
 
 .note {
   margin-top: 8px;
+  color: var(--text-muted);
+  font-size: var(--type-small);
 }
 
 .name {
@@ -24,6 +25,10 @@
 .toggle > svg {
   flex: none;
   color: var(--text-muted);
+}
+
+.item[data-open] .toggle {
+  --bottom: 0;
 }
 
 .item[data-open] .toggle > svg {
@@ -103,9 +108,12 @@
   font-size: var(--type-medium);
 }
 
-/* Beside the cell that is read. */
-.cell {
-  font-variant-numeric: tabular-nums;
+/* Below the value of the cell that is read, and never wider. */
+.beside {
+  width: 0;
+  min-width: 100%;
+  color: var(--text-muted);
+  white-space: normal;
 }
 
 .behind {

@@ -3,6 +3,8 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 12px;
+  /* As on the screens of the settings. */
+  padding-inline: 4px;
   margin-bottom: 12px;
 }
 

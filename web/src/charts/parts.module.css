@@ -75,6 +75,11 @@
 }
 
 .values {
+  width: 100%;
+  /* So that the remarks have some room as well. */
+  min-width: min(9.25rem, 70vw);
+  /* All of a row has to fit on a small phone, however large the text is. */
+  font-size: min(1em, 5.6vw);
   border-spacing: 0;
   line-height: 1.5;
 }
@@ -83,24 +88,29 @@
   padding: 0;
 }
 
+.values:has(.other) {
+  font-size: min(1em, 4.4vw);
+}
+
+/* What is left of the width goes between the names and the values. */
+.values .key {
+  width: 100%;
+  white-space: nowrap;
+}
+
 .values .value {
-  padding-left: 12px;
+  padding-left: 8px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
 
 .values .most {
-  padding-left: 10px;
+  padding-left: 12px;
   color: var(--text-muted);
+  font-size: min(var(--type-tiny), 5vw);
   font-variant-numeric: tabular-nums;
-  /* With very large letters, it would not fit beside the value. */
-  white-space: normal;
-}
-
-/* Two columns have to fit on a small phone, however large the text is. */
-.values:has(.other) {
-  font-size: min(1em, 5.6vw);
+  text-align: right;
 }
 
 /* Of the period that is compared, in the same words and paler. */
@@ -112,6 +122,36 @@
 .values .other {
   padding-left: 12px;
   text-align: right;
+}
+
+/* As wide as its text, but not there. Nothing hidden like this is read out. */
+.room::before {
+  display: block;
+  height: 0;
+  overflow: hidden;
+  content: attr(data-text);
+  visibility: hidden;
+}
+
+/* In place of the mark before a name, which has its width as well. */
+.values .key.room::before {
+  width: auto;
+  margin: 0;
+  padding-left: 20px;
+  background: none;
+}
+
+/* Below a line, and never wider than the values. */
+.remarks {
+  width: 0;
+  min-width: 100%;
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: var(--type-tiny);
+  line-height: 1.4;
+  white-space: normal;
 }
 
 .empty {

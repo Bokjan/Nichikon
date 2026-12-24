@@ -25,7 +25,7 @@ const MESSAGES: Record<ErrorCode | ClientErrorCode, string> = {
   too_many_new_users: `招待で増やせるユーザーは、${withUnit(30, '日間')}に ${withUnit(20, '人')}までです。未使用の招待と、あなたを招待した人や同じ人に招待された人の分も、合わせて数えます。日を改めるか、サーバーの管理者に招待を頼んでください。`,
   owner_cannot_leave: '所有者は、共有から抜けられません。',
   invalid_name: `${withUnit('1～50', '文字')}で入力してください。改行や特殊な文字は使えません。`,
-  invalid_timezone: 'このタイムゾーンは使えません。別のものを選んでください。',
+  invalid_timezone: 'このタイムゾーンは使えません。',
   name_taken: '同じ名前の住まいがすでにあります。別の名前にしてください。',
   too_many_sites: `追加できる住まいは ${withUnit(10, 'か所')}までです。`,
   too_many_collectors: `認証情報は、一つの住まいにつき ${withUnit(10, '件')}までです。使っていないものを失効させてください。`,

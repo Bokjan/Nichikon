@@ -4,7 +4,7 @@ import type { Site } from '../../api/client';
 import { energyScale } from '../../charts/axis';
 import { BarStack, type BarsOf } from '../../charts/BarStack';
 import { leftAt, PLOT, widthOf } from '../../charts/geometry';
-import { Readout } from '../../charts/parts';
+import { type Reading, Readout, roomFor } from '../../charts/parts';
 import { limitsOf } from '../../energy/power';
 import { formatEnergy, partsOf, withUnit } from '../../format';
 import { useAddress } from '../address';
@@ -107,6 +107,11 @@ function Course({ data, limits, site }: Props) {
     const date = rows[index]?.date;
     return date ? addressBehind(period, date, addressOf, limits) : null;
   };
+  const readingAt = (index: number): Reading => ({
+    time: nameOf(index),
+    rows: [{ place: 'battery', name: '放電可能容量', value: valueAt(index) }],
+  });
+  const room = roomFor(rows.map((_, index) => readingAt(index)));
   return (
     <>
       <BarStack
@@ -121,13 +126,7 @@ function Course({ data, limits, site }: Props) {
         help={`矢印キーで${KINDS[unit].name}を選びます。Enter キーでその${KINDS[unit].name}を表示します。`}
         page={3}
         describe={(index) => `${nameOf(index)}、放電可能容量 ${valueAt(index)}`}
-        readout={(index) => (
-          <Readout
-            time={nameOf(index)}
-            rows={[{ place: 'battery', name: '放電可能容量', value: valueAt(index) }]}
-            isOfBars
-          />
-        )}
+        readout={(index) => <Readout {...readingAt(index)} room={room} isOfBars />}
         open={(index) => {
           const address = addressAt(index);
           if (address !== null) void navigate(address);

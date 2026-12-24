@@ -77,8 +77,10 @@
   content: "";
 }
 
-.button:hover {
-  background: var(--surface-active);
+@media (hover: hover) {
+  .button:hover {
+    background: var(--surface-active);
+  }
 }
 
 /* An icon alone. */
@@ -88,8 +90,10 @@
   box-shadow: none;
 }
 
-.button[data-bare]:hover {
-  background: var(--surface-active);
+@media (hover: hover) {
+  .button[data-bare]:hover {
+    background: var(--surface-active);
+  }
 }
 
 .button[aria-disabled="true"] {
@@ -131,21 +135,38 @@
   color: var(--text-muted);
 }
 
-.action:not(:disabled):hover {
-  background: var(--track);
+@media (hover: hover) {
+  .action:not(:disabled):hover {
+    background: var(--track);
+  }
 }
 
-.primary:not(:disabled):hover {
-  background: var(--button);
+@media (hover: hover) {
+  .primary:not(:disabled):hover {
+    background: var(--button);
+  }
 }
 
 .error {
   color: var(--text-error);
 }
 
-/* Several rows in a card of their own, each of which leads to something or opens. */
+/*
+ * Several rows in a card of their own, each of which leads to something or opens. What fills a row or goes around it
+ * has the shape of the row: only the first and the last one have the corners of the card.
+ */
 .group {
+  --round: calc(var(--radius-card) - 1px);
+
   padding: 0;
+}
+
+.group > :first-child {
+  --top: var(--round);
+}
+
+.group > :last-child {
+  --bottom: var(--round);
 }
 
 .group > * + * {
@@ -161,7 +182,7 @@
   min-height: 52px;
   padding: 8px var(--pad);
   border: 0;
-  border-radius: var(--radius-card);
+  border-radius: var(--top, 0) var(--top, 0) var(--bottom, 0) var(--bottom, 0);
   background: none;
   color: var(--text);
   text-align: start;
@@ -173,8 +194,19 @@
   color: var(--text-muted);
 }
 
-.row:hover {
-  background: var(--surface);
+@media (hover: hover) {
+  .row:hover {
+    background: var(--surface);
+  }
+}
+
+.row:active {
+  background: var(--surface-active);
+}
+
+/* Around it, the ring would lie on the rows beside it. */
+.row:focus-visible {
+  outline-offset: -3px;
 }
 
 /* Our icon is a dark tile, which would vanish on what is dark as well. */

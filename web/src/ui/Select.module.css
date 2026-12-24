@@ -1,4 +1,3 @@
-/* The name lies on top of the list, so that all of it opens the list. */
 .select {
   display: inline-grid;
   align-items: center;
@@ -6,58 +5,94 @@
   font-size: var(--type-medium);
 }
 
+.field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  font-size: var(--type-medium);
+}
+
+/* The name lies on top of the control, so that all of it opens the list. */
 .select > * {
   grid-area: 1 / 1;
 }
 
-.name {
+.select > .name {
   z-index: 1;
   padding-left: 14px;
   color: var(--text-muted);
   pointer-events: none;
 }
 
-.select select {
+.control {
+  display: grid;
+  align-items: center;
   min-width: 0;
-  max-width: 100%;
-  min-height: var(--target);
-  /* Two letters are before it, and the arrow is behind it. */
-  padding: 0 32px 0 calc(2em + 24px);
-  /* Lower than what a finger can use. */
-  border: 2px solid transparent;
-  border-radius: calc(var(--radius) + 2px);
-  appearance: none;
-  background: var(--card);
-  background-clip: padding-box;
-  color: var(--text);
-  text-overflow: ellipsis;
 }
 
-.select select[data-set] {
-  font-weight: 600;
+.control > :is(.box, svg) {
+  grid-area: 1 / 1;
 }
 
-.select select:hover {
-  background-color: var(--surface-active);
-}
-
-.select svg {
+.control > svg {
   z-index: 1;
   justify-self: end;
   width: 16px;
-  margin-right: 12px;
+  margin-right: 14px;
   color: var(--text-muted);
   pointer-events: none;
 }
 
-/* The options are drawn by the system, but with these colours. */
-.select option {
+.box {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--target);
+  /* The arrow is behind it. */
+  padding: 0 38px 0 12px;
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius);
+  appearance: none;
+  background: var(--card);
+  color: var(--text);
+  text-overflow: ellipsis;
+}
+
+.field .box {
+  /* Phones enlarge the page if this is smaller. */
+  font-size: var(--type-body);
+}
+
+.select .box {
+  /* Two letters are before it. */
+  padding-left: calc(2em + 24px);
+  /* Lower than what a finger can use. */
+  border: 2px solid transparent;
+  border-radius: calc(var(--radius) + 2px);
+  background-clip: padding-box;
+}
+
+.box[data-set] {
+  font-weight: 600;
+}
+
+@media (hover: hover) {
+  .select .box:hover {
+    background-color: var(--surface-active);
+  }
+}
+
+.select .box[data-open] {
+  background-color: var(--surface-active);
+}
+
+/* The options of a phone are drawn by the system, but with these colours. */
+.box option {
   background: var(--card);
   font-weight: 400;
 }
 
 @media (forced-colors: active) {
-  .select select {
+  .select .box {
     border-color: ButtonBorder;
   }
 }

@@ -35,6 +35,7 @@ function Shown({ lanes }: { lanes: readonly Lane[] }) {
       last={19}
       timeOf={String}
       rowsAt={() => []}
+      longestSpan="00:00～00:00"
       spanText={() => ''}
       present={30}
       lanes={lanes}
