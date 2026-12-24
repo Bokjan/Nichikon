@@ -1,16 +1,15 @@
 # Roadmap
 
-What is still to be done. As of 2026-12-24.
+What is still to be done. As of 2026-12-25.
 
-Done are the reference of the device, collector, server and rollups (stages 0 and 1), login, API and 「現在」 (2a), 「履歴」 (2b), and accounts, homes, sharing, administration and the installable app (3). With the deployment (4), the first version is complete.
+Done are the reference of the device, collector, server and rollups (stages 0 and 1), login, API and 「現在」 (2a), 「履歴」 (2b), accounts, homes, sharing, administration and the installable app (3), and the [server](deployment.md) with its backup (first part of 4). With the release of the collector, the first version is complete.
 
-## Deployment
+## Release of the collector
 
-- **Server**: the first [installation](deployment.md). The scripts were tried only with a made-up `docker` so far. To be looked at there: do all containers become healthy, does the administrator's command ask for the password, is the right address in the log after a wrong password, and does a rehearsal of a restore work?
-- **Collector**: the first [release](development.md#release-builds). Until it is published, the commands on the settings page lead nowhere.
+- The first [release](development.md#release-builds). Until it is published, the commands on the settings page lead nowhere.
 - Before that, start `.github/workflows/collector.yml` by hand and try the [installation](collector.md#installation) on a Raspberry Pi, a Mac and Windows. So far it was only tested with a made-up system, and the code for Windows was only compiled. What matters most: does the service find the real device, does it come back after a restart of the computer, and are unsent readings still there after an update?
 
-It is done when somebody can install both parts on a new Raspberry Pi and a new server by following the instructions.
+It is done when somebody can install both parts on a new Raspberry Pi and a new server by following the instructions. The server with a Caddy of its own (`compose.caddy.yaml`) has not been tried yet, only the one behind a shared proxy.
 
 ## Checks on the real device
 
@@ -28,9 +27,9 @@ The numbers are those of the [open questions](device-protocol.md#12-open-questio
 | `F5` while a large load such as a kettle is switched on and off. Stop the collector and run `tools/nichicon_el.py watch -i 1`. Is there a single value far above the load, or a negative one, right after switching? | – | [Highest power](data.md#power-within-a-minute) |
 | The device while it is read every second for a long time: slow or missing answers, the vendor's app. If there is trouble, make the interval longer in the server | – | Everything |
 
-## Checks after publishing
+## Checks with the deployed server
 
-So far, everything was checked without HTTPS on a computer. This needs the deployment:
+The server is reached through HTTPS now, which was not possible during development. To be checked there:
 
 | Subject | What to check |
 |---|---|

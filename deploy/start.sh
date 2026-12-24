@@ -43,9 +43,13 @@ fi
 NICHIKON_VERSION=$version docker compose config --quiet
 
 before=$(sed -n 's/^NICHIKON_VERSION=//p' .env)
+# The last version that became healthy. The one in .env may never have worked.
+healthy=$(cat .last-healthy 2>/dev/null || true)
 if [ -n "$before" ] && [ -n "$backup" ]; then
     if ! ./backup.sh; then
-        echo "Nothing has been changed, because there is no backup." >&2
+        echo "Nothing has been changed, because there is no backup. Only if this server has no data yet," \
+            "or if its database is beyond repair:" >&2
+        echo "  cd $PWD && ./start.sh $version --no-backup" >&2
         exit 1
     fi
 fi
@@ -56,12 +60,13 @@ mv .env.new .env
 
 if docker compose up --detach --wait --wait-timeout 180 --remove-orphans; then
     echo "Version $version is running."
+    echo "$version" >.last-healthy
 else
     docker compose logs --tail 30 nichikon-server >&2 || true
     echo "Version $version does not work." >&2
     result=1
 fi
-if [ -n "$before" ] && [ "$before" != "$version" ]; then
-    echo "To go back: cd $PWD && ./start.sh $before"
+if [ -n "$healthy" ] && [ "$healthy" != "$version" ]; then
+    echo "To go back: cd $PWD && ./start.sh $healthy"
 fi
 exit "${result:-0}"

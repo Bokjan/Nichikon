@@ -57,9 +57,11 @@ cp deploy/compose.yaml deploy/compose.edge.yaml deploy/compose.caddy.yaml deploy
 chmod 700 "$stage" "$stage"/*.sh
 chmod 644 "$stage/Caddyfile"
 
-# Without the variable, the tar of macOS adds files of its own.
-COPYFILE_DISABLE=1 tar -C "$stage" -cf - . |
-    ssh "$host" "mkdir -p $folder && tar -C $folder -xpf -"
+# Without the variable and the option, the tar of macOS adds things of its own. Not every tar knows the option.
+option=--no-xattrs
+tar "$option" -C "$stage" -cf /dev/null . 2>/dev/null || option=
+COPYFILE_DISABLE=1 tar ${option:+"$option"} -C "$stage" -cf - . |
+    ssh "$host" "mkdir -p $folder && tar -C $folder --no-same-owner -xpf -"
 ssh "$host" "cd $folder &&
     docker build --quiet --build-arg VERSION=$version --tag nichikon-server:$version image &&
     ./start.sh $version"

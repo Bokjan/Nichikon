@@ -65,8 +65,10 @@ if [ -n "$last" ]; then
     # Before the first user has been created, there are none in the last one either.
     if [ $((size * 4)) -lt "$last_size" ] || { [ "$users" -eq 0 ] && [ "$(check "$last")" != 0 ]; }; then
         mv "$new" "backups/$name.suspicious"
+        # Only the newest of these, or they would fill the disk.
+        find backups -name 'nichikon-*.suspicious' -type f ! -name "$name.suspicious" -exec rm -f {} +
         fail "there are $users users and $size bytes, but $last has $last_size bytes." \
-            "Kept as backups/$name.suspicious, nothing deleted. If this is right, move the older ones away"
+            "Kept as backups/$name.suspicious, no backup deleted. If this is right, move the older ones away"
     fi
 fi
 mv "$new" "backups/$name.dump"

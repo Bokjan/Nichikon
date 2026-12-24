@@ -23,7 +23,7 @@ trap 'exit 1' HUP INT TERM
 "$pg/initdb" -D "$work/data" -U nichikon --auth=trust --no-sync >/dev/null
 "$pg/pg_ctl" -D "$work/data" -o "-k $work -c listen_addresses= -c fsync=off" -l "$work/postgres.log" \
     -w start >/dev/null
-export PGHOST="$work" PGOPTIONS="-c client_min_messages=warning"
+export PGHOST="$work"
 
 mkdir "$work/bin" "$work/home" "$work/state" "$work/repository"
 export WORK="$work" PG="$pg" SHELL_TO_TEST="$shell"
@@ -52,6 +52,14 @@ case "$1 ${2:-}" in
     program=$1
     shift
     [ "$program" != "${BROKEN:-}" ] || { head -c 2000 "$WORK/some.dump" 2>/dev/null; exit "$BROKEN_CODE"; }
+    case "$*" in
+    *"RENAME TO nichikon"*)
+        code=0
+        "$PG/$program" "$@" || code=$?
+        [ -z "${SIGNAL:-}" ] || kill -s "$SIGNAL" "$PPID"
+        exit "${EXCHANGE_CODE:-$code}"
+        ;;
+    esac
     exec "$PG/$program" "$@"
     ;;
 "image inspect") [ -f "$state/image-${3#nichikon-server:}" ] ;;
@@ -112,7 +120,11 @@ same() {
         failures=$((failures + 1))
     fi
 }
-sql() { "$pg/psql" -XqAt -v ON_ERROR_STOP=1 -U nichikon -d "$1" -c "$2"; }
+# says_not <what> <text that must not be in the output of the last command>
+says_not() {
+    case $output in *"$2"*) same "$1" "$2" "nothing of it" ;; esac
+}
+sql() { PGOPTIONS="-c client_min_messages=warning" "$pg/psql" -XqAt -v ON_ERROR_STOP=1 -U nichikon -d "$1" -c "$2"; }
 server() { cat "$work/state/server" 2>/dev/null || echo stopped; }
 backups() { find "$home/backups" -name 'nichikon-*.dump' | wc -l | tr -d ' '; }
 databases() { sql postgres "SELECT string_agg(datname, ' ' ORDER BY datname) FROM pg_database WHERE datname LIKE 'nichikon%'"; }
@@ -180,7 +192,13 @@ same "backups of an empty database" "$(backups)" 1
 expect "going back" 0 "Version $first is running" start "$first"
 same "the server" "$(server)" "$first"
 expect "a version that does not work" 1 "does not work" with UP_CODE=1 start "$second"
-expect "no backup" 1 "Nothing has been changed" with BROKEN=pg_dump with BROKEN_CODE=1 start "$first"
+third=$(git -C "$work/repository" rev-parse --short=12 HEAD~1)0
+touch "$work/state/image-$third"
+expect "the version after one that never worked" 0 "To go back: cd $home && ./start.sh $first" start "$third"
+expect "the same version again" 0 "Version $third is running" start "$third"
+says_not "the same version again" "To go back"
+expect "another one that does not work" 1 "./start.sh $third" with UP_CODE=1 start "$second"
+expect "no backup" 1 "./start.sh $first --no-backup" with BROKEN=pg_dump with BROKEN_CODE=1 start "$first"
 same "the version after that" "$(sed -n 's/^NICHIKON_VERSION=//p' "$home/.env")" "$second"
 expect "without a backup" 0 "is running" with BROKEN=pg_dump with BROKEN_CODE=1 start "$first" --no-backup
 
@@ -211,12 +229,16 @@ for code in 0 1; do
 done
 sleep 1
 sql nichikon "BEGIN; CREATE TABLE users_before AS SELECT * FROM users; TRUNCATE users CASCADE; COMMIT"
-expect "a backup without users" 1 "nothing deleted" backup
+expect "a backup without users" 1 "no backup deleted" backup
+suspicious=$(find "$home/backups" -name '*.suspicious')
 same "backups after failures" "$(backups)" 3
 same "suspicious ones" "$(find "$home/backups" -name '*.suspicious' | wc -l | tr -d ' ')" 1
 same "leftovers" "$(find "$home/backups" -name '.*.dump*' -o -name '.nichikon*' | wc -l | tr -d ' ')" 0
 sql nichikon "INSERT INTO users OVERRIDING SYSTEM VALUE SELECT * FROM users_before LIMIT 1; DROP TABLE users_before"
-expect "a backup that is far too small" 1 "nothing deleted" backup
+sleep 1
+expect "a backup that is far too small" 1 "no backup deleted" backup
+same "suspicious ones after the second" "$(find "$home/backups" -name '*.suspicious' | wc -l | tr -d ' ')" 1
+[ ! -e "$suspicious" ] || same "the older suspicious one" there deleted
 add_users again 1999
 sleep 1
 expect "the next good backup" 0 "2000 users" backup
@@ -231,6 +253,7 @@ add_users late 5
 expect "no file" 2 Usage restore
 expect "a missing file" 1 "no file" restore "$work/missing"
 expect "a rehearsal" 0 "users: 2000" restore --rehearse "$good"
+says_not "a rehearsal" NOTICE
 same "the users after it" "$(count)" 2005
 same "the databases after it" "$(databases)" nichikon
 same "the server after it" "$(server)" "$first"
@@ -255,6 +278,23 @@ same "the server" "$(server)" "$first"
 kept=$(databases)
 case $kept in "nichikon nichikon_before_"*) ;; *) same "the databases" "$kept" "with the former one" ;; esac
 same "the users of the former one" "$(sql "${kept#nichikon }" "SELECT count(*) FROM users")" 2005
+
+# Interrupted while the names are exchanged, and an exchange whose answer is lost.
+for how in SIGNAL=HUP SIGNAL=INT SIGNAL=TERM EXCHANGE_CODE=1; do
+    sleep 1
+    add_users "late" 3
+    expect "an exchange with $how" 0 "The backup is in use" with "$how" restore --replace "$good"
+    says_not "an exchange with $how" "Nothing has been replaced"
+    same "the users after $how" "$(count)" 2000
+    same "the server after $how" "$(server)" "$first"
+done
+# One that really fails: a connection is in the way.
+"$pg/psql" -XqAt -U nichikon -d nichikon -c "SELECT pg_sleep(60)" >/dev/null 2>&1 &
+sleep 1
+expect "an exchange that fails" 1 "Nothing has been replaced" restore --replace "$good"
+sql postgres "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = 'nichikon'" >/dev/null
+same "the server after it" "$(server)" again
+same "the databases after it" "$(databases | tr ' ' '\n' | grep -c restore || true)" 0
 
 # A new server has the tables, but nobody in them.
 sleep 1

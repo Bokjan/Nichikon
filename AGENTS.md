@@ -1,6 +1,6 @@
 # Nichikon
 
-A read-only monitoring system for a home battery (Nichicon ESS-T6XG1): a collector in the home network reads the device over ECHONET Lite, a server stores the values in PostgreSQL, and a web app in Japanese shows the present and the history. The first version is complete except for its deployment.
+A read-only monitoring system for a home battery (Nichicon ESS-T6XG1): a collector in the home network reads the device over ECHONET Lite, a server stores the values in PostgreSQL, and a web app in Japanese shows the present and the history. The server is deployed. For the first version, only the release of the collector is missing.
 
 ## Layout
 
@@ -76,7 +76,7 @@ More about each, and release builds: [docs/development.md](docs/development.md).
 
 ## Documents
 
-- [docs/architecture.md](docs/architecture.md): goals, parts, decisions and their reasons, planned deployment. Read it first.
+- [docs/architecture.md](docs/architecture.md): goals, parts, decisions and their reasons, shape of the deployment. Read it first.
 - [docs/device-protocol.md](docs/device-protocol.md): every property of the device and how certain its meaning is. For decoding and new values.
 - [docs/collector.md](docs/collector.md): discovery, which device belongs to a home, buffer, clock, messages. For the collector and the intake of the server.
 - [docs/data.md](docs/data.md): signs, energy, gaps, tiers, estimates. For everything that calculates or queries.

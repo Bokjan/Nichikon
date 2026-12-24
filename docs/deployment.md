@@ -6,7 +6,7 @@ Everything is in `deploy/`. Two or three containers run on the server: `nichikon
 
 ## What is needed
 
-- **On the server**: Linux on x86_64 or arm64, Docker Engine 25 or later with the compose plugin, and a user who may use Docker and log in with SSH. The containers take at most 0.9 GB of memory.
+- **On the server**: Linux on x86_64 or arm64, Docker Engine 25 or later with the plugins compose and buildx, and a user who may use Docker and log in with SSH. The containers take at most 0.9 GB of memory.
 - **A public name** that leads to the server, such as `battery.example.com`. The login works only with HTTPS.
 - **On the computer from which it is deployed**: what [release builds](development.md#release-builds) need.
 
@@ -72,11 +72,19 @@ cd ~/nichikon && ./start.sh <earlier version>     # on the server, to go back
 
 The version is the commit. `docker compose ps` shows it as part of the image, and `docker image ls nichikon-server` shows all that can be started. Delete old ones with `docker image rm nichikon-server:<version>`.
 
-`start.sh` makes a backup, starts the version and waits until it is healthy. Without a backup, it changes nothing. If the version does not work, it shows the log and how to go back, but does not go back by itself.
+`start.sh` makes a backup, starts the version and waits until it is healthy. Without a backup, it changes nothing. If the version does not work, it shows the log and how to go back to the last one that became healthy, but does not go back by itself.
 
 **After a new migration, an earlier version refuses to start**, because it does not know the database. Repairing it with a newer version loses nothing, so prefer that. Otherwise go back in two steps: start the earlier version, which fails, then restore the backup that was made before the update, with `--replace`. All readings since then are lost.
 
-PostgreSQL gets its corrections with `docker compose pull nichikon-postgres && docker compose up --detach`. A new major version begins with an empty directory: make a backup, change the image in `compose.yaml`, start, and restore.
+PostgreSQL gets its corrections with `docker compose pull nichikon-postgres && docker compose up --detach`.
+
+**A new major version of PostgreSQL** cannot use the old data, and the image refuses to start as long as it finds any in its volume. So it gets a second volume:
+
+1. In `deploy/compose.yaml`, raise the version of the image and give the volume a new name in both places, such as `postgres-19` instead of `postgres`. Commit.
+2. On the server, run `docker compose stop nichikon-server`, so that nothing is stored after the backup. Collectors keep their readings.
+3. Run `deploy.sh`. It makes the backup with the old version, and starts the new one with an empty volume.
+4. On the server, restore the newest backup with `./restore.sh backups/<file>`. Until then, the server does not know the collectors, so they keep their readings. It can take up to an hour until they try again.
+5. **Look at the history in the browser before deleting the old volume** with `docker volume rm nichikon_postgres`. Up to then, one can go back with the old `compose.yaml`; readings that were stored in the new volume are not in the old one.
 
 ## Backup and restore
 
@@ -84,7 +92,7 @@ PostgreSQL gets its corrections with `docker compose pull nichikon-postgres && d
 15 3 * * *  $HOME/nichikon/backup.sh >>$HOME/nichikon/backups/backup.log 2>&1     # crontab -e
 ```
 
-Create `backups/` by calling `./backup.sh` once by hand. Every backup is read completely after it was written. The backups of the last 14 days are kept, but none is deleted if the new one failed or has far less in it than the last one. The exit code is then not 0.
+Create `backups/` by calling `./backup.sh` once by hand. Every backup is read completely after it was written. The backups of the last 14 days are kept, but none is deleted if the new one failed or has far less in it than the last one. The exit code is then not 0, and of files that look as if data was missing, only the newest is kept, as `.suspicious`.
 
 **The files contain everything that the server knows** about homes and accounts, though no password or token that could be used. Only their owner can read them. They are on the same disk as the database, so copy them to another place regularly.
 

@@ -35,7 +35,8 @@ cd "$(dirname "$0")"
 # sql <database> <commands>
 sql() {
     docker compose exec -T "$service" psql --no-psqlrc --quiet --tuples-only --no-align \
-        --set=ON_ERROR_STOP=1 --username=nichikon --dbname="$1" --command="$2" </dev/null
+        --set=ON_ERROR_STOP=1 --username=nichikon \
+        --dbname="dbname=$1 options=-cclient_min_messages=warning" --command="$2" </dev/null
 }
 
 if [ -z "$(docker compose ps --quiet --status running "$service")" ]; then
@@ -97,15 +98,21 @@ if [ "$mode" = rehearse ]; then
     exit 0
 fi
 
+old=
+exchange="ALTER DATABASE $new RENAME TO nichikon"
 if [ "$exists" = 1 ]; then
     old=nichikon_before_$(date -u +%Y%m%d%H%M%S)
     # Both or none.
-    sql postgres "ALTER DATABASE nichikon RENAME TO $old; ALTER DATABASE $new RENAME TO nichikon"
-else
-    old=
-    sql postgres "ALTER DATABASE $new RENAME TO nichikon"
+    exchange="ALTER DATABASE nichikon RENAME TO $old; $exchange"
 fi
-trap - EXIT
+# From here until it is known what has happened, nothing may interrupt this.
+trap '' HUP INT TERM
+if ! sql postgres "$exchange"; then
+    # Only the answer may have been lost. If the new name is gone, it has worked.
+    left=$(sql postgres "SELECT count(*) FROM pg_database WHERE datname = '$new'")
+    [ "$left" = 0 ] || exit 1
+fi
+trap - EXIT HUP INT TERM
 if [ -n "$old" ]; then
     echo "The former database is kept. To delete it:"
     echo "  docker compose exec $service dropdb --username=nichikon $old"
