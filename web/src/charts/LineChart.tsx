@@ -12,7 +12,7 @@ import { type Lines, lineOption, type Theme } from './option';
 use([EChartsLine, GridComponent, CanvasRenderer]);
 
 /**
- * Lines over a day. To be loaded with `lazy()`, because ECharts is larger than all the rest.
+ * Lines over some time. To be loaded with `lazy()`, because ECharts is larger than all the rest.
  *
  * This is only the picture. {@link Probe} shows the values, and whoever uses this describes it in
  * words.

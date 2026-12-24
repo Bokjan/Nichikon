@@ -1,5 +1,6 @@
 import type { Power } from '../api/client';
-import { dateIn, formatDay, formatMinute, formatPower } from '../format';
+import type { Span } from '../charts/span';
+import { dateIn, formatDay, formatMinute, formatPower, partsOf } from '../format';
 
 const MINUTE_MS = 60_000;
 
@@ -32,6 +33,32 @@ export function stepText(power: Power, index: number, timeZone: string, withDate
   const [from, to] = [start, timeAt(power, index + 1)].map((time) => formatMinute(time, timeZone));
   const text = isAveraged(power) ? `${from}～${to}` : `${from}`;
   return withDate ? `${formatDay(dateIn(start, timeZone))} ${text}` : text;
+}
+
+/**
+ * A part of a time axis that begins at `start`, in words: 11:20～13:05, or with its days,
+ * 22日（火） 11:20～13:05. The month is left out, since these are always beside the name of the period.
+ */
+export function spanText(span: Span, start: number, timeZone: string, withDays = false): string {
+  const [from, to] = [span.from, span.to].map((at) => start + Math.round(at) * MINUTE_MS) as [
+    number,
+    number,
+  ];
+  const day = (time: number) => {
+    const { day, weekdayName } = partsOf(dateIn(time, timeZone));
+    return `${day}日（${weekdayName}）`;
+  };
+  // A day ends at 24:00, and not at 0:00 of the next one.
+  const isMidnight = dateIn(to, timeZone) !== dateIn(to - 1, timeZone);
+  const end = isMidnight ? '24:00' : formatMinute(to, timeZone);
+  if (!withDays) return `${formatMinute(from, timeZone)}～${end}`;
+  const [first, last] = [day(from), day(to - 1)];
+  return `${first} ${formatMinute(from, timeZone)}～${last === first ? '' : `${last} `}${end}`;
+}
+
+/** The longest text that {@link spanText} can give. */
+export function longestSpanText(withDays = false): string {
+  return withDays ? '28日（月） 00:00～28日（月） 00:00' : '00:00～00:00';
 }
 
 /** Index of the first step at which anything that is drawn was measured. */

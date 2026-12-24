@@ -3,23 +3,34 @@ import type { ComponentProps } from 'react';
 import { expect, it, vi } from 'vitest';
 import { PLOT } from './geometry';
 import { Probe } from './Probe';
+import { useZoom } from './useZoom';
 
-function show(change: Partial<ComponentProps<typeof Probe>> = {}) {
-  const probe = (last: number) => (
+/** Charts, with the zoom that belongs to them. */
+function Charts({ last, ...change }: Partial<ComponentProps<typeof Probe>> & { last: number }) {
+  const zoom = useZoom('today');
+  const { length = 1440 } = change;
+  return (
     <Probe
       label="時刻"
-      length={1440}
+      length={length}
+      view={zoom.span ?? { from: 0, to: length }}
+      zoom={zoom}
       stepMinutes={1}
       first={60}
       last={last}
       bottom={1.5}
       describe={(index) => `値 ${index}`}
       readout={(index) => `読み ${index}`}
+      spanText={({ from, to }) => `${from}～${to}`}
       {...change}
     >
       {(index) => <p>図 {String(index)}</p>}
     </Probe>
   );
+}
+
+function show(change: Partial<ComponentProps<typeof Probe>> = {}) {
+  const probe = (last: number) => <Charts last={last} {...change} />;
   const { rerender } = render(probe(720));
   const surface = screen.getByRole('slider', { name: '時刻' });
   vi.spyOn(surface, 'getBoundingClientRect').mockReturnValue({
@@ -99,7 +110,7 @@ it('says nothing new to a screen reader as long as the user does nothing', () =>
 });
 
 it('selects the hour under the pointer, all of which an average stands for', () => {
-  const { surface, at } = show({ stepMinutes: 60, isSpan: true, first: 0, last: 23 });
+  const { surface, at } = show({ stepMinutes: 60, isSpan: true, first: 0, last: 23 * 60 });
   for (const [minute, hour] of [
     [60, 1],
     [119, 1],
@@ -114,7 +125,7 @@ it('selects the hour under the pointer, all of which an average stands for', () 
 });
 
 it('goes faster over a week', () => {
-  const { surface } = show({ length: 7 * 1440, stepMinutes: 15, first: 0, last: 671 });
+  const { surface } = show({ length: 7 * 1440, stepMinutes: 15, first: 0, last: 671 * 15 });
   const press = (key: string) => {
     fireEvent.keyDown(surface, { key });
     return shown();

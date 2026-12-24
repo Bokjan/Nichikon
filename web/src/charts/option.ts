@@ -3,6 +3,7 @@ import type { GridComponentOption } from 'echarts/components';
 import type { ComposeOption } from 'echarts/core';
 import type { Scale, Tick } from './axis';
 import { HOURS_HEIGHT, NO_HOURS_HEIGHT, PLOT } from './geometry';
+import type { Span } from './span';
 
 export type Option = ComposeOption<GridComponentOption | LineSeriesOption>;
 
@@ -32,6 +33,11 @@ export const PLACE: Record<Meaning, number> = { moment: 0, average: 0.5, end: 1 
 export interface Lines {
   readonly series: readonly Series[];
   readonly stepMinutes: number;
+  /** When the first step begins, in minutes since the start of the axis. */
+  readonly offset?: number;
+  /** The visible part of the axis. What is outside of it is cut off. */
+  readonly view: Span;
+  /** Those that are visible. */
   readonly ticks: readonly Tick[];
   readonly scale: Scale;
   /** Whether the hours are written below it. In a stack, only the last chart has them. */
@@ -49,9 +55,9 @@ export interface Theme {
   readonly rem: number;
 }
 
-/** Describes lines over a day or more for ECharts. */
+/** Describes lines over some time for ECharts. */
 export function lineOption(
-  { series, stepMinutes, ticks, scale, hasHours, hasTickLines = false }: Lines,
+  { series, stepMinutes, offset = 0, view, ticks, scale, hasHours, hasTickLines = false }: Lines,
   theme: Theme,
 ): Option {
   const text = {
@@ -75,8 +81,8 @@ export function lineOption(
     },
     xAxis: {
       type: 'value',
-      min: 0,
-      max: at.at(-1) ?? 0,
+      min: view.from,
+      max: view.to,
       axisLine: { lineStyle: line, onZero: false },
       axisTick: { show: false, customValues: at },
       axisLabel: {
@@ -87,8 +93,13 @@ export function lineOption(
         hideOverlap: true,
         formatter: (value: number) => labels.get(value) ?? '',
       },
-      // The edges are clear without them.
-      splitLine: { show: hasTickLines, showMinLine: false, showMaxLine: false, lineStyle: line },
+      splitLine: {
+        show: hasTickLines,
+        // The edges are clear without them.
+        showMinLine: at[0] !== view.from,
+        showMaxLine: at.at(-1) !== view.to,
+        lineStyle: line,
+      },
     },
     yAxis: {
       type: 'value',
@@ -102,7 +113,7 @@ export function lineOption(
     },
     series: series.map(({ color, values, isArea, meaning = 'moment' }) => ({
       type: 'line',
-      data: toPoints(values, stepMinutes, meaning),
+      data: near(toPoints(values, stepMinutes, meaning, offset), view),
       ...(meaning === 'average' && { step: 'end' }),
       symbol: 'none',
       silent: true,
@@ -129,17 +140,33 @@ export function toPoints(
   values: readonly (number | null)[],
   stepMinutes: number,
   meaning: Meaning = 'moment',
+  offset = 0,
 ): (Point | { value: Point; symbol: string; symbolSize: number })[] {
   const isMissing = (index: number) => (values[index] ?? null) === null;
+  const at = (index: number) => offset + index * stepMinutes;
   return values.flatMap((value, index) => {
     if (meaning === 'average') {
-      const point: Point = [index * stepMinutes, value];
+      const point: Point = [at(index), value];
       // The last one before a gap also goes on to the end of its time.
       const isLast = value !== null && isMissing(index + 1);
-      return isLast ? [point, [(index + 1) * stepMinutes, value] satisfies Point] : [point];
+      return isLast ? [point, [at(index + 1), value] satisfies Point] : [point];
     }
-    const point: Point = [(index + PLACE[meaning]) * stepMinutes, value];
+    const point: Point = [at(index + PLACE[meaning]), value];
     const isAlone = value !== null && isMissing(index - 1) && isMissing(index + 1);
     return [isAlone ? { value: point, symbol: 'circle', symbolSize: 3 } : point];
   });
+}
+
+type Points = ReturnType<typeof toPoints>;
+
+/**
+ * The points within the visible part, and the next one on each side, to which the lines go on. While
+ * fingers move it, each frame draws what this returns, and all of a day would take longer.
+ */
+export function near(points: Points, { from, to }: Span): Points {
+  const at = (point: Points[number]) => (Array.isArray(point) ? point : point.value)[0];
+  const first = points.findIndex((point) => at(point) >= from);
+  const after = points.findIndex((point) => at(point) > to);
+  if (first === -1) return points.slice(-1);
+  return points.slice(Math.max(first - 1, 0), after === -1 ? undefined : after + 1);
 }

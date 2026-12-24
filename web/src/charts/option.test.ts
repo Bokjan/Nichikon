@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { lineOption, toPoints } from './option';
+import { lineOption, near, toPoints } from './option';
 
 it('interrupts a line where nothing was measured', () => {
   expect(toPoints([1, 2, null, 3, 4], 1)).toEqual([
@@ -26,6 +26,7 @@ it('takes its colours from the style sheets and does not join over gaps', () => 
     {
       series: [{ color: '--solar', values: [1, null, 0], isArea: true }],
       stepMinutes: 1,
+      view: { from: 0, to: 1380 },
       ticks: [
         { at: 0, label: '0時' },
         { at: 1380, label: '24時' },
@@ -68,9 +69,10 @@ it('goes both ways from 0, which stands out', () => {
     {
       series: [{ color: '--grid', values: [1], meaning: 'average' }],
       stepMinutes: 60,
+      view: { from: 0, to: 1440 },
       ticks: [
         { at: 0, label: '' },
-        { at: 1440, label: '' },
+        { at: 600, label: '' },
       ],
       scale: { min: -2, max: 1, interval: 1 },
       hasHours: false,
@@ -88,6 +90,47 @@ it('goes both ways from 0, which stands out', () => {
   // The side says the direction.
   const { axisLabel } = option.yAxis as { axisLabel: { formatter: (value: number) => string } };
   expect([-2, 0, 1].map(axisLabel.formatter)).toEqual(['2', '0', '1']);
-  expect(option.xAxis).toMatchObject({ splitLine: { show: true } });
+  // At the left edge, there is one already.
+  expect(option.xAxis).toMatchObject({
+    splitLine: { show: true, showMinLine: false, showMaxLine: true },
+  });
   expect((option.series as { step?: string }[])[0]?.step).toBe('end');
+});
+
+it('draws only what is visible, and goes on to the next value on each side', () => {
+  const points = toPoints([1, 2, 3, null, 5, 6, 7], 1, 'moment', 100);
+  expect(points[0]).toEqual([100, 1]);
+  const at = (from: number, to: number) =>
+    near(points, { from, to }).map((point) => (Array.isArray(point) ? point[0] : point.value[0]));
+  expect(at(101.5, 104)).toEqual([101, 102, 103, 104, 105]);
+  expect(at(0, 200)).toHaveLength(7);
+  expect(at(100, 101)).toEqual([100, 101, 102]);
+  // Before the first one, and after the last one. A line must not lead there from the wrong side.
+  expect(at(20, 50)).toEqual([100]);
+  expect(at(150, 180)).toEqual([106]);
+});
+
+it('has a line at the first and the last time, unless they are at the edges', () => {
+  const edges = (from: number, to: number) => {
+    const theme = { color: (name: string) => name, font: 'f', fontSize: 12, rem: 16 };
+    const lines = {
+      ...{ series: [], stepMinutes: 1, scale: { max: 1, interval: 1 }, hasHours: true },
+      ...{ view: { from, to }, hasTickLines: true },
+      ticks: [60, 120].map((at) => ({ at, label: '' })),
+    };
+    const { splitLine } = lineOption(lines, theme).xAxis as {
+      splitLine: { showMinLine: boolean; showMaxLine: boolean };
+    };
+    return [splitLine.showMinLine, splitLine.showMaxLine];
+  };
+  expect(edges(60, 120)).toEqual([false, false]);
+  expect(edges(50, 130)).toEqual([true, true]);
+});
+
+it('draws an average that has begun before what is visible', () => {
+  const points = toPoints([1, 2, 3], 60, 'average', 1440);
+  expect(near(points, { from: 1510, to: 1530 })).toEqual([
+    [1500, 2],
+    [1560, 3],
+  ]);
 });

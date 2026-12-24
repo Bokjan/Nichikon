@@ -1,0 +1,108 @@
+/* Below the heading on a phone. On a wide screen, there is room beside it. */
+.bar {
+  display: grid;
+  flex: 1 1 auto;
+  align-items: center;
+  font-size: 0.8125rem;
+}
+
+/* On top of each other, so that the larger one makes the room for both. */
+.hint,
+.zoomed {
+  grid-area: 1 / 1;
+}
+
+.hint {
+  color: var(--text-muted);
+}
+
+.zoomed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 8px;
+}
+
+.bar [data-hidden] {
+  visibility: hidden;
+}
+
+.span {
+  display: grid;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.span > span,
+.span::after {
+  grid-area: 1 / 1;
+}
+
+.span::after {
+  visibility: hidden;
+  content: attr(data-longest) / "";
+}
+
+.reset {
+  position: relative;
+  padding: 1px 8px;
+  border: 1px solid var(--border-control);
+  border-radius: 8px;
+  background: none;
+  white-space: nowrap;
+}
+
+.reset:hover {
+  background: var(--surface-active);
+}
+
+/* Large enough for a finger. The line would look empty if the button itself were as high. */
+.reset::after {
+  position: absolute;
+  inset: calc((100% - var(--target)) / 2) -8px;
+  content: "";
+}
+
+.touch {
+  display: none;
+}
+
+@media not ((hover: hover) and (pointer: fine)) {
+  .mouse {
+    display: none;
+  }
+
+  .touch {
+    display: inline;
+  }
+}
+
+.said {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* There, the days of a week and the button just fit beside each other. */
+@media (max-width: 21.5em) {
+  .span {
+    font-size: 0.71875rem;
+  }
+}
+
+@media (max-width: 59.99em) {
+  .bar {
+    flex-basis: 100%;
+  }
+}
+
+@media (min-width: 60em) {
+  .hint,
+  .zoomed,
+  .span > span {
+    justify-self: end;
+  }
+}

@@ -168,6 +168,27 @@ function usePart<T>(source: Source<T>, site: Site, period: Period, canFetch: boo
   };
 }
 
+/** Some whole days: from the first one up to the day after the last one. */
+export type Days = Pick<Period, 'from' | 'to'>;
+
+/**
+ * The power of a part of a week, which the server gives by the minute if it is short enough and still has
+ * that. Like the week, it goes on as long as it is not over. `days` is `null` if none is wanted.
+ */
+export function usePartOfWeek(site: Site, week: Period, days: Days | null, canFetch: boolean) {
+  const { clock } = useSession();
+  // For one day, this is the same as for its own screen, which then has it already.
+  const period = useMemo(
+    (): Period => (days ? { ...week, kind: 'day', ...days } : week),
+    [week, days],
+  );
+  const isWanted = canFetch && days !== null;
+  const { part, isOpen, refetch } = usePart(POWER, site, period, isWanted);
+  const update = useCallback(() => void refetch({ cancelRefetch: false }), [refetch]);
+  useUpdates(isWanted && isOpen, clock, update);
+  return days ? part : null;
+}
+
 /** The first and the last day with data. `null` until it is known. */
 export function useExtent(site: Site, canFetch: boolean): Extent | null {
   const session = useSession();

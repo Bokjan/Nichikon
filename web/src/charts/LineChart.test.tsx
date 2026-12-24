@@ -64,6 +64,7 @@ beforeEach(() => {
 const lines: Lines = {
   series: [{ color: '--solar', values: [1, 2] }],
   stepMinutes: 1,
+  view: { from: 0, to: 1440 },
   ticks: [{ at: 0, label: '0時' }],
   scale: { max: 1, interval: 0.5 },
   hasHours: true,

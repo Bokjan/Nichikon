@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { dayStarts, dayTicks, powerScale, signedPowerScale } from './axis';
+import { dayStarts, powerScale, signedPowerScale, visibleTicks } from './axis';
 
 describe('the hours of a day', () => {
   const ticks = (start: string, end: string, timeZone: string) =>
-    dayTicks(Date.parse(start), Date.parse(end), timeZone, 6).map(({ at, label }) => [
-      at / 60,
-      label,
-    ]);
+    visibleTicks(Date.parse(start), Date.parse(end), timeZone, {
+      from: 0,
+      to: (Date.parse(end) - Date.parse(start)) / 60_000,
+    }).map(({ at, label }) => [at / 60, label]);
 
   it('are evenly spread', () => {
     expect(ticks('2026-12-23T15:00Z', '2026-12-24T15:00Z', 'Asia/Tokyo')).toEqual([
@@ -56,6 +56,69 @@ describe('the hours of a day', () => {
       6.5,
       '6時',
     ]);
+  });
+});
+
+describe('a visible part', () => {
+  /** What is written between two times of a day or a week: its label at its minute. */
+  const labels = (
+    [start, end]: [string, string],
+    timeZone: string,
+    [from, to]: [number, number],
+    days?: number[],
+  ) =>
+    visibleTicks(Date.parse(start), Date.parse(end), timeZone, { from, to }, days).map(
+      ({ at, label }) => `${label}@${at}`,
+    );
+  const TOKYO: [string, string] = ['2026-12-23T15:00Z', '2026-12-24T15:00Z'];
+  const WEEK: [string, string] = ['2026-12-20T15:00Z', '2026-12-27T15:00Z'];
+
+  it('has times as far apart as there is room for', () => {
+    const at = (from: number, to: number) => labels(TOKYO, 'Asia/Tokyo', [from, to]);
+    expect(at(680, 700)).toEqual(['11:20@680', '11:25@685', '11:30@690', '11:35@695', '11:40@700']);
+    expect(at(685, 740)).toEqual([
+      ...['11:30@690', '11:40@700', '11:50@710', '12:00@720', '12:10@730', '12:20@740'],
+    ]);
+    expect(at(680, 785)).toEqual(['11:30@690', '12:00@720', '12:30@750', '13:00@780']);
+    expect(at(700, 940)).toEqual(['12時@720', '13時@780', '14時@840', '15時@900']);
+    expect(at(700, 1300)).toEqual(['12時@720', '14時@840', '16時@960', '18時@1080', '20時@1200']);
+    expect(at(1380, 1440)).toHaveLength(7);
+    expect(at(1380, 1440).at(-1)).toBe('24時@1440');
+  });
+
+  it('has the hours of each day of a week, and only the days over most of it', () => {
+    const days = [0, 1, 2, 3, 4, 5, 6, 7].map((day) => day * 1440);
+    const at = (from: number, to: number) => labels(WEEK, 'Asia/Tokyo', [from, to], days);
+    expect(at(1440 + 600, 2 * 1440 + 600)).toEqual([
+      ...['12時@2160', '18時@2520', '0時@2880', '6時@3240'],
+    ]);
+    expect(at(1000, 1000 + 4 * 1440)).toEqual(['@1440', '@2880', '@4320', '@5760']);
+  });
+
+  it('is right where the clocks change', () => {
+    const autumn: [string, string] = ['2026-10-24T22:00Z', '2026-10-25T23:00Z'];
+    const spring: [string, string] = ['2026-03-28T23:00Z', '2026-03-29T22:00Z'];
+    // 2時 really comes twice, and does not come at all.
+    expect(labels(autumn, 'Europe/Berlin', [50, 310])).toEqual([
+      ...['1時@60', '2時@120', '2時@180', '3時@240', '4時@300'],
+    ]);
+    expect(labels(spring, 'Europe/Berlin', [50, 310])).toEqual([
+      ...['1時@60', '3時@120', '4時@180', '5時@240', '6時@300'],
+    ]);
+    // Among steps of several hours, midnight is written once in Cuba, also if only the second is visible.
+    const havana: [string, string] = ['2026-11-01T04:00Z', '2026-11-02T05:00Z'];
+    expect(labels(havana, 'America/Havana', [30, 1000])[0]).toBe('3時@240');
+  });
+
+  it('is right in time zones that are not whole hours ahead', () => {
+    const nepal: [string, string] = ['2026-12-23T18:15Z', '2026-12-24T18:15Z'];
+    expect(labels(nepal, 'Asia/Kathmandu', [55, 95])).toEqual([
+      ...['1:00@60', '1:10@70', '1:20@80', '1:30@90'],
+    ]);
+  });
+
+  it('has no times if the time zone is unknown here', () => {
+    expect(labels(TOKYO, 'Mars/Olympus', [600, 660])).toEqual(['@600', '@660']);
   });
 });
 

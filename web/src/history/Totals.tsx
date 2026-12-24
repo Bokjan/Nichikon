@@ -4,6 +4,7 @@ import { Amounts } from '../energy/Amounts';
 import { limitsOf } from '../energy/power';
 import { selfConsumption, selfSufficiency } from '../energy/shares';
 import { hasEnergy, notesOn, shortMomentText } from './notes';
+import { KINDS } from './period';
 import type { PeriodData } from './usePeriod';
 
 interface Props {
@@ -31,7 +32,8 @@ export const Totals = memo(function Totals({ data, site }: Props) {
   return (
     <Amounts
       id="totals"
-      title="合計"
+      // Also beside charts that show only a part of it.
+      title={`${KINDS[period.kind].self}の合計`}
       time={asOf === null ? until() : `${text(asOf)} 時点`}
       badge={summary?.is_partial && hasEnergy(summary.energy) ? '一部欠測' : null}
       shares={[

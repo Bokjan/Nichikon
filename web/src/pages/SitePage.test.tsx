@@ -6,6 +6,7 @@ import type { LiveState, Reading } from '../api/client';
 import type { Lines } from '../charts/option';
 import { SETTLE_MS } from '../live/connection';
 import { SessionStore } from '../session/store';
+import { zoomTo } from '../test/drag';
 import { FakeEventSource, reading, STATE } from '../test/eventSource';
 import { setVisibility } from '../test/page';
 import { energyOf, FakeServer, failure, HOME, json, later, PARENTS } from '../test/server';
@@ -629,6 +630,24 @@ describe('the totals and curves of today', () => {
     await passConnected(60_000);
     expect(line()).not.toBe(before);
     expect(drawn).toHaveLength(2);
+  });
+
+  it('can be zoomed, which stays until the day is over', async () => {
+    vi.setSystemTime(Date.parse('2026-12-24T14:57:40Z'));
+    await openConnected();
+    const views = () => drawn.slice(-2).map(({ view }) => [view.from, view.to]);
+    const bar = () => screen.getByText('元に戻す').previousElementSibling?.textContent;
+    zoomTo(0.25, 0.5);
+    expect([views(), bar()]).toEqual([new Array(2).fill([360, 720]), '6:00～12:00']);
+    server.power = { ...server.power, pv_power_w: [0, 1500, null, -3, 700] };
+    await passConnected(70_000);
+    expect(drawn.at(-2)?.series[0]?.values).toHaveLength(5);
+    sendReading();
+    expect(views()).toEqual(new Array(2).fill([360, 720]));
+    expect(totals()).toContain('今日の合計');
+    await passConnected(80_000);
+    expect(server.dates.power.at(-1)).toBe('2026-12-25');
+    expect(views()).toEqual(new Array(2).fill([0, 1440]));
   });
 
   it('are those of the new day after midnight', async () => {

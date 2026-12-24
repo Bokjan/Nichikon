@@ -3,14 +3,16 @@ import { Link } from 'react-router';
 import type { Power, Site } from '../api/client';
 import {
   dayStarts,
-  dayTicks,
   PERCENT_SCALE,
   powerScale,
   signedPowerScale,
-  type Tick,
+  visibleTicks,
 } from '../charts/axis';
 import { leftAt, widthOf } from '../charts/geometry';
 import { type Chart, NoCharts, Stack, stackHeight } from '../charts/Stack';
+import { partOf, type Span } from '../charts/span';
+import { useZoom, type Zoom } from '../charts/useZoom';
+import { ZoomBar } from '../charts/ZoomBar';
 import { inKw, inSignedKw, meaningsOf, rowsAt } from '../energy/curves';
 import {
   describePower,
@@ -18,14 +20,17 @@ import {
   isAveraged,
   lastMeasured,
   limitsOf,
+  longestSpanText,
+  spanText,
   stepText,
+  timeAt,
 } from '../energy/power';
 import { addDays, formatDay, partsOf } from '../format';
 import { ErrorBoundary } from '../pages/ErrorBoundary';
 import styles from './Charts.module.css';
 import { shortMomentText } from './notes';
 import { addressOf, KINDS, type Period } from './period';
-import type { PeriodData } from './usePeriod';
+import { type Days, type PeriodData, usePartOfWeek } from './usePeriod';
 
 const MINUTE_MS = 60_000;
 
@@ -40,30 +45,61 @@ interface CourseProps {
   site: Site;
   now: number;
   today: string;
+  /** Whether somebody is looking. */
+  canFetch: boolean;
 }
 
 /** The course of the period, or why it is not there. */
-export const Course = memo(function Course({ data, picture, site, now, today }: CourseProps) {
-  const { period, power: part } = data;
-  const { value: power, asOf, hasFailed } = part;
-  const shared = { site, now, today };
+export const Course = memo(function Course(props: CourseProps) {
+  const { data, picture, site, now, today, canFetch } = props;
+  const { timezone: timeZone } = site;
+  const { period } = data;
+  const { value: power, hasFailed } = data.power;
   const isWaiting = power === null;
   const curves = power ?? (hasFailed ? null : picture);
+  const isWeek = period.kind === 'week';
+
+  const zoom = useZoom(`${period.kind} ${period.from}`);
+  const starts = useMemo(
+    () => (curves && isWeek ? startsOf(curves, timeZone) : []),
+    [curves, isWeek, timeZone],
+  );
+  const { settled } = zoom;
+  // A day has its values by the minute from the beginning, or not at all.
+  const days = useMemo(
+    () => (settled && isWeek ? daysIn(settled, starts, period) : null),
+    [settled, isWeek, starts, period],
+  );
+  const part = usePartOfWeek(site, period, days, canFetch);
+  // Until it is there, and wherever it is not enough, the averages of the week stay.
+  const isFine =
+    power !== null && zoom.span !== null && part !== null && isEnough(part.value, power, zoom.span);
+  const { value: drawn, asOf } = isFine ? part : data.power;
+
+  const isDrawn = power !== null && firstMeasured(power) !== null;
   return (
     <section aria-labelledby="course">
       <div className={styles.titles}>
         <h2 id="course" className={styles.title}>
           推移
         </h2>
-        {power && isAveraged(power) && (
+        {drawn && isAveraged(drawn) && (
           <p className={styles.remark}>
-            {power.step_s < 3600 ? `${power.step_s / 60} 分` : `${power.step_s / 3600} 時間`}
+            {drawn.step_s < 3600 ? `${drawn.step_s / 60} 分` : `${drawn.step_s / 3600} 時間`}
             ごとの平均
           </p>
         )}
         {asOf !== null && (
-          <p className={styles.remark}>{shortMomentText(asOf, site.timezone, period)} 時点</p>
+          <p className={styles.remark}>{shortMomentText(asOf, timeZone, period)} 時点</p>
         )}
+        <ZoomBar
+          zoom={zoom}
+          spanText={(span) =>
+            power ? spanText(span, limitsOf(power).start, timeZone, isWeek) : ''
+          }
+          longest={longestSpanText(isWeek)}
+          isOn={isDrawn}
+        />
       </div>
       <ErrorBoundary
         address={`${period.kind} ${period.from}`}
@@ -80,7 +116,11 @@ export const Course = memo(function Course({ data, picture, site, now, today }: 
               aria-hidden={isWaiting || undefined}
               inert={isWaiting}
             >
-              <Charts power={curves} period={period} {...shared} />
+              <Charts
+                power={curves}
+                drawn={drawn ?? curves}
+                {...{ zoom, starts, period, site, now, today }}
+              />
             </div>
             {isWaiting && <p className={styles.loading}>読み込んでいます…</p>}
           </div>
@@ -97,8 +137,40 @@ export const Course = memo(function Course({ data, picture, site, now, today }: 
   );
 });
 
+function startsOf(power: Power, timeZone: string): number[] {
+  const { start, end } = limitsOf(power);
+  return dayStarts(start, end, timeZone, 7);
+}
+
+/** How exact a span is. It is in whole minutes only where it has been marked with the mouse. */
+const TOLERANCE = 0.5;
+
+/** The one or two days in which all of the span is, or `null` if it touches more of them. */
+function daysIn({ from, to }: Span, starts: readonly number[], period: Period): Days | null {
+  const first = starts.filter((at) => at <= from + TOLERANCE).length - 1;
+  const last = starts.filter((at) => at < to - TOLERANCE).length - 1;
+  if (last - first > 1) return null;
+  return { from: addDays(period.from, first), to: addDays(period.from, last + 1) };
+}
+
+/** Whether a part of a period has all of what is visible, and is finer than the whole. */
+function isEnough(part: Power | null, whole: Power, { from, to }: Span): part is Power {
+  if (part === null || part.step_s >= whole.step_s) return false;
+  const { start } = limitsOf(whole);
+  const [first, last] = [limitsOf(part).start, limitsOf(part).end].map(
+    (time) => (time - start) / MINUTE_MS,
+  ) as [number, number];
+  return first <= from + TOLERANCE && to - TOLERANCE <= last;
+}
+
 interface Props {
+  /** Of all of the period. */
   power: Power;
+  /** What the lines show: the same, or finer values of a part of it. */
+  drawn: Power;
+  zoom: Zoom;
+  /** Where the days of a week begin. */
+  starts: readonly number[];
   period: Period;
   site: Site;
   now: number;
@@ -106,27 +178,29 @@ interface Props {
 }
 
 /** Four charts below each other, with the same time axis. */
-function Charts({ power, period, site, now, today }: Props) {
+function Charts({ power, drawn, zoom, starts, period, site, now, today }: Props) {
   const { timezone: timeZone } = site;
   const { start, end } = limitsOf(power);
   const isWeek = period.kind === 'week';
   const length = (end - start) / MINUTE_MS;
   // Only something new may draw the charts again, and not the finger that slides over them.
-  const charts = useMemo(() => chartsOf(power), [power]);
+  const charts = useMemo(() => chartsOf(drawn), [drawn]);
+  const view = useMemo(() => zoom.span ?? { from: 0, to: length }, [zoom.span, length]);
   const ticks = useMemo(
-    (): Tick[] =>
-      isWeek
-        ? dayStarts(start, end, timeZone, 7).map((at) => ({ at, label: '' }))
-        : dayTicks(start, end, timeZone, 6),
-    [start, end, timeZone, isWeek],
+    () => visibleTicks(start, end, timeZone, view, starts),
+    [start, end, timeZone, view, starts],
   );
   const summary = useMemo(
     () => describePower(power, (index) => stepText(power, index, timeZone, isWeek)),
     [power, timeZone, isWeek],
   );
-  const first = firstMeasured(power);
-  const last = lastMeasured(power);
-  if (first === null || last === null) {
+  const measured = [power, drawn].flatMap((power) => {
+    const [first, last] = [firstMeasured(power), lastMeasured(power)];
+    return first === null || last === null
+      ? []
+      : [first, last].map((index) => (timeAt(power, index) - start) / MINUTE_MS);
+  });
+  if (firstMeasured(power) === null) {
     const text = `${KINDS[period.kind].self}の電力と残量の測定値はありません。`;
     return <NoCharts text={text} height={HEIGHT} />;
   }
@@ -134,15 +208,18 @@ function Charts({ power, period, site, now, today }: Props) {
     <>
       <p className={styles.hidden}>{summary}</p>
       <Stack
-        {...{ charts, ticks, length, first, last }}
-        stepMinutes={power.step_s / 60}
-        hasHours={!isWeek}
+        {...{ charts, zoom, ticks, length }}
+        first={Math.min(...measured)}
+        last={Math.max(...measured)}
+        stepMinutes={drawn.step_s / 60}
+        offset={(limitsOf(drawn).start - start) / MINUTE_MS}
         hasTickLines
-        timeOf={(index) => stepText(power, index, timeZone, isWeek)}
-        rowsAt={(index) => rowsAt(power, index, true)}
-        present={start <= now && now < end ? (now - start) / (end - start) : null}
+        timeOf={(index) => stepText(drawn, index, timeZone, isWeek)}
+        rowsAt={(index) => rowsAt(drawn, index, true)}
+        spanText={(span) => spanText(span, start, timeZone, isWeek)}
+        present={(now - start) / MINUTE_MS}
       />
-      {isWeek && <Days {...{ ticks, length, period, site, today }} />}
+      {isWeek && <DaysBelow {...{ starts, view, period, site, today }} />}
     </>
   );
 }
@@ -163,48 +240,56 @@ function chartsOf(power: Power): Chart[] {
         { color: '--solar', values: inKw(pv_power_w), ...shape },
         { color: '--house', values: inKw(house_power_w), meaning: meaning.power },
       ],
-      scale: powerScale([pv_power_w, house_power_w]),
+      scaleOf: (from, to) =>
+        powerScale([pv_power_w.slice(from, to), house_power_w.slice(from, to)]),
     },
     {
       keys: [{ place: 'grid', name: '上が売電、下が買電' }],
       unit: 'kW',
       height: HEIGHTS[1],
       series: [{ color: '--grid', values: inSignedKw(grid_power_w), ...shape }],
-      scale: signedPowerScale(grid_power_w),
+      scaleOf: (from, to) => signedPowerScale(grid_power_w.slice(from, to)),
     },
     {
       keys: [{ place: 'battery', name: '上が充電、下が放電' }],
       unit: 'kW',
       height: HEIGHTS[2],
       series: [{ color: '--battery', values: inSignedKw(battery_power_w), ...shape }],
-      scale: signedPowerScale(battery_power_w),
+      scaleOf: (from, to) => signedPowerScale(battery_power_w.slice(from, to)),
     },
     {
       keys: [{ place: 'battery', name: '蓄電池の残量' }],
       unit: '%',
       height: HEIGHTS[3],
       series: [{ color: '--battery', values: soc_percent, isArea: true, meaning: meaning.charge }],
-      scale: PERCENT_SCALE,
+      // How full it is can only be seen between empty and full.
+      scaleOf: () => PERCENT_SCALE,
     },
   ];
 }
 
 interface DaysProps {
-  ticks: readonly Tick[];
-  length: number;
+  /** Where each of them begins, and at last, where the week ends. */
+  starts: readonly number[];
+  view: Span;
   period: Period;
   site: Site;
   today: string;
 }
 
-/** The days below the charts of a week. Each leads to its own screen, where it has every minute. */
-function Days({ ticks, length, period, site, today }: DaysProps) {
+/** With less of the width than this, a day has no room for its name. The heading has it as well. */
+const LEAST_PART = 0.08;
+
+/** The visible days below the charts of a week. Each leads to its own screen. */
+function DaysBelow({ starts, view, period, site, today }: DaysProps) {
   return (
     <ol className={styles.days} aria-label="この週の日">
-      {ticks.slice(0, -1).map(({ at }, index) => {
+      {starts.slice(0, -1).map((start, index) => {
         const date = addDays(period.from, index);
         const { day, weekdayName } = partsOf(date);
-        const width = (ticks[index + 1]?.at ?? length) - at;
+        const from = Math.max(partOf(view, start), 0);
+        const width = Math.min(partOf(view, starts[index + 1] ?? start), 1) - from;
+        if (width < LEAST_PART) return null;
         const text = (
           <>
             <span className={styles.day}>{day}</span>
@@ -212,7 +297,7 @@ function Days({ ticks, length, period, site, today }: DaysProps) {
           </>
         );
         return (
-          <li key={date} style={{ left: leftAt(at / length), width: widthOf(width / length) }}>
+          <li key={date} style={{ left: leftAt(from), width: widthOf(width) }}>
             {date <= today ? (
               <Link
                 to={addressOf(site.id, { kind: 'day', date })}

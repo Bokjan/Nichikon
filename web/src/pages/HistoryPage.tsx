@@ -123,7 +123,7 @@ function Screen({ site, choice, today, minute, isVisible }: ScreenProps) {
             </ViewButton>
           </fieldset>
           <div className={styles.charts}>
-            <Course data={shown} now={minute} {...{ picture, site, today }} />
+            <Course {...{ picture, site, today }} data={shown} now={minute} canFetch={isVisible} />
           </div>
           <div className={styles.table}>
             <Rows data={shown} site={site} />

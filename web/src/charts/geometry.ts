@@ -9,12 +9,12 @@ export const HOURS_HEIGHT = 1.5;
 /** Without them, half of the lowest number of the axis still needs room. */
 export const NO_HOURS_HEIGHT = 0.5;
 
-/** Where a part of the time axis, from 0 to 1, is for the style sheets. */
+/** Where a part of the visible time, from 0 to 1, is for the style sheets. */
 export function leftAt(part: number): string {
   return `calc(${PLOT.left}rem + (100% - ${PLOT.left + PLOT.right}rem) * ${part})`;
 }
 
-/** How wide a part of the time axis is. */
+/** How wide a part of the visible time is. */
 export function widthOf(part: number): string {
   return `calc((100% - ${PLOT.left + PLOT.right}rem) * ${part})`;
 }

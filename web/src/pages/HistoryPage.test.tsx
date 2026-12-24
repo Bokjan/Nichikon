@@ -6,6 +6,7 @@ import type { EnergyItem } from '../api/client';
 import type { Lines } from '../charts/option';
 import { HOLD_MS } from '../history/useShown';
 import { SessionStore } from '../session/store';
+import { mark, release, turnWheel, zoomTo } from '../test/drag';
 import { FakeEventSource } from '../test/eventSource';
 import { setVisibility } from '../test/page';
 import { FakeServer, failure, HOME, json, later, powerOf } from '../test/server';
@@ -97,8 +98,9 @@ const isOff = (name: string) => button(name).getAttribute('aria-disabled') === '
 /** The period that the screen says to be about. */
 const title = () => button(/日付を選ぶ/).textContent;
 const text = (element: Element) => element.textContent?.replace(/\s+/g, ' ') ?? '';
-const section = (name: string) => text(screen.getByRole('region', { name }));
-const totals = () => section('合計');
+const section = (name: string | RegExp) => text(screen.getByRole('region', { name }));
+const totals = () => section(/の合計$/);
+
 const course = () => section('推移');
 const rows = () =>
   within(screen.getByRole('table', { name: /ごとの電力量/ }))
@@ -439,7 +441,8 @@ describe('what is shown', () => {
     server.power = { ...POWER, step_s: 900 };
     await open('/sites/1/history/week');
     expect(drawn[0]?.ticks.map(({ at }) => at / 1440)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
-    expect(drawn.map(({ hasHours }) => hasHours)).toEqual([false, false, false, false]);
+    // The days are named below it. Where the hours would be, there is room for them.
+    expect(drawn[3]?.hasHours && drawn[3].ticks.map(({ label }) => label).join('')).toBe('');
     expect(course()).toContain('15 分ごとの平均');
     expect(value()).toContain('12月21日（月） 0:45～1:00、');
     const days = within(screen.getByRole('list', { name: 'この週の日' }));
@@ -509,6 +512,315 @@ describe('what is shown', () => {
   });
 });
 
+describe('zooming', () => {
+  const back = () => screen.queryByRole('button', { name: '元に戻す' });
+  /** What the charts show now: all of them the same. */
+  const visible = () => {
+    const last = drawn.slice(-4);
+    expect(new Set(last.map(({ view }) => view)).size).toBe(1);
+    const { from = 0, to = 0 } = last[0]?.view ?? {};
+    return [from, to];
+  };
+  const said = () => screen.getAllByRole('status').map(text);
+  const bar = () => text(back()?.closest('p') as Element);
+  /** jsdom does not know the style sheet that hides it. */
+  const isZoomed = () => !back()?.closest('p')?.hasAttribute('data-hidden');
+  const powers = () => server.periods.filter((period) => period.startsWith('power'));
+
+  it('is for all charts at once, and leaves everything else as it is', async () => {
+    await open('/sites/1/history/day/2026-12-20');
+    expect([visible(), isZoomed()]).toEqual([[0, 1440], false]);
+    const [before, table, count] = [totals(), rows(), server.periods.length];
+    zoomTo(680 / 1440, 785 / 1440);
+    await pass(0);
+    expect([visible(), isZoomed(), bar()]).toEqual([[680, 785], true, '11:20～13:05元に戻す']);
+    expect(drawn.at(-1)?.ticks.map(({ label }) => label)).toEqual([
+      ...['11:30', '12:00', '12:30', '13:00'],
+    ]);
+    expect([totals(), rows()]).toEqual([before, table]);
+    expect(before).toContain('この日の合計');
+    expect(address()).toBe('/sites/1/history/day/2026-12-20');
+    // A day has nothing finer than what is there already.
+    expect(server.periods).toHaveLength(count);
+  });
+
+  it('is announced once when it has come to rest', async () => {
+    await open('/sites/1/history/day/2026-12-20');
+    zoomTo(0.25, 0.75);
+    await pass(100);
+    // Longer than it would take to say where it was before.
+    for (let i = 0; i < 5; i++) {
+      turnWheel(-4);
+      await pass(150);
+    }
+    expect(said().join()).not.toContain('拡大');
+    // Here it settles, and only then the time begins after which it is said.
+    await pass(250);
+    await pass(400);
+    expect(said().join()).not.toContain('拡大');
+    await pass(200);
+    expect(said().filter((text) => text.includes('拡大'))).toEqual(['6:00～15:49を拡大']);
+    fireEvent.click(back() as HTMLElement);
+    await pass(600);
+    expect(said()).toContain('全体を表示');
+  });
+
+  it('ends with its button, which gives the focus to the charts', async () => {
+    await open('/sites/1/history/day/2026-12-20');
+    zoomTo(0.25, 0.75);
+    back()?.focus();
+    fireEvent.click(back() as HTMLElement);
+    await pass(0);
+    expect([visible(), isZoomed()]).toEqual([[0, 1440], false]);
+    expect(document.activeElement).toBe(screen.getByRole('slider'));
+  });
+
+  it('says from which to which time up to the end of the day', async () => {
+    await open('/sites/1/history/day/2026-12-20');
+    zoomTo(0.75, 1);
+    expect(bar()).toContain('18:00～24:00');
+  });
+
+  it('fits the scales to what is visible, once that rests', async () => {
+    const pv_power_w = new Array(1440).fill(500);
+    pv_power_w[1000] = 5000;
+    const grid_power_w = new Array(1440).fill(-200);
+    grid_power_w[1000] = -5000;
+    server.power = { ...POWER, pv_power_w, grid_power_w };
+    await open('/sites/1/history/day/2026-12-20');
+    // One of which nothing has changed is not drawn again.
+    const scales = () => {
+      const last = new Map(
+        drawn.map((lines) => [`${lines.series[0]?.color}${lines.hasHours}`, lines]),
+      );
+      return [...last.values()].map(({ scale }) => [scale.min ?? 0, scale.max]);
+    };
+    expect(scales()).toEqual([
+      [0, 6],
+      [-6, 2],
+      [-1.5, 1],
+      [0, 100],
+    ]);
+    zoomTo(0.25, 0.5);
+    const calm = [
+      [0, 1],
+      [-0.5, 0.5],
+      [-0.5, 0.5],
+      [0, 100],
+    ];
+    expect(scales()).toEqual(calm);
+    // Around the left edge, from 6:00 to about 15:53 and further.
+    turnWheel(50);
+    turnWheel(50);
+    expect(visible()[1]).toBeGreaterThan(1000);
+    expect(scales()).toEqual(calm);
+    await pass(300);
+    expect(scales()[0]).toEqual([0, 6]);
+  });
+
+  it('ends with the period, and does not come back with it', async () => {
+    await open('/sites/1/history/day/2026-12-20');
+    zoomTo(0.25, 0.75);
+    await press('前の日');
+    expect([visible(), isZoomed()]).toEqual([[0, 1440], false]);
+    await press('次の日');
+    expect([visible(), isZoomed()]).toEqual([[0, 1440], false]);
+    // A Monday, and the week that begins with it.
+    await press('日');
+    zoomTo(0.25, 0.75);
+    await press('週');
+    expect(visible()).toEqual([0, 7 * 1440]);
+    zoomTo(0.25, 0.75);
+    fireEvent.click(screen.getAllByRole('link', { name: /実家/ })[0] as HTMLElement);
+    await pass(0);
+    expect(visible()).toEqual([0, 7 * 1440]);
+  });
+
+  it('stays when there is something new, also while a span is being marked', async () => {
+    await open();
+    zoomTo(0.25, 0.75);
+    mark(0.25, 0.5);
+    server.power = { ...POWER, pv_power_w: [...POWER.pv_power_w, 3000] };
+    await pass(MINUTE);
+    expect(drawn.at(-4)?.series[0]?.values.at(-1)).toBe(3);
+    // It neither follows the present time, nor does it move at all.
+    expect(visible()).toEqual([360, 1080]);
+    release(0.5);
+    expect(visible()).toEqual([540, 720]);
+  });
+
+  it('has a line at the present time only where that is', async () => {
+    await open();
+    zoomTo(0.25, 0.75);
+    expect(screen.getByText('今').style.left).toBe('calc(50% + 0.5625rem)');
+    zoomTo(0, 0.25);
+    expect(screen.queryByText('今')).toBeNull();
+  });
+
+  describe('a week', () => {
+    /** By the quarter of an hour, and by the minute for two days at most. */
+    const answer = () => {
+      const [, from = '', to = ''] = server.periods.at(-1)?.split(' ') ?? [];
+      const minutes = (Date.parse(to) - Date.parse(from)) / MINUTE;
+      const step = minutes > 2 * 1440 ? 15 : 1;
+      const values = (value: number) => new Array(minutes / step).fill(value);
+      return json(
+        powerOf(
+          from,
+          {
+            step_s: step * 60,
+            pv_power_w: values(step === 1 ? 2000 : 1000),
+            house_power_w: values(300),
+            grid_power_w: values(0),
+            battery_power_w: values(0),
+            soc_percent: values(50),
+          },
+          9,
+          to,
+        ),
+      );
+    };
+    const WEEK = '/sites/1/history/week/2026-12-07';
+    /** Of the drawn values: how far they are apart, and at which day they begin. */
+    const values = () => {
+      const { stepMinutes, offset = 0, series } = drawn.at(-4) as Lines;
+      return [stepMinutes, offset / 1440, series[0]?.values[0]];
+    };
+    beforeEach(() => {
+      server.overrides.set('GET /api/v1/sites/1/power', answer);
+    });
+
+    it('gets each minute once no more than two days are visible', async () => {
+      await open(WEEK);
+      expect(values()).toEqual([15, 0, 1]);
+      zoomTo(1.5 / 7, 3.5 / 7);
+      await pass(0);
+      // Two days long, but it is in three of them.
+      expect(powers()).toEqual(['power 2026-12-07 2026-12-14']);
+      expect(bar()).toContain('8日（火） 12:00～10日（木） 12:00');
+      expect(drawn.at(-1)?.ticks.map(({ label }) => label)).toEqual([
+        ...['12時', '0時', '12時', '0時', '12時'],
+      ]);
+      zoomTo(0.25, 0.75);
+      await pass(0);
+      expect(bar()).toContain('9日（水） 0:00～24:00');
+      expect(powers().at(-1)).toBe('power 2026-12-09 2026-12-10');
+      expect(values()).toEqual([1, 2, 2]);
+      expect(visible()).toEqual([2 * 1440, 3 * 1440]);
+      expect(course()).not.toContain('平均');
+      expect(value()).toContain('12月9日（水） 23:59、発電 2.00 kW');
+      // The totals, the table and the text for all of the week are not about that.
+      expect(totals()).toContain('この週の合計');
+      expect(course()).toContain('12月7日（月） 0:00～0:15 から');
+      fireEvent.click(back() as HTMLElement);
+      expect(values()).toEqual([15, 0, 1]);
+      expect(course()).toContain('15 分ごとの平均');
+    });
+
+    it('has two days if the span is in both', async () => {
+      await open(WEEK);
+      zoomTo(1.5 / 7, 2.5 / 7);
+      await pass(0);
+      expect(powers().at(-1)).toBe('power 2026-12-08 2026-12-10');
+      expect(values()).toEqual([1, 1, 2]);
+    });
+
+    it('keeps the averages until the minutes are there', async () => {
+      await open(WEEK);
+      const slow = later();
+      server.overrides.set('GET /api/v1/sites/1/power', slow.wait);
+      zoomTo(1.25 / 7, 1.5 / 7);
+      await pass(1000);
+      expect([values(), visible()]).toEqual([
+        [15, 0, 1],
+        [1.25 * 1440, 1.5 * 1440],
+      ]);
+      expect(course()).toContain('15 分ごとの平均');
+      expect(screen.queryByText('読み込んでいます…')).toBeNull();
+      slow.answer(answer());
+      await pass(0);
+      expect(values()).toEqual([1, 1, 2]);
+      expect(course()).not.toContain('平均');
+    });
+
+    it('keeps them as well if the minutes do not come, and tries again', async () => {
+      await open(WEEK);
+      server.overrides.set('GET /api/v1/sites/1/power', () => failure(500, 'internal'));
+      zoomTo(1.25 / 7, 1.5 / 7);
+      await pass(1000);
+      expect(values()).toEqual([15, 0, 1]);
+      expect(course()).toContain('15 分ごとの平均');
+      expect(course()).not.toContain('取得できません');
+      server.overrides.set('GET /api/v1/sites/1/power', answer);
+      await pass(MINUTE);
+      expect(values()).toEqual([1, 1, 2]);
+    });
+
+    it('returns to them wherever the minutes are not enough', async () => {
+      await open(WEEK);
+      zoomTo(1.25 / 7, 1.5 / 7);
+      await pass(0);
+      const slow = later();
+      server.overrides.set('GET /api/v1/sites/1/power', slow.wait);
+      const scale = () =>
+        drawn.filter(({ series }) => series[0]?.color === '--solar').at(-1)?.scale.max;
+      expect(scale()).toBe(2);
+      // Over the end of the day. The scale waits for the end of the movement.
+      for (let i = 0; i < 4; i++) turnWheel(50);
+      expect([values(), scale()]).toEqual([[15, 0, 1], 2]);
+      await pass(300);
+      expect(scale()).toBe(1);
+      fireEvent.keyDown(screen.getByRole('slider'), { key: 'Home' });
+      await pass(0);
+      expect(visible()[0]).toBe(0);
+      expect(values()).toEqual([15, 0, 1]);
+      expect(value()).toContain('12月7日（月） 0:00～0:15');
+    });
+
+    it('goes on with the minutes of a day that is not over', async () => {
+      await open('/sites/1/history/week');
+      zoomTo(3.25 / 7, 3.5 / 7);
+      await pass(0);
+      const count = () => powers().filter((period) => period.includes('12-24 2026-12-25')).length;
+      expect(count()).toBe(1);
+      await pass(2 * MINUTE);
+      expect(count()).toBe(3);
+      act(() => setVisibility('hidden'));
+      await pass(5 * MINUTE);
+      expect(count()).toBe(3);
+    });
+
+    it('does without them where they are not kept any more', async () => {
+      server.overrides.set('GET /api/v1/sites/1/power', () => {
+        const [, from = '', to = ''] = server.periods.at(-1)?.split(' ') ?? [];
+        return json(powerOf(from, { ...POWER, step_s: 900 }, 9, to));
+      });
+      await open(WEEK);
+      zoomTo(1 / 7, 1.5 / 7);
+      await pass(0);
+      expect(powers()).toHaveLength(2);
+      expect(values()).toEqual([15, 0, 0]);
+      expect(course()).toContain('15 分ごとの平均');
+    });
+
+    it('names the days that are visible', async () => {
+      await open(WEEK);
+      zoomTo(1.5 / 7, 2.95 / 7);
+      const names = () =>
+        within(screen.getByRole('list', { name: 'この週の日' }))
+          .getAllByRole('listitem')
+          .map((day) => [text(day), Math.round(Number.parseFloat(day.style.width.slice(5)))]);
+      expect(names()).toEqual([
+        ['8火', 34],
+        ['9水', 66],
+      ]);
+      // A sliver of a day has no room for its name.
+      zoomTo(0.32, 1);
+      expect(names().map(([name]) => name)).toEqual(['9水']);
+    });
+  });
+});
+
 describe('another device', () => {
   it('is announced where it begins, since what flowed meanwhile is not counted', async () => {
     server.energy = { ...KNOWN, device_replaced: true };
@@ -532,7 +844,7 @@ describe('a period without data', () => {
     nothing();
     await open('/sites/1/history/day/2026-12-20');
     expect(screen.getByText('この日の測定値はありません')).toBeDefined();
-    expect(screen.queryByRole('region', { name: '合計' })).toBeNull();
+    expect(screen.queryByRole('region', { name: /の合計/ })).toBeNull();
     await press('今日');
     expect(screen.getByText('今日の測定値はまだありません')).toBeDefined();
   });
@@ -634,7 +946,9 @@ describe('fetching', () => {
     await pass(2 * MINUTE);
     expect(totals()).toContain('12:00 時点');
     expect(totals()).toContain('発電12.3 kWh');
-    expect(screen.getByRole('region', { name: '合計' }).hasAttribute('data-stale')).toBe(true);
+    expect(screen.getByRole('region', { name: 'この日の合計' }).hasAttribute('data-stale')).toBe(
+      true,
+    );
     expect(course()).not.toContain('時点');
   });
 
@@ -660,7 +974,7 @@ describe('fetching', () => {
     await open('/sites/1/history/week');
     fail();
     await pass(5 * MINUTE);
-    for (const name of ['合計', '推移', '1 日ごとの電力量']) {
+    for (const name of ['この週の合計', '推移', '1 日ごとの電力量']) {
       expect(section(name)).toContain('12月24日（木） 12:00 時点');
     }
     expect(totals()).not.toContain('途切れた');

@@ -6,7 +6,8 @@
   position: absolute;
   inset: 0;
   border-radius: var(--radius);
-  /* A finger that moves up or down scrolls the page. One that moves sideways is for the chart. */
+  /* A finger that moves up or down scrolls the page. One that moves sideways is for the chart, and
+     `useGestures` also takes two of them, in every direction. */
   touch-action: pan-y;
   /* Otherwise, a long press would select text or open a menu. */
   -webkit-touch-callout: none;
@@ -28,6 +29,17 @@
   top: 0;
   border-left: 1px solid var(--text-muted);
   background: color-mix(in srgb, var(--text-muted) 20%, transparent);
+}
+
+/* What the mouse has marked. */
+.cursor[data-kind] {
+  border-right: 1px solid var(--text-muted);
+}
+
+/* Releasing the button now would do nothing. */
+.cursor[data-kind="short"] {
+  background: none;
+  border-style: dashed;
 }
 
 /* Pushes the readout to the side of the line, but gives way before it would leave the screen. */
@@ -63,5 +75,12 @@
 @media (min-width: 60em) {
   .readout {
     top: 8px;
+  }
+}
+
+/* Says that a span can be marked. */
+@media (hover: hover) and (pointer: fine) {
+  .surface {
+    cursor: crosshair;
   }
 }
