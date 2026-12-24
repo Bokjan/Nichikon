@@ -1,10 +1,13 @@
 .layout {
+  display: flex;
+  flex-direction: column;
   min-height: 100dvh;
 }
 
 .main {
   /* What lies on top of something in here must not cover the bar. */
   isolation: isolate;
+  flex: 1 0 auto;
   width: 100%;
   /* Its content is not wider than 1200 px. Longer lines would only be harder to follow. */
   max-width: calc(75rem + 64px + var(--safe-right));

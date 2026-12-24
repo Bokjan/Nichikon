@@ -28,6 +28,9 @@
 --                earlier ones.
 --   energy_until end of the last step whose energy is in the row, for any of the counters; NULL if
 --                there is none. Up to there, the row tells what has flowed.
+--   device_replaced
+--                whether a step that ends in the row is not counted because it is, or may be, from
+--                one device to the one that replaced it. What has flowed meanwhile is in no row.
 --   house_wh     what the house used, for which the device has no counter: bought - sold +
 --                pcs_out - pcs_in. Balanced on the AC side of the PCS, where nothing is lost in
 --                between. The counters of the battery would not do: with them, about 5 % of the
@@ -36,7 +39,8 @@
 --                cover different times. A step in which one of the four was reset or is
 --                implausible is left out. The counters are rounded separately, so the result can
 --                be off by a few Wh and even be negative.
--- A bucket can have energy but no samples, if the only reading is the one at its end.
+-- A bucket can have energy but no samples, if the only reading is the one at its end. If that is the
+-- first one of a new device, it has neither.
 
 CREATE TABLE rollup_15m (
     site_id               bigint NOT NULL REFERENCES sites ON DELETE CASCADE,
@@ -83,6 +87,7 @@ CREATE TABLE rollup_15m (
     implausible           integer NOT NULL,
     gap_from              timestamptz,
     energy_until          timestamptz,
+    device_replaced       boolean NOT NULL,
     PRIMARY KEY (site_id, bucket_start)
 ) PARTITION BY RANGE (bucket_start);
 
@@ -114,6 +119,7 @@ CREATE TABLE rollup_1h (
     implausible           integer NOT NULL,
     gap_from              timestamptz,
     energy_until          timestamptz,
+    device_replaced       boolean NOT NULL,
     PRIMARY KEY (site_id, bucket_start)
 );
 
@@ -143,6 +149,7 @@ CREATE TABLE rollup_1d (
     implausible           integer NOT NULL,
     gap_from              timestamptz,
     energy_until          timestamptz,
+    device_replaced       boolean NOT NULL,
     PRIMARY KEY (site_id, day)
 );
 

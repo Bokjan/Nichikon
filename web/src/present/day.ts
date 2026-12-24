@@ -1,37 +1,14 @@
 import type { EnergyItem, Power } from '../api/client';
+import { DOUBTS, doubtsOf } from '../energy/doubts';
 import {
-  addDays,
-  dateIn,
-  formatMinute,
-  formatMoment,
-  formatPercent,
-  formatPower,
-  usedPower,
-  withUnit,
-} from '../format';
-
-const MINUTE_MS = 60_000;
-
-/** The limits of a day in milliseconds. They come from the server, which knows the time zone. */
-export function limitsOf({ start, end }: Pick<Power, 'start' | 'end'>) {
-  return { start: Date.parse(start), end: Date.parse(end) };
-}
-
-/**
- * The part of the consumption that was not bought, in percent. `null` if it is unknown or if nothing
- * was used.
- */
-export function selfSufficiency({
-  house_wh,
-  bought_wh,
-}: Pick<EnergyItem, 'house_wh' | 'bought_wh'>): number | null {
-  if (house_wh === null || bought_wh === null || house_wh <= 0) return null;
-  // More is bought than used if the battery is charged from the grid.
-  return Math.max((house_wh - bought_wh) / house_wh, 0) * 100;
-}
-
-/** So much time without a reading at the start of the day does not change the totals visibly. */
-const TOLERANCE_MS = 3 * MINUTE_MS;
+  describePower,
+  firstMeasured,
+  limitsOf,
+  stepText,
+  TOLERANCE_MS,
+  timeAt,
+} from '../energy/power';
+import { addDays, dateIn, formatMinute, formatMoment } from '../format';
 
 /**
  * What one has to know to read the totals right. Mostly nothing. The curves of the same day tell
@@ -57,10 +34,7 @@ export function notesOn(energy: EnergyItem, power: Power | null, timeZone: strin
       `今日は ${formatMinute(first, timeZone)} に測定を始めたため、それより前の分は含みません。`,
     );
   }
-  if (energy.resets > 0 || energy.implausible > 0) {
-    notes.push('正しく読み取れなかった値があるため、実際より少ないことがあります。');
-  }
-  return notes;
+  return [...notes, ...doubtsOf(energy).map((doubt) => DOUBTS[doubt])];
 }
 
 /** 「昨日 23:10」, or the date if it is longer ago. */
@@ -70,86 +44,8 @@ function pastText(time: number, today: number, timeZone: string): string {
   return isYesterday ? `昨日 ${formatMinute(time, timeZone)}` : formatMoment(time, timeZone, today);
 }
 
-function isMeasured(power: Power, index: number): boolean {
-  const series = [power.pv_power_w, power.house_power_w, power.soc_percent];
-  return series.some((values) => typeof values[index] === 'number');
-}
-
-/** When a step begins. */
-function timeAt(power: Power, index: number): number {
-  return Date.parse(power.start) + index * power.step_s * 1000;
-}
-
-/** Index of the first step at which anything that is drawn was measured. */
-export function firstMeasured(power: Power): number | null {
-  const index = power.pv_power_w.findIndex((_, index) => isMeasured(power, index));
-  return index === -1 ? null : index;
-}
-
-/** Index of the last one. The present minute has often not arrived yet. */
-export function lastMeasured(power: Power): number | null {
-  for (let index = power.pv_power_w.length - 1; index >= 0; index--) {
-    if (isMeasured(power, index)) return index;
-  }
-  return null;
-}
-
 /** The curves in words, for those who cannot see them. */
 export function describeCurves(power: Power, timeZone: string): string {
-  const [first, last] = [firstMeasured(power), lastMeasured(power)];
-  if (first === null || last === null) return '今日の測定値はまだありません。';
-  const timeOf = (index: number) => formatMinute(timeAt(power, index), timeZone);
-  const highest = (name: string, values: readonly (number | null)[]) => {
-    const most = maximum(values);
-    if (most === null) return '';
-    return `${name}は最大 ${formatPower(most)} kW（${timeOf(values.indexOf(most))}）。`;
-  };
-  const charges = power.soc_percent.filter((value) => value !== null);
-  return [
-    `${timeOf(first)} から ${timeOf(last)} までの推移。`,
-    highest('発電', power.pv_power_w),
-    highest('消費', power.house_power_w),
-    charges.length > 0 &&
-      `残量は ${charges.reduce((a, b) => Math.min(a, b))} % から ${maximum(charges)} % の間。`,
-    hasGap(power, first, last) && '測定が途切れた時間があります。',
-  ]
-    .filter(Boolean)
-    .join('');
-}
-
-function maximum(values: readonly (number | null)[]): number | null {
-  return values.reduce(
-    (most, value) => (value !== null && value > (most ?? -1) ? value : most),
-    null,
-  );
-}
-
-/** Single readings are lost now and then, and nobody could see that in the curves. */
-const SHORTEST_GAP_MS = 10 * MINUTE_MS;
-
-function hasGap(power: Power, first: number, last: number): boolean {
-  let missing = 0;
-  for (let index = first; index <= last; index++) {
-    missing = isMeasured(power, index) ? 0 : missing + 1;
-    if (missing * power.step_s * 1000 >= SHORTEST_GAP_MS) return true;
-  }
-  return false;
-}
-
-export interface Values {
-  readonly time: string;
-  readonly solar: string;
-  readonly house: string;
-  readonly charge: string;
-}
-
-/** What was measured at one step, in words. */
-export function valuesAt(power: Power, index: number, timeZone: string): Values {
-  const at = (values: readonly (number | null)[]) => values[index] ?? null;
-  return {
-    time: formatMinute(timeAt(power, index), timeZone),
-    solar: withUnit(formatPower(at(power.pv_power_w)), 'kW'),
-    house: withUnit(formatPower(usedPower(at(power.house_power_w))), 'kW'),
-    charge: withUnit(formatPercent(at(power.soc_percent)), '%'),
-  };
+  const timeOf = (index: number) => stepText(power, index, timeZone);
+  return describePower(power, timeOf) ?? '今日の測定値はまだありません。';
 }

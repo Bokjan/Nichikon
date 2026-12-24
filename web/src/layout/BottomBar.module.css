@@ -1,0 +1,16 @@
+.bar {
+  position: sticky;
+  bottom: 0;
+  /* As the bar at the top. */
+  z-index: 1;
+  padding: 4px calc(8px + var(--safe-right)) calc(4px + var(--safe-bottom))
+    calc(8px + var(--safe-left));
+  border-top: 1px solid var(--border);
+  background: var(--background);
+}
+
+@media (min-width: 60em) {
+  .bar {
+    display: none;
+  }
+}

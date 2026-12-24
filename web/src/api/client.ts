@@ -6,10 +6,12 @@ export type Api = Client<paths>;
 export type Account = components['schemas']['Account'];
 export type Current = components['schemas']['Current'];
 export type EnergyItem = components['schemas']['EnergyItem'];
+export type Extent = components['schemas']['Extent'];
 export type LiveState = components['schemas']['LiveState'];
 export type Power = components['schemas']['Power'];
 export type Reading = components['schemas']['Reading'];
 export type Site = components['schemas']['Site'];
+export type Summary = components['schemas']['Summary'];
 
 /** The server gives up after 15 seconds and says so. After this, nothing will come any more. */
 const TIMEOUT_MS = 20_000;

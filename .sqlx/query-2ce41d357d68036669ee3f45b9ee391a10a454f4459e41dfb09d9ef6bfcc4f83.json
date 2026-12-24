@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT bucket_start AS start, samples::bigint AS \"samples!\",\n                  restrained::bigint AS \"restrained!\", faulty::bigint AS \"faulty!\",\n                  fault_code_last AS fault_code, pv_wh, house_wh, bought_wh,\n                  sold_wh, charged_wh, discharged_wh, soc_last, resets::bigint AS \"resets!\",\n                  implausible::bigint AS \"implausible!\", gap_from\n           FROM rollup_1h WHERE site_id = $1 AND bucket_start >= $2 AND bucket_start < $3",
+  "query": "SELECT bucket_start AS start, samples::bigint AS \"samples!\",\n                  restrained::bigint AS \"restrained!\", faulty::bigint AS \"faulty!\",\n                  fault_code_last AS fault_code, pv_wh, house_wh, bought_wh,\n                  sold_wh, charged_wh, discharged_wh, soc_last, resets::bigint AS \"resets!\",\n                  implausible::bigint AS \"implausible!\", gap_from, energy_until, device_replaced\n           FROM rollup_1h WHERE site_id = $1 AND bucket_start >= $2 AND bucket_start < $3",
   "describe": {
     "columns": [
       {
@@ -142,6 +142,28 @@
             "name": "gap_from"
           }
         }
+      },
+      {
+        "ordinal": 15,
+        "name": "energy_until",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "rollup_1h",
+            "name": "energy_until"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "device_replaced",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "rollup_1h",
+            "name": "device_replaced"
+          }
+        }
       }
     ],
     "parameters": {
@@ -166,8 +188,10 @@
       true,
       null,
       null,
-      true
+      true,
+      true,
+      false
     ]
   },
-  "hash": "849a20ef1b08e0de77c8a7d29dd303e6f8d67094341f9f0c78335ecfe856b6e3"
+  "hash": "2ce41d357d68036669ee3f45b9ee391a10a454f4459e41dfb09d9ef6bfcc4f83"
 }

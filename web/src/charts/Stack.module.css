@@ -1,0 +1,98 @@
+.legend {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  /* The longest one has to fit beside its unit on a small phone, however large the text is. */
+  font-size: min(0.8125rem, 6.5vw);
+  white-space: nowrap;
+}
+
+.unit {
+  margin-left: -8px;
+  color: var(--text-muted);
+}
+
+.key::before {
+  display: inline-block;
+  width: 14px;
+  height: 3px;
+  margin-right: 6px;
+  border-radius: 2px;
+  background: var(--color);
+  vertical-align: middle;
+  forced-color-adjust: none;
+  content: "";
+}
+
+.key[data-place="solar"] {
+  --color: var(--solar);
+}
+
+.key[data-place="house"] {
+  --color: var(--house);
+}
+
+.key[data-place="grid"] {
+  --color: var(--grid);
+}
+
+.key[data-place="battery"] {
+  --color: var(--battery);
+}
+
+.plot {
+  position: relative;
+}
+
+/* 8 px, and a ring that sets it off from the lines. */
+.dot {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  border: 2px solid var(--background);
+  border-radius: 50%;
+  forced-color-adjust: none;
+}
+
+/* Its name is to the right, where nothing has been measured yet. */
+.now {
+  position: absolute;
+  padding-left: 3px;
+  border-left: 1px dashed var(--border-control);
+  color: var(--text-muted);
+  font-size: 0.6875rem;
+  line-height: 1.4;
+  pointer-events: none;
+}
+
+.time {
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+}
+
+.values {
+  border-spacing: 0;
+  line-height: 1.5;
+}
+
+.values td {
+  padding: 0;
+}
+
+.values .value {
+  padding-left: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.empty {
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text-muted);
+  text-align: center;
+}

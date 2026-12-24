@@ -144,6 +144,8 @@ pub struct Summary {
     pub gap_from: Option<Timestamp>,
     /// End of the last step whose energy is counted here, for any of the counters.
     pub energy_until: Option<Timestamp>,
+    /// Whether a step that ends here is not counted because it may be from one device to another.
+    pub device_replaced: bool,
 }
 
 /// Summarizes a bucket. Returns `None` if the readings say nothing about it.
@@ -195,6 +197,8 @@ pub fn summarize(
                 }
                 summary.note_gap(bucket, step.from);
                 has_steps = true;
+            } else if series.is_replaced_before(index) {
+                summary.device_replaced = true;
             }
         }
     }
@@ -203,9 +207,11 @@ pub fn summarize(
         if let Some(step) = series.step_to(index) {
             summary.add_house_step(&step);
             summary.note_gap(bucket, step.from);
+        } else if series.is_replaced_before(index) {
+            summary.device_replaced = true;
         }
     }
-    (summary.samples > 0 || has_steps).then_some(summary)
+    (summary.samples > 0 || has_steps || summary.device_replaced).then_some(summary)
 }
 
 /// The readings that have all of `N` counters, in order of time.
@@ -267,16 +273,27 @@ impl<'a, const N: usize> Series<'a, N> {
             && (0..N).any(|i| is_outlier(before.wh[i], wh[i], after.wh[i], elapsed))
     }
 
-    /// The step to a reading from the last one that is not wrong. `None` if there is none, if that
-    /// one is from another device, or if the reading itself is wrong. Also if the two before it are
-    /// wrong: it is not known then which readings can be trusted, and to go back further would have
-    /// no limit.
-    fn step_to(&self, index: usize) -> Option<Step<N>> {
+    /// The last reading before another one that is not wrong. `None` if there is none, or if the
+    /// other one itself is wrong. Also if the two before it are wrong: it is not known then which
+    /// readings can be trusted, and to go back further would have no limit.
+    fn last_right_before(&self, index: usize) -> Option<&CounterReading<N>> {
         if self.is_outlier(index) {
             return None;
         }
         let mut candidates = (index.saturating_sub(2)..index).rev();
-        let from = &self.readings[candidates.find(|candidate| !self.is_outlier(*candidate))?];
+        let last = candidates.find(|candidate| !self.is_outlier(*candidate))?;
+        Some(&self.readings[last])
+    }
+
+    /// Whether there is no step to a reading because the last one is from another device.
+    fn is_replaced_before(&self, index: usize) -> bool {
+        self.last_right_before(index)
+            .is_some_and(|from| !self.is_same_device(from.ts, self.readings[index].ts))
+    }
+
+    /// The step to a reading from the last one that is not wrong, if both are from one device.
+    fn step_to(&self, index: usize) -> Option<Step<N>> {
+        let from = self.last_right_before(index)?;
         let to = &self.readings[index];
         let elapsed = to.ts.duration_since(from.ts).unsigned_abs();
         self.is_same_device(from.ts, to.ts).then(|| Step {
@@ -518,19 +535,32 @@ mod tests {
             let readings: Vec<_> = readings.iter().map(|(at, wh)| (*at, Some(*wh))).collect();
             let summary = summarize(bucket(), &pv(&readings), &NOTHING_BEFORE, &[change]).unwrap();
             assert_eq!((summary.resets, summary.implausible), (0, 0));
-            summary.energy[0]
+            (summary.energy[0], summary.device_replaced)
         };
         for new in [50, 999, 1002, 1003, 4000] {
             let readings = [(1, 1000), (2, 1002), (3, new), (4, new + 5), (9, new + 9)];
-            assert_eq!(energy(&readings), Some(2 + 9), "{new}");
+            assert_eq!(energy(&readings), (Some(2 + 9), true), "{new}");
         }
         // The old device, late and with a gap. Both readings are from before the change.
-        assert_eq!(energy(&[(-20, 1000), (2, 1002)]), Some(2));
+        assert_eq!(energy(&[(-20, 1000), (2, 1002)]), (Some(2), false));
         // After the last reading that is known to be from the old device and before the new one is
         // known, a long gap can hide the change. A short one or a later one cannot.
-        assert_eq!(energy(&[(4, 1000), (5, 1001), (15, 1090)]), Some(1));
-        assert_eq!(energy(&[(5, 1000), (14, 1090)]), Some(90));
-        assert_eq!(energy(&[(8, 1000), (15, 1090)]), Some(90));
+        assert_eq!(energy(&[(4, 1000), (5, 1001), (15, 1090)]), (Some(1), true));
+        assert_eq!(energy(&[(5, 1000), (14, 1090)]), (Some(90), false));
+        assert_eq!(energy(&[(8, 1000), (15, 1090)]), (Some(90), false));
+        // The bucket at whose end the new device begins says so, even if it has nothing else.
+        assert_eq!(energy(&[(-20, 1000), (15, 50)]), (None, true));
+        // The one after it is as any other.
+        let readings = [(-20, 1000), (0, 50), (1, 60)].map(|(at, wh)| (at, Some(wh)));
+        let change = DeviceChange {
+            last_reading: minute(-20),
+            bound: minute(-5),
+        };
+        let summary = summarize(bucket(), &pv(&readings), &NOTHING_BEFORE, &[change]).unwrap();
+        assert_eq!(
+            (summary.energy[0], summary.device_replaced),
+            (Some(10), false)
+        );
     }
 
     /// It cannot be told which of them are wrong, so the step after them is left out.

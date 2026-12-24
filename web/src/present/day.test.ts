@@ -1,14 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { EnergyItem, Power } from '../api/client';
 import { energyOf, powerOf } from '../test/server';
-import {
-  describeCurves,
-  firstMeasured,
-  lastMeasured,
-  notesOn,
-  selfSufficiency,
-  valuesAt,
-} from './day';
+import { describeCurves, notesOn } from './day';
 
 const TODAY = '2026-12-24';
 const TOKYO = 'Asia/Tokyo';
@@ -19,27 +12,6 @@ const describeDay = (power: Partial<Power>) => describeCurves(powerOf(TODAY, pow
 
 /** Minutes without a value. */
 const none = (minutes: number): null[] => new Array(minutes).fill(null);
-
-describe('the self-sufficiency', () => {
-  const percent = (house_wh: number | null, bought_wh: number | null) =>
-    selfSufficiency({ house_wh, bought_wh });
-
-  it('is the part of the consumption that was not bought', () => {
-    expect(percent(10_000, 2_500)).toBe(75);
-    expect(percent(10_000, 0)).toBe(100);
-  });
-
-  it('is 0 if more was bought than used', () => {
-    expect(percent(5_000, 8_000)).toBe(0);
-  });
-
-  it('is unknown without consumption or without one of the values', () => {
-    expect(percent(0, 0)).toBeNull();
-    expect(percent(-3, 0)).toBeNull();
-    expect(percent(null, 100)).toBeNull();
-    expect(percent(100, null)).toBeNull();
-  });
-});
 
 describe('the notes on the totals', () => {
   const known = { pv_wh: 100, house_wh: 100, bought_wh: 0, sold_wh: 0 };
@@ -71,9 +43,15 @@ describe('the notes on the totals', () => {
   });
 
   it('say so if something may be missing', () => {
-    const text = '正しく読み取れなかった値があるため、実際より少ないことがあります。';
-    expect(notes({ ...known, resets: 1 }, complete)).toEqual([text]);
-    expect(notes({ ...known, implausible: 1 }, complete)).toEqual([text]);
+    expect(notes({ ...known, resets: 1 }, complete)).toEqual([
+      '機器の積算値が途中で始まり直したため、実際より少ないことがあります。',
+    ]);
+    expect(notes({ ...known, implausible: 1 }, complete)).toEqual([
+      '正しく読み取れなかった値があるため、実際より少ないことがあります。',
+    ]);
+    expect(notes({ ...known, device_replaced: true }, complete)).toEqual([
+      '機器を交換したため、前の機器の最後の測定から新しい機器の最初の測定までの分は含みません。',
+    ]);
   });
 
   it('say nothing about totals that are not there', () => {
@@ -103,31 +81,5 @@ describe('the curves in words', () => {
 
   it('say so if there are none', () => {
     expect(describeDay({ pv_power_w: none(5) })).toBe('今日の測定値はまだありません。');
-  });
-});
-
-it('finds the first and the last measurement of anything that is drawn', () => {
-  const power = powerOf(TODAY, {
-    pv_power_w: [null, null, 5, null, null],
-    house_power_w: [null, 0, null, null, null],
-    soc_percent: [null, null, null, 0, null],
-  });
-  expect([firstMeasured(power), lastMeasured(power)]).toEqual([1, 3]);
-  expect(lastMeasured(powerOf(TODAY))).toBeNull();
-});
-
-it('has the values at a moment, and does not make up those that are missing', () => {
-  const power = powerOf(TODAY, {
-    pv_power_w: [0, 1500],
-    house_power_w: [-30, null],
-    soc_percent: [9, 8],
-  });
-  // Calculated, and so a little less than nothing.
-  expect(valuesAt(power, 0, TOKYO).house).toBe('0.00 kW');
-  expect(valuesAt(power, 1, TOKYO)).toEqual({
-    time: '0:01',
-    solar: '1.50 kW',
-    house: '－',
-    charge: '8 %',
   });
 });

@@ -37,6 +37,7 @@ async fn the_counters_of_a_new_device_are_not_compared_with_those_of_the_old_one
             let second = storage.day("2026-12-11").await;
             assert_eq!(second, Bucket::plain(2, 1), "{new}");
             assert_eq!(storage.house().await[2], [Some(0), Some(0)], "{new}");
+            assert_eq!(storage.replacements().await, [1, 1, 1], "{new}");
             release_device(&pool, storage.site).await.unwrap();
         }
     })
@@ -65,6 +66,8 @@ async fn kept_readings_of_both_devices_are_told_apart() {
         // before, after which it could have happened just as well.
         let day = storage.day("2026-12-10").await;
         assert_eq!(day, Bucket::plain(11, 4 + 4));
+        // Both of these steps are marked.
+        assert_eq!(storage.replacements().await, [2, 2, 1]);
     })
     .await;
 }
@@ -85,6 +88,7 @@ async fn the_same_device_bound_again_loses_no_energy() {
         storage.roll_up().await;
         let day = storage.day("2026-12-10").await;
         assert_eq!(day, Bucket::plain(3, 1000));
+        assert_eq!(storage.replacements().await, [0; 3]);
     })
     .await;
 }
@@ -112,6 +116,8 @@ async fn a_new_device_does_not_count_from_the_baseline_of_the_old_one() {
             storage.roll_up().await;
             let day = storage.day("2026-05-20").await.unwrap();
             assert_eq!(day.pv, energy, "device {device}");
+            let replacements = usize::from(energy.is_none());
+            assert_eq!(storage.replacements().await, [replacements; 3], "{device}");
             release_device(&pool, storage.site).await.unwrap();
         }
     })

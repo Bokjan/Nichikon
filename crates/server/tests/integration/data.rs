@@ -161,7 +161,8 @@ async fn a_new_site_has_nothing_to_show() {
                     "pv_wh": null, "house_wh": null, "bought_wh": null, "sold_wh": null,
                     "charged_wh": null, "discharged_wh": null, "soc_last": null,
                     "has_data": false, "samples": 0, "restrained": 0, "faulty": 0,
-                    "fault_code": null, "gap_from": null, "resets": 0, "implausible": 0
+                    "fault_code": null, "gap_from": null, "energy_until": null, "resets": 0,
+                    "implausible": 0, "device_replaced": false
                 }])
             );
             let summary = "summary?from=2026-12-23&to=2026-12-24";
@@ -170,7 +171,7 @@ async fn a_new_site_has_nothing_to_show() {
             assert_eq!(
                 summary,
                 json!({
-                    "energy": null, "energy_until": null, "expected_samples": 0,
+                    "energy": null, "energy_counted_later": false, "expected_samples": 0,
                     "is_partial": false, "soc_min": null, "soc_max": null, "empty_minutes": 0,
                     "pv_power_max": null, "house_power_max": null, "discharge_capacity_wh": null,
                     "efficiency_percent": null
@@ -815,7 +816,7 @@ async fn days_have_the_length_of_the_time_zone() {
                 assert_eq!(summary["energy"], by_day[0]);
                 // The site begins with the first two readings.
                 assert_eq!(summary["expected_samples"], json!((hours - 1) * 60 + 2));
-                assert_eq!(summary["energy_until"], json!(end.to_string()));
+                assert_eq!(summary["energy"]["energy_until"], json!(end.to_string()));
                 let periods = format!("periods?from={from}&to={to}");
                 let periods = ask(server, home.site, cookie, &periods).await;
                 let missing = json!([{
@@ -873,7 +874,9 @@ async fn energy_is_given_for_every_hour_up_to_the_present() {
                     "start": "2026-12-23T15:00:00Z", "end": "2026-12-23T16:00:00Z",
                     "pv_wh": 10, "house_wh": -10, "bought_wh": 20, "sold_wh": 30, "charged_wh": 40,
                     "discharged_wh": 50, "soc_last": 45, "has_data": true, "samples": 2,
-                    "restrained": 0, "faulty": 0, "fault_code": null, "gap_from": null, "resets": 0, "implausible": 0
+                    "restrained": 0, "faulty": 0, "fault_code": null, "gap_from": null,
+                    "energy_until": "2026-12-23T16:00:00Z", "resets": 0, "implausible": 0,
+                    "device_replaced": false
                 })
             );
             let column = |name: &str| -> Vec<Value> {
@@ -890,6 +893,11 @@ async fn energy_is_given_for_every_hour_up_to_the_present() {
             assert_eq!(
                 column("gap_from"),
                 json(json!([null, null, null, gap, null]))
+            );
+            let ends = ["2026-12-23T19:00:00Z", "2026-12-23T19:10:00Z"];
+            assert_eq!(
+                column("energy_until"),
+                json(json!([gap, null, null, ends[0], ends[1]]))
             );
             assert_eq!(column("soc_last"), json(json!([45, 44, null, 30, 50])));
             assert_eq!(column("resets"), json(json!([0, 0, 0, 0, 7])));

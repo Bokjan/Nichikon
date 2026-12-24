@@ -777,6 +777,12 @@ describe('the totals and curves of today', () => {
     expect(totals()).toContain('＊測定が途切れていたため、昨日 23:10 から');
   });
 
+  it('say so if energy was lost because the device was replaced', async () => {
+    server.energy = { ...server.energy, device_replaced: true };
+    await openConnected();
+    expect(totals()).toContain('＊機器を交換したため、');
+  });
+
   it('need no explanation if there are none', async () => {
     server.energy = { gap_from: '2026-12-23T14:10:00Z', resets: 1 };
     await openConnected();

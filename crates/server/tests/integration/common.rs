@@ -743,6 +743,12 @@ impl Storage {
         .unwrap()
     }
 
+    /// The number of quarters, hours and days in which another device begins.
+    pub async fn replacements(&self) -> [usize; 3] {
+        let rows = self.rows::<(bool,)>("device_replaced").await;
+        rows.map(|tier| tier.iter().filter(|(replaced,)| *replaced).count())
+    }
+
     /// Some columns of all buckets in order of time, for each of the three tiers.
     async fn rows<T>(&self, columns: &'static str) -> [Vec<T>; 3]
     where

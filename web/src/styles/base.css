@@ -14,6 +14,13 @@ html {
   text-size-adjust: 100%;
 }
 
+/* What gets the focus must not be behind the bars at the top and at the bottom of a phone. */
+@media (max-width: 59.99em) {
+  html {
+    scroll-padding: calc(60px + var(--safe-top)) 0 calc(4.5rem + var(--safe-bottom));
+  }
+}
+
 body {
   margin: 0;
   /* Long names without spaces must not make the page wider than the screen. */

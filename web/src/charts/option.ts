@@ -11,9 +11,23 @@ export interface Series {
   readonly color: '--solar' | '--house' | '--grid' | '--battery';
   /** One for each step. `null` interrupts the line. */
   readonly values: readonly (number | null)[];
-  /** Also fills the area below it, lightly. */
+  /** Also fills the area between it and 0, lightly. */
   readonly isArea?: boolean;
+  readonly meaning?: Meaning;
 }
+
+/**
+ * To which part of its step a value belongs:
+ *
+ * - `moment`: to its start, as a single reading. This is the default.
+ * - `average`: to all of it. It is drawn as a level line, so that nobody takes the way from one hour
+ *   to the next for something that was measured.
+ * - `end`: to its end, as the charge at the last reading.
+ */
+export type Meaning = 'moment' | 'average' | 'end';
+
+/** Where in its step a value is drawn, from 0 to 1. That of an average is the middle of its line. */
+export const PLACE: Record<Meaning, number> = { moment: 0, average: 0.5, end: 1 };
 
 export interface Lines {
   readonly series: readonly Series[];
@@ -22,6 +36,8 @@ export interface Lines {
   readonly scale: Scale;
   /** Whether the hours are written below it. In a stack, only the last chart has them. */
   readonly hasHours: boolean;
+  /** Whether there is a line at each of the ticks, from the top to the bottom. */
+  readonly hasTickLines?: boolean;
 }
 
 /** What a chart takes from the style sheets. A canvas does not follow them by itself. */
@@ -33,9 +49,9 @@ export interface Theme {
   readonly rem: number;
 }
 
-/** Describes lines over a day for ECharts. */
+/** Describes lines over a day or more for ECharts. */
 export function lineOption(
-  { series, stepMinutes, ticks, scale, hasHours }: Lines,
+  { series, stepMinutes, ticks, scale, hasHours, hasTickLines = false }: Lines,
   theme: Theme,
 ): Option {
   const text = {
@@ -44,6 +60,7 @@ export function lineOption(
     fontSize: theme.fontSize,
   };
   const line = { color: theme.color('--border'), width: 1 };
+  const min = scale.min ?? 0;
   const at = ticks.map((tick) => tick.at);
   const labels = new Map(ticks.map(({ at, label }) => [at, label]));
   return {
@@ -70,21 +87,23 @@ export function lineOption(
         hideOverlap: true,
         formatter: (value: number) => labels.get(value) ?? '',
       },
-      splitLine: { show: false },
+      // The edges are clear without them.
+      splitLine: { show: hasTickLines, showMinLine: false, showMaxLine: false, lineStyle: line },
     },
     yAxis: {
       type: 'value',
-      min: 0,
+      min,
       max: scale.max,
       interval: scale.interval,
       axisLine: { show: false },
       axisTick: { show: false },
-      axisLabel: text,
-      splitLine: { lineStyle: line },
+      axisLabel: { ...text, formatter: (value: number) => String(Math.abs(value)) },
+      splitLine: { lineStyle: { ...line, color: lineColors(scale, theme) } },
     },
-    series: series.map(({ color, values, isArea }) => ({
+    series: series.map(({ color, values, isArea, meaning = 'moment' }) => ({
       type: 'line',
-      data: toPoints(values, stepMinutes),
+      data: toPoints(values, stepMinutes, meaning),
+      ...(meaning === 'average' && { step: 'end' }),
       symbol: 'none',
       silent: true,
       emphasis: { disabled: true },
@@ -95,17 +114,32 @@ export function lineOption(
   };
 }
 
+/** Of the lines across, from the lowest one up. Between two directions, 0 stands out. */
+function lineColors({ min = 0, max, interval }: Scale, theme: Theme): string[] {
+  const count = Math.round((max - min) / interval) + 1;
+  return Array.from({ length: count }, (_, index) =>
+    theme.color(min < 0 && index === Math.round(-min / interval) ? '--border-control' : '--border'),
+  );
+}
+
 type Point = [number, number | null];
 
 /** A value between two gaps is not a line, so it becomes a dot. Otherwise nothing would show it. */
 export function toPoints(
   values: readonly (number | null)[],
   stepMinutes: number,
+  meaning: Meaning = 'moment',
 ): (Point | { value: Point; symbol: string; symbolSize: number })[] {
   const isMissing = (index: number) => (values[index] ?? null) === null;
-  return values.map((value, index) => {
-    const point: Point = [index * stepMinutes, value];
+  return values.flatMap((value, index) => {
+    if (meaning === 'average') {
+      const point: Point = [index * stepMinutes, value];
+      // The last one before a gap also goes on to the end of its time.
+      const isLast = value !== null && isMissing(index + 1);
+      return isLast ? [point, [(index + 1) * stepMinutes, value] satisfies Point] : [point];
+    }
+    const point: Point = [(index + PLACE[meaning]) * stepMinutes, value];
     const isAlone = value !== null && isMissing(index - 1) && isMissing(index + 1);
-    return isAlone ? { value: point, symbol: 'circle', symbolSize: 3 } : point;
+    return [isAlone ? { value: point, symbol: 'circle', symbolSize: 3 } : point];
   });
 }

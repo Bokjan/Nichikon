@@ -22,11 +22,12 @@
   pointer-events: none;
 }
 
+/* A line, or as wide as the time of an average. */
 .cursor {
   position: absolute;
   top: 0;
-  left: var(--at);
   border-left: 1px solid var(--text-muted);
+  background: color-mix(in srgb, var(--text-muted) 20%, transparent);
 }
 
 /* Pushes the readout to the side of the line, but gives way before it would leave the screen. */
@@ -44,10 +45,12 @@
 }
 
 .readout {
-  /* Rather over the title than over the lines. */
-  position: relative;
+  /* Rather over the title than over the lines. But where the finger is on the last of several charts, the
+     first one may be out of sight, and then it stays below the bar at the top. */
+  position: sticky;
   flex: none;
-  top: -2rem;
+  top: calc(60px + var(--safe-top));
+  margin-top: -2rem;
   padding: 6px 10px;
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -55,4 +58,10 @@
   box-shadow: 0 2px 8px rgb(0 0 0 / 15%);
   font-size: 0.8125rem;
   white-space: nowrap;
+}
+
+@media (min-width: 60em) {
+  .readout {
+    top: 8px;
+  }
 }

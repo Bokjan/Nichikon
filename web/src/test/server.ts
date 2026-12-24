@@ -1,5 +1,5 @@
 import { vi } from 'vitest';
-import type { EnergyItem, Power, Reading, Site } from '../api/client';
+import type { EnergyItem, Extent, Power, Reading, Site, Summary } from '../api/client';
 import { addDays } from '../format';
 import { STATE } from './eventSource';
 
@@ -23,11 +23,19 @@ const JAPAN = 9;
 const midnight = (date: string, offset: number) =>
   Date.parse(`${date}T00:00:00Z`) - offset * HOUR_MS;
 
-/** What was measured on a day, one value a minute from its start. Empty if nothing is given. */
-export function powerOf(date: string, change: Partial<Power> = {}, offset = JAPAN): Power {
+/**
+ * What was measured on a day, or up to another one, one value a minute from its start. Empty if nothing
+ * is given.
+ */
+export function powerOf(
+  date: string,
+  change: Partial<Power> = {},
+  offset = JAPAN,
+  to = addDays(date, 1),
+): Power {
   return {
     start: new Date(midnight(date, offset)).toISOString(),
-    end: new Date(midnight(addDays(date, 1), offset)).toISOString(),
+    end: new Date(midnight(to, offset)).toISOString(),
     step_s: 60,
     pv_power_w: [],
     house_power_w: [],
@@ -42,11 +50,13 @@ export function energyOf(
   date: string,
   change: Partial<EnergyItem> = {},
   offset = JAPAN,
+  to = addDays(date, 1),
 ): EnergyItem {
-  const { start, end } = powerOf(date, {}, offset);
+  const { start, end } = powerOf(date, {}, offset, to);
   return {
     start,
     end,
+    device_replaced: false,
     pv_wh: null,
     house_wh: null,
     bought_wh: null,
@@ -54,6 +64,7 @@ export function energyOf(
     charged_wh: null,
     discharged_wh: null,
     gap_from: null,
+    energy_until: null,
     has_data: false,
     implausible: 0,
     restrained: 0,
@@ -62,6 +73,34 @@ export function energyOf(
     resets: 0,
     samples: 0,
     soc_last: null,
+    ...change,
+  };
+}
+
+/**
+ * Up to when the energy of an item is known if nothing is missing: to its end, or to the last full minute
+ * before the answer. `null` if there is no energy.
+ */
+function knownUntil(item: EnergyItem, now: number): string | null {
+  const amounts = [item.pv_wh, item.house_wh, item.bought_wh, item.sold_wh];
+  if (amounts.every((amount) => amount === null)) return null;
+  const minute = now - (now % 60_000);
+  return new Date(Math.min(Date.parse(item.end), minute)).toISOString();
+}
+
+export function summaryOf(energy: EnergyItem, change: Partial<Summary> = {}): Summary {
+  return {
+    energy,
+    energy_counted_later: false,
+    expected_samples: energy.samples,
+    is_partial: false,
+    soc_min: null,
+    soc_max: null,
+    empty_minutes: 0,
+    pv_power_max: null,
+    house_power_max: null,
+    discharge_capacity_wh: null,
+    efficiency_percent: null,
     ...change,
   };
 }
@@ -78,6 +117,10 @@ export class FakeServer {
   /** What was measured on each day. */
   power: Partial<Power> = {};
   energy: Partial<EnergyItem> = {};
+  /** What is different in an hour or a day, by its start. Unless given, nothing is missing at its end. */
+  items: (start: string, unit: string) => Partial<EnergyItem> = () => ({});
+  summary: Partial<Summary> = {};
+  extent: Extent = { first_day: '2021-12-25', last_day: '2026-12-24' };
   /** Its clock, if that is not the one of the browser. */
   now: (() => number) | null = null;
   /** Hours by which the homes are ahead of UTC. */
@@ -87,6 +130,8 @@ export class FakeServer {
   readonly requests: string[] = [];
   /** The dates for which the curves and the totals have been asked, in order. */
   readonly dates = { power: [] as string[], energy: [] as string[] };
+  /** The periods for which anything has been asked: `power 2026-12-24 2026-12-25`, in order. */
+  readonly periods: string[] = [];
   /** Requests that have been given up by the browser. */
   readonly aborted: string[] = [];
 
@@ -120,6 +165,9 @@ export class FakeServer {
     const what = pathname.split('/').at(-1);
     const date = searchParams.get('from') ?? '';
     if (what === 'power' || what === 'energy') this.dates[what].push(date);
+    const to = searchParams.get('to') ?? addDays(date || '2000-01-01', 1);
+    const unit = searchParams.get('unit');
+    if (date) this.periods.push([what, date, to, unit].filter(Boolean).join(' '));
     const override = this.overrides.get(name);
     if (override) return override();
     if (name === 'POST /api/v1/auth/login') {
@@ -139,11 +187,26 @@ export class FakeServer {
     const id = /^GET \/api\/v1\/sites\/(\d+)\/\w+$/.exec(name)?.[1];
     const site = user.sites.find((site) => String(site.id) === id);
     if (!site) return failure(404, 'not_found');
-    if (what === 'power') return json(powerOf(date, this.power, this.offset));
+    const now = this.now?.() ?? Date.now();
+    if (what === 'extent') return json(this.extent);
+    if (what === 'power') return json(powerOf(date, this.power, this.offset, to));
+    if (what === 'summary') {
+      const energy = energyOf(date, this.energy, this.offset, to);
+      const energy_until = this.energy.energy_until ?? knownUntil(energy, now);
+      return json(summaryOf({ ...energy, energy_until }, this.summary));
+    }
     if (what === 'energy') {
-      const item = energyOf(date, this.energy, this.offset);
-      const hasBegun = Date.parse(item.start) <= (this.now?.() ?? Date.now());
-      return json({ items: hasBegun ? [item] : [] });
+      const items: EnergyItem[] = [];
+      const length = unit === 'hour' ? HOUR_MS : 24 * HOUR_MS;
+      const end = midnight(to, this.offset);
+      for (let time = midnight(date, this.offset); time < end && time <= now; time += length) {
+        const [start, end] = [time, time + length].map((time) => new Date(time).toISOString());
+        const item = { ...energyOf(date, this.energy, this.offset), start, end } as EnergyItem;
+        const changed = { ...item, ...this.items(item.start, unit ?? '') };
+        const energy_until = this.items(item.start, unit ?? '').energy_until;
+        items.push({ ...changed, energy_until: energy_until ?? knownUntil(changed, now) });
+      }
+      return json({ items });
     }
     return json({ site, ...STATE, reading: this.reading });
   }

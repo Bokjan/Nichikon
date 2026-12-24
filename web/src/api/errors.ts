@@ -40,3 +40,13 @@ export class ApiError extends Error {
     return ['network', 'unexpected', 'unavailable'].includes(this.code);
   }
 }
+
+/** Whether it makes sense to try again without any change. */
+export function isTemporary(error: unknown): boolean {
+  return error instanceof ApiError && error.isTemporary;
+}
+
+/** Whether what was asked for does not exist, or not for this user. */
+export function isNotFound(error: unknown): boolean {
+  return error instanceof ApiError && error.code === 'not_found';
+}

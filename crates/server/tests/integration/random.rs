@@ -491,6 +491,7 @@ struct Bucket {
     implausible: i32,
     gap_from: Option<Timestamp>,
     energy_until: Option<Timestamp>,
+    device_replaced: bool,
     /// Does not exist for days.
     soc_last: Option<i16>,
     mode_last: Option<i16>,
@@ -607,6 +608,7 @@ impl Site {
                     implausible: row.get("implausible"),
                     gap_from: time(row, "gap_from"),
                     energy_until: time(row, "energy_until"),
+                    device_replaced: row.get("device_replaced"),
                     ..Bucket::default()
                 };
                 if has_last(table) {
@@ -707,6 +709,11 @@ fn expected(
             }
             if let Some((from, before)) = last_right(&having, index, changes) {
                 let bucket = buckets.entry(start).or_default();
+                last_values.insert((start, counter), wh[0]);
+                if may_be_replaced(*from, *ts, changes) {
+                    bucket.device_replaced = true;
+                    continue;
+                }
                 let (before, wh) = (i64::from(before[0]), i64::from(wh[0]));
                 let is_reset = wh < before;
                 let energy = if is_reset { wh } else { wh - before };
@@ -739,6 +746,10 @@ fn expected(
         };
         let start = bucket_of(*ts);
         let bucket = buckets.entry(start).or_default();
+        if may_be_replaced(*from, *ts, changes) {
+            bucket.device_replaced = true;
+            continue;
+        }
         note_gap(bucket, start, *from);
         let possible = 0..=most_possible(*from, *ts);
         let change = |i: usize| i64::from(wh[i]) - i64::from(before[i]);
@@ -789,7 +800,7 @@ fn is_wrong(readings: &[Values], index: usize, changes: &[Change]) -> bool {
 }
 
 /// The reading from which energy is counted: the one before, or the one before that if that one is
-/// wrong. There is none if both are, or if the device may have been replaced since.
+/// wrong. There is none if both are.
 fn last_right<'a>(readings: &'a [Values], index: usize, changes: &[Change]) -> Option<&'a Values> {
     let before = index.checked_sub(1)?;
     let from = if is_wrong(readings, before, changes) {
@@ -798,8 +809,7 @@ fn last_right<'a>(readings: &'a [Values], index: usize, changes: &[Change]) -> O
     } else {
         before
     };
-    let from = &readings[from];
-    (!may_be_replaced(from.0, readings[index].0, changes)).then_some(from)
+    Some(&readings[from])
 }
 
 fn may_be_replaced(from: Timestamp, to: Timestamp, changes: &[Change]) -> bool {

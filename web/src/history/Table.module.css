@@ -1,0 +1,141 @@
+.titles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 12px;
+  margin-bottom: 4px;
+}
+
+.title {
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.remark {
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* As high as the hours of a day, so that the page stays where it is. */
+.empty {
+  min-height: 40rem;
+  padding: 48px 16px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.frame {
+  overflow-x: auto;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.units {
+  margin-bottom: 4px;
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+}
+
+.table :is(th, td) {
+  padding: 5px 0.25em;
+  border-bottom: 1px solid var(--border);
+  font-weight: 400;
+  text-align: end;
+  white-space: nowrap;
+}
+
+.table thead th {
+  padding-bottom: 3px;
+  /* A line in the colour of what the column is about, as in the legends of the charts. */
+  border-bottom: 3px solid var(--color, var(--border));
+  font-size: 0.75rem;
+  forced-color-adjust: none;
+  color: var(--text);
+}
+
+.table th:first-child {
+  position: sticky;
+  left: 0;
+  background: var(--background);
+  text-align: start;
+}
+
+.table [data-place="solar"] {
+  --color: var(--solar);
+}
+
+.table [data-place="house"] {
+  --color: var(--house);
+}
+
+.table [data-place="grid"] {
+  --color: var(--grid);
+}
+
+.table [data-place="battery"] {
+  --color: var(--battery);
+}
+
+.table a {
+  display: inline-block;
+  padding: 6px 0;
+  color: var(--text);
+  text-decoration-color: var(--border-control);
+  text-underline-offset: 3px;
+}
+
+/* So that one sees at once when there was something. */
+.table [data-zero] {
+  color: var(--text-muted);
+}
+
+.open {
+  margin-left: 4px;
+  color: var(--text-muted);
+  font-size: 0.6875rem;
+}
+
+.mark {
+  line-height: 1;
+  font-size: 0.6875rem;
+}
+
+.note {
+  margin-top: 8px;
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+}
+
+/* The eight columns have just enough room there, and what is special about a row goes below its name. */
+@media (max-width: 30em) {
+  .table :is(th, td) {
+    padding: 5px 2px;
+  }
+
+  .special {
+    display: block;
+    line-height: 1.2;
+  }
+
+  .special:empty {
+    display: none;
+  }
+
+  .open:first-child {
+    margin-left: 0;
+  }
+}
+
+@media (min-width: 60em) {
+  .table :is(th, td) {
+    padding: 5px 12px;
+  }
+}

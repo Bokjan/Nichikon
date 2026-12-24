@@ -82,11 +82,36 @@ export function dateIn(time: number | string, timeZone: string): string {
   return `${parts.get('year')}-${parts.get('month')}-${parts.get('day')}`;
 }
 
+/** Whether this browser can tell what time it is at the home. */
+export function knowsZone(timeZone: string): boolean {
+  return zonedFormat('en', timeZone, {}).isKnown;
+}
+
 /** The date that is some days after another one. */
 export function addDays(date: string, days: number): string {
   const time = new Date(`${date}T00:00:00Z`);
   time.setUTCDate(time.getUTCDate() + days);
   return time.toISOString().slice(0, 10);
+}
+
+const WEEKDAYS = '日月火水木金土';
+
+/** The parts of a date. The weekday counts from Sunday, which is 0. */
+export function partsOf(date: string) {
+  const [year = 0, month = 0, day = 0] = date.split('-').map(Number);
+  const weekday = new Date(`${date}T00:00:00Z`).getUTCDay();
+  return { year, month, day, weekday, weekdayName: WEEKDAYS[weekday] ?? '' };
+}
+
+/** 12月24日（木） */
+export function formatDay(date: string): string {
+  const { month, day, weekdayName } = partsOf(date);
+  return `${month}月${day}日（${weekdayName}）`;
+}
+
+/** 2026年12月24日（木） */
+export function formatFullDay(date: string): string {
+  return `${partsOf(date).year}年${formatDay(date)}`;
 }
 
 /** 12:04, or with the date if that is not today: 12月23日 21:04 */

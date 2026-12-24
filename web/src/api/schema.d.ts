@@ -308,6 +308,12 @@ export interface components {
             bought_wh: number | null;
             /** Format: int64 */
             charged_wh: number | null;
+            /**
+             * @description Whether the first reading of another device is in this time. The energy between the last one of
+             *     the old device, which can be long before, and that one is not known. It is missing here, and in
+             *     all other items.
+             */
+            device_replaced: boolean;
             /** Format: int64 */
             discharged_wh: number | null;
             /**
@@ -315,6 +321,15 @@ export interface components {
              * @description If this is in the future, the item has what has been measured so far.
              */
             end: string;
+            /**
+             * Format: date-time
+             * @description Up to when all of the energy is known. If that is well before the end, or well before the present
+             *     while this is not over, readings are missing there, or a single counter is. The newest reading is
+             *     always a minute or two old, so up to 3 minutes do not mean anything. The energy since then is not
+             *     included: it counts for the time in which it is known again, or for none if the device was
+             *     replaced. `null` if no energy is known.
+             */
+            energy_until: string | null;
             /**
              * Format: int32
              * @description Code of the last fault, as the device gives it. What the codes mean is not public. `null` if
@@ -634,13 +649,11 @@ export interface components {
             /** @description The energy and what is to be known about it, as for a single day. `soc_last` is `null`. */
             energy: components["schemas"]["EnergyItem"];
             /**
-             * Format: date-time
-             * @description Up to when the energy is known. If that is well before the end of the period, or well before the
-             *     present while the period is not over, readings are missing there. The newest one is always a
-             *     minute or two old, so up to 3 minutes do not mean anything. The energy since then is not
-             *     included: it counts for the time in which it is known again. `null` if no energy is known.
+             * @description Whether some of the energy that has flowed in this period counts for a later one, because readings
+             *     were missing at its end. If they were missing all the time, this tells whether the energy is known
+             *     at all.
              */
-            energy_until: string | null;
+            energy_counted_later: boolean;
             /**
              * Format: int64
              * @description Number of readings if none were missing: from the first one of the site on, and up to the

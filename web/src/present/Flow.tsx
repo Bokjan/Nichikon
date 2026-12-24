@@ -1,8 +1,5 @@
 import { type CSSProperties, memo, type ReactNode } from 'react';
 import type { LiveState, Reading } from '../api/client';
-import { formatPercent, formatPower, isFlowing, usedPower } from '../format';
-import { BatteryIcon, GridIcon, HouseIcon, SunIcon } from '../layout/icons';
-import styles from './Flow.module.css';
 import {
   batteryStream,
   batteryText,
@@ -14,7 +11,10 @@ import {
   type Stream,
   solarStream,
   thickness,
-} from './streams';
+} from '../energy/streams';
+import { formatPercent, formatPower, isFlowing, usedPower } from '../format';
+import { BatteryIcon, GridIcon, HouseIcon, SunIcon } from '../layout/icons';
+import styles from './Flow.module.css';
 
 interface Props {
   /** `null` before the first one. Then everything is in its place, but without values. */

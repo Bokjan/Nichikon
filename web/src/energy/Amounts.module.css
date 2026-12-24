@@ -23,8 +23,23 @@
   white-space: nowrap;
 }
 
-.share {
+.badge {
+  align-self: center;
+  padding: 1px 8px;
+  border: 1px solid var(--border-control);
+  border-radius: 999px;
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.shares {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
   margin-left: auto;
+}
+
+.share {
   font-size: 0.875rem;
   white-space: nowrap;
 }
@@ -49,6 +64,36 @@
 @container (min-width: 32.5rem) {
   .tiles {
     grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+/* Six of them. What belongs together is one above the other in three columns, and side by side
+   otherwise: generated and used, bought and sold, charged and discharged. */
+@container (min-width: 20.5rem) {
+  .tiles[data-count="6"] {
+    grid-template-rows: repeat(2, auto);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-auto-flow: column;
+  }
+
+  .tiles[data-count="6"] .tile {
+    padding: 6px 8px;
+  }
+
+  .tiles[data-count="6"] .number {
+    font-size: 1.25rem;
+  }
+}
+
+@container (min-width: 47rem) {
+  .tiles[data-count="6"] {
+    grid-template-rows: auto;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-auto-flow: row;
+  }
+
+  .tiles[data-count="6"] .tile {
+    padding: 8px 12px;
   }
 }
 
@@ -85,6 +130,10 @@
 
 .tile[data-place="grid"] {
   --color: var(--grid);
+}
+
+.tile[data-place="battery"] {
+  --color: var(--battery);
 }
 
 .tile .number {

@@ -1,7 +1,7 @@
 //! What can be said about a period as a whole.
 
 use axum::{Json, extract::State};
-use jiff::{Timestamp, ToSpan as _, civil::Date, tz::TimeZone};
+use jiff::{Timestamp, ToSpan as _, tz::TimeZone};
 use jiff_sqlx::ToSqlx as _;
 use serde::Serialize;
 use sqlx::PgConnection;
@@ -32,12 +32,10 @@ const MIN_FULL_CHARGES: i64 = 5;
 pub struct Summary {
     /// The energy and what is to be known about it, as for a single day. `soc_last` is `null`.
     energy: EnergyItem,
-    /// Up to when the energy is known. If that is well before the end of the period, or well before the
-    /// present while the period is not over, readings are missing there. The newest one is always a
-    /// minute or two old, so up to 3 minutes do not mean anything. The energy since then is not
-    /// included: it counts for the time in which it is known again. `null` if no energy is known.
-    #[schema(required, value_type = Option<String>, format = DateTime)]
-    energy_until: Option<Timestamp>,
+    /// Whether some of the energy that has flowed in this period counts for a later one, because readings
+    /// were missing at its end. If they were missing all the time, this tells whether the energy is known
+    /// at all.
+    energy_counted_later: bool,
     /// Number of readings if none were missing: from the first one of the site on, and up to the
     /// present if the period is not over.
     expected_samples: i64,
@@ -113,9 +111,9 @@ pub async fn get_summary(
     let mut tx = pool
         .begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
         .await?;
-    let energy = energy::total(&mut *tx, site, &dates, span).await?;
+    let (energy, energy_counted_later) = energy::total(&mut tx, site, &dates, span).await?;
     let states = sqlx::query!(
-        r#"SELECT min(soc_min) AS soc_min, max(soc_max) AS soc_max, max(energy_until) AS energy_until,
+        r#"SELECT min(soc_min) AS soc_min, max(soc_max) AS soc_max,
                   coalesce(sum(empty), 0) AS "empty!", max(discharge_capacity_wh) AS capacity
            FROM rollup_1d WHERE site_id = $1 AND day >= $2 AND day < $3"#,
         site.0,
@@ -124,13 +122,6 @@ pub async fn get_summary(
     )
     .fetch_one(&mut *tx)
     .await?;
-    let energy_until = match states.energy_until {
-        Some(until) if energy.is_known() => {
-            let gap_from = read_next_gap(&mut tx, site, dates.to).await?;
-            Some(gap_from.map_or(until.to_jiff(), |from| from.min(until.to_jiff())))
-        }
-        _ => None,
-    };
     let first = read_first_hour(&mut tx, site, &zone).await?;
     let expected_samples = expected_samples(span, first, app.clock.now());
     let battery = read_battery(&mut tx, site, span).await?;
@@ -138,7 +129,6 @@ pub async fn get_summary(
     let house_power_max = read_peak(&mut tx, site, span, "house").await?;
     tx.commit().await?;
     Ok(Json(Summary {
-        energy_until,
         expected_samples,
         is_partial: is_partial(energy.samples, expected_samples),
         soc_min: states.soc_min,
@@ -151,6 +141,7 @@ pub async fn get_summary(
             .zip(states.capacity)
             .and_then(|(battery, capacity)| battery.efficiency_percent(capacity.into())),
         energy,
+        energy_counted_later,
     }))
 }
 
@@ -198,26 +189,6 @@ fn expected_samples(period: Span, first: Option<FirstHour>, now: Timestamp) -> i
 
 fn is_partial(samples: i64, expected: i64) -> bool {
     samples * 100 < expected * MIN_COVERAGE_PERCENT
-}
-
-/// The first later day in which energy is counted tells whether some of it has flowed before that: then
-/// it has the time of the last reading before, the earliest one if the counters differ. In between, there
-/// can be days with readings, but without counters.
-async fn read_next_gap(
-    connection: &mut PgConnection,
-    site: SiteId,
-    from: Date,
-) -> sqlx::Result<Option<Timestamp>> {
-    let next = sqlx::query_scalar!(
-        "SELECT gap_from FROM rollup_1d
-         WHERE site_id = $1 AND day >= $2 AND (gap_from IS NOT NULL OR energy_until IS NOT NULL)
-         ORDER BY day LIMIT 1",
-        site.0,
-        from.to_sqlx()
-    )
-    .fetch_optional(connection)
-    .await?;
-    Ok(next.flatten().map(|ts| ts.to_jiff()))
 }
 
 /// Finds the highest power of a period, and when that was.

@@ -1,10 +1,8 @@
-import { NavLink } from 'react-router';
 import type { Site } from '../api/client';
 import { useSession } from '../session/context';
-import { NowIcon } from './icons';
 import { LicencesLink } from './LicencesLink';
-import links from './Links.module.css';
 import { LogoutButton } from './LogoutButton';
+import { ScreenLinks } from './ScreenLinks';
 import styles from './Sidebar.module.css';
 import { SiteLinks } from './SiteLinks';
 
@@ -29,14 +27,7 @@ export function Sidebar({ sites, site }: Props) {
       )}
       {site && (
         <nav aria-label="メニュー">
-          <ul className={links.list}>
-            <li>
-              <NavLink to={`/sites/${site.id}`} end className={links.link ?? ''}>
-                <NowIcon />
-                現在
-              </NavLink>
-            </li>
-          </ul>
+          <ScreenLinks site={site} />
         </nav>
       )}
       <div className={styles.account}>

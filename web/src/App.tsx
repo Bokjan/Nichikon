@@ -1,5 +1,5 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { useEffect } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router';
 import { messageFor } from './api/messages';
 import { Layout } from './layout/Layout';
@@ -12,6 +12,11 @@ import { SitePage } from './pages/SitePage';
 import { SessionContext, StoreContext, useSessionState, useStore } from './session/context';
 import { loginState } from './session/returnTo';
 import type { SessionStore } from './session/store';
+
+/** On its own, so that the program does not start later for a screen that is not needed at first. */
+const HistoryPage = lazy(async () => ({
+  default: (await import('./pages/HistoryPage')).HistoryPage,
+}));
 
 /** Has to be inside of a router. */
 export function App({ store }: { store: SessionStore }) {
@@ -64,6 +69,14 @@ function Screens() {
             <Route element={<Layout />}>
               <Route index element={<HomePage />} />
               <Route path="/sites/:id" element={<SitePage />} />
+              <Route
+                path="/sites/:id/history/:kind?/:date?"
+                element={
+                  <Suspense fallback={<Waiting />}>
+                    <HistoryPage />
+                  </Suspense>
+                }
+              />
               <Route path="*" element={<NotFoundPage />} />
             </Route>
           </Route>

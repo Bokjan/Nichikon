@@ -14,6 +14,11 @@ export function leftAt(part: number): string {
   return `calc(${PLOT.left}rem + (100% - ${PLOT.left + PLOT.right}rem) * ${part})`;
 }
 
+/** How wide a part of the time axis is. */
+export function widthOf(part: number): string {
+  return `calc((100% - ${PLOT.left + PLOT.right}rem) * ${part})`;
+}
+
 /** Pixels in a rem. */
 export function readRem(): number {
   return Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;

@@ -410,11 +410,11 @@ async fn write_quarter(
              pv_total_wh, bought_total_wh, sold_total_wh, charged_total_wh, discharged_total_wh,
              pcs_in_total_wh, pcs_out_total_wh,
              pv_wh, bought_wh, sold_wh, charged_wh, discharged_wh, pcs_in_wh, pcs_out_wh,
-             house_wh, resets, implausible, gap_from, energy_until
+             house_wh, resets, implausible, gap_from, energy_until, device_replaced
          )
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18,
                  $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34,
-                 $35, $36, $37, $38, $39, $40, $41, $42, $43)",
+                 $35, $36, $37, $38, $39, $40, $41, $42, $43, $44)",
         site.0,
         start.to_sqlx(),
         s.samples,
@@ -458,6 +458,7 @@ async fn write_quarter(
         s.implausible,
         s.gap_from.map(|ts| ts.to_sqlx()),
         s.energy_until.map(|ts| ts.to_sqlx()),
+        s.device_replaced,
     )
     .execute(connection)
     .await?;
@@ -480,7 +481,7 @@ async fn calculate_hour(
              pv_power_max, house_power_max, soc_min, soc_max, soc_last, mode_last,
              discharge_capacity_wh,
              pv_wh, bought_wh, sold_wh, charged_wh, discharged_wh, pcs_in_wh, pcs_out_wh,
-             house_wh, resets, implausible, gap_from, energy_until
+             house_wh, resets, implausible, gap_from, energy_until, device_replaced
          )
          SELECT $1, $2, sum(samples), sum(restrained), sum(faulty), sum(empty),
                 (array_agg(fault_code_last ORDER BY bucket_start DESC)
@@ -495,7 +496,7 @@ async fn calculate_hour(
                 sum(charged_wh)::bigint, sum(discharged_wh)::bigint,
                 sum(pcs_in_wh)::bigint, sum(pcs_out_wh)::bigint, sum(house_wh)::bigint,
                 sum(resets), sum(implausible), min(gap_from) FILTER (WHERE gap_from < $2),
-                max(energy_until)
+                max(energy_until), bool_or(device_replaced)
          FROM rollup_15m WHERE site_id = $1 AND bucket_start >= $2 AND bucket_start < $3
          HAVING count(*) > 0
          ON CONFLICT (site_id, bucket_start) DO UPDATE SET
@@ -511,7 +512,8 @@ async fn calculate_hour(
              pcs_in_wh = excluded.pcs_in_wh, pcs_out_wh = excluded.pcs_out_wh,
              house_wh = excluded.house_wh,
              resets = excluded.resets, implausible = excluded.implausible,
-             gap_from = excluded.gap_from, energy_until = excluded.energy_until",
+             gap_from = excluded.gap_from, energy_until = excluded.energy_until,
+             device_replaced = excluded.device_replaced",
         site.0,
         span.start.to_sqlx(),
         span.end.to_sqlx()
@@ -532,7 +534,7 @@ async fn calculate_day(
              site_id, day, day_start, day_end, samples, restrained, faulty, empty,
              fault_code_last, soc_min, soc_max, discharge_capacity_wh,
              pv_wh, bought_wh, sold_wh, charged_wh, discharged_wh, pcs_in_wh, pcs_out_wh,
-             house_wh, resets, implausible, gap_from, energy_until
+             house_wh, resets, implausible, gap_from, energy_until, device_replaced
          )
          SELECT $1, $4, $2, $3, sum(samples), sum(restrained), sum(faulty), sum(empty),
                 (array_agg(fault_code_last ORDER BY bucket_start DESC)
@@ -542,7 +544,7 @@ async fn calculate_day(
                 sum(charged_wh)::bigint, sum(discharged_wh)::bigint,
                 sum(pcs_in_wh)::bigint, sum(pcs_out_wh)::bigint, sum(house_wh)::bigint,
                 sum(resets), sum(implausible), min(gap_from) FILTER (WHERE gap_from < $2),
-                max(energy_until)
+                max(energy_until), bool_or(device_replaced)
          FROM rollup_1h WHERE site_id = $1 AND bucket_start >= $2 AND bucket_start < $3
          HAVING count(*) > 0
          ON CONFLICT (site_id, day) DO UPDATE SET
@@ -557,7 +559,8 @@ async fn calculate_day(
              pcs_in_wh = excluded.pcs_in_wh, pcs_out_wh = excluded.pcs_out_wh,
              house_wh = excluded.house_wh,
              resets = excluded.resets, implausible = excluded.implausible,
-             gap_from = excluded.gap_from, energy_until = excluded.energy_until",
+             gap_from = excluded.gap_from, energy_until = excluded.energy_until,
+             device_replaced = excluded.device_replaced",
         site.0,
         span.start.to_sqlx(),
         span.end.to_sqlx(),

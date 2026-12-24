@@ -1,6 +1,6 @@
 import { QueryClient } from '@tanstack/react-query';
 import { type Account, type Api, createApi } from '../api/client';
-import { ApiError } from '../api/errors';
+import { isTemporary } from '../api/errors';
 import { ServerClock } from '../live/clock';
 
 /**
@@ -29,8 +29,7 @@ export class Session {
     this.queries = new QueryClient({
       defaultOptions: {
         queries: {
-          retry: (failures, error) =>
-            failures < 2 && error instanceof ApiError && error.isTemporary,
+          retry: (failures, error) => failures < 2 && isTemporary(error),
           // Whether the browser thinks that it is online says little about a server at home.
           networkMode: 'always',
         },

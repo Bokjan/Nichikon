@@ -1,0 +1,96 @@
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.title {
+  font-size: 1.5rem;
+  line-height: 1.4;
+}
+
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+
+.views {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  min-width: 0;
+  margin: 0;
+  padding: 2px;
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius);
+}
+
+.views button {
+  min-height: calc(var(--target) - 6px);
+  border: 0;
+  border-radius: 7px;
+  background: none;
+}
+
+.views button:not([aria-pressed="true"]):hover {
+  background: var(--surface-active);
+}
+
+.views button[aria-pressed="true"] {
+  background: var(--button);
+  color: var(--button-text);
+  font-weight: 600;
+}
+
+@media (forced-colors: active) {
+  .views button[aria-pressed="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
+/* On a phone, the top bar already shows the name and whether the home is shared. */
+@media (max-width: 59.99em) {
+  .title,
+  .title + span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .content[data-view="charts"] .table,
+  .content[data-view="table"] .charts {
+    display: none;
+  }
+}
+
+@media (min-width: 60em) {
+  .head {
+    margin-bottom: 12px;
+  }
+
+  .views {
+    display: none;
+  }
+
+  .totals,
+  .charts,
+  .table {
+    padding: 16px;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+  }
+}

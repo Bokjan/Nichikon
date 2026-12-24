@@ -83,9 +83,12 @@ async fn a_day_that_is_over_is_known_in_full() {
                         "house_wh": 1440, "bought_wh": 2880, "sold_wh": 1440,
                         "charged_wh": 1440, "discharged_wh": 1440, "soc_last": null,
                         "has_data": true, "samples": 1440, "restrained": 0, "faulty": 0,
-                        "fault_code": null, "gap_from": null, "resets": 0, "implausible": 0
+                        "fault_code": null, "gap_from": null,
+                        "energy_until": "2026-12-24T15:00:00Z", "resets": 0, "implausible": 0,
+                        "device_replaced": false
                     },
-                    "energy_until": "2026-12-24T15:00:00Z", "expected_samples": 1440,
+                    "energy_counted_later": false,
+                    "expected_samples": 1440,
                     "is_partial": false, "soc_min": 20, "soc_max": 80, "empty_minutes": 30,
                     "pv_power_max": {"power_w": 3000, "at": "2026-12-24T02:40:00Z", "step_s": 60},
                     "house_power_max": {"power_w": 4000, "at": "2026-12-24T11:00:00Z", "step_s": 60},
@@ -111,21 +114,27 @@ async fn a_day_that_is_not_over_is_compared_with_the_time_so_far() {
             let summary = ask(server, home.site, cookie, DAY).await;
             assert_eq!(summary["expected_samples"], json!(240));
             assert_eq!(summary["is_partial"], json!(true));
-            assert_eq!(summary["energy_until"], json!("2026-12-23T18:46:00Z"));
+            assert_eq!(
+                summary["energy"]["energy_until"],
+                json!("2026-12-23T18:46:00Z")
+            );
             assert_eq!(summary["energy"]["pv_wh"], json!(226));
 
             storage.store(&every_minute(239, 240, values)).await;
             storage.roll_up().await;
             let summary = ask(server, home.site, cookie, DAY).await;
             assert_eq!(summary["is_partial"], json!(false));
-            assert_eq!(summary["energy_until"], json!("2026-12-23T18:59:00Z"));
+            assert_eq!(
+                summary["energy"]["energy_until"],
+                json!("2026-12-23T18:59:00Z")
+            );
             assert_eq!(summary["energy"]["pv_wh"], json!(239));
 
             let tomorrow = "summary?from=2026-12-25&to=2026-12-26";
             let tomorrow = ask(server, home.site, cookie, tomorrow).await;
             assert_eq!(tomorrow["expected_samples"], json!(0));
             assert_eq!(tomorrow["is_partial"], json!(false));
-            assert_eq!(tomorrow["energy_until"], Value::Null);
+            assert_eq!(tomorrow["energy"]["energy_until"], Value::Null);
         },
     )
     .await;
@@ -142,7 +151,7 @@ async fn it_says_up_to_when_the_energy_is_known() {
                 let summary = ask(server, home.site, cookie, &question).await;
                 (
                     summary["energy"]["gap_from"].clone(),
-                    summary["energy_until"].clone(),
+                    summary["energy"]["energy_until"].clone(),
                 )
             };
             let day = async || ends("2026-12-24", "2026-12-25").await;
@@ -190,7 +199,7 @@ async fn a_day_within_a_gap_is_known_from_the_next_reading_on() {
                 let summary = ask(server, home.site, cookie, &question).await;
                 (
                     summary["energy"]["gap_from"].clone(),
-                    summary["energy_until"].clone(),
+                    summary["energy"]["energy_until"].clone(),
                 )
             };
             let end = at(START) + minutes(1440);
@@ -211,6 +220,16 @@ async fn a_day_within_a_gap_is_known_from_the_next_reading_on() {
             // All of this day is a gap, but its end is known.
             let from_gap = ends("2026-12-26", "2026-12-27").await;
             assert_eq!(from_gap, (last, json!("2026-12-26T15:00:00Z")));
+            for (from, to, is_later) in [
+                ("2026-12-24", "2026-12-25", true),
+                ("2026-12-25", "2026-12-26", true),
+                ("2026-12-26", "2026-12-27", false),
+                ("2026-12-24", "2026-12-28", false),
+            ] {
+                let question = format!("summary?from={from}&to={to}");
+                let summary = ask(server, home.site, cookie, &question).await;
+                assert_eq!(summary["energy_counted_later"], json!(is_later), "{from}");
+            }
         },
     )
     .await;
@@ -228,7 +247,10 @@ async fn energy_is_not_known_while_the_counters_are_missing() {
                 let summary = ask(server, home.site, cookie, &question).await;
                 let energy = &summary["energy"];
                 assert_eq!(energy["samples"], summary["expected_samples"], "{from}");
-                (energy["gap_from"].clone(), summary["energy_until"].clone())
+                (
+                    energy["gap_from"].clone(),
+                    summary["energy"]["energy_until"].clone(),
+                )
             };
             let start = at(START);
             let store = async |from: i64, to: i64, has_counters: bool| {
@@ -277,7 +299,11 @@ async fn energy_is_known_up_to_the_last_counters() {
                 let question = format!("summary?from={from}&to={to}");
                 let summary = ask(server, home.site, cookie, &question).await;
                 assert_eq!(summary["energy"]["gap_from"], gap_from, "{from} {to}");
-                assert_eq!(summary["energy_until"], text(until), "{from} {to}");
+                assert_eq!(
+                    summary["energy"]["energy_until"],
+                    text(until),
+                    "{from} {to}"
+                );
             }
         },
     )
@@ -318,10 +344,133 @@ async fn the_counter_that_is_missing_for_longest_counts() {
             let summary = ask(server, home.site, cookie, DAY).await;
             assert_eq!(summary["energy"]["pv_wh"], json!(60));
             let until = end - minutes(60);
-            assert_eq!(summary["energy_until"], json!(until.to_string()));
+            assert_eq!(summary["energy"]["energy_until"], json!(until.to_string()));
+            // Each day says so too, whether or not the answer has the one that knows it.
+            for (to, count) in [("2026-12-25", 1), ("2026-12-28", 4)] {
+                let question = format!("energy?from=2026-12-24&to={to}&unit=day");
+                let energy = ask(server, home.site, cookie, &question).await;
+                let items = energy["items"].as_array().unwrap();
+                assert_eq!(items.len(), count);
+                assert_eq!(items[0]["energy_until"], json!(until.to_string()), "{to}");
+            }
+            let hours = "energy?from=2026-12-24&to=2026-12-25&unit=hour";
+            let hours = ask(server, home.site, cookie, hours).await;
+            assert_eq!(hours["items"][23]["energy_until"], json!(until.to_string()));
         },
     )
     .await;
+}
+
+/// The counter of the grid is missing after 20:00 on the first day until 10:00 on the third one, and that
+/// of the generation at 21:00 and 22:00 of the first day.
+#[tokio::test]
+async fn only_the_time_in_which_a_counter_gets_lost_ends_early() {
+    with_home(
+        "2026-12-30T03:00:00Z",
+        "Asia/Tokyo",
+        async |server, storage, cookie, home| {
+            let time = |hour: i64| at(START) + minutes(60 * hour);
+            for hour in 0..=72 {
+                let mut values = Values::counters(2000 + hour as u32);
+                if (21..23).contains(&hour) {
+                    values.pv = None;
+                }
+                let mut sample = values.at(time(hour));
+                if (21..58).contains(&hour) {
+                    for values in sample.raw.values_mut() {
+                        values.remove(&PCS_GRID_ENERGY);
+                    }
+                }
+                storage.store(&[sample]).await;
+            }
+            storage.roll_up().await;
+            let ends = async |from: &str, to: &str, unit: &str| -> Vec<Value> {
+                let question = format!("energy?from={from}&to={to}&unit={unit}");
+                let energy = ask(server, home.site, cookie, &question).await;
+                let items = energy["items"].as_array().unwrap().iter();
+                items.map(|item| item["energy_until"].clone()).collect()
+            };
+            let text = |hour: i64| json!(time(hour).to_string());
+            assert_eq!(
+                ends("2026-12-24", "2026-12-27", "day").await,
+                [text(20), text(48), text(72)]
+            );
+            // The same if the answer does not have the day on which it is back.
+            for (from, to, until) in [
+                ("2026-12-24", "2026-12-25", 20),
+                ("2026-12-25", "2026-12-26", 48),
+                ("2026-12-26", "2026-12-27", 72),
+            ] {
+                assert_eq!(ends(from, to, "day").await, [text(until)], "{from}");
+                let question = format!("summary?from={from}&to={to}");
+                let summary = ask(server, home.site, cookie, &question).await;
+                assert_eq!(summary["energy"]["energy_until"], text(until), "{from}");
+            }
+            // The generation is lost in the hour that begins at 20:00 as well.
+            let hours: Vec<_> = (0..48)
+                .map(|hour| text(if hour == 20 { 20 } else { hour + 1 }))
+                .collect();
+            assert_eq!(ends("2026-12-24", "2026-12-26", "hour").await, hours);
+        },
+    )
+    .await;
+}
+
+/// The old device is last heard of at one time, and the new one first at another, both in minutes after
+/// the start of 24 December.
+#[tokio::test]
+async fn what_a_replacement_has_lost_is_announced_where_the_new_device_begins() {
+    for (until, from, new_hour) in [
+        // Within an hour, within a day, and past the end of one.
+        (600, 630, 10),
+        (600, 930, 15),
+        (1200, 2010, 33),
+        // The only reading of an hour and of a day is the one at its end.
+        (1200, 2880, 47),
+    ] {
+        with_home(
+            "2026-12-30T03:00:00Z",
+            "Asia/Tokyo",
+            async |server, storage, cookie, home| {
+                let time = |minute: i64| at(START) + minutes(minute);
+                assert!(storage.bind(time(0), 1).await);
+                storage.store_counters(time(until - 6), 5000).await;
+                storage.store_counters(time(until), 5010).await;
+                storage.rebind(time(from - 1), 2).await;
+                storage.store_counters(time(from), 100).await;
+                storage.store_counters(time(from + 6), 107).await;
+                storage.roll_up().await;
+
+                for (unit, first, last, expected) in [
+                    ("hour", "2026-12-24", "2026-12-28", new_hour),
+                    ("day", "2026-12-24", "2026-12-28", new_hour / 24),
+                    ("month", "2026-12-01", "2027-01-01", 0),
+                    ("year", "2026-01-01", "2027-01-01", 0),
+                ] {
+                    let question = format!("energy?from={first}&to={last}&unit={unit}");
+                    let energy = ask(server, home.site, cookie, &question).await;
+                    let items = energy["items"].as_array().unwrap().iter().enumerate();
+                    let marked: Vec<_> = items
+                        .filter(|(_, item)| item["device_replaced"] == json!(true))
+                        .map(|(index, _)| index)
+                        .collect();
+                    assert_eq!(marked, [expected], "{unit} {from}");
+                }
+                let summary = "summary?from=2026-12-24&to=2026-12-28";
+                let summary = ask(server, home.site, cookie, summary).await;
+                assert_eq!(summary["energy"]["device_replaced"], json!(true), "{from}");
+                assert_eq!(summary["energy"]["pv_wh"], json!(17), "{from}");
+
+                // The mark alone is nothing that is known about a day, and no later day has its energy.
+                let second = "summary?from=2026-12-25&to=2026-12-26";
+                let second = ask(server, home.site, cookie, second).await;
+                let has_readings = from == 2010;
+                assert_eq!(second["energy"]["has_data"], json!(has_readings), "{from}");
+                assert_eq!(second["energy_counted_later"], json!(false), "{from}");
+            },
+        )
+        .await;
+    }
 }
 
 /// Such a home has everything but the generation.
@@ -340,7 +489,10 @@ async fn a_home_without_solar_panels_has_energy() {
             let summary = ask(server, home.site, cookie, DAY).await;
             assert_eq!(summary["energy"]["pv_wh"], Value::Null);
             assert_eq!(summary["energy"]["bought_wh"], json!(1440));
-            assert_eq!(summary["energy_until"], json!("2026-12-24T15:00:00Z"));
+            assert_eq!(
+                summary["energy"]["energy_until"],
+                json!("2026-12-24T15:00:00Z")
+            );
 
             // On the day after, only what flows through the PCS is known, which is not in the answer.
             let mut samples =
@@ -367,7 +519,7 @@ async fn a_home_without_solar_panels_has_energy() {
             )
             .await;
             assert_eq!(next["energy"]["bought_wh"], Value::Null);
-            assert_eq!(next["energy_until"], Value::Null);
+            assert_eq!(next["energy"]["energy_until"], Value::Null);
         },
     )
     .await;

@@ -6,7 +6,7 @@ import {
   type ReactNode,
   useState,
 } from 'react';
-import { HOURS_HEIGHT, leftAt, PLOT, readRem } from './geometry';
+import { leftAt, PLOT, readRem, widthOf } from './geometry';
 import styles from './Probe.module.css';
 
 interface Props {
@@ -18,22 +18,39 @@ interface Props {
   /** The first and the last step that can be selected. */
   first: number;
   last: number;
+  /** Whether a step stands for all of its time, as an average does, and not only for its start. */
+  isSpan?: boolean;
+  /** Room below the last chart, in rem, where the line does not go. */
+  bottom: number;
   /** What is at a step, in words. */
   describe: (index: number) => string;
   /** The same to look at, beside the line. */
   readout: (index: number) => ReactNode;
-  /** The charts, with the selected step if there is one. The last one has the hours below it. */
+  /** The charts, with the selected step if there is one. */
   children: (index: number | null) => ReactNode;
 }
 
-const KEY_MINUTES: Record<string, number> = {
-  ArrowLeft: -10,
-  ArrowDown: -10,
-  ArrowRight: 10,
-  ArrowUp: 10,
-  PageDown: -60,
-  PageUp: 60,
-};
+const DAY_MINUTES = 24 * 60;
+
+/** How far a key goes, in minutes. */
+function keyMinutes(key: string, length: number): number | null {
+  // On an axis of several days, one would never arrive with such small steps.
+  const [step, page] = length > 2 * DAY_MINUTES ? [60, DAY_MINUTES] : [10, 60];
+  switch (key) {
+    case 'ArrowLeft':
+    case 'ArrowDown':
+      return -step;
+    case 'ArrowRight':
+    case 'ArrowUp':
+      return step;
+    case 'PageDown':
+      return -page;
+    case 'PageUp':
+      return page;
+    default:
+      return null;
+  }
+}
 
 /**
  * Lets the user pick a moment in one or several charts with the same time axis, and shows the values
@@ -44,7 +61,8 @@ const KEY_MINUTES: Record<string, number> = {
  * attributes, which the Content-Security-Policy does not allow.
  */
 export function Probe(props: Props) {
-  const { label, length, stepMinutes, first, last, describe, readout, children } = props;
+  const { label, length, stepMinutes, isSpan, first, last } = props;
+  const { bottom, describe, readout, children } = props;
   const [index, setIndex] = useState<number | null>(null);
   const clamp = (index: number) => Math.min(Math.max(index, first), last);
   const selected = index === null ? null : clamp(index);
@@ -62,7 +80,8 @@ export function Probe(props: Props) {
     const rem = readRem();
     const part =
       (event.clientX - left - PLOT.left * rem) / (width - (PLOT.left + PLOT.right) * rem);
-    select(Math.round((part * length) / stepMinutes));
+    const step = (part * length) / stepMinutes;
+    select(isSpan ? Math.floor(step) : Math.round(step));
   };
   const leave = (event: PointerEvent | KeyboardEvent | FocusEvent) => {
     setIndex(null);
@@ -70,15 +89,16 @@ export function Probe(props: Props) {
   };
 
   const press = (event: KeyboardEvent) => {
-    const minutes = KEY_MINUTES[event.key];
+    const minutes = keyMinutes(event.key, length);
     const next =
       event.key === 'Home'
         ? first
         : event.key === 'End'
           ? last
-          : minutes === undefined
+          : minutes === null
             ? null
-            : said + minutes / stepMinutes;
+            : // At least one step, however long that is.
+              said + Math.sign(minutes) * Math.max(Math.abs(minutes) / stepMinutes, 1);
     if (event.key === 'Escape') leave(event);
     if (next === null) return;
     // The page would scroll as well.
@@ -86,7 +106,9 @@ export function Probe(props: Props) {
     select(clamp(Math.round(next)));
   };
 
-  const part = selected === null ? 0 : (selected * stepMinutes) / length;
+  const width = isSpan ? stepMinutes / length : 0;
+  const start = selected === null ? 0 : (selected * stepMinutes) / length;
+  const part = start + width / 2;
   return (
     <div className={styles.probe}>
       {children(selected)}
@@ -115,7 +137,10 @@ export function Probe(props: Props) {
           data-side={part > 0.5 ? 'left' : 'right'}
           aria-hidden="true"
         >
-          <div className={styles.cursor} style={{ bottom: `${HOURS_HEIGHT}rem` }} />
+          <div
+            className={styles.cursor}
+            style={{ left: leftAt(start), width: widthOf(width), bottom: `${bottom}rem` }}
+          />
           <div className={styles.readout}>{readout(selected)}</div>
         </div>
       )}

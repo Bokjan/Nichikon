@@ -1,0 +1,184 @@
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-bottom: 12px;
+}
+
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Below the other two on a phone. There, the arrows are at the edges of the screen. */
+.steps {
+  display: flex;
+  flex: 1 0 100%;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+}
+
+.title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 1.0625rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+}
+
+.title > svg {
+  flex: none;
+  color: var(--text-muted);
+}
+
+.room {
+  display: grid;
+  justify-items: center;
+}
+
+.part {
+  display: inline-block;
+}
+
+/* On the smallest phones, a week that ends in another year needs all of the room. */
+@media (max-width: 21.5em) {
+  .title > svg {
+    display: none;
+  }
+}
+
+.step {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--target);
+  height: var(--target);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius);
+  background: none;
+}
+
+.present {
+  min-height: var(--target);
+  padding: 0 16px;
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius);
+  background: none;
+}
+
+.step:hover,
+.present:hover {
+  background: var(--surface-active);
+}
+
+:is(.step, .present)[aria-disabled="true"] {
+  border-color: var(--border);
+  background: none;
+  color: var(--text-muted);
+  opacity: 0.6;
+  cursor: default;
+}
+
+.form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px;
+  padding: 0 12px;
+}
+
+.form label {
+  display: grid;
+  flex: 1 1 12rem;
+  gap: 4px;
+  font-size: 0.875rem;
+}
+
+.form input {
+  min-width: 0;
+  min-height: var(--target);
+  padding: 8px 12px;
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius);
+  background: var(--background);
+  /* Phones enlarge the page if this is smaller. */
+  font-size: 1rem;
+}
+
+.form button {
+  min-height: var(--target);
+  padding: 0 24px;
+  border: 1px solid var(--button);
+  border-radius: var(--radius);
+  background: var(--button);
+  color: var(--button-text);
+}
+
+.kinds {
+  display: flex;
+  min-width: 0;
+  margin: 0;
+  padding: 2px;
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius);
+}
+
+.kinds button {
+  min-width: 3.5rem;
+  min-height: calc(var(--target) - 6px);
+  padding: 0 12px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+}
+
+.kinds button:not([aria-pressed="true"]):hover {
+  background: var(--surface-active);
+}
+
+.kinds button[aria-pressed="true"] {
+  background: var(--button);
+  color: var(--button-text);
+  font-weight: 600;
+}
+
+/* Colours of a background are taken away there, and with them the sign of what is chosen. */
+@media (forced-colors: active) {
+  .kinds button[aria-pressed="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
+@media (min-width: 60em) {
+  .bar {
+    justify-content: flex-start;
+  }
+
+  .steps {
+    flex: none;
+    gap: 4px;
+  }
+
+  /*
+   * As wide as the longest title, so that the arrows do not move away from under the pointer when
+   * somebody goes through many days or weeks.
+   */
+  .room::after {
+    height: 0;
+    overflow: hidden;
+    content: attr(data-longest);
+    visibility: hidden;
+    white-space: nowrap;
+  }
+}

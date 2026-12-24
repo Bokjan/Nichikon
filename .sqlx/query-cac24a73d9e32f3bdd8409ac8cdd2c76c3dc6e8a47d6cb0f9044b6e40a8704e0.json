@@ -1,11 +1,11 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT gap_from FROM rollup_1d\n         WHERE site_id = $1 AND day >= $2 AND (gap_from IS NOT NULL OR energy_until IS NOT NULL)\n         ORDER BY day LIMIT 1",
+  "query": "SELECT DISTINCT gap_from AS \"gap_from!\" FROM rollup_1d\n           WHERE site_id = $1 AND day >= $2 AND gap_from < $3",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "gap_from",
+        "name": "gap_from!",
         "type_info": "Timestamptz",
         "origin": {
           "Table": {
@@ -18,12 +18,13 @@
     "parameters": {
       "Left": [
         "Int8",
-        "Date"
+        "Date",
+        "Timestamptz"
       ]
     },
     "nullable": [
       true
     ]
   },
-  "hash": "d4bc4f201c31b7675e52649ca28b08e66f237365281ed73fe6b9f9fbb038cd38"
+  "hash": "cac24a73d9e32f3bdd8409ac8cdd2c76c3dc6e8a47d6cb0f9044b6e40a8704e0"
 }

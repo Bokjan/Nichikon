@@ -1,0 +1,94 @@
+import type { Power } from '../api/client';
+import { dateIn, formatDay, formatMinute, formatPower } from '../format';
+
+const MINUTE_MS = 60_000;
+
+/** The limits of a period in milliseconds. They come from the server, which knows the time zone. */
+export function limitsOf({ start, end }: Pick<Power, 'start' | 'end'>) {
+  return { start: Date.parse(start), end: Date.parse(end) };
+}
+
+/** So much time without a reading does not change anything visibly. The server thinks the same. */
+export const TOLERANCE_MS = 3 * MINUTE_MS;
+
+function isMeasured(power: Power, index: number): boolean {
+  const series = [power.pv_power_w, power.house_power_w, power.soc_percent];
+  return series.some((values) => typeof values[index] === 'number');
+}
+
+/** When a step begins. */
+export function timeAt(power: Power, index: number): number {
+  return Date.parse(power.start) + index * power.step_s * 1000;
+}
+
+/** Whether the values are averages and not single readings. */
+export function isAveraged(power: Power): boolean {
+  return power.step_s > 60;
+}
+
+/** The time of a step: 12:04, or 12:00～12:15 for an average. */
+export function stepText(power: Power, index: number, timeZone: string, withDate = false): string {
+  const start = timeAt(power, index);
+  const [from, to] = [start, timeAt(power, index + 1)].map((time) => formatMinute(time, timeZone));
+  const text = isAveraged(power) ? `${from}～${to}` : `${from}`;
+  return withDate ? `${formatDay(dateIn(start, timeZone))} ${text}` : text;
+}
+
+/** Index of the first step at which anything that is drawn was measured. */
+export function firstMeasured(power: Power): number | null {
+  const index = power.pv_power_w.findIndex((_, index) => isMeasured(power, index));
+  return index === -1 ? null : index;
+}
+
+/** Index of the last one. The present minute has often not arrived yet. */
+export function lastMeasured(power: Power): number | null {
+  for (let index = power.pv_power_w.length - 1; index >= 0; index--) {
+    if (isMeasured(power, index)) return index;
+  }
+  return null;
+}
+
+/**
+ * Curves in words, for those who cannot see them. `null` if there are none.
+ *
+ * `timeOf` says when a step was.
+ */
+export function describePower(power: Power, timeOf: (index: number) => string): string | null {
+  const [first, last] = [firstMeasured(power), lastMeasured(power)];
+  if (first === null || last === null) return null;
+  const highest = (name: string, values: readonly (number | null)[]) => {
+    const most = maximum(values);
+    if (most === null) return '';
+    return `${name}は最大 ${formatPower(most)} kW（${timeOf(values.indexOf(most))}）。`;
+  };
+  const charges = power.soc_percent.filter((value) => value !== null);
+  return [
+    `${timeOf(first)} から ${timeOf(last)} までの推移。`,
+    highest('発電', power.pv_power_w),
+    highest('消費', power.house_power_w),
+    charges.length > 0 &&
+      `残量は ${charges.reduce((a, b) => Math.min(a, b))} % から ${maximum(charges)} % の間。`,
+    hasGap(power, first, last) && '測定が途切れた時間があります。',
+  ]
+    .filter(Boolean)
+    .join('');
+}
+
+function maximum(values: readonly (number | null)[]): number | null {
+  return values.reduce(
+    (most, value) => (value !== null && value > (most ?? -1) ? value : most),
+    null,
+  );
+}
+
+/** Single readings are lost now and then, and nobody could see that in the curves. */
+const SHORTEST_GAP_MS = 10 * MINUTE_MS;
+
+function hasGap(power: Power, first: number, last: number): boolean {
+  let missing = 0;
+  for (let index = first; index <= last; index++) {
+    missing = isMeasured(power, index) ? 0 : missing + 1;
+    if (missing * power.step_s * 1000 >= SHORTEST_GAP_MS) return true;
+  }
+  return false;
+}

@@ -35,6 +35,14 @@
   color: var(--text);
 }
 
+/* There is no thumb that it has to be near to. */
+@media (min-width: 60em) {
+  .dialog {
+    margin: auto;
+    border-radius: 16px;
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .dialog[open] {
     animation: rise 160ms ease-out;

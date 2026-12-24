@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::{cell::Cell, time::Duration};
 
 use jiff::Timestamp;
 use nichikon_protocol::Sample;
@@ -816,16 +816,20 @@ async fn no_mark_is_lost_when_readings_arrive_during_a_rollup() {
                 }
             }
         };
+        let is_stored = Cell::new(false);
+        let store_all = async {
+            tokio::join!(store([0, 2]), store([3, 1]));
+            is_stored.set(true);
+        };
+        // A run must not be given up halfway: its marks would stay locked for a moment, and the last
+        // run would leave them out.
         let roll_up = async {
-            loop {
+            while !is_stored.get() {
                 storage.roll_up().await;
                 tokio::task::yield_now().await;
             }
         };
-        tokio::select! {
-            _ = async { tokio::join!(store([0, 2]), store([3, 1])) } => {}
-            () = roll_up => {}
-        }
+        tokio::join!(store_all, roll_up);
         storage.roll_up().await;
 
         for quarter in 0..15 {

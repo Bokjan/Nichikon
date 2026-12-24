@@ -10,7 +10,7 @@ use axum::{
 use jiff::{Timestamp, ToSpan as _, civil::Date, tz::TimeZone};
 use jiff_sqlx::ToSqlx as _;
 use serde::Serialize;
-use sqlx::{PgExecutor, PgPool};
+use sqlx::{PgConnection, PgExecutor, PgPool};
 use utoipa::{IntoParams, ToSchema};
 
 use super::{
@@ -141,6 +141,17 @@ pub struct EnergyItem {
     /// the time of the last one before.
     #[schema(required, value_type = Option<String>, format = DateTime)]
     gap_from: Option<Timestamp>,
+    /// Up to when all of the energy is known. If that is well before the end, or well before the present
+    /// while this is not over, readings are missing there, or a single counter is. The newest reading is
+    /// always a minute or two old, so up to 3 minutes do not mean anything. The energy since then is not
+    /// included: it counts for the time in which it is known again, or for none if the device was
+    /// replaced. `null` if no energy is known.
+    #[schema(required, value_type = Option<String>, format = DateTime)]
+    energy_until: Option<Timestamp>,
+    /// Whether the first reading of another device is in this time. The energy between the last one of
+    /// the old device, which can be long before, and that one is not known. It is missing here, and in
+    /// all other items.
+    device_replaced: bool,
     /// How often a counter of the device started again from a lower value. Some energy may be
     /// missing then.
     resets: i64,
@@ -176,35 +187,42 @@ pub async fn get_energy(
     }
     let zone = calendar::zone_of(access.site, &access.details(&app).await?.timezone);
     let now = app.clock.now();
+    // Fails for years that have no place in a timestamp.
+    let (start, end) = dates.bounds(&zone)?;
+    let later_gaps = read_later_gaps(&app.pool, access.site, dates.to, end).await?;
     let items = if unit == EnergyUnit::Hour {
-        let (start, end) = dates.bounds(&zone)?;
         let hours = hours(start, end, now, &zone);
         let rows = read_hours(&app.pool, access.site, start, end).await?;
-        combine(hours, rows)
+        combine(hours, rows, &later_gaps)
     } else {
-        // Fails for years that have no place in a timestamp.
-        dates.bounds(&zone)?;
         let buckets = dated_buckets(unit, &dates, now, &zone);
         let rows = read_days(&app.pool, access.site, &buckets).await?;
-        combine(buckets.into_iter().map(|bucket| bucket.span), rows)
+        let spans = buckets.into_iter().map(|bucket| bucket.span);
+        combine(spans, rows, &later_gaps)
     };
     Ok(Json(Energy { items }))
 }
 
-/// The energy of a period of whole days as a single item, however long it is.
+/// The energy of a period of whole days as a single item, however long it is. Also returns whether some
+/// of what has flowed in it counts for a later day.
 pub async fn total(
-    executor: impl PgExecutor<'_>,
+    connection: &mut PgConnection,
     site: SiteId,
     dates: &Dates,
     span: Span,
-) -> sqlx::Result<EnergyItem> {
+) -> sqlx::Result<(EnergyItem, bool)> {
     let bucket = DatedBucket {
         first: dates.from,
         next: dates.to,
         span,
     };
-    let row = read_days(executor, site, &[bucket]).await?.pop();
-    Ok(EnergyItem::new(span, row))
+    let row = read_days(&mut *connection, site, &[bucket]).await?.pop();
+    let mut item = EnergyItem::new(span, row);
+    let later_gaps = read_later_gaps(connection, site, dates.to, span.end).await?;
+    for gap in &later_gaps {
+        item.end_before(*gap);
+    }
+    Ok((item, !later_gaps.is_empty()))
 }
 
 /// The hours from `start` to `end` that have begun.
@@ -269,6 +287,8 @@ struct Row {
     resets: i64,
     implausible: i64,
     gap_from: Option<jiff_sqlx::Timestamp>,
+    energy_until: Option<jiff_sqlx::Timestamp>,
+    device_replaced: bool,
 }
 
 async fn read_hours(
@@ -283,7 +303,7 @@ async fn read_hours(
                   restrained::bigint AS "restrained!", faulty::bigint AS "faulty!",
                   fault_code_last AS fault_code, pv_wh, house_wh, bought_wh,
                   sold_wh, charged_wh, discharged_wh, soc_last, resets::bigint AS "resets!",
-                  implausible::bigint AS "implausible!", gap_from
+                  implausible::bigint AS "implausible!", gap_from, energy_until, device_replaced
            FROM rollup_1h WHERE site_id = $1 AND bucket_start >= $2 AND bucket_start < $3"#,
         site.0,
         start.to_sqlx(),
@@ -319,7 +339,9 @@ async fn read_days(
                   sum(d.charged_wh)::bigint AS charged_wh,
                   sum(d.discharged_wh)::bigint AS discharged_wh, NULL::smallint AS soc_last,
                   sum(d.resets)::bigint AS "resets!", sum(d.implausible)::bigint AS "implausible!",
-                  min(d.gap_from) FILTER (WHERE d.gap_from < b.start) AS gap_from
+                  min(d.gap_from) FILTER (WHERE d.gap_from < b.start) AS gap_from,
+                  max(d.energy_until) AS energy_until,
+                  bool_or(d.device_replaced) AS "device_replaced!"
            FROM unnest($2::date[], $3::date[], $4::timestamptz[]) b (first, next, start)
            JOIN rollup_1d d ON d.site_id = $1 AND d.day >= b.first AND d.day < b.next
            GROUP BY b.start"#,
@@ -332,15 +354,51 @@ async fn read_days(
     .await
 }
 
+/// The gaps that begin before `end` and are over only in a later day, from `next` on: the energy since
+/// then is counted there. There is more than one if the counters were missing at different times.
+async fn read_later_gaps(
+    executor: impl PgExecutor<'_>,
+    site: SiteId,
+    next: Date,
+    end: Timestamp,
+) -> sqlx::Result<Vec<Timestamp>> {
+    let gaps = sqlx::query_scalar!(
+        r#"SELECT DISTINCT gap_from AS "gap_from!" FROM rollup_1d
+           WHERE site_id = $1 AND day >= $2 AND gap_from < $3"#,
+        site.0,
+        next.to_sqlx(),
+        end.to_sqlx()
+    )
+    .fetch_all(executor)
+    .await?;
+    Ok(gaps.into_iter().map(|gap| gap.to_jiff()).collect())
+}
+
 /// One item for each bucket, whether or not there is a row for it.
-fn combine(buckets: impl Iterator<Item = Span>, rows: Vec<Row>) -> Vec<EnergyItem> {
+///
+/// A gap is known from the item in which it is over. It is the one in which it begins that lacks some
+/// energy at its end, however many there are in between.
+fn combine(
+    buckets: impl Iterator<Item = Span>,
+    rows: Vec<Row>,
+    later_gaps: &[Timestamp],
+) -> Vec<EnergyItem> {
     let mut rows: HashMap<Timestamp, Row> = rows
         .into_iter()
         .map(|row| (row.start.to_jiff(), row))
         .collect();
-    buckets
+    let mut items: Vec<_> = buckets
         .map(|span| EnergyItem::new(span, rows.remove(&span.start)))
-        .collect()
+        .collect();
+    let gaps: Vec<_> = items.iter().filter_map(|item| item.gap_from).collect();
+    for gap in gaps.iter().chain(later_gaps) {
+        // The last one that starts before it. Before the first one, it does not matter here.
+        let index = items.partition_point(|item| item.start <= *gap);
+        if let Some(item) = index.checked_sub(1).map(|index| &mut items[index]) {
+            item.end_before(*gap);
+        }
+    }
+    items
 }
 
 impl EnergyItem {
@@ -351,9 +409,18 @@ impl EnergyItem {
         amounts.iter().chain(&battery).any(Option::is_some)
     }
 
+    /// From here on, the energy of some counter is counted later, whatever is known from the others. This
+    /// is the end of what is known only in the item in which it happens: those after it lack that counter
+    /// altogether.
+    fn end_before(&mut self, gap: Timestamp) {
+        if self.start <= gap {
+            self.energy_until = self.energy_until.map(|until| until.min(gap));
+        }
+    }
+
     fn new(span: Span, row: Option<Row>) -> Self {
         let r = row.as_ref();
-        Self {
+        let mut item = Self {
             start: span.start,
             end: span.end,
             pv_wh: r.and_then(|r| r.pv_wh),
@@ -363,15 +430,22 @@ impl EnergyItem {
             charged_wh: r.and_then(|r| r.charged_wh),
             discharged_wh: r.and_then(|r| r.discharged_wh),
             soc_last: r.and_then(|r| r.soc_last),
-            has_data: r.is_some(),
+            has_data: false,
             samples: r.map_or(0, |r| r.samples),
             restrained: r.map_or(0, |r| r.restrained),
             faulty: r.map_or(0, |r| r.faulty),
             fault_code: r.filter(|r| r.faulty > 0).and_then(|r| r.fault_code),
             gap_from: r.and_then(|r| r.gap_from.map(|ts| ts.to_jiff())),
+            energy_until: r.and_then(|r| r.energy_until.map(|ts| ts.to_jiff())),
+            device_replaced: r.is_some_and(|r| r.device_replaced),
             resets: r.map_or(0, |r| r.resets),
             implausible: r.map_or(0, |r| r.implausible),
-        }
+        };
+        let is_known = item.is_known();
+        item.has_data = item.samples > 0 || is_known;
+        // Counters of which only the balance matters can go on when those shown here do not.
+        item.energy_until = item.energy_until.filter(|_| is_known);
+        item
     }
 }
 

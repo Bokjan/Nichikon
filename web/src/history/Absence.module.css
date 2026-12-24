@@ -1,0 +1,23 @@
+/* Nearly as high as the charts, so that the page stays where it is on the way over such a day. */
+.absence {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 8px;
+  min-height: 32rem;
+  padding: 16px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  text-align: center;
+}
+
+.title {
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.absence a {
+  display: block;
+  padding: 12px;
+  color: var(--text);
+}

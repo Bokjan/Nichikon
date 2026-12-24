@@ -5,6 +5,7 @@ import { messageFor } from '../api/messages';
 import { ErrorBoundary } from '../pages/ErrorBoundary';
 import { Message, Waiting } from '../pages/Message';
 import { useSession } from '../session/context';
+import { BottomBar } from './BottomBar';
 import styles from './Layout.module.css';
 import { Sidebar } from './Sidebar';
 import { findSite } from './sites';
@@ -51,6 +52,7 @@ export function Layout() {
           <Waiting />
         )}
       </main>
+      {site && <BottomBar site={site} />}
     </div>
   );
 }
