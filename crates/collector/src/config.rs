@@ -245,6 +245,11 @@ impl ServerUrl {
         }
     }
 
+    /// Whether the token would travel in clear over a network.
+    pub(crate) fn is_open(&self) -> bool {
+        self.check_protection(false).is_err()
+    }
+
     fn is_loopback(&self) -> bool {
         self.host.eq_ignore_ascii_case("localhost")
             || self.host.parse().is_ok_and(|ip: IpAddr| ip.is_loopback())
@@ -298,7 +303,7 @@ mod tests {
         else {
             panic!("expected an installation");
         };
-        assert_eq!(options.device_ip, Some(Ipv4Addr::new(192, 0, 2, 5)));
+        assert_eq!(options.device_ip, "192.0.2.5".parse().ok());
         assert!(!token_stdin);
         for (line, delete) in [("uninstall", false), ("uninstall --delete-data", true)] {
             let action = parse(&format!("collector {line}"));

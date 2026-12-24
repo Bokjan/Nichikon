@@ -23,16 +23,21 @@ function script(system: System, options: string): string {
   if (system === 'windows') {
     return `& ([scriptblock]::Create((irm ${RELEASES}/install.ps1)))${options}`;
   }
-  return `curl -fsSL ${RELEASES}/install.sh | sh${options && ` -s --${options}`}`;
+  // Nothing but https, also after a redirect. zsh needs the quotation marks.
+  return `curl --proto '=https' -fsSL ${RELEASES}/install.sh | sh${options && ` -s --${options}`}`;
 }
 
 /** Runs the installed program. */
 export function collectorCommand(system: System, action: string): string {
   // By its whole path, because not every system finds it otherwise.
-  return system === 'windows'
-    ? `& "$env:ProgramFiles\\Nichikon Collector\\nichikon-collector.exe" ${action}`
-    : `sudo /usr/local/bin/nichikon-collector ${action}`;
+  return `${PROGRAM[system]} ${action}`;
 }
+
+const PROGRAM: Record<System, string> = {
+  linux: 'sudo /usr/local/bin/nichikon-collector',
+  macos: "sudo '/Library/Application Support/Nichikon Collector/nichikon-collector'",
+  windows: '& "$env:ProgramFiles\\Nichikon Collector\\nichikon-collector.exe"',
+};
 
 /** Whether this address only leads here on this computer. The collector has the same rule. */
 export function isLoopback(origin: string): boolean {

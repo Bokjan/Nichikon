@@ -10,7 +10,8 @@ $ErrorActionPreference = 'Stop'
 $New = (Resolve-Path $New).Path
 $Simulator = (Resolve-Path $Simulator).Path
 $installed = Join-Path $env:ProgramFiles 'Nichikon Collector\nichikon-collector.exe'
-$data = Join-Path $env:ProgramData 'Nichikon Collector'
+$private = Join-Path $env:ProgramFiles 'Nichikon Collector\private'
+$settings = Join-Path $private 'settings'
 
 if (Test-Path $installed) {
     throw 'There is a collector on this computer. This test would replace and remove it.'
@@ -57,9 +58,8 @@ try {
     $service = Get-CimInstance Win32_Service -Filter "Name='NichikonCollector'"
     Assert ($service.StartName -eq 'NT SERVICE\NichikonCollector') "account $($service.StartName)"
     Assert ($service.StartMode -eq 'Auto') "start $($service.StartMode)"
-    $token = Join-Path $data 'token'
-    Assert ((Get-Content $token) -eq 'nkc_made-up') 'stored credential'
-    $who = (Get-Acl $token).Access | ForEach-Object {
+    Assert ((Get-Content $settings) -contains '--token=nkc_made-up') 'stored credential'
+    $who = (Get-Acl $settings).Access | ForEach-Object {
         try { $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value }
         catch { "$($_.IdentityReference)" }
     } | Sort-Object -Unique
@@ -67,6 +67,15 @@ try {
     $own = (New-Object Security.Principal.NTAccount 'NT SERVICE\NichikonCollector').Translate(
         [Security.Principal.SecurityIdentifier]).Value
     Assert (-not (Compare-Object $who @('S-1-5-18', 'S-1-5-32-544', $own))) 'rights of the credential'
+    # It can write its data and its log, but not the settings.
+    foreach ($place in 'settings', 'data', 'log') {
+        $right = (Get-Acl (Join-Path $private $place)).Access |
+            Where-Object { "$($_.IdentityReference)" -eq 'NT SERVICE\NichikonCollector' } |
+            ForEach-Object { $_.FileSystemRights }
+        $canWrite = ($right -band [Security.AccessControl.FileSystemRights]::WriteData) -ne 0
+        Assert ($canWrite -eq ($place -ne 'settings')) "right to write: $place"
+    }
+    Assert (Select-String -Quiet 'using the device' (Join-Path $private 'log\collector.log')) 'log'
     $rule = Get-NetFirewallRule -DisplayName 'NichikonCollector'
     Assert (@($rule).Count -eq 1) 'one firewall rule'
     Assert (($rule | Get-NetFirewallApplicationFilter).Program -eq $installed) 'program of the rule'
@@ -99,14 +108,23 @@ try {
     Assert ($message -match 'checksum') "a wrong checksum: $message"
     Assert ((Invoke-Program $installed @('status')) -match '(?m)^Service: *running') 'still running'
 
+    # As after a long time, so that the update has to move the files of the log.
+    Stop-Service NichikonCollector
+    foreach ($name in 'collector', 'collector.1', 'collector.2', 'collector.3') {
+        [IO.File]::WriteAllText((Join-Path $private "log\$name.log"), ("a line that fills it`n" * 47000).PadRight(999999))
+    }
     $hash = (Get-FileHash $archive).Hash.ToLower()
     Set-Content -Encoding ascii $sums "$hash  nichikon-collector-windows-x64.zip"
     $message = try { & $script --log-level debug; 'none' } catch { "$_" }
     # There is still no server.
     Assert ($message -match 'The collector says above') "update: $message"
     Assert ((Get-Unsent) -ge $before) 'readings after the update'
-    Assert ((Get-Content (Join-Path $data 'options')) -contains '--log-level=DEBUG') 'option of the update'
-    Assert ((Get-Content $token) -eq 'nkc_made-up') 'credential after the update'
+    Assert ((Get-Content $settings) -contains '--log-level=DEBUG') 'option of the update'
+    Assert ((Get-Content $settings) -contains '--token=nkc_made-up') 'credential after the update'
+    $logs = @(Get-ChildItem (Join-Path $private 'log'))
+    Assert ($logs.Count -eq 4) "files of the log: $($logs.Count)"
+    Assert ((Get-Item (Join-Path $private 'log\collector.log')).Length -lt 900000) 'a new file for the log'
+    Assert (-not (Test-Path ([IO.Path]::ChangeExtension($installed, 'old')))) 'the old program is gone'
 
     Write-Host '== Remove it. The readings stay.'
     $output = Invoke-Program $installed @('uninstall')
@@ -118,8 +136,7 @@ try {
     Write-Host '== Delete them as well. Nothing is left.'
     $null = Invoke-Program $New @('uninstall', '--delete-data')
     Assert ($code -eq 0) 'uninstall --delete-data'
-    Assert (-not (Test-Path $data)) 'the data is gone'
-    Assert (-not (Test-Path (Split-Path $installed))) 'the folder of the program is gone'
+    Assert (-not (Test-Path (Split-Path $installed))) 'the folder with everything is gone'
     Write-Host '== Everything works.'
     $isDone = $true
 } finally {

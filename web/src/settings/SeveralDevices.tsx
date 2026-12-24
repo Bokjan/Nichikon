@@ -29,6 +29,11 @@ export function SeveralDevices() {
             label="機器を選ぶコマンド"
             text={collectorCommand(system, 'install --device-ip 192.168.1.20')}
           />
+          <p>
+            この後は、ほかのアドレスを探しません。機器の IP
+            アドレスが変わらないように、ルーターで固定してください。自動で探す設定に戻すには、IP
+            アドレスの代わりに <code>auto</code> と入力します。
+          </p>
         </li>
       </ol>
       <p>

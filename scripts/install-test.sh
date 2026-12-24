@@ -17,6 +17,7 @@ mkdir -p "$work/release" "$work/bin" "$work/tmp"
 for name in linux-arm64 linux-x64 macos-arm64; do
     cat >"$work/nichikon-collector" <<END
 #!/bin/sh
+[ "\$1" != --version ] || exit "\${VERSION_CODE:-0}"
 printf '%s' "ran $name:"
 printf ' [%s]' "\$@"
 echo
@@ -56,6 +57,17 @@ cat >"$work/bin/sysctl" <<'END'
 #!/bin/sh
 echo "${FAKE_ARM:-0}"
 END
+cat >"$work/bin/getconf" <<'END'
+#!/bin/sh
+echo "${FAKE_BITS:-64}"
+END
+# Notes what it is told about the protocol.
+real_curl=$(command -v curl)
+cat >"$work/bin/curl" <<END
+#!/bin/sh
+echo "\$*" >>"$work/curl.log"
+exec "$real_curl" "\$@"
+END
 chmod +x "$work/bin/"*
 
 failures=0
@@ -93,10 +105,36 @@ try Darwin x86_64 0 "ran macos-arm64: [install]"
 unset FAKE_ARM
 try Darwin x86_64 1 "Intel"
 try Linux armv7l 1 "needs a 64-bit system"
+export FAKE_BITS=32
+try Linux aarch64 1 "needs a 64-bit system"
+unset FAKE_BITS
 try FreeBSD amd64 1 "no collector for this computer"
 path=missing/
 try Linux aarch64 1 "Nothing was changed"
 path=
+
+# A folder in which programs cannot be started.
+export VERSION_CODE=126
+try Linux aarch64 1 "TMPDIR="
+unset VERSION_CODE
+
+# Nothing but https, also after a redirect, unless a test says where the release is.
+grep -v -- "^--proto =http,https " "$work/curl.log" && exit 1
+cat >"$work/bin/curl" <<END
+#!/bin/sh
+echo "\$*" >"$work/curl.log"
+exit 1
+END
+output=$(FAKE_SYSTEM=Linux FAKE_MACHINE=aarch64 PATH=$work/bin:$PATH TMPDIR=$work/tmp \
+    "$shell" -s <"$script" 2>&1) && exit 1
+grep -q -- "^--proto =https .* https://github.com/" "$work/curl.log" || {
+    echo "FAILED: the protocol is not restricted" >&2
+    exit 1
+}
+cat >"$work/bin/curl" <<END
+#!/bin/sh
+exec "$real_curl" "\$@"
+END
 
 # The code of the program is that of the script.
 export PROGRAM_CODE=7

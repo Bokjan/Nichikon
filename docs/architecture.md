@@ -77,7 +77,7 @@ More decisions that shape the whole:
 
 Nothing is deployed yet; the [roadmap](roadmap.md#deployment) says what is missing. This is the plan.
 
-**On a public server** run three containers: the server, PostgreSQL, and Caddy, which fetches the HTTPS certificate. An existing reverse proxy can take the place of Caddy. Images are for amd64 and arm64. They only take in a program that was [cross-compiled](development.md#release-builds) before; nothing is compiled while building an image.
+**On a public server** run three containers: the server, PostgreSQL, and Caddy, which fetches the HTTPS certificate. An existing reverse proxy can take the place of Caddy. Images are for amd64 and arm64. They only take in a program that was [cross-compiled](development.md#release-builds) before; nothing is compiled while building an image. The programs log to the standard error, and Docker keeps that without a limit by default, so the compose file sets one for each container (`max-size`, `max-file`): 5 files of 10 MB for the server, 3 of 10 MB for PostgreSQL, 5 of 10 MB for Caddy.
 
 **The reverse proxy** has to:
 

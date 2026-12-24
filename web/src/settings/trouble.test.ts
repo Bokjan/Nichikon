@@ -17,8 +17,8 @@ it('explains only what the programs really say', () => {
     .map((source) => source.replace(/\\\n\s*/g, ''))
     .join('\n');
   for (const { said } of TROUBLES) {
-    // This one is of the shell.
-    if (said !== 'curl: command not found') expect(text, said).toContain(said);
+    // These are of the shell and of the command before our script.
+    if (!/^(curl|irm)\b/.test(said)) expect(text, said).toContain(said);
   }
   for (const said of [
     'Connected.',

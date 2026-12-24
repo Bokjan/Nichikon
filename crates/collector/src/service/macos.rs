@@ -1,7 +1,7 @@
 //! launchd.
 
 use std::fs;
-use std::io;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::thread::sleep;
@@ -9,11 +9,14 @@ use std::time::{Duration, Instant};
 
 use super::unix::{Run, check_root, run};
 use super::{
-    Options, Outcome, Paths, Signal, System, attempt, create_dir, log_file, remove_file, write_file,
+    Options, Outcome, Paths, Signal, System, attempt, create_dir, remove_file, write_file,
 };
 use crate::program;
 
 const TARGET: &str = "system/io.github.bokjan.nichikon-collector";
+
+/// The ID of `nobody`, which is -2.
+const NOBODY: u32 = u32::MAX - 1;
 
 /// Longer than launchd waits before it kills a program.
 const STOP_LIMIT: Duration = Duration::from_secs(40);
@@ -23,6 +26,9 @@ const STOP_LIMIT: Duration = Duration::from_secs(40);
 /// A daemon and not an agent: it runs without a login, and macOS lets daemons use the local network
 /// without asking (Apple's technical note TN3179). `nobody` has no rights beyond those of everybody,
 /// and macOS has no simple way to add a user for a service and to remove it again.
+///
+/// The program is not in `/usr/local/bin`: with Homebrew for Intel, that belongs to the user, and any of
+/// their programs could replace what they run with sudo.
 const PLIST: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -31,7 +37,7 @@ const PLIST: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 	<string>io.github.bokjan.nichikon-collector</string>
 	<key>ProgramArguments</key>
 	<array>
-		<string>/usr/local/bin/nichikon-collector</string>
+		<string>/Library/Application Support/Nichikon Collector/nichikon-collector</string>
 		<string>service</string>
 	</array>
 	<key>UserName</key>
@@ -62,14 +68,16 @@ impl MacOs {
 
     pub(super) fn within(root: &Path, run: Run) -> Self {
         let config = root.join("Library/Application Support/Nichikon Collector");
+        let plist = root.join("Library/LaunchDaemons/io.github.bokjan.nichikon-collector.plist");
         Self {
             paths: Paths {
-                program: root.join("usr/local/bin/nichikon-collector"),
+                program: config.join("nichikon-collector"),
+                definition: Some(plist.clone()),
                 data: config.join("data"),
                 config,
-                log: Some(root.join("Library/Logs/Nichikon Collector/collector.log")),
+                log: root.join("Library/Logs/Nichikon Collector/collector.log"),
             },
-            plist: root.join("Library/LaunchDaemons/io.github.bokjan.nichikon-collector.plist"),
+            plist,
             run,
         }
     }
@@ -82,15 +90,29 @@ impl MacOs {
         self.launchctl(&["print", TARGET]).is_ok()
     }
 
-    /// Gives a file or a directory with its content to the service.
-    fn give(&self, path: &Path) -> Outcome {
-        let text = path.to_string_lossy();
-        (self.run)(&["chown", "-R", "nobody:nobody", &text]).map(drop)
+    /// Makes a directory that belongs to the service. Only the directory itself is given away, never
+    /// what is in it: the service could have put a link to a file of root there.
+    fn create_own_dir(&self, dir: &Path, mode: u32) -> Outcome {
+        attempt(format!("create {}", dir.display()), create_dir(dir))?;
+        let metadata = attempt(format!("look at {}", dir.display()), dir.symlink_metadata())?;
+        if !metadata.is_dir() {
+            return Err(format!("{} is a link; remove it first", dir.display()));
+        }
+        // An interruption can have left one that still belongs to root.
+        if metadata.uid() == NOBODY {
+            return Ok(());
+        }
+        let mode = PermissionsExt::from_mode(mode);
+        attempt(
+            format!("protect {}", dir.display()),
+            fs::set_permissions(dir, mode),
+        )?;
+        (self.run)(&["chown", "-h", "nobody:nobody", &dir.to_string_lossy()]).map(drop)
     }
 
     #[cfg_attr(not(target_os = "macos"), expect(dead_code))]
-    pub(super) fn token_file(&self) -> PathBuf {
-        self.paths.token()
+    pub(super) fn settings_file(&self) -> PathBuf {
+        self.paths.settings()
     }
 
     #[cfg_attr(not(target_os = "macos"), expect(dead_code))]
@@ -142,20 +164,18 @@ impl System for MacOs {
     }
 
     fn register(&self, _: &Options) -> Outcome {
-        let Paths { data, log, .. } = &self.paths;
-        for dir in [Some(data.as_path()), log.as_deref().and_then(Path::parent)] {
-            let Some(dir) = dir else { continue };
-            attempt(format!("create {}", dir.display()), create_dir(dir))?;
-            self.give(dir)?;
-        }
-        let mode = std::os::unix::fs::PermissionsExt::from_mode(0o700);
-        attempt("protect the data", fs::set_permissions(data, mode))?;
+        self.create_own_dir(&self.paths.data, 0o700)?;
+        self.create_own_dir(self.paths.log_dir(), 0o755)?;
         let written = write_file(&self.plist, PLIST.as_bytes(), 0o644);
         attempt(format!("write {}", self.plist.display()), written)
     }
 
     fn entrust(&self, file: &Path) -> Outcome {
-        self.give(file)
+        // It can only read it. The group has nobody else in it.
+        let text = file.to_string_lossy();
+        (self.run)(&["chown", "-h", "root:nobody", &text])?;
+        let mode = PermissionsExt::from_mode(0o640);
+        attempt("store the settings", fs::set_permissions(file, mode))
     }
 
     fn start(&self) -> Outcome {
@@ -173,18 +193,7 @@ impl System for MacOs {
         attempt(format!("remove {}", self.plist.display()), removed)
     }
 
-    fn log_position(&self) -> u64 {
-        self.paths.log.as_deref().map_or(0, log_file::size)
-    }
-
-    fn log(&self, since: Option<u64>) -> io::Result<String> {
-        self.paths
-            .log
-            .as_deref()
-            .map_or(Ok(String::new()), |path| log_file::read(path, since))
-    }
-
     fn log_command(&self) -> String {
-        "tail -f '/Library/Logs/Nichikon Collector/collector.log'".into()
+        "tail -n 50 -F '/Library/Logs/Nichikon Collector/collector.log'".into()
     }
 }

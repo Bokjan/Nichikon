@@ -4,6 +4,7 @@ use std::env;
 use std::ffi::OsString;
 use std::fs;
 use std::io;
+use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::sync::{Mutex, PoisonError};
@@ -20,7 +21,7 @@ use windows_service::service_control_handler::{self, ServiceControlHandlerResult
 use windows_service::service_manager::{ServiceManager, ServiceManagerAccess};
 use windows_service::{define_windows_service, service_dispatcher};
 
-use super::{Options, Outcome, Paths, Signal, System, attempt, create_dir, log_file, remove_file};
+use super::{Options, Outcome, Paths, Signal, System, attempt, create_dir, remove_file};
 use crate::program::Shutdown;
 
 const NAME: &str = "NichikonCollector";
@@ -31,6 +32,9 @@ const ACCOUNT: &str = r"NT SERVICE\NichikonCollector";
 /// `ERROR_ACCESS_DENIED` and `ERROR_SERVICE_DOES_NOT_EXIST`.
 const ACCESS_DENIED: i32 = 5;
 const NOT_THERE: i32 = 1060;
+
+/// `CREATE_NEW_PROCESS_GROUP`: Ctrl-C is for this program only, which knows when it may end.
+const NEW_GROUP: u32 = 0x200;
 
 /// The collector itself needs up to 10 seconds to store what it has.
 const STOP_LIMIT: Duration = Duration::from_secs(40);
@@ -46,19 +50,28 @@ impl Windows {
             env::var_os(name).map_or_else(|| PathBuf::from(usual), PathBuf::from)
         };
         let programs = dir("ProgramFiles", r"C:\Program Files");
-        let config = dir("ProgramData", r"C:\ProgramData").join(DISPLAY_NAME);
+        let own = programs.join(DISPLAY_NAME);
+        // Not in `ProgramData`, where every user can create folders, also with this name, and would
+        // have rights in what is stored there later.
+        let config = own.join("private");
         Self {
             paths: Paths {
-                program: programs.join(DISPLAY_NAME).join("nichikon-collector.exe"),
+                program: own.join("nichikon-collector.exe"),
+                definition: None,
                 data: config.join("data"),
-                log: Some(config.join("log").join("collector.log")),
+                log: config.join("log").join("collector.log"),
                 config,
             },
         }
     }
 
-    pub(super) fn token_file(&self) -> PathBuf {
-        self.paths.token()
+    /// The folder of everything.
+    fn folder(&self) -> &Path {
+        self.paths.program.parent().unwrap_or(&self.paths.program)
+    }
+
+    pub(super) fn settings_file(&self) -> PathBuf {
+        self.paths.settings()
     }
 
     pub(super) fn serve(
@@ -91,7 +104,7 @@ fn service_main(_: Vec<OsString>) {
 fn run_service() -> windows_service::Result<()> {
     let (stop, mut stopping) = watch::channel(false);
     let handle = service_control_handler::register(NAME, move |control| match control {
-        ServiceControl::Stop | ServiceControl::Shutdown => {
+        ServiceControl::Stop | ServiceControl::Preshutdown => {
             stop.send_replace(true);
             ServiceControlHandlerResult::NoError
         }
@@ -102,7 +115,8 @@ fn run_service() -> windows_service::Result<()> {
         service_type: ServiceType::OWN_PROCESS,
         current_state,
         controls_accepted: match current_state {
-            ServiceState::Running => ServiceControlAccept::STOP | ServiceControlAccept::SHUTDOWN,
+            // Not only `SHUTDOWN`, which leaves less time than storing can take.
+            ServiceState::Running => ServiceControlAccept::STOP | ServiceControlAccept::PRESHUTDOWN,
             _ => ServiceControlAccept::empty(),
         },
         exit_code: ServiceExitCode::Win32(exit_code),
@@ -165,6 +179,7 @@ fn run(program: &str, arguments: &[&str]) -> Outcome {
     let system = env::var_os("SystemRoot").map_or_else(|| r"C:\Windows".into(), PathBuf::from);
     let output = Command::new(system.join("System32").join(program))
         .args(arguments)
+        .creation_flags(NEW_GROUP)
         .output();
     let output = attempt(format!("run {program}"), output)?;
     if output.status.success() {
@@ -175,16 +190,15 @@ fn run(program: &str, arguments: &[&str]) -> Outcome {
     Err(format!("{program} failed: {}", message.trim()))
 }
 
-/// Closes a directory to everybody but the system, administrators and the service, and everything
-/// that is or will be in it as well.
-fn protect(dir: &Path) -> Outcome {
+/// Closes a directory to everybody but the system and administrators, and everything that will be in it
+/// as well. The service gets the given right.
+///
+/// Only for a directory in which nobody else can write. `icacls` follows links, and whoever could put one
+/// there would get rights somewhere else.
+fn protect(dir: &Path, right: &str) -> Outcome {
     let dir = dir.to_string_lossy();
-    // Every user can create a directory there, and its owner could change the rights.
-    run(
-        "icacls.exe",
-        &[&dir, "/setowner", "*S-1-5-32-544", "/T", "/Q"],
-    )?;
-    let service = format!("{ACCOUNT}:(OI)(CI)M");
+    run("icacls.exe", &[&dir, "/setowner", "*S-1-5-32-544", "/Q"])?;
+    let service = format!("{ACCOUNT}:(OI)(CI){right}");
     run(
         "icacls.exe",
         &[
@@ -196,6 +210,21 @@ fn protect(dir: &Path) -> Outcome {
             &service,
             "/Q",
         ],
+    )
+}
+
+/// Makes a directory that the service can write. It gets its name only when it is ready, so one with the
+/// name needs no change any more: from then on, the service could turn it into a link.
+fn create_own_dir(dir: &Path) -> Outcome {
+    if dir.exists() {
+        return Ok(());
+    }
+    let staged = dir.with_extension("new");
+    attempt(format!("create {}", staged.display()), create_dir(&staged))?;
+    protect(&staged, "M")?;
+    attempt(
+        format!("create {}", dir.display()),
+        fs::rename(&staged, dir),
     )
 }
 
@@ -290,7 +319,8 @@ impl System for Windows {
                     delay: Duration::from_secs(10),
                 }]),
             })?;
-            service.set_failure_actions_on_non_crash_failures(true)
+            service.set_failure_actions_on_non_crash_failures(true)?;
+            service.set_preshutdown_timeout(STOP_HINT)
         };
         let result = match open(access)? {
             Some(service) => service
@@ -303,15 +333,12 @@ impl System for Windows {
         attempt("create the service", result.map_err(explain))?;
 
         // The account exists by now, and the directory is closed before anything is in it.
-        let Paths {
-            config, data, log, ..
-        } = &self.paths;
+        let config = &self.paths.config;
         attempt(format!("create {}", config.display()), create_dir(config))?;
-        protect(config)?;
-        for dir in [Some(data.as_path()), log.as_deref().and_then(Path::parent)] {
-            let Some(dir) = dir else { continue };
-            attempt(format!("create {}", dir.display()), create_dir(dir))?;
-        }
+        // Reading is enough for the settings.
+        protect(config, "RX")?;
+        create_own_dir(&self.paths.data)?;
+        create_own_dir(self.paths.log_dir())?;
 
         // From the own network only, in which the device is.
         let _ = remove_firewall_rule();
@@ -370,38 +397,42 @@ impl System for Windows {
         let is_itself = env::current_exe()
             .and_then(fs::canonicalize)
             .is_ok_and(|own| fs::canonicalize(program).is_ok_and(|path| path == own));
-        let remark = if is_itself {
+        if is_itself {
             let name = format!("nichikon-collector-removed-{}.exe", std::process::id());
-            let place = env::temp_dir().join(name);
-            fs::rename(program, &place)?;
-            Some(format!(
+            // The folder for temporary files can be on another disk.
+            let place = env::temp_dir().join(&name);
+            let place = match (fs::rename(program, &place), self.folder().parent()) {
+                (Ok(()), _) => place,
+                (Err(error), None) => return Err(error),
+                (Err(_), Some(beside)) => {
+                    let place = beside.join(&name);
+                    fs::rename(program, &place)?;
+                    place
+                }
+            };
+            Ok(Some(format!(
                 "Windows cannot delete a program while it runs, so it is now {}. You can delete it.",
                 place.display()
-            ))
+            )))
         } else {
-            remove_file(program)?;
-            None
-        };
-        if let Some(dir) = program.parent() {
+            remove_file(program).map(|()| None)
+        }
+    }
+
+    fn tidy(&self) {
+        let Paths { config, data, .. } = &self.paths;
+        for dir in [
+            &data.with_extension("new"),
+            &self.paths.log_dir().with_extension("new"),
+            config,
+            self.folder(),
+        ] {
             let _ = fs::remove_dir(dir);
         }
-        Ok(remark)
-    }
-
-    fn log_position(&self) -> u64 {
-        self.paths.log.as_deref().map_or(0, log_file::size)
-    }
-
-    fn log(&self, since: Option<u64>) -> io::Result<String> {
-        self.paths
-            .log
-            .as_deref()
-            .map_or(Ok(String::new()), |path| log_file::read(path, since))
     }
 
     fn log_command(&self) -> String {
-        let log = self.paths.log.as_deref().unwrap_or(Path::new(""));
-        format!("Get-Content '{}' -Tail 50", log.display())
+        format!("Get-Content '{}' -Tail 50", self.paths.log.display())
     }
 }
 

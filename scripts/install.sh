@@ -2,7 +2,7 @@
 # Installs or updates the collector as a service on Linux or macOS. A part of every release, so that
 # this always gets the latest one:
 #
-#   curl -fsSL https://github.com/Bokjan/Nichikon/releases/latest/download/install.sh |
+#   curl --proto '=https' -fsSL https://github.com/Bokjan/Nichikon/releases/latest/download/install.sh |
 #       sh -s -- --server-url 'https://example.com'
 #
 # It downloads the program for this computer, compares its checksum, and starts it with `install`
@@ -10,8 +10,14 @@
 # Without options, it updates an installed collector.
 set -eu
 
+releases=https://github.com/Bokjan/Nichikon/releases/latest/download
+# Also after a redirect.
+protocol='=https'
 # Only for tests.
-releases=${NICHIKON_RELEASE_URL:-https://github.com/Bokjan/Nichikon/releases/latest/download}
+if [ -n "${NICHIKON_RELEASE_URL:-}" ]; then
+    releases=$NICHIKON_RELEASE_URL
+    protocol='=http,https'
+fi
 
 fail() {
     echo "Error: $*" >&2
@@ -22,6 +28,7 @@ fail() {
 main() {
     system=$(uname -s)
     machine=$(uname -m)
+    bits="the collector needs a 64-bit system, and this one has 32 bits."
     case $system/$machine in
     Linux/aarch64 | Linux/arm64) name=linux-arm64 ;;
     Linux/x86_64 | Linux/amd64) name=linux-x64 ;;
@@ -32,9 +39,14 @@ main() {
             fail "there is no collector for a Mac with an Intel processor."
         name=macos-arm64
         ;;
-    Linux/arm*) fail "the collector needs a 64-bit system, and this one has 32 bits ($machine)." ;;
+    Linux/arm*) fail "$bits" ;;
     *) fail "there is no collector for this computer ($system, $machine)." ;;
     esac
+    # A Raspberry Pi can have a kernel of 64 bits under a system of 32 bits, whose systemd would not let
+    # the program run.
+    if [ "$system" = Linux ] && [ "$(getconf LONG_BIT 2>/dev/null)" = 32 ]; then
+        fail "$bits"
+    fi
     archive=nichikon-collector-$name.tar.gz
 
     sudo=
@@ -49,7 +61,7 @@ main() {
 
     echo "Downloading $archive ..."
     for file in "$archive" SHA256SUMS; do
-        curl -fsSL --retry 3 -o "$dir/$file" "$releases/$file" ||
+        curl --proto "$protocol" -fsSL --retry 3 -o "$dir/$file" "$releases/$file" ||
             fail "cannot download $releases/$file. Nothing was changed."
     done
 
@@ -65,6 +77,8 @@ main() {
         fail "the checksum of $archive is wrong. Nothing was changed. Try again later."
 
     tar -xzf "$dir/$archive" -C "$dir"
+    "$dir/nichikon-collector" --version >/dev/null 2>&1 ||
+        fail "this computer does not run programs in $dir. Write TMPDIR=\"\$HOME\" before \"sh\" in the command. Nothing was changed."
     [ -z "$sudo" ] || echo "The next step needs your password for this computer (sudo)."
     # The standard input can be this file. The program asks at the terminal itself.
     $sudo "$dir/nichikon-collector" install "$@"

@@ -1,5 +1,6 @@
 //! What Linux and macOS have in common.
 
+use std::os::unix::process::CommandExt;
 use std::process::Command;
 
 use super::Outcome;
@@ -15,6 +16,8 @@ pub(super) fn run(command: &[&str]) -> Outcome<String> {
         .env("LC_ALL", "C")
         // Not what the user has: sudo of macOS passes that on.
         .env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
+        // Ctrl-C at the terminal is for this program only, which knows when it may end.
+        .process_group(0)
         .output()
         .map_err(|error| format!("cannot run {line}: {error}"))?;
     if output.status.success() {

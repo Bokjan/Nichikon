@@ -25,7 +25,9 @@ export function RunCollector({ token }: Props) {
   return (
     <div className={styles.run}>
       <p>
-        蓄電システムと同じネットワークにつながっていて、いつも動いているコンピューターにインストールします。停電や再起動の後も、自動で動き始めます。
+        蓄電システムと同じネットワークにつながっていて、いつも動いているコンピューターにインストールします。コンピューターが起動すると、自動で動き始めます。スリープしない設定になっているか確認してください。
+        {system === 'macos' &&
+          'FileVault を使っている場合は、再起動の後、一度ログインするまで動きません。'}
       </p>
       {choice}
       <ol className={styles.instructions}>
@@ -42,13 +44,14 @@ export function RunCollector({ token }: Props) {
           <p>
             「Credential」と表示されたら、
             {token ? '次の認証情報' : '発行したときに表示された認証情報'}
-            を貼り付けて Enter を押します。これも画面には表示されません。
+            を貼り付けて Enter を押します。貼り付けるには {PASTE[system]}
+            。これも画面には表示されません。
           </p>
           {token && (
             <>
               <CopyBox label="認証情報" text={token} />
               <p>
-                この画面を離れると、認証情報はもう表示できません。コレクターが保存するので、控えておく必要はありません。
+                この画面を離れると、認証情報はもう表示できません。「Connected.」と表示された後は、控えておく必要はありません。
               </p>
             </>
           )}
@@ -115,4 +118,11 @@ const TERMINAL: Record<System, string> = {
   macos: 'その Mac で「ターミナル」を開き、次のコマンドを実行します。',
   windows:
     'スタートボタンを右クリックして「ターミナル（管理者）」か「Windows PowerShell（管理者）」を選び、次のコマンドを実行します。',
+};
+
+/** Goes on with a full stop. */
+const PASTE: Record<System, string> = {
+  linux: 'Ctrl+Shift+V を押します',
+  macos: 'command+V を押します',
+  windows: 'Ctrl+V を押すか、右クリックします',
 };

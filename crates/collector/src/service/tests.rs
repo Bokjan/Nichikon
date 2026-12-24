@@ -10,6 +10,7 @@ use super::*;
 
 const TOKEN: &str = "nkc_made-up";
 const SERVER: &str = "https://example.com";
+const OTHER: &str = "https://other.example.com";
 const LOG: &str = "INFO starting\nINFO connected to the server\n";
 
 /// A made-up computer.
@@ -21,6 +22,8 @@ struct Computer {
     /// What is typed when the credential is asked for.
     typed: RefCell<String>,
     asked: Cell<usize>,
+    /// Somebody presses Ctrl-C.
+    is_interrupted: Cell<bool>,
 }
 
 /// What its commands do.
@@ -29,11 +32,13 @@ struct Pretended {
     /// The command that begins like this fails.
     broken: RefCell<&'static str>,
     log: RefCell<&'static str>,
-    /// Where the collector writes this, unless it is the journal.
-    log_file: RefCell<Option<PathBuf>>,
+    /// Where the collector writes this.
+    log_file: RefCell<PathBuf>,
     user: Cell<&'static str>,
     systemd: Cell<&'static str>,
     is_running: Cell<bool>,
+    /// It works again the next time.
+    fails_once: Cell<bool>,
     /// What the collector writes when it is stopped: this file.
     spool_file: RefCell<Option<PathBuf>>,
 }
@@ -44,15 +49,19 @@ impl Pretended {
         self.calls.borrow_mut().push(line.clone());
         let broken = *self.broken.borrow();
         if !broken.is_empty() && line.starts_with(broken) {
+            if self.fails_once.get() {
+                self.broken.replace("");
+            }
             return Err(format!("{broken} is broken"));
         }
         let is_one_of = |starts: &[&str]| starts.iter().any(|start| line.starts_with(start));
         if is_one_of(&["systemctl start", "launchctl bootstrap"]) {
             self.is_running.set(true);
-            if let Some(path) = &*self.log_file.borrow() {
-                let mut log = LogFile::new(path.clone());
-                log.write_all(self.log.borrow().as_bytes()).unwrap();
-            }
+            let path = self.log_file.borrow();
+            // Made by systemd on Linux.
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            let mut log = LogFile::new(path.clone());
+            log.write_all(self.log.borrow().as_bytes()).unwrap();
         } else if is_one_of(&["systemctl stop", "launchctl bootout"]) {
             if self.is_running.replace(false)
                 && let Some(path) = &*self.spool_file.borrow()
@@ -65,7 +74,6 @@ impl Pretended {
         }
         Ok(match command[0] {
             "id" => self.user.get().into(),
-            "journalctl" => self.log.borrow().to_string(),
             "launchctl" => "state = running".into(),
             _ if line.contains("--version") => self.systemd.get().into(),
             _ if line.contains("ActiveState") => "active\n".into(),
@@ -81,6 +89,7 @@ impl Computer {
             "run/systemd/system",
             "etc/systemd/system",
             "var/lib",
+            "var/log",
             "Library/LaunchDaemons",
             "Library/Application Support",
             "Library/Logs",
@@ -96,16 +105,20 @@ impl Computer {
             user: Cell::new("0\n"),
             systemd: Cell::new("systemd 252 (252.39-1~deb12u1)\n+PAM"),
             is_running: Cell::new(false),
+            fails_once: Cell::new(false),
             spool_file: RefCell::default(),
         });
         let pretend = Rc::clone(&state);
+        let system = system(root.path(), Box::new(move |command| pretend.run(command)));
+        state.log_file.replace(system.paths().log.clone());
         Self {
-            system: system(root.path(), Box::new(move |command| pretend.run(command))),
+            system,
             root,
             state,
             said: RefCell::default(),
             typed: RefCell::new(format!("{TOKEN}\n")),
             asked: Cell::new(0),
+            is_interrupted: Cell::new(false),
         }
     }
 
@@ -114,10 +127,7 @@ impl Computer {
     }
 
     fn mac() -> Self {
-        let computer = Self::new(|root, run| Box::new(MacOs::within(root, run)));
-        let log = computer.system.paths().log.clone();
-        computer.state.log_file.replace(log);
-        computer
+        Self::new(|root, run| Box::new(MacOs::within(root, run)))
     }
 
     fn both() -> [Self; 2] {
@@ -137,6 +147,14 @@ impl Computer {
                 Ok(self.typed.borrow().clone())
             },
             say: &|text| self.say(text),
+            hold: &|| {
+                self.state.calls.borrow_mut().push("hold".into());
+                Ok(())
+            },
+            pause: &|time| {
+                sleep(time);
+                self.is_interrupted.get()
+            },
             patience: Duration::from_millis(50),
         }
         .run(options)
@@ -153,6 +171,10 @@ impl Computer {
 
     fn paths(&self) -> &Paths {
         self.system.paths()
+    }
+
+    fn settings(&self) -> String {
+        read(&self.paths().settings())
     }
 
     /// Two samples that the collector could not send.
@@ -195,6 +217,20 @@ fn to_server(server: &str) -> Options {
     }
 }
 
+/// The files of an installation that works.
+const ON_LINUX: [&str; 4] = [
+    "etc/nichikon-collector/settings",
+    "etc/systemd/system/nichikon-collector.service",
+    "usr/local/bin/nichikon-collector",
+    "var/log/nichikon-collector/collector.log",
+];
+const ON_MACOS: [&str; 4] = [
+    "Library/Application Support/Nichikon Collector/nichikon-collector",
+    "Library/Application Support/Nichikon Collector/settings",
+    "Library/LaunchDaemons/io.github.bokjan.nichikon-collector.plist",
+    "Library/Logs/Nichikon Collector/collector.log",
+];
+
 fn mode(path: &Path) -> u32 {
     fs::metadata(path).unwrap().permissions().mode() & 0o777
 }
@@ -207,27 +243,17 @@ fn read(path: &Path) -> String {
 fn linux_gets_a_unit_and_a_credential_of_root() {
     let computer = Computer::linux();
     computer.install(to_server(SERVER)).unwrap();
+    assert_eq!(computer.files(), ON_LINUX);
     assert_eq!(
-        computer.files(),
+        *computer.state.calls.borrow(),
         [
-            "etc/nichikon-collector/options",
-            "etc/nichikon-collector/token",
-            "etc/systemd/system/nichikon-collector.service",
-            "usr/local/bin/nichikon-collector",
+            "id -u",
+            "systemctl --version",
+            "hold",
+            "systemctl daemon-reload",
+            "systemctl enable nichikon-collector",
+            "systemctl start nichikon-collector",
         ]
-    );
-    let calls = computer.state.calls.borrow().join("\n");
-    assert!(
-        calls.starts_with(
-            "id -u\n\
-             systemctl --version\n\
-             systemctl daemon-reload\n\
-             systemctl enable nichikon-collector\n\
-             systemctl start nichikon-collector\n\
-             journalctl --unit=nichikon-collector --output=cat --no-pager --quiet --lines=200 \
-             --since=@"
-        ),
-        "{calls}"
     );
     let unit = read(
         &computer
@@ -237,8 +263,9 @@ fn linux_gets_a_unit_and_a_credential_of_root() {
     );
     for line in [
         "ExecStart=/usr/local/bin/nichikon-collector service",
-        "LoadCredential=token:/etc/nichikon-collector/token",
+        "LoadCredential=settings:/etc/nichikon-collector/settings",
         "StateDirectory=nichikon-collector",
+        "LogsDirectory=nichikon-collector",
         "DynamicUser=yes",
         "Restart=always",
         "After=network-online.target",
@@ -253,16 +280,7 @@ fn linux_gets_a_unit_and_a_credential_of_root() {
 fn macos_gets_a_daemon_that_owns_its_files() {
     let computer = Computer::mac();
     computer.install(to_server(SERVER)).unwrap();
-    assert_eq!(
-        computer.files(),
-        [
-            "Library/Application Support/Nichikon Collector/options",
-            "Library/Application Support/Nichikon Collector/token",
-            "Library/LaunchDaemons/io.github.bokjan.nichikon-collector.plist",
-            "Library/Logs/Nichikon Collector/collector.log",
-            "usr/local/bin/nichikon-collector",
-        ]
-    );
+    assert_eq!(computer.files(), ON_MACOS);
     let root = computer.root.path().display().to_string();
     let calls = computer.state.calls.borrow().join("\n").replace(&root, "");
     let own = "/Library/Application Support/Nichikon Collector";
@@ -270,10 +288,11 @@ fn macos_gets_a_daemon_that_owns_its_files() {
         calls,
         format!(
             "id -u\n\
+             hold\n\
              launchctl print system/io.github.bokjan.nichikon-collector\n\
-             chown -R nobody:nobody {own}/data\n\
-             chown -R nobody:nobody /Library/Logs/Nichikon Collector\n\
-             chown -R nobody:nobody {own}/token.new\n\
+             chown -h nobody:nobody {own}/data\n\
+             chown -h nobody:nobody /Library/Logs/Nichikon Collector\n\
+             chown -h root:nobody {own}/settings.new\n\
              launchctl print system/io.github.bokjan.nichikon-collector\n\
              launchctl enable system/io.github.bokjan.nichikon-collector\n\
              launchctl bootstrap system \
@@ -281,6 +300,21 @@ fn macos_gets_a_daemon_that_owns_its_files() {
         )
     );
     assert_eq!(mode(&computer.paths().data), 0o700);
+    let plist = read(computer.paths().definition.as_ref().unwrap());
+    let program = format!("<string>{own}/nichikon-collector</string>");
+    assert!(plist.contains(&program), "{plist}");
+}
+
+#[test]
+fn a_link_is_not_given_away() {
+    let computer = Computer::mac();
+    let logs = computer.paths().log_dir();
+    std::os::unix::fs::symlink(computer.root.path().join("etc"), logs).unwrap();
+    let error = computer.install(to_server(SERVER)).unwrap_err();
+    assert!(error.contains("is a link"), "{error}");
+    let calls = computer.state.calls.borrow().join("\n");
+    assert!(!calls.contains("Logs"), "{calls}");
+    assert!(computer.root.path().join("etc/systemd").exists());
 }
 
 #[test]
@@ -298,14 +332,18 @@ fn the_property_list_can_be_read_by_macos() {
 }
 
 #[test]
-fn the_credential_is_only_in_a_file_of_its_own() {
-    for computer in Computer::both() {
+fn the_credential_is_only_in_a_file_that_others_cannot_read() {
+    for (computer, expected) in [(Computer::linux(), 0o600), (Computer::mac(), 0o640)] {
         computer.install(to_server(SERVER)).unwrap();
+        // Also after an update that fails and one that works.
+        for broken in ["systemctl start", "launchctl bootstrap", ""] {
+            computer.state.broken.replace(broken);
+            let _ = computer.install(Options::default());
+        }
         let paths = computer.paths();
-        assert_eq!(read(&paths.token()), TOKEN);
-        assert_eq!(mode(&paths.token()), 0o600);
+        assert!(computer.settings().contains(TOKEN));
+        assert_eq!(mode(&paths.settings()), expected);
         assert_eq!(mode(&paths.program), 0o755);
-        assert_eq!(mode(&paths.options()), 0o644);
         let status = status(&*computer.system);
         let calls = computer.state.calls.borrow().join("\n");
         let everything = [computer.said.borrow().clone(), calls, status];
@@ -314,7 +352,7 @@ fn the_credential_is_only_in_a_file_of_its_own() {
         }
         for file in computer.files() {
             let path = computer.root.path().join(&file);
-            if path != paths.token() {
+            if path != paths.settings() {
                 assert!(!read(&path).contains(TOKEN), "{file}");
             }
         }
@@ -325,7 +363,7 @@ fn the_credential_is_only_in_a_file_of_its_own() {
 fn an_update_keeps_everything_and_asks_nothing() {
     for computer in Computer::both() {
         let options = Options {
-            device_ip: Some([192, 0, 2, 5].into()),
+            device_ip: "192.0.2.5".parse().ok(),
             ..to_server(SERVER)
         };
         computer.install(options.clone()).unwrap();
@@ -336,8 +374,8 @@ fn an_update_keeps_everything_and_asks_nothing() {
         assert_eq!(computer.asked.get(), 0);
         let paths = computer.paths();
         assert_eq!(read(&paths.program), "program 2");
-        assert_eq!(read(&paths.token()), TOKEN);
-        assert_eq!(Options::load(&paths.options()).unwrap(), Some(options));
+        let settings = Settings::load(&paths.settings()).unwrap().unwrap();
+        assert!(settings.options == options && settings.token.as_deref() == Some(TOKEN));
         assert_eq!(read(&unsent).lines().count(), 2);
         assert!(computer.state.is_running.get());
         assert!(computer.said.borrow().contains("Updated the service."));
@@ -351,21 +389,56 @@ fn the_whole_command_again_can_change_or_keep_the_credential() {
     computer.typed.replace("\n".into());
     computer.install(to_server(SERVER)).unwrap();
     assert_eq!(computer.asked.get(), 1);
-    assert_eq!(read(&computer.paths().token()), TOKEN);
+    assert!(computer.settings().contains(TOKEN));
 
     // Another server must never get the credential of this one.
-    let other = "https://other.example.com";
-    let error = computer.install(to_server(other)).unwrap_err();
+    let error = computer.install(to_server(OTHER)).unwrap_err();
     assert!(error.contains("not a credential"), "{error}");
-    assert!(read(&computer.paths().options()).contains(SERVER));
+    assert!(computer.settings().contains(SERVER));
 
     computer.leave_unsent();
     computer.typed.replace("nkc_another\n".into());
-    computer.install(to_server(other)).unwrap();
-    assert_eq!(read(&computer.paths().token()), "nkc_another");
-    assert!(read(&computer.paths().options()).contains(other));
+    computer.install(to_server(OTHER)).unwrap();
+    assert_eq!(
+        computer.settings(),
+        format!("--server-url={OTHER}\n--token=nkc_another\n")
+    );
     let said = computer.said.borrow();
     assert!(said.contains("has to be one of the same home"), "{said}");
+}
+
+#[test]
+fn address_and_credential_change_together_or_not_at_all() {
+    for (new, broken) in [
+        (Computer::linux as fn() -> Computer, "systemctl stop"),
+        (Computer::linux, "systemctl daemon-reload"),
+        (Computer::linux, "systemctl enable"),
+        (Computer::linux, "systemctl start"),
+        (Computer::mac, "chown -h root"),
+        (Computer::mac, "launchctl enable"),
+        (Computer::mac, "launchctl bootstrap"),
+    ] {
+        let computer = new();
+        computer.install(to_server(SERVER)).unwrap();
+        let settings = computer.settings();
+        computer.state.broken.replace(broken);
+        computer.typed.replace("nkc_another\n".into());
+        computer.install(to_server(OTHER)).unwrap_err();
+        assert_eq!(computer.settings(), settings, "{broken}");
+        computer.state.broken.replace("");
+        computer.install(to_server(OTHER)).unwrap();
+        let settings = computer.settings();
+        assert!(!settings.contains(SERVER) && !settings.contains(TOKEN));
+    }
+    // A disk that is full, or anything else that keeps the new file from being written.
+    let computer = Computer::linux();
+    computer.install(to_server(SERVER)).unwrap();
+    let settings = computer.settings();
+    let blocked = computer.paths().settings().with_extension("tmp");
+    fs::create_dir(&blocked).unwrap();
+    computer.typed.replace("nkc_another\n".into());
+    computer.install(to_server(OTHER)).unwrap_err();
+    assert_eq!(computer.settings(), settings);
 }
 
 #[test]
@@ -423,32 +496,132 @@ fn a_failed_installation_leaves_nothing_but_older_readings() {
 }
 
 #[test]
-fn what_cannot_be_undone_is_named() {
+fn what_cannot_be_removed_is_named_but_the_credential_goes() {
+    for broken in ["systemctl stop", "systemctl disable"] {
+        let computer = Computer::linux();
+        computer.install(to_server(SERVER)).unwrap();
+        computer.leave_unsent();
+        computer.state.broken.replace(broken);
+        let error = computer.uninstall(true).unwrap_err();
+        assert!(!computer.paths().settings().exists());
+        for left in [
+            "could not be removed: the service",
+            "usr/local/bin/nichikon-collector",
+            "var/log/nichikon-collector",
+        ] {
+            assert!(error.contains(left), "{error}");
+        }
+        // It could still be written.
+        let is_running = broken.contains("stop");
+        assert_eq!(error.contains("var/lib"), is_running, "{error}");
+        assert_eq!(computer.paths().data.exists(), is_running);
+        // It can be repeated.
+        computer.state.broken.replace("");
+        computer.uninstall(true).unwrap();
+        assert_eq!(computer.files(), [""; 0]);
+    }
+    // The same after a first installation that failed.
     let computer = Computer::linux();
-    computer.install(to_server(SERVER)).unwrap();
-    computer.state.broken.replace("systemctl disable");
-    let error = computer.uninstall(false).unwrap_err();
+    computer.state.broken.replace("systemctl daemon-reload");
+    let error = computer.install(to_server(SERVER)).unwrap_err();
     assert!(
-        error.contains("could not be removed: the service"),
+        error.contains("usr/local/bin/nichikon-collector"),
         "{error}"
     );
-    // It can be repeated.
-    computer.state.broken.replace("");
-    computer.uninstall(false).unwrap();
-    assert_eq!(computer.files(), [""; 0]);
+    assert!(!computer.paths().settings().exists());
 }
 
 #[test]
-fn a_failed_update_starts_the_collector_again() {
+fn what_an_interruption_has_left_is_removed() {
+    for computer in Computer::both() {
+        let leave = || {
+            for file in computer.paths().leftovers() {
+                fs::create_dir_all(file.parent().unwrap()).unwrap();
+                fs::write(&file, TOKEN).unwrap();
+            }
+        };
+        leave();
+        computer.uninstall(false).unwrap();
+        assert_eq!(computer.files(), [""; 0]);
+        assert!(!computer.paths().config.exists());
+        leave();
+        computer.install(to_server(SERVER)).unwrap();
+        assert_eq!(computer.files().len(), 4);
+    }
+}
+
+#[test]
+fn a_failed_update_puts_everything_back() {
+    for (new, broken) in [
+        (Computer::linux as fn() -> Computer, "systemctl enable"),
+        (Computer::mac, "launchctl enable"),
+    ] {
+        let computer = new();
+        computer.install(to_server(SERVER)).unwrap();
+        let unsent = computer.leave_unsent();
+        let definition = computer.paths().definition.clone().unwrap();
+        fs::write(&definition, "of an older version").unwrap();
+        fs::write(computer.root.path().join("download"), "program 2").unwrap();
+        computer.state.broken.replace(broken);
+        computer.state.fails_once.set(true);
+        let error = computer.install(Options::default()).unwrap_err();
+        assert!(error.contains("is broken"), "{error}");
+        assert!(error.contains("goes on as before"), "{error}");
+        assert!(computer.state.is_running.get());
+        assert_eq!(read(&computer.paths().program), "program 1");
+        assert_eq!(read(&definition), "of an older version");
+        assert!(computer.settings().contains(TOKEN));
+        assert_eq!(read(&unsent).lines().count(), 2);
+        // With the readings, and nothing with a name for the time in between.
+        assert_eq!(computer.files().len(), 5);
+    }
+}
+
+#[test]
+fn a_collector_that_does_not_run_any_more_is_named() {
     let computer = Computer::linux();
     computer.install(to_server(SERVER)).unwrap();
-    let unsent = computer.leave_unsent();
-    computer.state.broken.replace("systemctl enable");
+    computer.state.broken.replace("systemctl start");
     let error = computer.install(Options::default()).unwrap_err();
-    assert!(error.contains("The update is not complete"), "{error}");
+    assert!(error.contains("It is stopped now"), "{error}");
+}
+
+#[test]
+fn an_interruption_only_ends_the_check_of_the_connection() {
+    let computer = Computer::linux();
+    computer.is_interrupted.set(true);
+    let error = computer.install(to_server(SERVER)).unwrap_err();
+    assert!(error.contains("The service is installed"), "{error}");
     assert!(computer.state.is_running.get());
-    assert_eq!(read(&computer.paths().token()), TOKEN);
-    assert_eq!(read(&unsent).lines().count(), 2);
+    assert_eq!(computer.files(), ON_LINUX);
+}
+
+#[test]
+fn signals_are_noticed_and_do_not_end_the_program() {
+    let interrupts = Interrupts::hold().unwrap();
+    assert!(!interrupts.pause(Duration::from_millis(10)));
+    let own = std::process::id().to_string();
+    for signal in ["-HUP", "-TERM", "-INT"] {
+        unix::run(&["kill", signal, &own]).unwrap();
+    }
+    assert!(interrupts.pause(Duration::from_secs(10)));
+}
+
+#[test]
+fn settings_that_are_not_understood_change_nothing() {
+    let computer = Computer::linux();
+    computer.install(to_server(SERVER)).unwrap();
+    let path = computer.paths().settings();
+    let text = computer.settings() + "--from-the-future=1\n";
+    fs::write(&path, &text).unwrap();
+    let error = computer.install(Options::default()).unwrap_err();
+    for expected in [&*path.to_string_lossy(), "line 3"] {
+        assert!(error.contains(expected), "{error}");
+    }
+    assert_eq!(computer.settings(), text);
+    assert!(computer.state.is_running.get());
+    computer.uninstall(false).unwrap();
+    assert_eq!(computer.files(), [""; 0]);
 }
 
 #[test]
@@ -498,16 +671,25 @@ fn readings_that_cannot_be_counted_are_kept() {
 }
 
 #[test]
-fn the_private_directory_of_systemd_is_deleted_with_its_link() {
+fn the_private_directories_of_systemd_are_deleted_with_their_links() {
     let computer = Computer::linux();
+    let link = |dir: &Path| {
+        let private = dir.with_file_name("private").join("nichikon-collector");
+        fs::create_dir_all(&private).unwrap();
+        std::os::unix::fs::symlink("private/nichikon-collector", dir).unwrap();
+        private
+    };
+    let (data, logs) = (&computer.paths().data, computer.paths().log_dir());
+    let (private, private_logs) = (link(data), link(logs));
     computer.install(to_server(SERVER)).unwrap();
-    let data = &computer.paths().data;
-    let private = data.with_file_name("private").join("nichikon-collector");
-    fs::create_dir_all(private.join("spool")).unwrap();
-    std::os::unix::fs::symlink("private/nichikon-collector", data).unwrap();
+    // As after a week of trouble.
+    for number in 1..=3 {
+        fs::write(logs.join(format!("collector.{number}.log")), "").unwrap();
+    }
     let file = computer.leave_unsent();
     computer.uninstall(false).unwrap();
     assert!(file.exists());
+    assert!(!private_logs.exists() && !logs.is_symlink());
     computer.install(to_server(SERVER)).unwrap();
     computer.uninstall(true).unwrap();
     assert!(!private.exists() && !data.is_symlink());
@@ -551,14 +733,13 @@ fn the_status_shows_the_end_of_the_log() {
         "Server:      https://example.com",
         "Connection:  connected",
         "Not sent:    2 readings",
+        "/var/log/nichikon-collector/collector.log",
         "journalctl -u nichikon-collector",
         "  INFO connected to the server",
     ] {
         assert!(text.contains(expected), "{text}");
     }
-    computer
-        .state
-        .log
-        .replace("connected to the server\nlost the connection to the server");
+    let mut log = LogFile::new(computer.paths().log.clone());
+    writeln!(log, "lost the connection to the server").unwrap();
     assert!(status(&*computer.system).contains("Connection:  not connected"));
 }

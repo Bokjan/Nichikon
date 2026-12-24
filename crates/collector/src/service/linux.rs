@@ -4,11 +4,11 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::unix::{Run, check_root, run};
 use super::{
-    Options, Outcome, Paths, Signal, System, attempt, create_dir, remove_file, write_file,
+    Options, Outcome, Paths, Signal, System, attempt, create_dir, ignore_missing, remove_file,
+    write_file,
 };
 use crate::program;
 
@@ -20,7 +20,8 @@ const OLDEST: u32 = 247;
 /// Nothing in it depends on the settings, so nothing has to be quoted.
 ///
 /// * The user exists only while the service runs, and the data belongs to whoever that is.
-/// * The credential stays with root. systemd hands it to the service.
+/// * The settings with the credential stay with root. systemd hands them to the service.
+/// * The journal only gets what systemd says, and what happens before the log can be opened.
 /// * `/proc` stays readable apart from other processes, for the ID of the boot, the uptime and the
 ///   ARP table. The list of the network interfaces comes through netlink.
 /// * It is started again for ever, because a computer at home has nobody who would do it.
@@ -41,7 +42,9 @@ RestartSec=10
 DynamicUser=yes
 StateDirectory=nichikon-collector
 StateDirectoryMode=0700
-LoadCredential=token:/etc/nichikon-collector/token
+LogsDirectory=nichikon-collector
+LogsDirectoryMode=0700
+LoadCredential=settings:/etc/nichikon-collector/settings
 
 CapabilityBoundingSet=
 LockPersonality=yes
@@ -69,6 +72,7 @@ WantedBy=multi-user.target
 
 pub(super) struct Linux {
     paths: Paths,
+    /// The definition of the service.
     unit: PathBuf,
     /// Exists while systemd runs the computer.
     marker: PathBuf,
@@ -82,14 +86,16 @@ impl Linux {
     }
 
     pub(super) fn within(root: &Path, run: Run) -> Self {
+        let unit = root.join("etc/systemd/system/nichikon-collector.service");
         Self {
             paths: Paths {
                 program: root.join("usr/local/bin").join(NAME),
+                definition: Some(unit.clone()),
                 config: root.join("etc").join(NAME),
                 data: root.join("var/lib").join(NAME),
-                log: None,
+                log: root.join("var/log").join(NAME).join("collector.log"),
             },
-            unit: root.join("etc/systemd/system/nichikon-collector.service"),
+            unit,
             marker: root.join("run/systemd/system"),
             run,
         }
@@ -100,10 +106,10 @@ impl Linux {
     }
 
     #[cfg_attr(not(target_os = "linux"), expect(dead_code))]
-    pub(super) fn token_file(&self) -> PathBuf {
+    pub(super) fn settings_file(&self) -> PathBuf {
         // Set by systemd.
         let dir = std::env::var_os("CREDENTIALS_DIRECTORY").unwrap_or_default();
-        Path::new(&dir).join("token")
+        Path::new(&dir).join("settings")
     }
 
     #[cfg_attr(not(target_os = "linux"), expect(dead_code))]
@@ -181,6 +187,10 @@ impl System for Linux {
         Ok(())
     }
 
+    fn reload(&self) -> Outcome {
+        self.systemctl(&["daemon-reload"]).map(drop)
+    }
+
     fn start(&self) -> Outcome {
         self.systemctl(&["start", NAME]).map(drop)
     }
@@ -199,39 +209,19 @@ impl System for Linux {
 
     /// With `DynamicUser`, systemd makes a link in the usual place and keeps the directory in one
     /// that is closed to everybody else.
-    fn remove_data(&self) -> io::Result<()> {
-        let data = &self.paths.data;
-        match fs::canonicalize(data) {
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return remove_file(data),
-            real => fs::remove_dir_all(real?)?,
+    fn remove_dir(&self, dir: &Path) -> io::Result<()> {
+        if let Ok(real) = fs::canonicalize(dir) {
+            fs::remove_dir_all(real)?;
         }
-        if data.is_symlink() {
-            remove_file(data)?;
-        }
-        Ok(())
-    }
-
-    fn log_position(&self) -> u64 {
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |elapsed| elapsed.as_secs())
-    }
-
-    fn log(&self, since: Option<u64>) -> io::Result<String> {
-        let since = since.map(|seconds| format!("--since=@{seconds}"));
-        let mut command = vec![
-            "journalctl",
-            "--unit=nichikon-collector",
-            "--output=cat",
-            "--no-pager",
-            "--quiet",
-            "--lines=200",
-        ];
-        command.extend(since.as_deref());
-        (self.run)(&command).map_err(io::Error::other)
+        // The link, or nothing any more.
+        ignore_missing(fs::remove_file(dir))
     }
 
     fn log_command(&self) -> String {
-        "journalctl -u nichikon-collector".into()
+        "sudo tail -n 50 -F /var/log/nichikon-collector/collector.log".into()
+    }
+
+    fn system_log_command(&self) -> Option<&str> {
+        Some("journalctl -u nichikon-collector")
     }
 }

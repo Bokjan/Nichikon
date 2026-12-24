@@ -7,7 +7,6 @@
 //! |---|---|---|---|
 //! | Service | systemd | launchd | service manager |
 //! | Runs as | a user that exists only while it runs | `nobody` | an account of its own |
-//! | Log | journal | file | file |
 
 #[cfg(any(target_os = "linux", all(test, unix)))]
 mod linux;
@@ -22,6 +21,7 @@ mod unix;
 #[cfg(windows)]
 mod windows;
 
+use std::cell::{OnceCell, RefCell};
 use std::env;
 use std::fmt::Display;
 use std::fs::{self, File, OpenOptions};
@@ -35,6 +35,7 @@ use std::time::{Duration, Instant};
 use tracing::Level;
 
 pub use self::options::Options;
+use self::options::Settings;
 use crate::config::Token;
 use crate::program::{self, PORT_IN_USE, Shutdown};
 use crate::spool::count_waiting;
@@ -90,26 +91,46 @@ fn attempt<T>(what: impl Display, result: Result<T, impl Display>) -> Outcome<T>
 #[derive(Debug, Clone)]
 struct Paths {
     program: PathBuf,
-    /// Directory of the settings and the credential.
+    /// What tells the system about the service, if that is a file.
+    definition: Option<PathBuf>,
+    /// Directory of the settings, which the service can only read.
     config: PathBuf,
     /// Directory of the collector itself, which the service can write.
     data: PathBuf,
-    /// The file for the log, unless the system keeps it.
-    log: Option<PathBuf>,
+    /// The newest file of the log, in a directory of its own.
+    log: PathBuf,
 }
 
 impl Paths {
-    fn options(&self) -> PathBuf {
-        self.config.join("options")
+    /// The settings with the credential.
+    fn settings(&self) -> PathBuf {
+        self.config.join("settings")
     }
 
-    fn token(&self) -> PathBuf {
-        self.config.join("token")
+    fn log_dir(&self) -> &Path {
+        self.log.parent().unwrap_or(&self.log)
     }
 
     /// The new program beside the old one, until it takes its place.
     fn staged(&self) -> PathBuf {
         self.program.with_extension("new")
+    }
+
+    /// The old program, until the new one runs.
+    fn old(&self) -> PathBuf {
+        self.program.with_extension("old")
+    }
+
+    /// Files that can only be there after an interruption.
+    fn leftovers(&self) -> Vec<PathBuf> {
+        let settings = self.settings();
+        let files = [
+            Some(&self.program),
+            Some(&settings),
+            self.definition.as_ref(),
+        ];
+        let names = |file: &PathBuf| ["tmp", "new", "old"].map(|end| file.with_extension(end));
+        files.into_iter().flatten().flat_map(names).collect()
     }
 
     /// Samples on the disk that have not been sent.
@@ -133,6 +154,10 @@ trait System {
     fn register(&self, options: &Options) -> Outcome;
     /// Lets only the service read a file that nobody can read so far.
     fn entrust(&self, file: &Path) -> Outcome;
+    /// Notices that the definition was changed.
+    fn reload(&self) -> Outcome {
+        Ok(())
+    }
     fn start(&self) -> Outcome;
     /// Undoes `register`, except for the directories.
     fn unregister(&self) -> Outcome;
@@ -140,16 +165,20 @@ trait System {
     fn remove_program(&self) -> io::Result<Option<String>> {
         remove_file(&self.paths().program).map(|()| None)
     }
-    /// Deletes what the collector has stored.
-    fn remove_data(&self) -> io::Result<()> {
-        ignore_missing(fs::remove_dir_all(&self.paths().data))
+    /// Deletes a directory that the service could write, with everything in it.
+    fn remove_dir(&self, dir: &Path) -> io::Result<()> {
+        ignore_missing(fs::remove_dir_all(dir))
     }
-    /// The present end of the log.
-    fn log_position(&self) -> u64;
-    /// The last part of the log, or what is after a position.
-    fn log(&self, since: Option<u64>) -> io::Result<String>;
+    /// Deletes the directories that are empty now.
+    fn tidy(&self) {
+        let _ = fs::remove_dir(&self.paths().config);
+    }
     /// How to see the log.
     fn log_command(&self) -> String;
+    /// Where the system itself says why it cannot start the service.
+    fn system_log_command(&self) -> Option<&str> {
+        None
+    }
 }
 
 /// Does what the command line asks for.
@@ -165,16 +194,27 @@ pub fn perform(action: Action) -> ExitCode {
             .map_err(|error| format!("cannot find this program: {error}"))
             .and_then(|source| {
                 let ask = if token_stdin { read_line } else { prompt };
+                let interrupts = OnceCell::new();
                 Installation {
                     system: &system,
                     source: &source,
                     ask: &ask,
                     say: &say,
+                    hold: &|| {
+                        let held = attempt("ignore Ctrl-C", Interrupts::hold())?;
+                        let _ = interrupts.set(held);
+                        Ok(())
+                    },
+                    pause: &|time| match interrupts.get() {
+                        Some(interrupts) => interrupts.pause(time),
+                        None => false,
+                    },
                     patience: PATIENCE,
                 }
                 .run(options)
             }),
-        Action::Uninstall { delete_data } => uninstall(&system, delete_data, &say),
+        Action::Uninstall { delete_data } => attempt("ignore Ctrl-C", Interrupts::hold())
+            .and_then(|_held| uninstall(&system, delete_data, &say)),
         Action::Status => {
             say(&status(&system));
             Ok(())
@@ -187,6 +227,37 @@ pub fn perform(action: Action) -> ExitCode {
             eprintln!("\nError: {error}");
             ExitCode::FAILURE
         }
+    }
+}
+
+/// Keeps Ctrl-C and the like from ending the program between two steps that belong together.
+struct Interrupts {
+    runtime: tokio::runtime::Runtime,
+    asked: RefCell<Shutdown>,
+}
+
+impl Interrupts {
+    /// From now on until the end of the program, they are only noticed.
+    fn hold() -> io::Result<Self> {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?;
+        let context = runtime.enter();
+        let asked = RefCell::new(program::signals()?);
+        // The end of the terminal, for example because a connection is lost. On Windows, it is among
+        // the others, but only delays the end for a few seconds.
+        #[cfg(unix)]
+        let _ = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::hangup())?;
+        drop(context);
+        Ok(Self { runtime, asked })
+    }
+
+    /// Waits for this time, or until somebody has asked for the end, also before. Says whether.
+    fn pause(&self, time: Duration) -> bool {
+        let mut asked = self.asked.borrow_mut();
+        self.runtime
+            .block_on(async { tokio::time::timeout(time, asked.as_mut()).await })
+            .is_ok()
     }
 }
 
@@ -209,8 +280,18 @@ struct Installation<'a> {
     /// Gives the credential.
     ask: &'a dyn Fn(&str) -> io::Result<String>,
     say: &'a dyn Fn(&str),
+    /// From now on, Ctrl-C must not end the program.
+    hold: &'a dyn Fn() -> Outcome,
+    /// Waits. Says whether somebody has pressed Ctrl-C.
+    pause: &'a dyn Fn(Duration) -> bool,
     /// How long to wait for the connection.
     patience: Duration,
+}
+
+/// What an update replaces, to put it back. The old program is beside the new one.
+struct Former {
+    settings: Option<Settings>,
+    definition: Option<Vec<u8>>,
 }
 
 impl Installation<'_> {
@@ -221,14 +302,20 @@ impl Installation<'_> {
 
         // Nothing is changed until everything is known.
         let had_data = paths.data.exists();
-        let former = Options::load(&paths.options());
-        let former = attempt(format!("read {}", paths.options().display()), former)?;
-        let is_update = former.is_some() || system.is_registered();
-        let former = former.unwrap_or_default();
-        let has_token = paths.token().exists();
-        let is_same_server = given.server_url.is_none() || given.server_url == former.server_url;
-        let is_asked = given.server_url.is_some() || !has_token;
-        let options = given.over(former);
+        let stored = Settings::load(&paths.settings());
+        let stored = attempt(format!("read {}", paths.settings().display()), stored)?;
+        let is_update = stored.is_some() || system.is_registered();
+        let former = Former {
+            settings: stored.clone(),
+            definition: paths
+                .definition
+                .as_ref()
+                .and_then(|path| fs::read(path).ok()),
+        };
+        let Settings { options, token } = stored.unwrap_or_default();
+        let is_same_server = given.server_url.is_none() || given.server_url == options.server_url;
+        let is_asked = given.server_url.is_some() || token.is_none();
+        let options = given.over(options);
         let server = options.server_url.as_ref().ok_or(
             "the first installation needs --server-url; the settings of your home on the server \
              show the complete command",
@@ -236,30 +323,36 @@ impl Installation<'_> {
         server
             .check_protection(options.allow_insecure_server)
             .map_err(|error| error.to_string())?;
+        // The credential of one server must never get to another one.
+        let token = token.filter(|_| is_same_server);
         let token = if is_asked {
-            self.credential(has_token && is_same_server)?
+            Some(self.credential(token)?)
         } else {
-            None
+            token
+        };
+        let settings = Settings {
+            options: options.clone(),
+            token,
         };
 
-        let since = match self.put_in_place(&options, token.as_deref()) {
+        (self.hold)()?;
+        let mut is_changed = false;
+        let result = self.prepare().and_then(|is_new| {
+            is_changed = true;
+            self.replace(is_new, &settings)
+        });
+        let since = match result {
             Ok(since) => since,
             Err(error) if is_update => {
-                let _ = remove_file(&paths.staged());
-                // Better the old one than none.
-                let _ = system.start();
-                return Err(format!(
-                    "{error}\nThe update is not complete. Readings that have not been sent are \
-                     kept. Run the same command again when the cause is gone."
-                ));
+                return Err(self.put_back(&error, is_changed.then_some(&former)));
             }
             Err(error) => {
-                let left = remove(system, &|_| ());
+                let mut left = remove(system, system.stop(), &|_| ());
                 // Not the readings of an earlier installation.
-                if !had_data {
-                    let _ = system.remove_data();
+                if !had_data && let Err(error) = system.remove_dir(&paths.data) {
+                    left.push(format!("{} ({error})", paths.data.display()));
                 }
-                let _ = fs::remove_dir(&paths.config);
+                system.tidy();
                 return Err(if left.is_empty() {
                     format!("{error}\nNothing was installed.")
                 } else {
@@ -267,6 +360,10 @@ impl Installation<'_> {
                 });
             }
         };
+        for file in paths.leftovers() {
+            // The next update tries it again.
+            let _ = remove_file(&file);
+        }
         (self.say)(&format!(
             "{} the service. Connecting to {server} ...",
             if is_update { "Updated" } else { "Installed" }
@@ -274,8 +371,8 @@ impl Installation<'_> {
         self.wait(&options, since)
     }
 
-    /// Asks for the credential. `None` keeps the present one.
-    fn credential(&self, can_keep: bool) -> Outcome<Option<String>> {
+    /// Asks for the credential. The present one can be kept if there is one.
+    fn credential(&self, present: Option<String>) -> Outcome<String> {
         let unsent = self.system.paths().unsent();
         if !matches!(unsent, Ok(0)) {
             (self.say)(
@@ -283,64 +380,106 @@ impl Installation<'_> {
                  credential you enter now, so it has to be one of the same home.",
             );
         }
-        let question = if can_keep {
+        let question = if present.is_some() {
             "Credential (it stays invisible; only Enter keeps the present one): "
         } else {
             "Credential (it stays invisible while you paste it; then press Enter): "
         };
         let answer = attempt("read the credential", (self.ask)(question))?;
         let answer = answer.trim();
-        if can_keep && answer.is_empty() {
-            return Ok(None);
+        if answer.is_empty()
+            && let Some(present) = present
+        {
+            return Ok(present);
         }
         Token::new(answer).map_err(|_| {
             "this is not a credential. Copy it again from the settings of your home, and run the \
              same command once more. Nothing was changed."
         })?;
-        Ok(Some(answer.to_owned()))
+        Ok(answer.to_owned())
+    }
+
+    /// Puts the new program beside the old one and stops the service. Says whether there is a new one.
+    fn prepare(&self) -> Outcome<bool> {
+        let paths = self.system.paths();
+        let is_itself = fs::canonicalize(self.source)
+            .is_ok_and(|source| fs::canonicalize(&paths.program).is_ok_and(|path| path == source));
+        let copy = || {
+            create_parent(&paths.program)?;
+            write_file(&paths.staged(), &fs::read(self.source)?, 0o755)
+        };
+        if !is_itself {
+            attempt(format!("write {}", paths.staged().display()), copy())?;
+        }
+        attempt("keep the old program", keep(&paths.program, &paths.old()))?;
+        self.system.stop()?;
+        Ok(!is_itself)
     }
 
     /// Changes the system. Gives the position in the log where the new service begins.
-    fn put_in_place(&self, options: &Options, token: Option<&str>) -> Outcome<u64> {
+    fn replace(&self, is_new: bool, settings: &Settings) -> Outcome<u64> {
         let system = self.system;
         let paths = system.paths();
-        // As much as possible while the old one still runs.
-        let is_itself = fs::canonicalize(self.source)
-            .is_ok_and(|source| fs::canonicalize(&paths.program).is_ok_and(|path| path == source));
-        if !is_itself {
-            let copy = || {
-                create_parent(&paths.program)?;
-                write_file(&paths.staged(), &fs::read(self.source)?, 0o755)
-            };
-            attempt(format!("write {}", paths.staged().display()), copy())?;
-        }
-        system.stop()?;
-        if !is_itself {
+        if is_new {
             let replaced = replace_program(&paths.staged(), &paths.program);
             attempt(format!("replace {}", paths.program.display()), replaced)?;
         }
-        system.register(options)?;
-        if let Some(token) = token {
-            let path = paths.token();
-            let staged = path.with_extension("new");
-            // Empty at first, so that nobody can read it before it belongs to the service.
-            attempt("store the credential", write_file(&staged, b"", 0o600))?;
-            system.entrust(&staged)?;
-            let store = || {
-                let mut file = OpenOptions::new().write(true).open(&staged)?;
-                file.write_all(token.as_bytes())?;
-                file.sync_all()?;
-                drop(file);
-                fs::rename(&staged, &path)
-            };
-            attempt("store the credential", store())?;
-        }
-        let text = options.to_text();
-        let written = write_file(&paths.options(), text.as_bytes(), 0o644);
-        attempt(format!("write {}", paths.options().display()), written)?;
-        let since = system.log_position();
+        system.register(&settings.options)?;
+        store(system, settings)?;
+        let since = log_file::size(&paths.log);
         system.start()?;
         Ok(since)
+    }
+
+    /// Goes on with the old service after an update that failed. `former` is what was there, unless
+    /// nothing has been changed. Gives the text for the user.
+    fn put_back(&self, error: &str, former: Option<&Former>) -> String {
+        let system = self.system;
+        let paths = system.paths();
+        let restored = former.map_or(Ok(()), |former| self.restore(former));
+        // In any case: better a mixture than none. Address and credential always fit together.
+        let state = match (restored, system.start()) {
+            (Ok(()), Ok(())) => {
+                for file in paths.leftovers() {
+                    let _ = remove_file(&file);
+                }
+                "The update failed, and the collector goes on as before.".into()
+            }
+            (Err(error), Ok(())) => {
+                format!(
+                    "The update failed. The collector runs, but not everything could be put back: \
+                     {error}."
+                )
+            }
+            (_, Err(error)) => format!(
+                "The update failed, and the collector could not be started again: {error}. It is \
+                 stopped now."
+            ),
+        };
+        format!(
+            "{error}\n{state} Readings that have not been sent are kept. Run the same command \
+             again when the cause is gone."
+        )
+    }
+
+    fn restore(&self, former: &Former) -> Outcome {
+        let system = self.system;
+        let paths = system.paths();
+        // The new one may run already, or be about to.
+        system.stop()?;
+        if paths.old().exists() {
+            let replaced = replace_program(&paths.old(), &paths.program);
+            attempt("put the old program back", replaced)?;
+        }
+        if let (Some(path), Some(content)) = (&paths.definition, &former.definition) {
+            let written = write_file(path, content, 0o644);
+            attempt(format!("write {}", path.display()), written)?;
+            system.reload()?;
+        }
+        former
+            .settings
+            .as_ref()
+            .map_or(Ok(()), |settings| store(system, settings))
     }
 
     /// Finds out from the log whether it works.
@@ -352,8 +491,14 @@ impl Installation<'_> {
         let give_up = Instant::now() + self.patience;
         let mut log = String::new();
         while Instant::now() < give_up {
-            sleep(Duration::from_millis(500).min(self.patience / 10));
-            log = self.system.log(Some(since)).unwrap_or(log);
+            if (self.pause)(Duration::from_millis(500).min(self.patience / 10)) {
+                return Err(
+                    "the check of the connection was interrupted. The service is installed and \
+                     goes on."
+                        .into(),
+                );
+            }
+            log = log_file::read(&self.system.paths().log, Some(since)).unwrap_or(log);
             match Finding::latest(&log) {
                 Some(Finding::Connected) => {
                     (self.say)(
@@ -384,9 +529,36 @@ impl Installation<'_> {
             "no connection so far. The service is installed and keeps trying. The end of its \
              log:\n{}\nSee more with: {}",
             last_lines(&log),
-            self.system.log_command()
+            log_commands(self.system)
         ))
     }
+}
+
+/// Keeps the program under another name, so that there is always one in its place.
+fn keep(program: &Path, old: &Path) -> io::Result<()> {
+    remove_file(old)?;
+    if !program.exists() {
+        return Ok(());
+    }
+    // Without another copy on the disk, where that is possible.
+    fs::hard_link(program, old).or_else(|_| fs::copy(program, old).map(drop))
+}
+
+/// Writes the settings with the credential: all of them, or nothing.
+fn store(system: &dyn System, settings: &Settings) -> Outcome {
+    let path = system.paths().settings();
+    let staged = path.with_extension("new");
+    // Empty at first, so that nobody can read it before it belongs to the service.
+    attempt("store the settings", write_file(&staged, b"", 0o600))?;
+    system.entrust(&staged)?;
+    let store = || {
+        let mut file = OpenOptions::new().write(true).open(&staged)?;
+        file.write_all(settings.to_text().as_bytes())?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&staged, &path)
+    };
+    attempt("store the settings", store())
 }
 
 /// Moves the new program to its place. On Windows, the old one can be locked for a moment after its
@@ -407,11 +579,16 @@ fn uninstall(system: &dyn System, delete_data: bool, say: &dyn Fn(&str)) -> Outc
     let paths = system.paths();
     system.check()?;
     // Before anything is removed. What is still in memory is on the disk afterwards.
-    system.stop()?;
+    let stopped = system.stop();
+    let is_stopped = stopped.is_ok();
     let unsent = paths.unsent();
-    let mut left = remove(system, say);
-    if delete_data || matches!(unsent, Ok(0)) {
-        if let Err(error) = system.remove_data() {
+    let mut left = remove(system, stopped, say);
+    if !is_stopped {
+        if paths.data.exists() {
+            left.push(paths.data.display().to_string());
+        }
+    } else if delete_data || matches!(unsent, Ok(0)) {
+        if let Err(error) = system.remove_dir(&paths.data) {
             left.push(format!("{} ({error})", paths.data.display()));
         }
     } else {
@@ -423,7 +600,7 @@ fn uninstall(system: &dyn System, delete_data: bool, say: &dyn Fn(&str)) -> Outc
         ));
     }
     // Contains the data on some systems.
-    let _ = fs::remove_dir(&paths.config);
+    system.tidy();
     if left.is_empty() {
         say("The collector was removed.");
         Ok(())
@@ -432,49 +609,57 @@ fn uninstall(system: &dyn System, delete_data: bool, say: &dyn Fn(&str)) -> Outc
     }
 }
 
-/// Removes everything but the data. Gives what could not be removed.
-fn remove(system: &dyn System, say: &dyn Fn(&str)) -> Vec<String> {
+/// Removes everything but the data, after the service was stopped or not. Gives what is left.
+fn remove(system: &dyn System, stopped: Outcome, say: &dyn Fn(&str)) -> Vec<String> {
     let paths = system.paths();
     let mut left = Vec::new();
-    // Otherwise the system would start a program that is not there.
-    if let Err(error) = system.stop().and_then(|()| system.unregister()) {
+    // First of all, and in any case: the credential.
+    let mut files = vec![paths.settings()];
+    files.extend(paths.leftovers());
+    for file in files {
+        if let Err(error) = remove_file(&file) {
+            left.push(format!("{} ({error})", file.display()));
+        }
+    }
+    if let Err(error) = stopped.and_then(|()| system.unregister()) {
+        // Without its program, the system would try to start it for ever. The next attempt needs both.
         left.push(format!("the service ({error})"));
+        let others = [paths.program.as_path(), paths.log_dir()];
+        let others = others.iter().filter(|path| path.exists());
+        left.extend(others.map(|path| path.display().to_string()));
         return left;
     }
     match system.remove_program() {
         Ok(remark) => remark.iter().for_each(|remark| say(remark)),
         Err(error) => left.push(format!("{} ({error})", paths.program.display())),
     }
-    let token = paths.token();
-    let mut files = vec![
-        paths.staged(),
-        token.with_extension("new"),
-        token,
-        paths.options(),
-    ];
-    if let Some(log) = &paths.log {
-        files.extend([log.clone(), log_file::former(log)]);
-    }
-    for file in files {
-        if let Err(error) = remove_file(&file) {
-            left.push(format!("{} ({error})", file.display()));
-        }
-    }
-    if let Some(dir) = paths.log.as_deref().and_then(Path::parent) {
-        let _ = fs::remove_dir(dir);
+    if let Err(error) = system.remove_dir(paths.log_dir()) {
+        left.push(format!("{} ({error})", paths.log_dir().display()));
     }
     left
 }
 
 fn left_behind(left: &[String]) -> String {
-    format!("this could not be removed: {}", left.join(", "))
+    format!(
+        "this could not be removed: {}.\nRun the same command again when the cause is gone.",
+        left.join(", ")
+    )
+}
+
+/// How to see the log, and that of the system if there is one.
+fn log_commands(system: &dyn System) -> String {
+    let own = system.log_command();
+    match system.system_log_command() {
+        Some(other) => format!("{own}\nIf it does not start at all: {other}"),
+        None => own,
+    }
 }
 
 /// Describes the service.
 fn status(system: &dyn System) -> String {
     let paths = system.paths();
-    let options = Options::load(&paths.options());
-    if !system.is_registered() && matches!(options, Ok(None)) {
+    let settings = Settings::load(&paths.settings());
+    if !system.is_registered() && matches!(settings, Ok(None)) {
         let mut text = "The collector is not installed on this computer.".to_owned();
         if let Ok(count @ 1..) = paths.unsent() {
             text += &format!(
@@ -484,18 +669,16 @@ fn status(system: &dyn System) -> String {
         }
         return text;
     }
-    let server = match &options {
-        Ok(Some(Options {
-            server_url: Some(server),
-            ..
-        })) => server.to_string(),
-        _ => "not known".into(),
+    let server = match settings {
+        Ok(Some(settings)) => settings.options.server_url.map(|server| server.to_string()),
+        _ => None,
     };
+    let server = server.unwrap_or("not known".into());
     let unsent = match paths.unsent() {
         Ok(count) => format!("{count} readings"),
         Err(error) => format!("not known ({error})"),
     };
-    let (connection, log) = match system.log(None) {
+    let (connection, log) = match log_file::read(&paths.log, None) {
         Ok(log) => (
             match Finding::latest(&log) {
                 Some(Finding::Connected) => "connected",
@@ -517,7 +700,7 @@ fn status(system: &dyn System) -> String {
          {log}",
         env!("CARGO_PKG_VERSION"),
         system.state(),
-        system.log_command(),
+        log_commands(system),
     )
 }
 
@@ -561,23 +744,23 @@ fn last_lines(log: &str) -> String {
 
 /// Runs as the service.
 fn serve(system: &ThisSystem) -> ExitCode {
-    let level = |options: &Options| options.log_level();
-    let options = Options::load(&system.paths().options());
-    let log_level = options
-        .as_ref()
-        .ok()
-        .and_then(Option::as_ref)
-        .map_or(Level::INFO, level);
-    match system.paths().log.clone() {
-        Some(path) => {
-            program::start_log(log_level, false, Mutex::new(LogFile::new(path)));
-            // Nobody sees the standard error.
-            std::panic::set_hook(Box::new(|info| tracing::error!("{info}")));
-        }
-        None => program::start_log(log_level, false, io::stderr),
-    }
-    let settings = read_settings(system, options);
-    system.serve(move |shutdown| match settings {
+    let paths = system.paths();
+    let path = system.settings_file();
+    let settings = Settings::load(&path);
+    let settings = attempt(format!("read {}", path.display()), settings);
+    let level = match &settings {
+        Ok(Some(settings)) => settings.options.log_level(),
+        _ => Level::INFO,
+    };
+    program::start_log(level, false, Mutex::new(LogFile::new(paths.log.clone())));
+    // Nobody sees the standard error.
+    std::panic::set_hook(Box::new(|info| tracing::error!("{info}")));
+    let args = settings.and_then(|settings| {
+        settings
+            .and_then(|settings| settings.into_args(paths.data.clone()))
+            .ok_or_else(|| format!("{} has no server or no credential", path.display()))
+    });
+    system.serve(move |shutdown| match args {
         Ok(args) => program::collect(&args, shutdown),
         Err(error) => {
             tracing::error!("{error}");
@@ -588,22 +771,6 @@ fn serve(system: &ThisSystem) -> ExitCode {
 
 /// Gives what ends the collector. It is called in the runtime of the collector.
 type Signal = Box<dyn FnOnce() -> io::Result<Shutdown> + Send>;
-
-fn read_settings(
-    system: &ThisSystem,
-    options: io::Result<Option<Options>>,
-) -> Outcome<crate::config::Args> {
-    let paths = system.paths();
-    let options = attempt(format!("read {}", paths.options().display()), options)?;
-    let token = system.token_file();
-    let token = attempt(
-        format!("read {}", token.display()),
-        fs::read_to_string(&token),
-    )?;
-    options
-        .and_then(|options| options.to_args(token, paths.data.clone()))
-        .ok_or_else(|| format!("{} does not name a server", paths.options().display()))
-}
 
 /// Writes a whole file with these permissions, whatever the umask is. They mean nothing on Windows,
 /// where a file has those of its directory.

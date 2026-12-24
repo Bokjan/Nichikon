@@ -826,7 +826,7 @@ describe('the settings', () => {
     for (const [said, help] of [
       ['the server refused the credential', '認証情報が違うか'],
       ['another program on this computer uses the UDP port', '別のソフト'],
-      ['no connection so far', 'https://battery.example\u00a0を開けるか確認'],
+      ['no connection so far', 'https://battery.example\u00a0を開けることと'],
     ] as const) {
       expect(main().getByText(said).nextElementSibling?.textContent).toContain(help);
     }
@@ -837,6 +837,12 @@ describe('the settings', () => {
     await user.click(main().getByText('コレクターを動かす手順'));
     expect(text()).toContain('sudo /usr/local/bin/nichikon-collector uninstall');
     expect(text()).toContain('this computer does not use systemd');
+    expect(text()).toContain('貼り付けるには Ctrl+Shift+V を押します');
+    expect(text()).not.toContain('FileVault');
+    await user.click(button('macOS'));
+    expect(text()).toContain("Nichikon Collector/nichikon-collector' uninstall");
+    expect(text()).toContain('貼り付けるには command+V を押します');
+    expect(text()).toContain('FileVault');
     await user.click(button('Windows'));
     expect(button('Windows').getAttribute('aria-pressed')).toBe('true');
     expect(text()).toContain("install.ps1))) --server-url 'https://battery.example'");

@@ -10,6 +10,10 @@ interface Trouble {
   readonly systems?: readonly System[];
 }
 
+const OFFLINE = 'コンピューターがインターネットにつながっているか確認してください。';
+const DAMAGED =
+  'ダウンロードしたファイルが壊れているため、何も変更していません。しばらくしてから、もう一度実行してください。';
+
 /** What can go wrong when a collector is installed, in the order in which it can happen. */
 export const TROUBLES: readonly Trouble[] = [
   {
@@ -21,6 +25,16 @@ export const TROUBLES: readonly Trouble[] = [
       </>
     ),
     systems: ['linux'],
+  },
+  {
+    said: 'curl: (6) Could not resolve host',
+    help: OFFLINE,
+    systems: ['linux', 'macos'],
+  },
+  {
+    said: 'irm :',
+    help: OFFLINE,
+    systems: ['windows'],
   },
   {
     said: 'the collector needs a 64-bit system',
@@ -39,13 +53,33 @@ export const TROUBLES: readonly Trouble[] = [
   },
   {
     said: 'Cannot download',
-    help: 'コンピューターがインターネットにつながっているか確認してください。',
+    help: OFFLINE,
     systems: ['windows'],
   },
   {
     said: 'cannot download',
-    help: 'コンピューターがインターネットにつながっているか確認してください。',
+    help: OFFLINE,
     systems: ['linux', 'macos'],
+  },
+  {
+    said: 'The checksum of',
+    help: DAMAGED,
+    systems: ['windows'],
+  },
+  {
+    said: 'the checksum of',
+    help: DAMAGED,
+    systems: ['linux', 'macos'],
+  },
+  {
+    said: 'this computer does not run programs in',
+    help: (
+      <>
+        一時フォルダーのプログラムを実行できない設定です。コマンドの「| sh」を「|
+        TMPDIR=&quot;$HOME&quot; sh」に替えて、もう一度実行してください。
+      </>
+    ),
+    systems: ['linux'],
   },
   {
     said: 'this computer does not use systemd',
@@ -53,8 +87,17 @@ export const TROUBLES: readonly Trouble[] = [
     systems: ['linux'],
   },
   {
+    said: 'this needs systemd',
+    help: 'OS のバージョンが古すぎます。OS を新しいバージョンにしてから、もう一度実行してください。',
+    systems: ['linux'],
+  },
+  {
+    said: 'this is not a credential',
+    help: '認証情報を正しく貼り付けられていません。もう一度コピーし、同じコマンドを実行して、貼り付け直してください。',
+  },
+  {
     said: 'the server refused the credential',
-    help: '認証情報が違うか、失効しています。同じコマンドをもう一度実行して、貼り付け直してください。',
+    help: '認証情報が違うか、失効しています。同じコマンドをもう一度実行して、貼り付け直してください。画面を閉じた場合は、発行し直してください。',
   },
   {
     said: 'another program on this computer uses the UDP port',
@@ -65,7 +108,7 @@ export const TROUBLES: readonly Trouble[] = [
     help: (
       <>
         コレクターを動かしているコンピューターで {window.location.origin}
-        &nbsp;を開けるか確認してください。つながると、自動で動き始めます。
+        &nbsp;を開けることと、時計が合っていることを確認してください。つながると、自動で動き始めます。
       </>
     ),
   },

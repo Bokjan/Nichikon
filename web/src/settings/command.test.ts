@@ -25,13 +25,17 @@ it('allows plain http only where the collector would refuse it', () => {
 
 it('updates without settings, so that those of the installation stay', () => {
   for (const system of ['linux', 'macos', 'windows'] as const) {
-    expect(updateCommand(system)).not.toContain(' --');
+    expect(updateCommand(system)).toMatch(/(\| sh|\)\)\))$/);
   }
 });
 
 it('names the installed program by its whole path', () => {
-  const uninstall = (system: 'linux' | 'windows') => collectorCommand(system, 'uninstall');
+  const uninstall = (system: 'linux' | 'macos' | 'windows') =>
+    collectorCommand(system, 'uninstall');
   expect(uninstall('linux')).toBe('sudo /usr/local/bin/nichikon-collector uninstall');
+  expect(uninstall('macos')).toBe(
+    "sudo '/Library/Application Support/Nichikon Collector/nichikon-collector' uninstall",
+  );
   expect(uninstall('windows')).toBe(
     '& "$env:ProgramFiles\\Nichikon Collector\\nichikon-collector.exe" uninstall',
   );

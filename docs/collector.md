@@ -10,18 +10,20 @@ The settings page shows the commands for each system. `scripts/install.sh` and `
 |---|---|---|---|
 | Service | unit `nichikon-collector` | LaunchDaemon `io.github.bokjan.nichikon-collector` | service `NichikonCollector` |
 | Runs as | a user that exists only while it runs (`DynamicUser`) | `nobody` | the virtual account of the service |
-| Program | `/usr/local/bin/nichikon-collector` | the same | `%ProgramFiles%\Nichikon Collector\` |
-| Settings and credential: `options`, `token` | `/etc/nichikon-collector/` | `/Library/Application Support/Nichikon Collector/` | `%ProgramData%\Nichikon Collector\` |
-| Data | `/var/lib/nichikon-collector/` | `data/` beside the settings | `data\` beside the settings |
-| Log | `journalctl -u nichikon-collector` | `/Library/Logs/Nichikon Collector/` | `log\` beside the settings |
+| Program `nichikon-collector` | `/usr/local/bin/` | `/Library/Application Support/Nichikon Collector/` | `%ProgramFiles%\Nichikon Collector\` |
+| `settings`, with the credential | `/etc/nichikon-collector/` | beside the program | `private\` beside the program |
+| Data | `/var/lib/nichikon-collector/` | `data/` beside the program | `private\data\` |
+| Log | `/var/log/nichikon-collector/` | `/Library/Logs/Nichikon Collector/` | `private\log\` |
 
-- **Updating is installing again.** Settings that are not given stay, so `install --device-ip <address>` changes only that one. The credential stays too as long as the server is the same. `options` has one option in each line and can also be edited, followed by a restart.
+- **Updating is installing again.** Settings that are not given stay, so `install --device-ip <address>` changes only that one, and `--device-ip auto` takes it back. The credential stays too as long as the server is the same. `settings` has one option in each line and can also be edited, followed by a restart.
+- **Address and credential are in one file**, which is replaced as a whole. So not even a power cut can bring the credential of one server to another. `--allow-insecure-server` is only remembered for the same address, and only as long as that has no https.
+- **The log** has at most 4 files of 1 MB each: `collector.log`, and `collector.1.log` to `collector.3.log`, the oldest. The program does this itself on every system, because the journal of systemd has no limit for a single service. The journal gets what systemd says, and what happens before the log can be opened. A full disk costs the log but does not stop the collector. Started by hand, it writes only to the terminal.
 - **`uninstall` keeps readings that have not been sent**, and says where they are. A later installation sends them, so its credential has to be for the same home. `--delete-data` deletes them.
-- A first installation that fails is taken back. If an update fails, the service continues with what it had.
+- A first installation that fails is taken back. If an update fails, the old program, settings and definition of the service are put back and started again; if that fails too, it says that the collector is stopped. Ctrl-C has no effect during these steps. An installation or removal that is interrupted in another way can be repeated.
 - There is one service for each computer. A second home on the same network needs a second computer, since UDP 3610 can be used only once.
 - **UDP 3610 is needed exclusively**, so the collector cannot run beside the ECHONET Lite integration of Home Assistant.
 - **The firewall** has to let in UDP 3610. Connection tracking in Linux does not take an answer to a multicast request for part of an established connection, so a firewall that refuses by default hides the device. On Windows, the installation adds a rule for this program and the local network. On Linux and macOS it changes nothing.
-- On macOS, a daemon of launchd may use the local network without asking ([TN3179](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy)). An agent of a user would need a permission that can only be given on the screen.
+- On macOS, the program is not in `/usr/local/bin`, which belongs to the user after an installation of Homebrew for Intel. A daemon of launchd may use the local network without asking ([TN3179](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy)). An agent of a user would need a permission that can only be given on the screen.
 
 ## Finding the device
 
