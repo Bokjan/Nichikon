@@ -18,6 +18,8 @@ interface Options {
   /** How many places there are, and room for the numbers beside the charts, in rem. */
   count: number;
   left: number;
+  /** Where something on the screen is, if there is more than one place above each other. */
+  locate?: (x: number, y: number) => number;
   /** Goes to what is behind a place, if there is anything. */
   open: (index: number) => void;
   canOpen: (index: number) => boolean;
@@ -40,6 +42,7 @@ interface Touch {
  */
 export function useReading(options: Options) {
   const { key, surface, position, count, left, open, canOpen } = options;
+  const { locate = (x: number) => partAt(surface.current, x, left) * count } = options;
   const { selected, said, startOf, select, leave } = position;
   /** On which axis the values stay by themselves. */
   const [held, setHeld] = useState<string | null>(null);
@@ -51,14 +54,14 @@ export function useReading(options: Options) {
   /** Where the button of the mouse was pressed, and on which axis. `null` if that was not the mouse. */
   const pressed = useRef<{ key: string; place: number } | null>(null);
 
-  const placeAt = (x: number) => partAt(surface.current, x, left) * count;
+  const placeAt = ({ clientX, clientY }: MouseEvent) => locate(clientX, clientY);
   const drop = () => {
     setHeld(null);
     leave();
   };
 
   const down = (event: PointerEvent) => {
-    const place = placeAt(event.clientX);
+    const place = placeAt(event);
     const isMouse = event.pointerType === 'mouse';
     pressed.current = isMouse ? { key, place: Math.floor(place) } : null;
     if (isMouse || !event.isPrimary) return;
@@ -68,7 +71,7 @@ export function useReading(options: Options) {
     select(place);
   };
   const move = (event: PointerEvent) => {
-    const place = placeAt(event.clientX);
+    const place = placeAt(event);
     if (event.pointerType === 'mouse') {
       setHeld(null);
       setLeads(canOpen(Math.floor(place)));
@@ -96,7 +99,7 @@ export function useReading(options: Options) {
   const click = (event: MouseEvent) => {
     // One that comes from a program, such as a screen reader, is not at any place.
     if (event.detail === 0) return open(said);
-    const place = Math.floor(placeAt(event.clientX));
+    const place = Math.floor(placeAt(event));
     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     if (pressed.current?.key !== key || pressed.current.place !== place) return;
     if (canOpen(place)) open(place);

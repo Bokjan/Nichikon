@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT min(soc_min) AS soc_min, max(soc_max) AS soc_max,\n                  coalesce(sum(empty), 0) AS \"empty!\", max(discharge_capacity_wh) AS capacity\n           FROM rollup_1d WHERE site_id = $1 AND day >= $2 AND day < $3",
+  "query": "SELECT min(soc_min) AS soc_min, max(soc_max) AS soc_max,\n                  coalesce(sum(empty), 0) AS \"empty!\"\n           FROM rollup_1d WHERE site_id = $1 AND day >= $2 AND day < $3",
   "describe": {
     "columns": [
       {
@@ -20,12 +20,6 @@
         "name": "empty!",
         "type_info": "Int8",
         "origin": "Expression"
-      },
-      {
-        "ordinal": 3,
-        "name": "capacity",
-        "type_info": "Int4",
-        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -38,9 +32,8 @@
     "nullable": [
       null,
       null,
-      null,
       null
     ]
   },
-  "hash": "a1e4bc05228440e15a4267260a73b1ea233abb2375b8d50ece509466135bc201"
+  "hash": "4d317261566418234cccf7f7ba019214941ca955fe31aa12718e140af85d5759"
 }

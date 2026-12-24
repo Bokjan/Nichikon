@@ -165,7 +165,8 @@ async fn a_new_site_has_nothing_to_show() {
                     "charged_wh": null, "discharged_wh": null, "soc_last": null,
                     "has_data": false, "samples": 0, "restrained": 0, "faulty": 0,
                     "fault_code": null, "gap_from": null, "energy_until": null, "resets": 0,
-                    "implausible": 0, "device_replaced": false
+                    "implausible": 0, "device_replaced": false,
+                    "discharge_capacity_wh": null
                 }])
             );
             let summary = "summary?from=2026-12-23&to=2026-12-24";
@@ -176,8 +177,8 @@ async fn a_new_site_has_nothing_to_show() {
                 json!({
                     "energy": null, "energy_counted_later": false, "expected_samples": 0,
                     "is_partial": false, "soc_min": null, "soc_max": null, "empty_minutes": 0,
-                    "pv_power_max": null, "house_power_max": null, "discharge_capacity_wh": null,
-                    "efficiency_percent": null
+                    "pv_power_max": null, "house_power_max": null, "efficiency_percent": null,
+                    "no_efficiency": "unknown"
                 })
             );
             let periods = "periods?from=2026-12-23&to=2026-12-25";
@@ -1022,7 +1023,7 @@ async fn energy_is_given_for_every_hour_up_to_the_present() {
                     "discharged_wh": 50, "soc_last": 45, "has_data": true, "samples": 2,
                     "restrained": 0, "faulty": 0, "fault_code": null, "gap_from": null,
                     "energy_until": "2026-12-23T16:00:00Z", "resets": 0, "implausible": 0,
-                    "device_replaced": false
+                    "device_replaced": false, "discharge_capacity_wh": null
                 })
             );
             let column = |name: &str| -> Vec<Value> {

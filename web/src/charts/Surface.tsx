@@ -78,11 +78,21 @@ interface OverlayProps {
   /** Room for the numbers beside the charts, in rem. */
   left?: number;
   kind?: 'selection' | 'short' | undefined;
+  /** If only a cell between the top and the bottom is marked: where it is there, for the style sheets. */
+  row?: { readonly top: string; readonly height: string };
   /** What is written beside it. */
   children: ReactNode;
 }
 
-export function Overlay({ start, end, bottom, left = PLOT.left, kind, children }: OverlayProps) {
+export function Overlay({
+  start,
+  end,
+  bottom,
+  left = PLOT.left,
+  kind,
+  row,
+  children,
+}: OverlayProps) {
   // An average can have begun before what is visible.
   const { from, width } = visiblePart(start, end);
   const middle = from + width / 2;
@@ -98,8 +108,11 @@ export function Overlay({ start, end, bottom, left = PLOT.left, kind, children }
     >
       <div
         className={styles.cursor}
-        style={{ left: leftAt(from, left), width: widthOf(width, left), bottom: `${bottom}rem` }}
-        data-kind={kind}
+        style={{
+          ...{ left: leftAt(from, left), width: widthOf(width, left) },
+          ...(row ?? { bottom: `${bottom}rem` }),
+        }}
+        data-kind={row ? 'cell' : kind}
       />
       {children && <div className={styles.readout}>{children}</div>}
     </div>

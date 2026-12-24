@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT b.start AS \"start!\", sum(d.samples)::bigint AS \"samples!\",\n                  sum(d.restrained)::bigint AS \"restrained!\", sum(d.faulty)::bigint AS \"faulty!\",\n                  (array_agg(d.fault_code_last ORDER BY d.day DESC)\n                      FILTER (WHERE d.fault_code_last IS NOT NULL AND d.faulty > 0))[1] AS fault_code,\n                  sum(d.pv_wh)::bigint AS pv_wh, sum(d.house_wh)::bigint AS house_wh,\n                  sum(d.bought_wh)::bigint AS bought_wh, sum(d.sold_wh)::bigint AS sold_wh,\n                  sum(d.charged_wh)::bigint AS charged_wh,\n                  sum(d.discharged_wh)::bigint AS discharged_wh, NULL::smallint AS soc_last,\n                  sum(d.resets)::bigint AS \"resets!\", sum(d.implausible)::bigint AS \"implausible!\",\n                  min(d.gap_from) FILTER (WHERE d.gap_from < b.start) AS gap_from,\n                  max(d.energy_until) AS energy_until,\n                  bool_or(d.device_replaced) AS \"device_replaced!\"\n           FROM unnest($2::date[], $3::date[], $4::timestamptz[]) b (first, next, start)\n           JOIN rollup_1d d ON d.site_id = $1 AND d.day >= b.first AND d.day < b.next\n           GROUP BY b.start",
+  "query": "SELECT b.start AS \"start!\", sum(d.samples)::bigint AS \"samples!\",\n                  sum(d.restrained)::bigint AS \"restrained!\", sum(d.faulty)::bigint AS \"faulty!\",\n                  (array_agg(d.fault_code_last ORDER BY d.day DESC)\n                      FILTER (WHERE d.fault_code_last IS NOT NULL AND d.faulty > 0))[1] AS fault_code,\n                  sum(d.pv_wh)::bigint AS pv_wh, sum(d.house_wh)::bigint AS house_wh,\n                  sum(d.bought_wh)::bigint AS bought_wh, sum(d.sold_wh)::bigint AS sold_wh,\n                  sum(d.charged_wh)::bigint AS charged_wh,\n                  sum(d.discharged_wh)::bigint AS discharged_wh, NULL::smallint AS soc_last,\n                  sum(d.resets)::bigint AS \"resets!\", sum(d.implausible)::bigint AS \"implausible!\",\n                  min(d.gap_from) FILTER (WHERE d.gap_from < b.start) AS gap_from,\n                  max(d.energy_until) AS energy_until,\n                  bool_or(d.device_replaced) AS \"device_replaced!\",\n                  max(d.discharge_capacity_wh) AS discharge_capacity_wh\n           FROM unnest($2::date[], $3::date[], $4::timestamptz[]) b (first, next, start)\n           JOIN rollup_1d d ON d.site_id = $1 AND d.day >= b.first AND d.day < b.next\n           GROUP BY b.start",
   "describe": {
     "columns": [
       {
@@ -104,6 +104,12 @@
         "name": "device_replaced!",
         "type_info": "Bool",
         "origin": "Expression"
+      },
+      {
+        "ordinal": 17,
+        "name": "discharge_capacity_wh",
+        "type_info": "Int4",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -131,8 +137,9 @@
       null,
       null,
       null,
+      null,
       null
     ]
   },
-  "hash": "9e1fe374a9d2d33938022dd80b4082c9d4b482db5202a0da9172a5e893404f4b"
+  "hash": "4c8131b2206b7f08e17a86a39908fdfee48623de251cb83fa1474a3f8c60b0e4"
 }

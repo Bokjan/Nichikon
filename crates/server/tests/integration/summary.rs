@@ -85,14 +85,14 @@ async fn a_day_that_is_over_is_known_in_full() {
                         "has_data": true, "samples": 1440, "restrained": 0, "faulty": 0,
                         "fault_code": null, "gap_from": null,
                         "energy_until": "2026-12-24T15:00:00Z", "resets": 0, "implausible": 0,
-                        "device_replaced": false
+                        "device_replaced": false, "discharge_capacity_wh": 10_001
                     },
                     "energy_counted_later": false,
                     "expected_samples": 1440,
                     "is_partial": false, "soc_min": 20, "soc_max": 80, "empty_minutes": 30,
                     "pv_power_max": {"power_w": 3000, "at": "2026-12-24T02:40:00Z", "step_s": 60},
                     "house_power_max": {"power_w": 4000, "at": "2026-12-24T11:00:00Z", "step_s": 60},
-                    "discharge_capacity_wh": 10_001, "efficiency_percent": null
+                    "efficiency_percent": null, "no_efficiency": "too_little_charged"
                 })
             );
         },
@@ -708,7 +708,7 @@ async fn the_efficiency_begins_with_the_last_charge_before_the_period() {
             let efficiency = async |from: &str, to: &str| {
                 let question = format!("summary?from={from}&to={to}");
                 let summary = ask(server, home.site, cookie, &question).await;
-                summary["efficiency_percent"].clone()
+                json!([summary["efficiency_percent"], summary["no_efficiency"]])
             };
             // Readings at 3, 9, 15 and 21 o'clock.
             let first = at(START) + minutes(180);
@@ -720,12 +720,19 @@ async fn the_efficiency_begins_with_the_last_charge_before_the_period() {
             )
             .await;
             // Four times and three times the capacity.
-            assert_eq!(efficiency("2026-12-24", "2026-12-25").await, Value::Null);
-            assert_eq!(efficiency("2026-12-25", "2026-12-26").await, Value::Null);
+            let too_little = json!([null, "too_little_charged"]);
+            assert_eq!(efficiency("2026-12-24", "2026-12-25").await, too_little);
+            assert_eq!(efficiency("2026-12-25", "2026-12-26").await, too_little);
             // Without anything before, it begins with the first reading: 7 × 900 + 600 of 7 × 1000.
-            assert_eq!(efficiency("2026-12-24", "2026-12-26").await, json!(98.6));
+            assert_eq!(
+                efficiency("2026-12-24", "2026-12-26").await,
+                json!([98.6, null])
+            );
             // From 21 o'clock with 40 % on: 6 × 900 - 400 of 6 × 1000.
-            assert_eq!(efficiency("2026-12-25", "2026-12-28").await, json!(83.3));
+            assert_eq!(
+                efficiency("2026-12-25", "2026-12-28").await,
+                json!([83.3, null])
+            );
         },
     )
     .await;
@@ -758,6 +765,7 @@ async fn the_efficiency_of_a_new_site_begins_after_its_first_hour() {
             let summary = ask(server, home.site, cookie, DAY).await;
             assert_eq!(summary["energy"]["charged_wh"], json!(7000));
             assert_eq!(summary["efficiency_percent"], Value::Null);
+            assert_eq!(summary["no_efficiency"], json!("unknown"));
             store_cycles(&storage, first + minutes(360), &[50; 2], 9000).await;
             let summary = ask(server, home.site, cookie, DAY).await;
             assert_eq!(summary["energy"]["charged_wh"], json!(9000));
@@ -822,6 +830,8 @@ async fn there_is_no_efficiency_if_the_counters_cannot_be_compared() {
                 let question = format!("summary?from={from}&to={to}");
                 let summary = ask(server, home.site, cookie, &question).await;
                 assert_eq!(summary["efficiency_percent"], expected, "{from}");
+                let reason = expected.is_null().then_some("disturbed");
+                assert_eq!(summary["no_efficiency"], json!(reason), "{from}");
             }
         },
     )
@@ -852,7 +862,20 @@ async fn long_periods_add_up() {
             assert_eq!(summary["energy"], year["items"][0]);
             assert_eq!(summary["energy"]["pv_wh"], json!(3000));
             assert_eq!(summary["energy"]["samples"], json!(4));
-            assert_eq!(summary["discharge_capacity_wh"], json!(12_000));
+            assert_eq!(summary["energy"]["discharge_capacity_wh"], json!(12_000));
+            let capacities = async |question: &str| -> Vec<Value> {
+                let energy = ask(server, home.site, cookie, question).await;
+                let items = energy["items"].as_array().unwrap().iter();
+                let known = items.map(|item| item["discharge_capacity_wh"].clone());
+                known.filter(|capacity| !capacity.is_null()).collect()
+            };
+            // The highest one of each time.
+            let months = "energy?from=2026-01-01&to=2027-01-01&unit=month";
+            assert_eq!(capacities(months).await, [12_000, 11_800, 11_700]);
+            let days = "energy?from=2026-01-01&to=2026-02-01&unit=day";
+            assert_eq!(capacities(days).await, [11_900, 12_000]);
+            let hours = "energy?from=2026-01-05&to=2026-01-06&unit=hour";
+            assert_eq!(capacities(hours).await, [11_900]);
         },
     )
     .await;

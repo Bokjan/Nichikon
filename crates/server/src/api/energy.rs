@@ -157,6 +157,10 @@ pub struct EnergyItem {
     resets: i64,
     /// How many values were left out because they are impossible.
     implausible: i64,
+    /// Energy in Wh that a full battery could discharge at most, as calculated by the device: the highest
+    /// value of this time.
+    #[schema(required)]
+    pub discharge_capacity_wh: Option<i32>,
 }
 
 /// Energy by hour, day, month or year
@@ -289,6 +293,7 @@ struct Row {
     gap_from: Option<jiff_sqlx::Timestamp>,
     energy_until: Option<jiff_sqlx::Timestamp>,
     device_replaced: bool,
+    discharge_capacity_wh: Option<i32>,
 }
 
 async fn read_hours(
@@ -303,7 +308,8 @@ async fn read_hours(
                   restrained::bigint AS "restrained!", faulty::bigint AS "faulty!",
                   fault_code_last AS fault_code, pv_wh, house_wh, bought_wh,
                   sold_wh, charged_wh, discharged_wh, soc_last, resets::bigint AS "resets!",
-                  implausible::bigint AS "implausible!", gap_from, energy_until, device_replaced
+                  implausible::bigint AS "implausible!", gap_from, energy_until, device_replaced,
+                  discharge_capacity_wh
            FROM rollup_1h WHERE site_id = $1 AND bucket_start >= $2 AND bucket_start < $3"#,
         site.0,
         start.to_sqlx(),
@@ -341,7 +347,8 @@ async fn read_days(
                   sum(d.resets)::bigint AS "resets!", sum(d.implausible)::bigint AS "implausible!",
                   min(d.gap_from) FILTER (WHERE d.gap_from < b.start) AS gap_from,
                   max(d.energy_until) AS energy_until,
-                  bool_or(d.device_replaced) AS "device_replaced!"
+                  bool_or(d.device_replaced) AS "device_replaced!",
+                  max(d.discharge_capacity_wh) AS discharge_capacity_wh
            FROM unnest($2::date[], $3::date[], $4::timestamptz[]) b (first, next, start)
            JOIN rollup_1d d ON d.site_id = $1 AND d.day >= b.first AND d.day < b.next
            GROUP BY b.start"#,
@@ -440,6 +447,7 @@ impl EnergyItem {
             device_replaced: r.is_some_and(|r| r.device_replaced),
             resets: r.map_or(0, |r| r.resets),
             implausible: r.map_or(0, |r| r.implausible),
+            discharge_capacity_wh: r.and_then(|r| r.discharge_capacity_wh),
         };
         let is_known = item.is_known();
         item.has_data = item.samples > 0 || is_known;

@@ -80,6 +80,7 @@ export function energyOf(
     energy_until: null,
     has_data: false,
     implausible: 0,
+    discharge_capacity_wh: null,
     restrained: 0,
     faulty: 0,
     fault_code: null,
@@ -112,8 +113,8 @@ export function summaryOf(energy: EnergyItem, change: Partial<Summary> = {}): Su
     empty_minutes: 0,
     pv_power_max: null,
     house_power_max: null,
-    discharge_capacity_wh: null,
     efficiency_percent: null,
+    no_efficiency: 'unknown',
     ...change,
   };
 }

@@ -566,6 +566,12 @@ export interface components {
              *     all other items.
              */
             device_replaced: boolean;
+            /**
+             * Format: int32
+             * @description Energy in Wh that a full battery could discharge at most, as calculated by the device: the highest
+             *     value of this time.
+             */
+            discharge_capacity_wh: number | null;
             /** Format: int64 */
             discharged_wh: number | null;
             /**
@@ -752,6 +758,13 @@ export interface components {
              */
             timezone: string;
         };
+        /**
+         * @description `too_little_charged`: the charge is only known to a percent, which would weigh too much. `disturbed`: a
+         *     counter started again or had an impossible value, or the device was replaced. `unknown`: there are no
+         *     readings from which it could be calculated.
+         * @enum {string}
+         */
+        NoEfficiency: "too_little_charged" | "disturbed" | "unknown";
         /** @description A device that a collector has found, but that is not that of the home. */
         OtherDevice: {
             /** @description Names it in a request to register it. */
@@ -998,15 +1011,9 @@ export interface components {
         /** @description What can be said about a period as a whole. If it is not over, this is about the time so far. */
         Summary: {
             /**
-             * Format: int32
-             * @description Energy in Wh that a full battery could discharge at most, as calculated by the device.
-             */
-            discharge_capacity_wh: number | null;
-            /**
              * Format: double
              * @description Share of the charged energy that came out of the battery again or is still in it. Only to see
-             *     how it changes. `null` if that cannot be told: if too little has been charged, if a counter
-             *     started again or had an impossible value, or if the device was replaced.
+             *     how it changes. `null` if that cannot be told.
              */
             efficiency_percent: number | null;
             /**
@@ -1034,6 +1041,7 @@ export interface components {
              *     power may be wrong. The energy does not suffer from that.
              */
             is_partial: boolean;
+            no_efficiency: components["schemas"]["NoEfficiency"] | null;
             pv_power_max: components["schemas"]["Peak"] | null;
             /**
              * Format: int32

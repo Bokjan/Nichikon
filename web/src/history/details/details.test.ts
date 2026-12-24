@@ -1,0 +1,96 @@
+import { describe, expect, it } from 'vitest';
+import type { EnergyItem } from '../../api/client';
+import { energyOf, summaryOf } from '../../test/server';
+import { capacitiesOf, emptyTime, longText } from './capacity';
+import { destinationOf, sourceOf } from './split';
+
+describe('the parts of an amount', () => {
+  const energy = (change: Partial<EnergyItem>) => energyOf('2026-06-01', change);
+
+  it('add up as they are shown, with shares of 100 % together', () => {
+    const { total, parts, problem } = destinationOf(energy({ pv_wh: 10_050, sold_wh: 3_349 }));
+    expect([total, parts?.own.amount, parts?.grid.amount]).toEqual(['10.1', '6.8', '3.3']);
+    expect([parts?.own.percent, parts?.grid.percent]).toEqual([67, 33]);
+    expect(problem).toBeNull();
+    const source = sourceOf(energy({ house_wh: 1000, bought_wh: 335 }));
+    expect([source.parts?.own.percent, source.parts?.grid.percent]).toEqual([67, 33]);
+  });
+
+  it('are not there without the amounts, or if there was nothing', () => {
+    expect(destinationOf(energy({ pv_wh: 100 }))).toMatchObject({
+      parts: null,
+      problem: 'unknown',
+    });
+    expect(destinationOf(energy({ sold_wh: 100 }))).toMatchObject({
+      total: '－',
+      problem: 'unknown',
+    });
+    expect(destinationOf(energy({ pv_wh: 40, sold_wh: 0 }))).toMatchObject({
+      ...{ parts: null, problem: 'nothing' },
+    });
+  });
+
+  it('are not there if more was sold than generated, since it came from somewhere else', () => {
+    expect(destinationOf(energy({ pv_wh: 1000, sold_wh: 1100 }))).toMatchObject({
+      ...{ total: '1.0', parts: null, problem: 'more_sold' },
+    });
+  });
+
+  it('are all of the grid if more was bought than used', () => {
+    const { parts, problem } = sourceOf(energy({ house_wh: 1000, bought_wh: 1500 }));
+    expect(parts).toEqual({
+      own: { amount: '0.0', percent: 0 },
+      grid: { amount: '1.5', percent: 100 },
+    });
+    expect(problem).toBe('more_bought');
+  });
+});
+
+describe('the time for which the battery was empty', () => {
+  const summary = (samples: number, empty_minutes: number, soc_min: number | null = 0) =>
+    summaryOf(energyOf('2026-06-01', { samples }), { empty_minutes, soc_min });
+
+  it('is a part of the time that was measured', () => {
+    expect(emptyTime(summary(1000, 200))).toEqual({ time: '3 時間 20 分', share: '20 %' });
+    expect(emptyTime(summary(1000, 0))).toEqual({ time: '0 分', share: '0 %' });
+    expect(emptyTime(summary(1000, 1))?.share).toBe('1\u00a0%\u00a0未満');
+  });
+
+  it('is not known without readings, or without the charge', () => {
+    expect(emptyTime(summary(0, 0))).toBeNull();
+    expect(emptyTime(summary(1000, 0, null))).toBeNull();
+  });
+
+  it('has no minutes if it is long', () => {
+    expect(longText(599)).toBe('9 時間 59 分');
+    expect(longText(14_790)).toBe('247 時間');
+  });
+});
+
+describe('the course of the capacity', () => {
+  const items = (...values: (number | null)[]) =>
+    values.map((discharge_capacity_wh) => energyOf('2026-06-01', { discharge_capacity_wh }));
+
+  it('goes from the first to the last time at which it is known', () => {
+    expect(capacitiesOf(items(null, 9800, 9700, null, 9600, null))).toMatchObject({
+      ...{ first: 1, last: 4, hasOther: false },
+    });
+  });
+
+  it('is there from three values on', () => {
+    expect(capacitiesOf(items(9800, null, 9700))).toBeNull();
+    expect(capacitiesOf([])).toBeNull();
+  });
+
+  it('knows of another device within it', () => {
+    const all = items(9800, 9700, 13_000);
+    const replaced = (index: number) =>
+      capacitiesOf(all.map((item, at) => ({ ...item, device_replaced: at === index })))?.hasOther;
+    expect(replaced(2)).toBe(true);
+    expect(
+      capacitiesOf(
+        [...items(null), ...all].map((item, at) => ({ ...item, device_replaced: at === 0 })),
+      )?.hasOther,
+    ).toBe(false);
+  });
+});

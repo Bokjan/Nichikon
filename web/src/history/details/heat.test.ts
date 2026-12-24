@@ -1,0 +1,227 @@
+import { describe, expect, it } from 'vitest';
+import type { EnergyItem } from '../../api/client';
+import { addDays, startOf } from '../../format';
+import { energyOf } from '../../test/server';
+import { averageOf, isWeekend, LEAST_DAYS } from './average';
+import { EMPTY, heatOf, meanOf, placesOf, UNKNOWN } from './heat';
+import { HOURS, type Hour, hoursOf } from './knownHours';
+
+const HOUR = 3_600_000;
+const TOKYO = 'Asia/Tokyo';
+const house = (item: EnergyItem) => item.house_wh;
+const days = (from: string, count: number) => ({ from, to: addDays(from, count) });
+
+interface Given {
+  from?: string;
+  count?: number;
+  timeZone?: string;
+  /** What is different in an hour, counted from the start. */
+  change?: (index: number) => Partial<EnergyItem>;
+  /** The hours that have begun. Unless given, all of them, and all are over. */
+  begun?: number;
+  first?: string | null;
+}
+
+/** What the server says of each hour, and what is made of that. By default, each has as many Wh as its number. */
+function hours(given: Given = {}): { hours: Hour[]; count: number } {
+  const { from = '2026-06-01', count = 1, timeZone = TOKYO, change = () => ({}) } = given;
+  const { first = null } = given;
+  const [start, end] = [startOf(from, timeZone), startOf(addDays(from, count), timeZone)];
+  const all = (end - start) / HOUR;
+  const begun = given.begun ?? all;
+  const asked = given.begun === undefined ? end + 10 * HOUR : start + (begun - 0.5) * HOUR;
+  const items = Array.from({ length: begun }, (_, index): EnergyItem => {
+    const until = Math.min(start + (index + 1) * HOUR, asked);
+    return {
+      ...energyOf(from, {
+        ...{
+          pv_wh: 0,
+          house_wh: index * 100,
+          bought_wh: 0,
+          sold_wh: 0,
+          has_data: true,
+          samples: 60,
+        },
+        energy_until: new Date(until).toISOString(),
+        ...change(index),
+      }),
+      start: new Date(start + index * HOUR).toISOString(),
+      end: new Date(start + (index + 1) * HOUR).toISOString(),
+    };
+  });
+  return { hours: hoursOf(days(from, count), items, asked, { first }, timeZone), count };
+}
+const places = (given?: Given) => {
+  const { hours: all, count } = hours(given);
+  return placesOf(all, count);
+};
+const NOTHING = {
+  ...{ pv_wh: null, house_wh: null, bought_wh: null, sold_wh: null },
+  ...{ has_data: false, energy_until: null, samples: 0 },
+};
+
+describe('the hours of a period', () => {
+  it('are known if they are over and have nothing but their own energy', () => {
+    const known = (change: Partial<EnergyItem>) => hours({ change: () => change }).hours[5]?.known;
+    expect(known({})).toBe('whole');
+    expect(known(NOTHING)).toBe('nothing');
+    expect(known({ gap_from: '2026-05-31T12:00:00Z' })).toBe('partly');
+    expect(known({ device_replaced: true })).toBe('partly');
+    expect(known({ resets: 1 })).toBe('partly');
+    expect(known({ implausible: 1 })).toBe('partly');
+    expect(known({ energy_until: '2026-05-31T20:10:00Z' })).toBe('partly');
+    // What the server knows about modes does not change the energy.
+    expect(known({ restrained: 60, faulty: 60 })).toBe('whole');
+  });
+
+  it('are open as long as they are not over', () => {
+    expect(hours({ begun: 3 }).hours.map(({ known }) => known)).toEqual(['whole', 'whole', 'open']);
+  });
+
+  it('are before the first reading only at the start of the home', () => {
+    const change = (index: number) => (index < 3 ? NOTHING : {});
+    const known = (first: string | null) =>
+      hours({ change, first })
+        .hours.slice(0, 5)
+        .map(({ known }) => known);
+    expect(known('2026-06-01').slice(0, 3)).toEqual(['before', 'before', 'before']);
+    expect(known('2026-05-20').slice(0, 3)).toEqual(['nothing', 'nothing', 'nothing']);
+    expect(known('2026-06-01')[4]).toBe('whole');
+  });
+
+  it.each([
+    ['has 23 of them when the clocks go forward', '2026-03-08', 23, 2, 0],
+    ['has 25 of them when the clocks go back', '2026-11-01', 25, 1, 2],
+  ])('a day %s', (_, date, count, hour, there) => {
+    const given = { from: addDays(date, -1), count: 3, timeZone: 'America/New_York' };
+    const all = places(given);
+    expect(all.flat()).toHaveLength(48 + count);
+    expect(all.map((place) => place.length).filter((length) => length !== 1)).toEqual([there]);
+    expect(all[HOURS + hour]).toHaveLength(there);
+    // The day after it is where it belongs.
+    expect(all[2 * HOURS]?.[0]?.item.house_wh).toBe((24 + count) * 100);
+  });
+
+  it('of a year are all at their places', () => {
+    const all = places({
+      from: '2026-01-01',
+      count: 365,
+      change: (index) => ({ house_wh: index }),
+    });
+    expect(all).toHaveLength(8760);
+    expect(
+      all.every((place, index) => place.length === 1 && place[0]?.item.house_wh === index),
+    ).toBe(true);
+  });
+});
+
+describe('the steps of colour', () => {
+  const heat = (values: (number | null)[], given: Given = {}) =>
+    heatOf(
+      places({
+        count: values.length / 24,
+        ...given,
+        change: (index) => ({ house_wh: values[index] ?? null }),
+      }),
+      house,
+    );
+  const some = (...values: number[]) => [...values, ...new Array(24 - values.length).fill(0)];
+
+  it('have one of their own for what is shown as 0.0, and begin above that', () => {
+    const { cells, size } = heat(some(0, 49, 50, 99, 100, 199, 599, 600));
+    expect(size).toBe(100);
+    expect([...cells.slice(0, 8)]).toEqual([0, 0, 1, 1, 2, 2, 6, 6]);
+    expect([...heat(some(-30)).cells.slice(0, 1)]).toEqual([0]);
+  });
+
+  it('are the smallest round ones that reach the highest value', () => {
+    expect(heat(some(600)).size).toBe(100);
+    expect(heat(some(601)).size).toBe(200);
+    expect(heat(some(2205)).size).toBe(400);
+    expect(heat(some(4014)).size).toBe(800);
+    expect(heat(some(1_000_000)).size).toBe(20_000);
+    expect(heat(some()).size).toBe(100);
+  });
+
+  it('do not follow a single hour that has far more than all others', () => {
+    const month = new Array(30 * 24).fill(550);
+    month[100] = 9000;
+    const { cells, size } = heat(month);
+    expect(size).toBe(100);
+    expect(cells[100]).toBe(6);
+  });
+
+  it('do not count hours of which nobody knows how much was in them', () => {
+    const { cells, size } = heatOf(
+      places({
+        begun: 20,
+        first: '2026-06-01',
+        change: (index) => {
+          if (index < 2) return NOTHING;
+          if (index === 6) return { house_wh: null, energy_until: null };
+          return index === 5
+            ? { house_wh: 8000, gap_from: '2026-05-31T18:00:00Z' }
+            : { house_wh: 300 };
+        },
+      }),
+      house,
+    );
+    expect(size).toBe(100);
+    // Before the first reading, at the present, and later than that, there is nothing to miss.
+    expect([...cells.slice(0, 2)]).toEqual([EMPTY, EMPTY]);
+    expect([...cells.slice(4, 8)]).toEqual([4, UNKNOWN, UNKNOWN, 4]);
+    expect([...cells.slice(18)]).toEqual([4, ...new Array(5).fill(EMPTY)]);
+  });
+
+  it('are those of the average if an hour came twice', () => {
+    const all = places({
+      ...{ from: '2026-11-01', timeZone: 'America/New_York' },
+      change: (index) => ({ house_wh: index === 1 ? 200 : 400 }),
+    });
+    expect(meanOf(all[1] ?? [], house)).toBe(300);
+    expect(meanOf([], house)).toBeNull();
+  });
+
+  it('do not go below nothing, as what is calculated can by a few Wh', () => {
+    const [place = []] = places({ change: () => ({ house_wh: -30 }) });
+    expect(meanOf(place, house)).toBe(0);
+  });
+});
+
+describe('the average day', () => {
+  // From a Monday on.
+  const FROM = '2026-06-01';
+  const average = (count: number, change: Given['change'], isMeant = (_: number) => true) =>
+    averageOf(places({ from: FROM, count, ...(change && { change }) }), house, isMeant);
+
+  it('tells weekends from other days', () => {
+    expect([0, 1, 2, 3, 4, 5, 6, 7].filter((day) => isWeekend(FROM, day))).toEqual([5, 6]);
+    // New Year's Day, on a Thursday.
+    expect(isWeekend('2026-01-01', 0)).toBe(false);
+  });
+
+  it('has the average of the days that are meant, by the hour', () => {
+    const change = (index: number) => ({
+      house_wh: (Math.floor(index / 24) + 1) * 100 + (index % 24),
+    });
+    const { values, days } = average(14, change, (day) => !isWeekend(FROM, day));
+    // Of 1 to 5 and 8 to 12.
+    expect(values.map((value) => Math.round(value ?? 0))).toEqual(
+      Array.from({ length: 24 }, (_, hour) => 650 + hour),
+    );
+    expect(days).toBe(10);
+  });
+
+  it('leaves out an hour that has the energy of a gap, and needs five days for each', () => {
+    const change = (index: number) => {
+      const [day, hour] = [Math.floor(index / 24), index % 24];
+      if (hour === 3 && day === 0) return { house_wh: 9000, gap_from: '2026-05-30T00:00:00Z' };
+      if (hour === 4 && day < 2) return NOTHING;
+      return { house_wh: 100 };
+    };
+    const { values, days } = average(LEAST_DAYS + 1, change);
+    expect(values.slice(2, 6)).toEqual([100, 100, null, 100]);
+    expect(days).toBe(6);
+    expect(average(LEAST_DAYS - 1, change).values).toEqual(new Array(24).fill(null));
+  });
+});

@@ -25,6 +25,8 @@ export default defineConfig({
     environment: 'jsdom',
     environmentOptions: { jsdom: { url: 'https://battery.example/' } },
     setupFiles: ['src/test/setup.ts'],
+    // The others are left out, but the colours have a test.
+    css: { include: [/tokens\.css/] },
     restoreMocks: true,
     unstubGlobals: true,
   },

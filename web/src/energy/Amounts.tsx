@@ -34,8 +34,14 @@ export function Amounts(props: Props) {
   const { isElsewhere = false } = props;
   // From 1000 kWh on, as in a year, two of them do not fit beside each other everywhere.
   const isLong = amounts.some(({ value }) => formatEnergy(value).length > 5);
+  /** Then, a title would stand there alone. Who jumps from one to the next still finds it. */
+  const isEmpty = isElsewhere && time === null && !badge && failure === null && notes.length === 0;
   return (
-    <section aria-labelledby={id} className={styles.totals} data-stale={isStale || undefined}>
+    <section
+      aria-labelledby={id}
+      className={isEmpty ? styles.hidden : styles.totals}
+      data-stale={isStale || undefined}
+    >
       <div className={styles.head}>
         <h2 id={id} className={styles.title}>
           {title}

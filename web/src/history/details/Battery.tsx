@@ -1,0 +1,154 @@
+import { useMemo } from 'react';
+import { useNavigate } from 'react-router';
+import type { Site } from '../../api/client';
+import { energyScale } from '../../charts/axis';
+import { BarStack, type BarsOf } from '../../charts/BarStack';
+import { leftAt, PLOT, widthOf } from '../../charts/geometry';
+import { Readout } from '../../charts/parts';
+import { formatEnergy, partsOf, withUnit } from '../../format';
+import { useAddress } from '../address';
+import { KINDS, type Limits } from '../period';
+import { addressBehind, NAMES, rowsOf } from '../rows';
+import type { PeriodData } from '../usePeriod';
+import { capacitiesOf, emptyTime, NO_EFFICIENCY } from './capacity';
+import styles from './Details.module.css';
+import { Fact, Loading, Partial } from './parts';
+
+interface Props {
+  data: PeriodData;
+  limits: Limits;
+  site: Site;
+}
+
+/** The charge of the battery, how long it was empty, and how well it does. */
+export function Battery({ data, limits, site }: Props) {
+  const { period, summary: part } = data;
+  const { value: summary, hasFailed } = part;
+  if (!summary) return <Loading hasFailed={hasFailed} height={12} />;
+  const { soc_min, soc_max, efficiency_percent, no_efficiency, energy, is_partial } = summary;
+  const empty = emptyTime(summary);
+  const capacity = energy.discharge_capacity_wh;
+  return (
+    <>
+      <dl className={styles.facts}>
+        <Fact
+          name="残量の範囲"
+          value={
+            soc_min === null || soc_max === null
+              ? null
+              : `${withUnit(soc_min, '%')}～${withUnit(soc_max, '%')}`
+          }
+        />
+        <Fact
+          name="空だった時間"
+          value={empty?.time ?? null}
+          about={empty && `測定できた時間の ${empty.share}です。`}
+        />
+        {/* In a day, a battery is never charged as often as that needs. */}
+        {period.kind !== 'day' && (
+          <Fact
+            name="充放電の効率"
+            value={
+              efficiency_percent === null ? null : withUnit(efficiency_percent.toFixed(1), '%')
+            }
+            about={
+              no_efficiency === null
+                ? '充電した量のうち、放電したか、まだ残っている割合です。変化を見るための目安です。'
+                : NO_EFFICIENCY[no_efficiency]
+            }
+          />
+        )}
+        <Fact
+          name="放電可能容量"
+          value={capacity === null ? null : withUnit(formatEnergy(capacity), 'kWh')}
+          about="満充電から使える量で、期間の最大です。機器が計算した値で、測って確かめたものではありません。"
+        />
+      </dl>
+      {(period.kind === 'year' || period.kind === 'all') && data.items.value && (
+        <Course {...{ data, limits, site }} />
+      )}
+      <Partial isPartial={is_partial} />
+    </>
+  );
+}
+
+const HEIGHT = 7;
+
+/** The capacity of each month of a year, or of each year. */
+function Course({ data, limits, site }: Props) {
+  const { period, items } = data;
+  const addressOf = useAddress(site);
+  const navigate = useNavigate();
+  const rows = useMemo(
+    () => rowsOf(period, items.value ?? [], items.time ?? 0, limits.first),
+    [period, items.value, items.time, limits.first],
+  );
+  const course = useMemo(() => capacitiesOf(rows.map(({ item }) => item)), [rows]);
+  const charts = useMemo((): BarsOf[] => {
+    const values = course?.values ?? [];
+    return [
+      {
+        keys: [{ place: 'battery', name: '放電可能容量' }],
+        ...{ unit: 'kWh', height: HEIGHT, write: String },
+        series: [{ color: '--battery', values: values.map((value) => value && value / 1000) }],
+        scale: energyScale([values]),
+      },
+    ];
+  }, [course]);
+  const unit = period.kind === 'all' ? 'year' : 'month';
+  if (!course) return null;
+  const count = period.kind === 'all' ? rows.length : 12;
+  const nameOf = (index: number) => NAMES[unit].short(rows[index]?.date ?? '');
+  const valueAt = (index: number) => withUnit(formatEnergy(course.values[index] ?? null), 'kWh');
+  const addressAt = (index: number) => {
+    const date = rows[index]?.date;
+    return date ? addressBehind(period, date, addressOf, limits) : null;
+  };
+  return (
+    <>
+      <BarStack
+        axis={`capacity ${period.kind} ${period.from}`}
+        {...{ charts, count }}
+        first={course.first}
+        last={course.last}
+        lines={NO_LINES}
+        left={PLOT.left}
+        present={null}
+        label="放電可能容量"
+        help={`矢印キーで${KINDS[unit].name}を選びます。Enter キーでその${KINDS[unit].name}を表示します。`}
+        page={3}
+        describe={(index) => `${nameOf(index)}、放電可能容量 ${valueAt(index)}`}
+        readout={(index) => (
+          <Readout
+            time={nameOf(index)}
+            rows={[{ place: 'battery', name: '放電可能容量', value: valueAt(index) }]}
+            isOfBars
+          />
+        )}
+        open={(index) => {
+          const address = addressAt(index);
+          if (address !== null) void navigate(address);
+        }}
+        canOpen={(index) => addressAt(index) !== null}
+      />
+      <p className={styles.columns} aria-hidden="true">
+        {Array.from({ length: count }, (_, index) => {
+          const date = rows[index]?.date;
+          const text = period.kind === 'all' ? date && partsOf(date).year : index + 1;
+          return (
+            // biome-ignore lint/suspicious/noArrayIndexKey: that is what they are
+            <span key={index} style={{ left: leftAt(index / count), width: widthOf(1 / count) }}>
+              {text}
+            </span>
+          );
+        })}
+      </p>
+      <p className={styles.note}>
+        {nameOf(course.first)}は {valueAt(course.first)}、{nameOf(course.last)}は{' '}
+        {valueAt(course.last)}でした。{course.hasOther && '途中で機器を交換しています。'}
+      </p>
+    </>
+  );
+}
+
+const NO_LINES: readonly number[] = [];

@@ -2336,7 +2336,8 @@
           "energy_until",
           "device_replaced",
           "resets",
-          "implausible"
+          "implausible",
+          "discharge_capacity_wh"
         ],
         "properties": {
           "bought_wh": {
@@ -2356,6 +2357,14 @@
           "device_replaced": {
             "type": "boolean",
             "description": "Whether the first reading of another device is in this time. The energy between the last one of\nthe old device, which can be long before, and that one is not known. It is missing here, and in\nall other items."
+          },
+          "discharge_capacity_wh": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Energy in Wh that a full battery could discharge at most, as calculated by the device: the highest\nvalue of this time."
           },
           "discharged_wh": {
             "type": [
@@ -2756,6 +2765,15 @@
             "example": "Asia/Tokyo"
           }
         }
+      },
+      "NoEfficiency": {
+        "type": "string",
+        "description": "`too_little_charged`: the charge is only known to a percent, which would weigh too much. `disturbed`: a\ncounter started again or had an impossible value, or the device was replaced. `unknown`: there are no\nreadings from which it could be calculated.",
+        "enum": [
+          "too_little_charged",
+          "disturbed",
+          "unknown"
+        ]
       },
       "OtherDevice": {
         "type": "object",
@@ -3427,25 +3445,17 @@
           "empty_minutes",
           "pv_power_max",
           "house_power_max",
-          "discharge_capacity_wh",
-          "efficiency_percent"
+          "efficiency_percent",
+          "no_efficiency"
         ],
         "properties": {
-          "discharge_capacity_wh": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int32",
-            "description": "Energy in Wh that a full battery could discharge at most, as calculated by the device."
-          },
           "efficiency_percent": {
             "type": [
               "number",
               "null"
             ],
             "format": "double",
-            "description": "Share of the charged energy that came out of the battery again or is still in it. Only to see\nhow it changes. `null` if that cannot be told: if too little has been charged, if a counter\nstarted again or had an impossible value, or if the device was replaced."
+            "description": "Share of the charged energy that came out of the battery again or is still in it. Only to see\nhow it changes. `null` if that cannot be told."
           },
           "empty_minutes": {
             "type": "integer",
@@ -3479,6 +3489,17 @@
           "is_partial": {
             "type": "boolean",
             "description": "Whether so many readings are missing that the charge, the time without charge and the highest\npower may be wrong. The energy does not suffer from that."
+          },
+          "no_efficiency": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NoEfficiency",
+                "description": "Why there is no efficiency. `null` if there is one."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "pv_power_max": {
             "oneOf": [

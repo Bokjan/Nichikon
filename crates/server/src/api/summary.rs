@@ -56,14 +56,24 @@ pub struct Summary {
     /// Highest power that the house has used.
     #[schema(required)]
     house_power_max: Option<Peak>,
-    /// Energy in Wh that a full battery could discharge at most, as calculated by the device.
-    #[schema(required)]
-    discharge_capacity_wh: Option<i32>,
     /// Share of the charged energy that came out of the battery again or is still in it. Only to see
-    /// how it changes. `null` if that cannot be told: if too little has been charged, if a counter
-    /// started again or had an impossible value, or if the device was replaced.
+    /// how it changes. `null` if that cannot be told.
     #[schema(required)]
     efficiency_percent: Option<f64>,
+    /// Why there is no efficiency. `null` if there is one.
+    #[schema(required)]
+    no_efficiency: Option<NoEfficiency>,
+}
+
+/// `too_little_charged`: the charge is only known to a percent, which would weigh too much. `disturbed`: a
+/// counter started again or had an impossible value, or the device was replaced. `unknown`: there are no
+/// readings from which it could be calculated.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+enum NoEfficiency {
+    TooLittleCharged,
+    Disturbed,
+    Unknown,
 }
 
 /// The highest power that was read, mostly every second. Of times for which there is only one reading a
@@ -115,7 +125,7 @@ pub async fn get_summary(
     let (energy, energy_counted_later) = energy::total(&mut tx, site, &dates, span).await?;
     let states = sqlx::query!(
         r#"SELECT min(soc_min) AS soc_min, max(soc_max) AS soc_max,
-                  coalesce(sum(empty), 0) AS "empty!", max(discharge_capacity_wh) AS capacity
+                  coalesce(sum(empty), 0) AS "empty!"
            FROM rollup_1d WHERE site_id = $1 AND day >= $2 AND day < $3"#,
         site.0,
         dates.from.to_sqlx(),
@@ -129,6 +139,10 @@ pub async fn get_summary(
     let pv_power_max = read_peak(&mut tx, site, span, "pv").await?;
     let house_power_max = read_peak(&mut tx, site, span, "house").await?;
     tx.commit().await?;
+    let efficiency = battery
+        .zip(energy.discharge_capacity_wh)
+        .ok_or(NoEfficiency::Unknown)
+        .and_then(|(battery, capacity)| battery.efficiency_percent(capacity.into()));
     Ok(Json(Summary {
         expected_samples,
         is_partial: is_partial(energy.samples, expected_samples),
@@ -137,10 +151,8 @@ pub async fn get_summary(
         empty_minutes: states.empty,
         pv_power_max,
         house_power_max,
-        discharge_capacity_wh: states.capacity,
-        efficiency_percent: battery
-            .zip(states.capacity)
-            .and_then(|(battery, capacity)| battery.efficiency_percent(capacity.into())),
+        efficiency_percent: efficiency.ok(),
+        no_efficiency: efficiency.err(),
         energy,
         energy_counted_later,
     }))
@@ -304,14 +316,19 @@ async fn read_battery(
 
 impl Battery {
     /// To a tenth of a percent.
-    fn efficiency_percent(&self, capacity_wh: i64) -> Option<f64> {
-        let is_enough = capacity_wh > 0 && self.charged_wh >= MIN_FULL_CHARGES * capacity_wh;
-        if self.is_disturbed || !is_enough {
-            return None;
+    fn efficiency_percent(&self, capacity_wh: i64) -> Result<f64, NoEfficiency> {
+        if self.is_disturbed {
+            return Err(NoEfficiency::Disturbed);
+        }
+        if capacity_wh <= 0 {
+            return Err(NoEfficiency::Unknown);
+        }
+        if self.charged_wh < MIN_FULL_CHARGES * capacity_wh {
+            return Err(NoEfficiency::TooLittleCharged);
         }
         let gained_wh = f64::from(self.soc_after - self.soc_before) / 100.0 * capacity_wh as f64;
         let share = (self.discharged_wh as f64 + gained_wh) / self.charged_wh as f64;
-        Some((share * 1000.0).round() / 10.0)
+        Ok((share * 1000.0).round() / 10.0)
     }
 }
 
@@ -393,27 +410,30 @@ mod tests {
             discharged_wh: 40_000,
             is_disturbed: false,
         };
-        assert_eq!(battery.efficiency_percent(10_000), Some(90.0));
+        assert_eq!(battery.efficiency_percent(10_000), Ok(90.0));
         let less = Battery {
             soc_before: 70,
             soc_after: 20,
             ..battery
         };
-        assert_eq!(less.efficiency_percent(10_000), Some(70.0));
+        assert_eq!(less.efficiency_percent(10_000), Ok(70.0));
         let uneven = Battery {
             soc_after: 20,
             charged_wh: 60_000,
             discharged_wh: 40_004,
             ..battery
         };
-        assert_eq!(uneven.efficiency_percent(10_000), Some(66.7));
+        assert_eq!(uneven.efficiency_percent(10_000), Ok(66.7));
 
-        assert_eq!(battery.efficiency_percent(10_001), None, "too little");
-        assert_eq!(battery.efficiency_percent(0), None);
+        let none = |battery: Battery, capacity| battery.efficiency_percent(capacity).unwrap_err();
+        assert_eq!(none(battery, 10_001), NoEfficiency::TooLittleCharged);
+        assert_eq!(none(battery, 0), NoEfficiency::Unknown);
         let disturbed = Battery {
             is_disturbed: true,
             ..battery
         };
-        assert_eq!(disturbed.efficiency_percent(10_000), None);
+        assert_eq!(none(disturbed, 10_000), NoEfficiency::Disturbed);
+        // Nothing would change that, however much is charged.
+        assert_eq!(none(disturbed, 10_001), NoEfficiency::Disturbed);
     }
 }

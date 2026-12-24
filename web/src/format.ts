@@ -92,20 +92,24 @@ export function dateIn(time: number | string, timeZone: string): string {
   return `${parts.get('year')}-${parts.get('month')}-${parts.get('day')}`;
 }
 
-/** When a date begins at the home. Where the clocks are changed at midnight, within an hour of that. */
-export function startOf(date: string, timeZone: string): number {
+/** By how much the clocks at the home are ahead of UTC at some time, in milliseconds. */
+export function offsetIn(timeZone: string): (time: number) => number {
   const { format } = zonedFormat('en', timeZone, {
     ...{ year: 'numeric', month: 'numeric', day: 'numeric' },
     ...{ hour: 'numeric', minute: 'numeric', hourCycle: 'h23' },
   });
-  /** By how much the clocks there are ahead of UTC. */
-  const ahead = (time: number) => {
+  return (time) => {
     const at = new Map(format.formatToParts(time).map(({ type, value }) => [type, Number(value)]));
     const [year = 0, month = 1, day, hour, minute] = (
       ['year', 'month', 'day', 'hour', 'minute'] as const
     ).map((type) => at.get(type));
     return Date.UTC(year, month - 1, day, hour, minute) - time;
   };
+}
+
+/** When a date begins at the home. Where the clocks are changed at midnight, within an hour of that. */
+export function startOf(date: string, timeZone: string): number {
+  const ahead = offsetIn(timeZone);
   const midnight = Date.parse(`${date}T00:00:00Z`);
   // The clocks can have been changed between the first guess and the right time.
   return midnight - ahead(midnight - ahead(midnight));

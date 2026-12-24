@@ -43,6 +43,9 @@ vi.mock('../charts/BarChart', async () => {
   };
 });
 
+// They have tests of their own, in details.test.tsx.
+vi.mock('../history/details/Details', () => ({ default: () => null }));
+
 let server: FakeServer;
 /** Noon in Japan, on a Thursday. */
 const NOON = Date.parse('2026-12-24T03:00:00Z');

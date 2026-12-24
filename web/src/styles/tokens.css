@@ -16,6 +16,14 @@
   --battery: #089678;
   --house: #5c25b9;
 
+  /*
+   * How much of three of them there was, from nothing to a lot: the same hue in steps of lightness that are
+   * at least 0.07 apart in OKLab. Nothing is next to the background, so in the dark it is the darkest one.
+   */
+  --solar-shades: #fdece6 #fac9b8 #f5a182 #eb7446 #d14b01 #a33903 #722602;
+  --grid-shades: #e7f1fe #bcd9fe #88bcfe #4f9dfc #087bea #005eb8 #004182;
+  --house-shades: #f0eefd #d6cffb #baacfa #9f86f5 #8360e2 #6840c0 #492292;
+
   --background: #ffffff;
   --surface: #f4f5f6;
   --surface-active: #e6e8ea;
@@ -57,6 +65,10 @@
     --grid: #5ca1f3;
     --battery: #00a888;
     --house: #7e55f0;
+
+    --solar-shades: #34231c #652d12 #943800 #be4c04 #e26729 #f5946b #fec6ae;
+    --grid-shades: #1d2936 #19406e #0d59a5 #1274d4 #3992f5 #78b5fe #b8d7fe;
+    --house-shades: #272536 #40366b #5a47a1 #765dcf #917af0 #b0a2fe #d3cdff;
 
     --background: #191919;
     --surface: #242526;

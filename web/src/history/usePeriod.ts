@@ -204,6 +204,8 @@ function useComparison(
 interface Fetching {
   readonly part: Part<unknown>;
   readonly isOpen: boolean;
+  /** Whether there may be something new by now. */
+  readonly isDue: () => boolean;
   readonly refetch: (options: { cancelRefetch: boolean }) => unknown;
 }
 
@@ -214,9 +216,9 @@ function useRenewal(canFetch: boolean, clock: ServerClock, parts: readonly Fetch
     latest.current = parts;
   });
   const update = useCallback(() => {
-    for (const { isOpen, refetch } of latest.current) {
+    for (const { isOpen, isDue, refetch } of latest.current) {
       // One that is still under way is as good as a new one.
-      if (isOpen) void refetch({ cancelRefetch: false });
+      if (isOpen && isDue()) void refetch({ cancelRefetch: false });
     }
   }, []);
   useUpdates(canFetch && parts.some(({ isOpen }) => isOpen), clock, update);
@@ -228,6 +230,8 @@ interface Source<T> {
   readonly fetch: (session: Session, site: Site, days: Days, kind: Kind) => Promise<T>;
   /** Until when there will be something new. */
   readonly endOf: (value: T) => string | number | undefined;
+  /** When there is something new after this, in milliseconds, if that is not each minute. */
+  readonly nextAt?: (value: T) => number;
 }
 
 const POWER: Source<Power> = {
@@ -255,6 +259,16 @@ const ITEMS: Source<EnergyItem[]> = {
   },
   // Those that have not begun are left out, so the last one ends in the future until all are over.
   endOf: (items) => items.at(-1)?.end,
+};
+
+/**
+ * All hours of a month or a year. Only whole ones are used, so there is something new when the last one is over:
+ * for a year, each answer has 180 kB.
+ */
+const HOURS: Source<EnergyItem[]> = {
+  ...ITEMS,
+  name: 'hours',
+  nextAt: (items) => Date.parse(items.at(-1)?.end ?? '') + SETTLED_AFTER_MS || 0,
 };
 
 /** They do not say themselves when the time ends for which they were asked. */
@@ -294,8 +308,13 @@ function usePart<T>(
     },
     enabled: canFetch,
     staleTime: ({ state }) => {
-      const age = state.data ? ageAtArrival(source, state.data as Fetched<T>) : -1;
-      if (age < SETTLED_AFTER_MS) return 0;
+      const fetched = state.data as Fetched<T> | undefined;
+      const age = fetched ? ageAtArrival(source, fetched) : -1;
+      if (age < SETTLED_AFTER_MS) {
+        return fetched && source.nextAt
+          ? Math.max(source.nextAt(fetched.value) - fetched.time, 0)
+          : 0;
+      }
       return age < FINAL_AFTER_MS ? RECENT_FOR_MS : Number.POSITIVE_INFINITY;
     },
     gcTime: KEEP_MS,
@@ -311,7 +330,10 @@ function usePart<T>(
   const isRetrying = failureCount > 1 && isTemporary(failureReason);
   const value = data?.value ?? null;
   const time = data?.time ?? null;
-  const asOf = data && isOpen && elapsedSince(data.at) >= OLD_MS ? time : null;
+  const nextAt = data ? (source.nextAt?.(data.value) ?? 0) : 0;
+  const isDue = useCallback(() => session.clock.now() >= nextAt, [session, nextAt]);
+  const isLate = session.clock.now() >= nextAt + OLD_MS;
+  const asOf = data && isOpen && isLate && elapsedSince(data.at) >= OLD_MS ? time : null;
   const hasFailed = value === null && (isRetrying || errorUpdatedAt > dataUpdatedAt);
   const part = useMemo(
     (): Part<T> => ({ value, time, asOf, hasFailed }),
@@ -320,6 +342,7 @@ function usePart<T>(
   return {
     part,
     isOpen,
+    isDue,
     refetch,
     failure: isRetrying ? failureReason : null,
     isMissing: isNotFound(error),
@@ -337,6 +360,14 @@ export function usePartOfWeek(site: Site, week: Period, days: Days | null, canFe
   const update = useCallback(() => void refetch({ cancelRefetch: false }), [refetch]);
   useUpdates(isWanted && isOpen, clock, update);
   return days ? part : null;
+}
+
+/** Every hour of a month or a year, for what is only there if somebody wants to see it. */
+export function useHours(site: Site, period: Period, canFetch: boolean): Part<EnergyItem[]> {
+  const { clock } = useSession();
+  const hours = usePart(HOURS, site, period, canFetch, 'day');
+  useRenewal(canFetch, clock, [hours]);
+  return hours.part;
 }
 
 /** The first and the last day with data. `null` until it is known. */

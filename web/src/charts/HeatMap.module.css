@@ -1,0 +1,59 @@
+.map {
+  position: relative;
+}
+
+/* So that one sees how far it goes, where there was nothing at the edge or it is still to come. */
+.cells {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  outline: 1px solid var(--border);
+}
+
+.row {
+  position: absolute;
+  left: 0;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  line-height: 1;
+  text-align: right;
+  white-space: nowrap;
+  transform: translateY(-50%);
+}
+
+.row:first-child {
+  transform: none;
+}
+
+.row.end {
+  transform: translateY(-100%);
+}
+
+.columns {
+  position: relative;
+  height: 1.5rem;
+  container-type: inline-size;
+}
+
+/* Begins with what it is about, where there is a small line. */
+.columns > span {
+  position: absolute;
+  top: 0;
+  display: grid;
+  padding-top: 5px;
+  color: var(--text-muted);
+  font-size: min(0.75rem, 3.4cqi);
+  line-height: 1.3;
+  /* A day has less room than its number. */
+  justify-content: center;
+  white-space: nowrap;
+}
+
+.columns > span::before {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 5px;
+  border-left: 1px solid var(--border-control);
+  content: "";
+}

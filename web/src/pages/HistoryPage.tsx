@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, type ReactNode, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router';
 import type { Site } from '../api/client';
 import { messageFor } from '../api/messages';
@@ -9,6 +9,7 @@ import { BarCourse } from '../history/Bars';
 import { Course } from '../history/Charts';
 import { Comparison } from '../history/Comparison';
 import { type Compare, compareSearch, readCompare } from '../history/compare';
+import { NO_DETAILS } from '../history/details/state';
 import { PeriodBar } from '../history/PeriodBar';
 import { addressOf, type Choice, KINDS, periodOf, readChoice, titleOf } from '../history/period';
 import { Rows } from '../history/Table';
@@ -22,10 +23,14 @@ import { useMinute } from '../live/useMinute';
 import { useVisible } from '../live/useVisible';
 import { Notice } from '../present/Notice';
 import { useSession } from '../session/context';
+import { ErrorBoundary } from './ErrorBoundary';
 import { Heading, STAY } from './Heading';
 import styles from './HistoryPage.module.css';
 import { Message, Waiting } from './Message';
 import { SiteNotFoundPage } from './NotFoundPage';
+
+/** Below everything else, so nobody has to wait for it. */
+const Details = lazy(() => import('../history/details/Details'));
 
 /** 「履歴」 of the home in the address, for the period in the address. */
 export function HistoryPage() {
@@ -72,6 +77,7 @@ type View = 'charts' | 'table';
 function Screen({ site, choice, today, minute, isVisible }: ScreenProps) {
   const queries = useQueryClient();
   const [view, setView] = useState<View>('charts');
+  const [details, setDetails] = useState(NO_DETAILS);
   const { kind, date } = choice;
   const period = useMemo(() => periodOf(kind, date ?? today), [kind, date, today]);
   const compare = readCompare(useLocation().search);
@@ -154,6 +160,20 @@ function Screen({ site, choice, today, minute, isVisible }: ScreenProps) {
           <div className={styles.table}>
             <Rows data={shown} {...{ site, limits }} />
           </div>
+          <ErrorBoundary
+            address="details"
+            fallback={<p>「詳しく」を表示できません。画面を再読み込みしてください。</p>}
+          >
+            <Suspense>
+              <Details
+                data={shown}
+                {...{ site, limits }}
+                state={details}
+                change={setDetails}
+                canFetch={isVisible}
+              />
+            </Suspense>
+          </ErrorBoundary>
         </div>
       )}
     </>
