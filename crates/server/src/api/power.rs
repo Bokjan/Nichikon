@@ -38,7 +38,7 @@ pub struct Power {
     /// Seconds from one value to the next: 60, 900 or 3600.
     step_s: i64,
     pv_power_w: Vec<Option<i32>>,
-    /// Highest power within the step, which can have lasted for a moment only.
+    /// Highest power within the step, which can have lasted for a moment only. Never below the average.
     pv_power_max_w: Vec<Option<i32>>,
     house_power_w: Vec<Option<i32>>,
     /// As for the solar panels.
@@ -268,11 +268,14 @@ impl Power {
             let power =
                 |wh: Option<i64>| Some((wh? as f64 * 3600.0 / time?.as_secs_f64()).round() as i32);
             let between = |to: Option<i64>, from: Option<i64>| power(Some(to? - from?));
+            let (pv, house) = (power(row.pv_wh), power(row.house_wh));
+            // The counters know of the time between the readings too, so where those are few or
+            // missing, the average can be above all of them. The power then was at least that high.
             let values = Values {
-                pv: power(row.pv_wh),
-                pv_max: row.pv_power_max,
-                house: power(row.house_wh),
-                house_max: row.house_power_max,
+                pv,
+                pv_max: row.pv_power_max.max(pv),
+                house,
+                house_max: row.house_power_max.max(house),
                 grid: between(row.sold_wh, row.bought_wh),
                 battery: between(row.charged_wh, row.discharged_wh),
                 soc: row.soc_last.map(i32::from),

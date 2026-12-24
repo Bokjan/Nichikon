@@ -541,7 +541,7 @@ export interface components {
             /** @description As for the solar panels. */
             house_power_max_w: (number | null)[];
             house_power_w: (number | null)[];
-            /** @description Highest power within the step, which can have lasted for a moment only. */
+            /** @description Highest power within the step, which can have lasted for a moment only. Never below the average. */
             pv_power_max_w: (number | null)[];
             pv_power_w: (number | null)[];
             /** @description If a step has several readings, the charge at its last one. */

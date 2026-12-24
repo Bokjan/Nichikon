@@ -12,7 +12,7 @@ use crate::common::{
 const RENEWAL: Duration = Duration::from_millis(400);
 
 fn start() -> Live {
-    Live::Start {
+    Live {
         interval_secs: LIVE_INTERVAL.as_secs() as u32,
         ttl_secs: LIVE_TTL.as_secs() as u32,
     }
@@ -53,7 +53,7 @@ async fn live_mode_is_kept_on_for_every_collector() {
 
 #[tokio::test]
 async fn the_interval_is_a_setting_of_the_server() {
-    for (interval, expected) in [(5, Some(5)), (59, Some(59)), (60, None)] {
+    for (interval, expected) in [(5, Some(5)), (30, Some(30)), (60, None)] {
         with_server(
             |config| {
                 config.live.interval = Duration::from_secs(interval);
@@ -63,7 +63,7 @@ async fn the_interval_is_a_setting_of_the_server() {
                 let site = server.site().await;
                 let mut client = server.connect_device(&site.token, 1).await;
                 client.send(&live_report(vec![])).await;
-                let expected = expected.map(|interval_secs| Live::Start {
+                let expected = expected.map(|interval_secs| Live {
                     interval_secs,
                     ttl_secs: LIVE_TTL.as_secs() as u32,
                 });

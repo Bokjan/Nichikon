@@ -2,24 +2,23 @@
 
 use crate::common::{World, check, values_of};
 use jiff::SignedDuration;
-use nichikon_protocol::{Live, REQUIRED_PROPERTIES, ServerMessage};
+use nichikon_protocol::REQUIRED_PROPERTIES;
 use nichikon_simulator::{BATTERY, PCS, SOLAR};
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 use tokio::time::{Instant, sleep};
 
 #[tokio::test(start_paused = true)]
-async fn live_mode_starts_at_once_and_stops() {
+async fn live_mode_starts_at_once_and_ends_by_itself() {
     check(async {
         let world = World::new().await;
         let collector = world.start();
         world.clock.wait_until(1, 10).await;
         let asked = Instant::now();
-        world.server.send_live(5, 60);
+        world.server.send_live(5, 21);
         world.clock.wait_until(1, 31).await;
         assert!(world.server.state().live[0].0 - asked < Duration::from_millis(100));
         assert_eq!(world.server.live_gaps(), [5.0; 4]);
-        world.server.send(ServerMessage::Live(Live::Stop));
         world.clock.wait_until(4, 1).await;
         assert_eq!(world.server.state().live.len(), 5);
         assert_eq!(world.server.received(), world.minutes(1..=4));
@@ -178,7 +177,7 @@ async fn the_device_is_not_read_faster_than_allowed() {
         let asked = world.simulator.get_count();
         // Neither a short interval nor starting over and over again gets around the limit.
         for _ in 0..600 {
-            world.server.send(ServerMessage::Live(Live::Stop));
+            world.server.send_live(0, 0);
             sleep(Duration::from_millis(20)).await;
             world.server.send_live(0, 60);
             sleep(Duration::from_millis(80)).await;

@@ -289,7 +289,7 @@ impl FakeServer {
     }
 
     pub fn send_live(&self, interval_secs: u32, ttl_secs: u32) {
-        self.send(ServerMessage::Live(Live::Start {
+        self.send(ServerMessage::Live(Live {
             interval_secs,
             ttl_secs,
         }));

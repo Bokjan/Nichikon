@@ -408,7 +408,7 @@ impl Connection {
     /// Starts live mode or renews it. It is never stopped: without a renewal it ends by itself.
     async fn start_live(&mut self) -> Result<(), End> {
         let timing = self.app.hub.timing();
-        let command = Live::Start {
+        let command = Live {
             interval_secs: timing.interval.as_secs() as u32,
             ttl_secs: timing.ttl.as_secs() as u32,
         };

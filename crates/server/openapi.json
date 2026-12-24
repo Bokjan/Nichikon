@@ -1600,7 +1600,7 @@
               ],
               "format": "int32"
             },
-            "description": "Highest power within the step, which can have lasted for a moment only."
+            "description": "Highest power within the step, which can have lasted for a moment only. Never below the average."
           },
           "pv_power_w": {
             "type": "array",

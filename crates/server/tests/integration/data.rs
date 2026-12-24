@@ -685,7 +685,9 @@ async fn days_whose_data_has_been_dropped_are_coarser() {
                 let values = Values {
                     bought: 2 * wh,
                     discharged: 3 * wh,
-                    pv_power: 600,
+                    // Always just when there is less than on average.
+                    pv_power: 400,
+                    house_power: 300,
                     soc: Some(40),
                     ..Values::counters(wh)
                 };
@@ -717,7 +719,7 @@ async fn days_whose_data_has_been_dropped_are_coarser() {
                 .unwrap();
             let (step, power) = steps("2026-03-10", "2026-03-11").await;
             assert_eq!((step, length(&power)), (900, 96));
-            assert_eq!(numbers(&power["pv_power_w"])[..2], [Some(600); 2]);
+            assert_eq!(numbers(&power["pv_power_w"])[..2], [Some(400); 2]);
             // It ends where there still is a table for minutes.
             assert_eq!(steps("2026-03-09", "2026-03-11").await.0, 900);
             // Nothing has ever been measured on these days, so nothing has been lost.
@@ -741,6 +743,11 @@ async fn days_whose_data_has_been_dropped_are_coarser() {
                 };
                 assert_eq!(start("pv_power_w"), expected(600));
                 assert_eq!(start("house_power_w"), expected(600));
+                // Never less than the average. Without one, there are still the readings.
+                let highest = [600, 600, 300, 300, 590, 600, 300, 0].map(|w| (w > 0).then_some(w));
+                assert_eq!(start("house_power_max_w"), highest);
+                let highest = [600, 600, 400, 400, 590, 600, 400, 0].map(|w| (w > 0).then_some(w));
+                assert_eq!(start("pv_power_max_w"), highest);
                 assert_eq!(start("grid_power_w"), expected(-600));
                 assert_eq!(start("battery_power_w"), expected(-1200));
                 assert_eq!(start("soc_percent")[..7], [Some(40); 7]);

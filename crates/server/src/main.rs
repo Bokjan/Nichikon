@@ -42,13 +42,13 @@ struct ServeArgs {
     #[arg(long, env = "LISTEN_ADDR", default_value = "127.0.0.1:8080")]
     listen: SocketAddr,
 
-    /// Seconds between two readings of a device, from 1 to 60, for all homes. With 60, there is only
-    /// the reading of each full minute, and no average, minimum and maximum within the minute.
+    /// Seconds between two readings of a device, for all homes: from 1 to 30, or 60. With 60, there is
+    /// only the reading of each full minute, and no average, minimum and maximum within the minute.
     #[arg(
         long,
         env = "READING_INTERVAL_SECS",
         default_value_t = LIVE_INTERVAL.as_secs(),
-        value_parser = clap::value_parser!(u64).range(1..=60),
+        value_parser = parse_reading_interval,
     )]
     reading_interval_secs: u64,
 
@@ -123,6 +123,14 @@ enum AdminCommand {
     List,
 }
 
+/// In between, the only other reading of a minute would come late in it, or not at all.
+fn parse_reading_interval(value: &str) -> Result<u64, &'static str> {
+    match value.parse() {
+        Ok(seconds @ (1..=30 | 60)) => Ok(seconds),
+        _ => Err("expected whole seconds from 1 to 30, or 60"),
+    }
+}
+
 /// Reads a variable that switches something on. An empty one counts as not set, because compose
 /// files pass those that are missing in this way.
 fn parse_switch(value: &str) -> Result<bool, &'static str> {
@@ -151,7 +159,7 @@ async fn main() -> anyhow::Result<()> {
         .database_url
         .context("set DATABASE_URL or --database-url");
     match cli.command {
-        None => serve(database_url?, cli.serve).await,
+        None => serve(config(database_url?, cli.serve)).await,
         Some(Command::Admin(command)) => admin(&database_url?, command).await,
         Some(Command::Openapi) => {
             print!("{}", openapi()?);
@@ -160,7 +168,7 @@ async fn main() -> anyhow::Result<()> {
     }
 }
 
-async fn serve(database_url: String, args: ServeArgs) -> anyhow::Result<()> {
+fn config(database_url: String, args: ServeArgs) -> ServerConfig {
     let mut config = ServerConfig::new(args.listen, database_url);
     config.retention = Retention {
         samples_1m_days: args.retention_1m_days,
@@ -169,6 +177,10 @@ async fn serve(database_url: String, args: ServeArgs) -> anyhow::Result<()> {
     };
     config.live.interval = Duration::from_secs(args.reading_interval_secs);
     config.insecure_cookies = args.insecure_cookies;
+    config
+}
+
+async fn serve(config: ServerConfig) -> anyhow::Result<()> {
     // Installed first, so that a signal during a long migration is not lost.
     let mut interrupt = signal(SignalKind::interrupt())?;
     let mut terminate = signal(SignalKind::terminate())?;
@@ -293,14 +305,17 @@ mod tests {
         let interval = |arguments: &[&str]| {
             let program = ["nichikon-server"].iter().chain(arguments);
             let cli = Cli::try_parse_from(program).ok()?;
-            Some(cli.serve.reading_interval_secs)
+            Some(config(String::new(), cli.serve).live.interval.as_secs())
         };
         assert_eq!(interval(&[]), Some(1));
         for (text, expected) in [
             ("1", Some(1)),
             ("5", Some(5)),
+            ("30", Some(30)),
             ("60", Some(60)),
             ("0", None),
+            ("31", None),
+            ("59", None),
             ("61", None),
             ("0.5", None),
         ] {

@@ -8,7 +8,8 @@ export const SILENCE_MS = 35_000;
 export const LOST_MS = 10_000;
 /**
  * The state comes first, and the reading that belongs to it a moment later. After this time, it is
- * clear that there is none. Between two readings, there are at most 2 seconds.
+ * clear that there is none. It does not matter how often the device is read: the server keeps the
+ * newest reading and sends that at once.
  */
 export const SETTLE_MS = 2500;
 /** A connection that has lasted this long worked, so the next failure is a new one. */

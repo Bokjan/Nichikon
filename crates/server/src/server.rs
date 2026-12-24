@@ -141,7 +141,6 @@ impl Server {
             warn!("session cookies are also sent over plain HTTP, which is for development only");
         }
         let tasks = &app.tasks;
-        tasks.spawn(run_minutes(app.clone(), config.minutes_interval));
         tasks.spawn(run_rollups(
             app.clone(),
             jobs.clone(),
@@ -248,13 +247,6 @@ async fn serve(
     }
 }
 
-async fn run_minutes(app: AppState, period: Duration) {
-    repeat(&app, period, || async {
-        store_minutes(&app, app.minutes.finished(app.clock.now())).await;
-    })
-    .await;
-}
-
 async fn store_minutes(app: &AppState, finished: Vec<Finished>) {
     match minutes::store(&app.pool, &finished).await {
         Ok(stored) => app.minutes.stored(&stored),
@@ -262,8 +254,11 @@ async fn store_minutes(app: &AppState, finished: Vec<Finished>) {
     }
 }
 
+/// Stores the minutes that are over and calculates the rollups, in this order, so that these have the
+/// powers of the minutes at once.
 async fn run_rollups(app: AppState, jobs: PgPool, period: Duration) {
     repeat(&app, period, || async {
+        store_minutes(&app, app.minutes.finished(app.clock.now())).await;
         match rollup::run_pending(&jobs).await {
             Ok(0) => {}
             Ok(buckets) => debug!(buckets, "rollups calculated"),

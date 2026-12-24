@@ -4,7 +4,7 @@ import type { Moment, ServerClock } from '../live/clock';
 const MINUTE_MS = 60_000;
 /**
  * The collector stores a reading for each full minute. A few seconds later, the server has it, and
- * also the average power of the minute before. It adds up the energy every 10 seconds. So this long
+ * also the average power of the minute before. It adds up the energy every 5 seconds. So this long
  * after the minute, the curves and the totals both have what is new.
  */
 const AFTER_MINUTE_MS = 15_000;

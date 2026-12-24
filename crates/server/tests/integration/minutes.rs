@@ -31,7 +31,7 @@ fn seconds(seconds: i64) -> SignedDuration {
 fn after(since: SignedDuration) -> impl Fn(&mut ServerConfig) {
     move |config| {
         config.clock = Clock::starting_at(minute() + since);
-        config.minutes_interval = Duration::from_millis(50);
+        config.rollup_interval = Duration::from_millis(50);
     }
 }
 
@@ -93,19 +93,31 @@ const WHOLE: Row = (Some(60), Some(1100), Some(300), Some(1500));
 
 #[tokio::test]
 async fn a_short_load_is_in_the_average_and_the_maximum() {
-    with_server(after(seconds(65)), async |server| {
+    let configure = |config: &mut ServerConfig| {
+        after(seconds(65))(config);
+        config.rollup_interval = Duration::from_secs(1);
+    };
+    with_server(configure, async |server| {
         let home = server.site().await;
-        let storage = Storage::of(server, &home);
         let mut client = connect(server, &home.token, seconds(65)).await;
         client.store(vec![with_kettle(0).at(minute())]).await;
-        storage.roll_up().await;
-        assert_eq!(
-            storage
-                .hour_mode_and_peaks(at("2026-12-20T03:00:00Z"))
+        let peak = async || {
+            let peak =
+                sqlx::query_scalar("SELECT house_power_max FROM rollup_1h WHERE site_id = $1");
+            let peak: Option<i32> = peak
+                .bind(home.site.0)
+                .fetch_optional(&server.pool)
                 .await
-                .2,
-            Some(300)
-        );
+                .unwrap();
+            peak
+        };
+        timeout(PATIENCE, async {
+            while peak().await != Some(300) {
+                sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the rollups without it");
 
         client.send(&live_report(readings(0..60, IN_TIME))).await;
         assert_eq!(averaged(&server.pool, home.site).await, WHOLE);
@@ -123,8 +135,8 @@ async fn a_short_load_is_in_the_average_and_the_maximum() {
         for table in ["samples_1m", "samples_raw"] {
             assert_eq!(count(&server.pool, table, home.site).await, 1, "{table}");
         }
-        // The rollups had been calculated without it.
-        assert!(storage.roll_up().await > 0);
+        // The rollups follow in the same run of the job, and not only in the next one.
+        sleep(SHORT).await;
         let quarter: (f64, i32, i32) = sqlx::query_as(
             "SELECT house_power_avg, house_power_min, house_power_max FROM rollup_15m
              WHERE site_id = $1",
@@ -134,13 +146,7 @@ async fn a_short_load_is_in_the_average_and_the_maximum() {
         .await
         .unwrap();
         assert_eq!(quarter, (1100.0, 300, 1500));
-        assert_eq!(
-            storage
-                .hour_mode_and_peaks(at("2026-12-20T03:00:00Z"))
-                .await
-                .2,
-            Some(1500)
-        );
+        assert_eq!(peak().await, Some(1500));
     })
     .await;
 }
@@ -197,7 +203,7 @@ async fn with_too_few_readings_there_is_no_average() {
         let mut client = connect(server, &home.token, seconds(65)).await;
         let stored = [-2, -1, 0].map(|at| with_kettle(0).at(minute() + minutes(at)));
         client.store(stored.to_vec()).await;
-        client.send(&live_report(readings(0..29, IN_TIME))).await;
+        client.send(&live_report(readings(0..25, IN_TIME))).await;
         client.store(vec![]).await;
         sleep(SHORT).await;
         for before in 0..3 {
@@ -205,9 +211,53 @@ async fn with_too_few_readings_there_is_no_average() {
             assert_eq!(row, NOTHING);
         }
         // One more is enough, although it is late.
-        client.send(&live_report(readings(29..30, IN_TIME))).await;
-        let expected = (Some(30), Some(1100), Some(300), Some(1500));
+        client.send(&live_report(readings(25..26, IN_TIME))).await;
+        let expected = (Some(26), Some(1038), Some(300), Some(1500));
         assert_eq!(averaged(&server.pool, home.site).await, expected);
+    })
+    .await;
+}
+
+/// The device is read as often as the server has been told, and then a reading speaks for longer.
+#[tokio::test]
+async fn with_a_longer_interval_few_readings_are_enough() {
+    let configure = |config: &mut ServerConfig| {
+        after(seconds(65))(config);
+        config.live.interval = Duration::from_secs(20);
+    };
+    with_server(configure, async |server| {
+        let home = server.site().await;
+        let mut client = connect(server, &home.token, seconds(65)).await;
+        client.store(vec![with_kettle(0).at(minute())]).await;
+        for second in [0, 20, 40] {
+            let readings = readings(second..second + 1, IN_TIME);
+            client.send(&live_report(readings)).await;
+        }
+        let expected = (Some(3), Some(1100), Some(300), Some(1500));
+        assert_eq!(averaged(&server.pool, home.site).await, expected);
+    })
+    .await;
+}
+
+/// And not again and again for as long as it is in memory.
+#[tokio::test]
+async fn a_minute_is_stored_once() {
+    with_server(after(seconds(65)), async |server| {
+        let home = server.site().await;
+        let mut client = connect(server, &home.token, seconds(65)).await;
+        client.store(vec![with_kettle(0).at(minute())]).await;
+        client.send(&live_report(readings(0..60, IN_TIME))).await;
+        assert_eq!(averaged(&server.pool, home.site).await, WHOLE);
+        sleep(Duration::from_millis(100)).await;
+        sqlx::query(
+            "UPDATE samples_1m SET power_readings = NULL, house_power_avg = NULL,
+                 house_power_min = NULL, house_power_max = NULL",
+        )
+        .execute(&server.pool)
+        .await
+        .unwrap();
+        sleep(SHORT).await;
+        assert_eq!(row(&server.pool, home.site, minute()).await, NOTHING);
     })
     .await;
 }
@@ -251,7 +301,7 @@ async fn a_restart_within_a_minute_leaves_the_longer_part() {
         // Too short, and then long enough.
         (20, 22, NOTHING, part(38, 1184)),
         // Both are too short.
-        (28, 35, NOTHING, NOTHING),
+        (24, 36, NOTHING, NOTHING),
     ] {
         with_database_url(async |url| {
             let mut home = None;

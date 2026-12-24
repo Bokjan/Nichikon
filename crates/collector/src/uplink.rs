@@ -545,12 +545,10 @@ impl<'a, C: Clock, N: Network> Uplink<'a, C, N> {
                 }
             }
             Ok(ServerMessage::Live(live)) => {
-                let mode = live.effective().map(|(interval, ttl)| LiveMode {
-                    interval,
-                    until: Instant::now() + ttl,
-                });
-                tracing::debug!(?mode, "live mode");
-                self.live.send_replace(mode);
+                let (interval, ttl) = live.effective();
+                let until = Instant::now() + ttl;
+                tracing::debug!(?interval, ?ttl, "live mode");
+                self.live.send_replace(Some(LiveMode { interval, until }));
             }
             Err(MessageError::UnknownType(name)) => {
                 tracing::debug!(name, "ignoring a message of an unknown type");

@@ -26,7 +26,7 @@ pub enum CollectorMessage {
 pub enum ServerMessage {
     /// Reports have been stored.
     Ack(Ack),
-    /// Start, renew or stop live mode.
+    /// Start or renew live mode.
     Live(Live),
     /// Something the collector sent was refused.
     Reject(Reject),
@@ -144,37 +144,25 @@ pub struct Ack {
     pub seq: u64,
 }
 
-/// Controls live mode.
+/// Starts live mode, or renews it: the new values replace the old ones. It ends by itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "action", rename_all = "snake_case")]
-pub enum Live {
-    /// Starts live mode, or renews it: the new values replace the old ones.
-    Start {
-        /// Seconds between readings. See [`Live::effective`].
-        interval_secs: u32,
-        /// Seconds until the collector stops by itself. See [`Live::effective`].
-        ttl_secs: u32,
-    },
-    /// Stops live mode at once.
-    Stop,
+pub struct Live {
+    /// Seconds between readings. See [`Live::effective`].
+    pub interval_secs: u32,
+    /// Seconds until the collector stops by itself. See [`Live::effective`].
+    pub ttl_secs: u32,
 }
 
 impl Live {
-    /// The interval and the time to live that the collector has to apply; `None` means stop.
+    /// The interval and the time to live that the collector has to apply.
     ///
     /// The server's wishes are kept within [`MIN_INTERVAL`] to [`NORMAL_INTERVAL`] and up to
     /// [`LIVE_TTL`], so that a faulty server cannot overload the device.
-    pub fn effective(self) -> Option<(Duration, Duration)> {
-        match self {
-            Self::Start {
-                interval_secs,
-                ttl_secs,
-            } => Some((
-                Duration::from_secs(interval_secs.into()).clamp(MIN_INTERVAL, NORMAL_INTERVAL),
-                Duration::from_secs(ttl_secs.into()).min(LIVE_TTL),
-            )),
-            Self::Stop => None,
-        }
+    pub fn effective(self) -> (Duration, Duration) {
+        (
+            Duration::from_secs(self.interval_secs.into()).clamp(MIN_INTERVAL, NORMAL_INTERVAL),
+            Duration::from_secs(self.ttl_secs.into()).min(LIVE_TTL),
+        )
     }
 }
 

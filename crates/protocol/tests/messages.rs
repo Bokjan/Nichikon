@@ -187,38 +187,27 @@ fn ack() {
 #[test]
 fn live() {
     server_golden(
-        ServerMessage::Live(Live::Start {
+        ServerMessage::Live(Live {
             interval_secs: 2,
             ttl_secs: 60,
         }),
-        json!({"type": "live", "action": "start", "interval_secs": 2, "ttl_secs": 60}),
-    );
-    server_golden(
-        ServerMessage::Live(Live::Stop),
-        json!({"type": "live", "action": "stop"}),
+        json!({"type": "live", "interval_secs": 2, "ttl_secs": 60}),
     );
 }
 
 #[test]
 fn live_wishes_are_limited() {
     let effective = |interval_secs, ttl_secs| {
-        Live::Start {
+        Live {
             interval_secs,
             ttl_secs,
         }
         .effective()
     };
-    assert_eq!(effective(1, 60), Some((LIVE_INTERVAL, LIVE_TTL)));
-    assert_eq!(effective(5, 60), Some((Duration::from_secs(5), LIVE_TTL)));
-    assert_eq!(
-        effective(0, 20),
-        Some((MIN_INTERVAL, Duration::from_secs(20)))
-    );
-    assert_eq!(
-        effective(u32::MAX, u32::MAX),
-        Some((NORMAL_INTERVAL, LIVE_TTL))
-    );
-    assert_eq!(Live::Stop.effective(), None);
+    assert_eq!(effective(1, 60), (LIVE_INTERVAL, LIVE_TTL));
+    assert_eq!(effective(5, 60), (Duration::from_secs(5), LIVE_TTL));
+    assert_eq!(effective(0, 20), (MIN_INTERVAL, Duration::from_secs(20)));
+    assert_eq!(effective(u32::MAX, u32::MAX), (NORMAL_INTERVAL, LIVE_TTL));
 }
 
 #[test]
@@ -265,8 +254,12 @@ fn unknown_fields_are_ignored() {
         ServerMessage::Ack(Ack { seq: 5 })
     );
     assert_eq!(
-        ServerMessage::from_json(r#"{"type":"live","action":"stop","new":1}"#).unwrap(),
-        ServerMessage::Live(Live::Stop)
+        ServerMessage::from_json(r#"{"type":"live","interval_secs":1,"new":1,"ttl_secs":60}"#)
+            .unwrap(),
+        ServerMessage::Live(Live {
+            interval_secs: 1,
+            ttl_secs: 60,
+        })
     );
 }
 

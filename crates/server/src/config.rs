@@ -25,9 +25,8 @@ pub struct ServerConfig {
     pub insecure_cookies: bool,
     /// Source of the current time.
     pub clock: Clock,
-    /// Time between two looks for minutes that are over and whose average power can be stored.
-    pub minutes_interval: Duration,
-    /// Time between two runs of the rollup job.
+    /// Time between two runs of the job that stores the average power of the minutes that are over, and
+    /// then calculates the rollups.
     pub rollup_interval: Duration,
     /// Time between two runs of the job that creates and drops partitions and deletes
     /// expired sessions.
@@ -52,8 +51,7 @@ impl ServerConfig {
             login: LoginLimits::default(),
             insecure_cookies: false,
             clock: Clock::default(),
-            minutes_interval: Duration::from_secs(5),
-            rollup_interval: Duration::from_secs(10),
+            rollup_interval: Duration::from_secs(5),
             maintenance_interval: Duration::from_secs(60 * 60),
             revocation_check_interval: Duration::from_secs(60),
             shutdown_timeout: Duration::from_secs(8),
@@ -151,7 +149,8 @@ impl Default for ConnectionLimits {
 #[derive(Debug, Clone, Copy)]
 pub struct LiveTiming {
     /// Time between readings that every collector is asked for, in whole seconds. With a minute or
-    /// more, there is only the reading of each full minute.
+    /// more, there is only the reading of each full minute. More than half a minute is of no use:
+    /// the second reading of a minute would come late in it, or not at all.
     pub interval: Duration,
     /// Time after which the collector stops by itself.
     pub ttl: Duration,
@@ -231,5 +230,19 @@ impl Clock {
         Timestamp::now()
             .checked_add(self.offset)
             .expect("the shifted clock stays within the range of Timestamp")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::minutes;
+
+    /// Pages ask for the curves 15 seconds after each full minute (`web/src/energy/update.ts`).
+    #[test]
+    fn the_average_of_a_minute_is_there_when_pages_ask_for_it() {
+        let config = ServerConfig::new("127.0.0.1:0".parse().unwrap(), String::new());
+        let delay = minutes::DELAY.unsigned_abs() + config.rollup_interval;
+        assert!(delay <= Duration::from_secs(10), "{delay:?}");
     }
 }

@@ -14,7 +14,7 @@
 //! reading then takes the place of the average and of the extremes.
 
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     sync::{Mutex, MutexGuard, PoisonError},
     time::Duration,
 };
@@ -29,7 +29,7 @@ use crate::SiteId;
 const MINUTE: SignedDuration = SignedDuration::from_mins(1);
 
 /// Time after the end of a minute for its last readings to arrive.
-const DELAY: SignedDuration = SignedDuration::from_secs(3);
+pub(crate) const DELAY: SignedDuration = SignedDuration::from_secs(3);
 
 /// Time after its start for which a minute is kept, and with it the time for what is late: some of
 /// its readings, the stored one, or the database.
@@ -37,7 +37,11 @@ const KEPT: SignedDuration = SignedDuration::from_mins(5);
 
 /// Seconds of a minute that have to be known. With less, the average and the extremes would mostly
 /// be those of another time than the minute they are shown for.
-const COVERED_SECONDS: u64 = 30;
+const COVERED_SECONDS: i64 = 30;
+
+/// Seconds for which a reading speaks at most, unless the interval is longer. A device that answers
+/// slowly is read less often than it should be, and a lost packet costs some seconds.
+const LONGEST_GAP: i64 = 5;
 
 /// Average, minimum and maximum of a power in W.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -91,13 +95,11 @@ struct Collected {
     stored: i32,
 }
 
-/// The values of one power so far.
+/// The values of one power so far: the sum and the number of those in each second that has any. There
+/// can be several, such as those of two collectors.
 #[derive(Debug, Default)]
 struct Values {
-    /// One bit for each second of the minute that has a value.
-    seconds: u64,
-    count: i64,
-    sum: i64,
+    seconds: BTreeMap<i64, (i64, i64)>,
     min: i32,
     max: i32,
 }
@@ -196,24 +198,40 @@ impl Collected {
 
 impl Values {
     fn add(&mut self, second: i64, watts: i32) {
-        let is_first = self.count == 0;
+        let is_first = self.seconds.is_empty();
         self.min = if is_first { watts } else { self.min.min(watts) };
         self.max = if is_first { watts } else { self.max.max(watts) };
-        self.seconds |= 1 << second;
-        self.count += 1;
-        self.sum += i64::from(watts);
+        let (sum, count) = self.seconds.entry(second).or_default();
+        *sum += i64::from(watts);
+        *count += 1;
     }
 
-    /// `None` if too little of the minute is known. A reading speaks for the time until the next one
-    /// is due. Several within a second, such as those of two collectors, cover no more than one. And
-    /// a single one is no average, however long the interval is.
+    /// `None` if too little of the minute is known. A single second is no average, however long the
+    /// interval is.
     fn range(&self, interval: Duration) -> Option<PowerRange> {
-        let covered = u64::from(self.seconds.count_ones()) * interval.as_secs();
-        (self.count > 1 && covered >= COVERED_SECONDS).then(|| PowerRange {
-            avg: (self.sum as f64 / self.count as f64).round() as i32,
-            min: self.min,
-            max: self.max,
+        let is_enough = self.seconds.len() > 1 && self.covered(interval) >= COVERED_SECONDS;
+        is_enough.then(|| {
+            // Every second counts the same. Otherwise, the part of the minute in which there were two
+            // collectors would count twice.
+            let averages = self.seconds.values();
+            let sum: f64 = averages
+                .map(|(sum, count)| *sum as f64 / *count as f64)
+                .sum();
+            PowerRange {
+                avg: (sum / self.seconds.len() as f64).round() as i32,
+                min: self.min,
+                max: self.max,
+            }
         })
+    }
+
+    /// Seconds of the minute that are known. A reading speaks for the time until the next one, but
+    /// not for longer than until that was due, or than [`LONGEST_GAP`].
+    fn covered(&self, interval: Duration) -> i64 {
+        let longest = (interval.as_secs() as i64).max(LONGEST_GAP);
+        let ends = self.seconds.keys().skip(1).copied().chain([60]);
+        let gaps = self.seconds.keys().zip(ends).map(|(from, to)| to - from);
+        gaps.map(|gap| gap.min(longest)).sum()
     }
 }
 
@@ -368,7 +386,8 @@ mod tests {
         minutes.add(A, at(0) - nanosecond, &house(-9000));
         minutes.add(A, at(60) - nanosecond, &house(700));
         minutes.add(A, at(60), &house(9000));
-        assert_eq!(ready(&minutes, 63), [(1, 0, 61, range(110, 100, 700))]);
+        // The last second has two of them, and their average is 400.
+        assert_eq!(ready(&minutes, 63), [(1, 0, 61, range(105, 100, 700))]);
     }
 
     #[test]
@@ -418,22 +437,53 @@ mod tests {
             }
             ready(&minutes, 63)
         };
-        assert_eq!(half(0, 29), []);
+        // The last one speaks for 5 seconds.
+        assert_eq!(half(0, 25), []);
+        assert_eq!(half(0, 26), [(1, 0, 78, range(500, 500, 500))]);
+        // But not beyond the end of the minute.
         assert_eq!(half(31, 29), []);
-        assert_eq!(half(0, 30), [(1, 0, 90, range(500, 500, 500))]);
         assert_eq!(half(30, 30), [(1, 0, 90, range(500, 500, 500))]);
+    }
 
-        let gaps = every_second();
-        for second in (0..60).step_by(2) {
-            gaps.add(A, at(second), &house(500));
+    /// A slow device is read less often than every second, and some readings get lost.
+    #[test]
+    fn a_reading_speaks_for_the_seconds_until_the_next_one() {
+        let of = |seconds: &[i64]| {
+            let minutes = every_second();
+            for second in seconds {
+                minutes.add(A, at(*second), &house(500));
+            }
+            !minutes.finished(at(63)).is_empty()
+        };
+        let every = |step: usize| (0..60).step_by(step).collect::<Vec<i64>>();
+        assert!(of(&every(2)));
+        assert!(of(&every(3)));
+        assert!(of(&every(5)));
+        // Farther apart, each still speaks for 5 seconds.
+        assert!(of(&every(10)));
+        assert!(!of(&every(13)), "5 readings, 25 seconds");
+        assert!(of(&[0, 1, 2, 3, 4, 5, 20, 30, 40, 50]), "30 seconds");
+        assert!(!of(&[0, 1, 2, 3, 4, 20, 30, 40, 50]), "one less");
+    }
+
+    #[test]
+    fn every_second_counts_the_same() {
+        let minutes = every_second();
+        for second in 0..60 {
+            let watts = if second < 30 { 2000 } else { 1000 };
+            minutes.add(A, at(second), &house(watts));
+            // Another collector, which is gone after half of the minute.
+            if second < 30 {
+                minutes.add(A, at(second), &house(watts + 100));
+            }
         }
-        assert_eq!(ready(&gaps, 63), [(1, 0, 30, range(500, 500, 500))]);
+        assert_eq!(ready(&minutes, 63), [(1, 0, 90, range(1525, 1000, 2100))]);
     }
 
     /// Seconds between the readings, and how many of the first ones make an average.
     #[test]
     fn with_a_longer_interval_fewer_readings_are_enough() {
-        for (interval, enough) in [(1, 30), (2, 15), (7, 5), (10, 3), (20, 2), (30, 2), (45, 2)] {
+        for (interval, enough) in [(1, 26), (2, 14), (5, 6), (7, 5), (10, 3), (20, 2), (30, 2)] {
             for count in 1..=enough {
                 let minutes = Minutes::new(Duration::from_secs(interval));
                 for number in 0..count {
@@ -522,7 +572,7 @@ mod tests {
     /// The part before the restart is stored when the server stops, if it is long enough.
     #[test]
     fn when_the_server_stops_the_minute_that_has_begun_is_taken_too() {
-        for (seconds, expected) in [(29, vec![]), (40, vec![(1, 60, 40, range(7, 7, 7))])] {
+        for (seconds, expected) in [(25, vec![]), (40, vec![(1, 60, 40, range(7, 7, 7))])] {
             let minutes = every_second();
             for second in 60..60 + seconds {
                 minutes.add(A, at(second), &house(7));

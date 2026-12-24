@@ -62,6 +62,9 @@ pub const LIVE_TTL: Duration = Duration::from_secs(60);
 /// How often the server renews live mode.
 pub const LIVE_RENEWAL: Duration = Duration::from_secs(30);
 
+// One renewal may come late.
+const _: () = assert!(2 * LIVE_RENEWAL.as_secs() <= LIVE_TTL.as_secs());
+
 /// Longest pause of a collector between two attempts to reach a server that does not answer.
 ///
 /// It bounds how long a collector stays away after the server has come back, so the server can tell
