@@ -4,6 +4,16 @@
   box-sizing: border-box;
 }
 
+/*
+ * On phones, neither two fingers nor a double tap enlarge the page. Safari ignores what `index.html` says about it.
+ * For every element, because one that scrolls by itself does not take this over from the page.
+ */
+@media (pointer: coarse) {
+  * {
+    touch-action: pan-x pan-y;
+  }
+}
+
 html {
   background: var(--canvas);
   color: var(--text);

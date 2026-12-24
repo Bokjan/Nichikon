@@ -15,7 +15,7 @@
   user-select: none;
 }
 
-/* Without a zoom, two fingers enlarge the page as everywhere else. */
+/* Without a zoom, two fingers enlarge the page as everywhere else, which is only on the touchscreen of a computer. */
 .surface[data-opens] {
   touch-action: pan-y pinch-zoom;
 }

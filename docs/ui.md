@@ -101,6 +101,7 @@ The web app is in Japanese only. Its everyday screens are 「現在」 (the pres
 ## Sizes and accessibility
 
 - The layout for computers starts at 60 em (960 px with the usual text), so large text gets the layout of phones earlier. The smallest width is 320 px. Numbers are never cut off.
+- On phones the page itself cannot be zoomed, by the user's decision, since it is used like an installed app. Sizes follow the text size of the browser, but an iPhone does not pass on that of its system. Two fingers still zoom the charts. Safari only respects `touch-action` for this, and text fields need at least 16 px, or iOS zooms in on them.
 - What can be touched is at least 44 px high.
 - Everything also works with the keyboard and a screen reader: charts are sliders with a summary, and a new period is announced. Values that change all the time are not read out, and a band is read out once.
 - Colour is never the only sign. With high contrast of the system (`forced-colors`), surfaces get borders, and the colours of data stay.

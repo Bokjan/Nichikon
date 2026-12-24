@@ -101,12 +101,20 @@
   gap: 8px;
 }
 
+.tabs > li {
+  position: relative;
+}
+
+/* The same size for all of them, whatever the word. */
 .tab {
   display: grid;
   justify-items: center;
   align-content: center;
   gap: 1px;
+  width: min(100%, 4.5rem);
   min-height: 50px;
+  margin-inline: auto;
+  padding-block: 6px;
   border-radius: var(--radius);
   color: var(--text-muted);
   font-size: var(--type-tiny);
@@ -114,16 +122,21 @@
   text-decoration: none;
 }
 
-.tab > svg {
-  box-sizing: content-box;
-  padding: 3px 18px;
-  border-radius: 999px;
+/* What can be touched is the whole third of the bar. */
+.tab::after {
+  position: absolute;
+  inset: 0;
+  content: "";
 }
 
 @media (hover: hover) {
-  .tab:hover > svg {
+  .tab:hover {
     background: var(--surface);
   }
+}
+
+.tab:is([aria-current], :active) {
+  background: var(--surface-active);
 }
 
 .tab[aria-current] {
@@ -131,13 +144,14 @@
   font-weight: 600;
 }
 
-.tab[aria-current] > svg {
-  background: var(--surface-active);
+/* Around it, the ring would leave the bar. */
+.tab:focus-visible {
+  outline-offset: -3px;
 }
 
 /* Colours of a background are taken away there. */
 @media (forced-colors: active) {
-  :is(.link, .tab)[aria-current] {
+  :is(.link, .tab)[aria-current]:not(:focus-visible) {
     outline: 2px solid Highlight;
     outline-offset: -2px;
   }
