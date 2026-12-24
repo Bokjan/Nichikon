@@ -36,7 +36,7 @@ describe('the owner of a home', () => {
     await user.type(note(), ' 母 ');
     await user.click(button('招待リンクを作る'));
     const done = await main().findByText(/招待リンクを作りました/);
-    expect(document.activeElement).toBe(done);
+    await waitFor(() => expect(document.activeElement).toBe(done));
     expect(server.changes).toEqual([{ name: INVITE, body: { note: '母' } }]);
     expect(link()).toEqual([`${window.location.origin}/invitation#made-up-101`]);
     expect(region('共有').textContent).toMatch(/期限は 7 日間/);
@@ -245,7 +245,7 @@ describe('a viewer', () => {
     await user.click(button('「実家」から抜ける'));
     await user.click(button('この家から抜ける'));
     const done = await main().findByText('「実家」から抜けました。');
-    expect(document.activeElement).toBe(done);
+    await waitFor(() => expect(document.activeElement).toBe(done));
     expect(server.changes.map(({ name }) => name)).toEqual(['DELETE /api/v1/sites/2/membership']);
     expect(main().queryByRole('heading', { name: '共有されている家' })).toBeNull();
     // Only the own home is left, so there is nothing to choose from.
@@ -360,7 +360,7 @@ describe('an administrator', () => {
     expect(question.textContent).toMatch(/すべてログアウトします/);
     await user.click(within(question).getByRole('button', { name: '再設定リンクを作る' }));
     const done = await main().findByText(/bob さんの再設定リンクを作りました/);
-    expect(document.activeElement).toBe(done);
+    await waitFor(() => expect(document.activeElement).toBe(done));
     expect(link()).toEqual([`${window.location.origin}/password-reset#made-up-101`]);
     expect(server.changes.at(-1)?.name).toBe('POST /api/v1/admin/users/2/password-reset');
     // Unlike an invitation, it stays there after that.

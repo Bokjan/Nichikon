@@ -51,8 +51,9 @@ function InvitationLink({ token, session }: { token: string; session: Session | 
   // The answer depends on who is logged in.
   const user = session?.id ?? 0;
   /** Why the page has changed instead of doing what `user` wanted. */
-  const [refusal, setRefusal] = useState({ text: '', user: 0 });
-  const reason = refusal.text && refusal.user !== user && <Reason text={refusal.text} />;
+  const [refusal, setRefusal] = useState({ text: '', user: 0, needsLogin: false });
+  const isOver = refusal.needsLogin && session !== null;
+  const reason = refusal.text && refusal.user !== user && !isOver && <Reason text={refusal.text} />;
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: another attempt or another user asks again
   useEffect(() => {
@@ -76,7 +77,7 @@ function InvitationLink({ token, session }: { token: string; session: Session | 
 
   /** Runs what uses the invitation up. Throws if the reason can be corrected in the form. */
   const accept = async (action: () => Promise<string>) => {
-    setRefusal({ text: '', user });
+    setRefusal({ text: '', user, needsLogin: false });
     try {
       navigate(await action(), { replace: true });
     } catch (error) {
@@ -88,7 +89,8 @@ function InvitationLink({ token, session }: { token: string; session: Session | 
       // The page shows somebody who is not logged in any more, or a home that has been added elsewhere.
       if (code === 'other_user' || code === 'unauthenticated') {
         // The form that shows errors goes away with the user to whom it belongs.
-        setRefusal({ text: `${messageFor(error)}招待はまだ使われていません。`, user });
+        const text = `${messageFor(error)}招待はまだ使われていません。`;
+        setRefusal({ text, user, needsLogin: code === 'unauthenticated' });
         void store.check();
       } else if (code === 'already_member') askAgain();
       if (isTemporary(error)) {

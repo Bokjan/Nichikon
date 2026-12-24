@@ -1,9 +1,9 @@
 //! What administrators do for this server: its users, invitations to it, and links for a new password.
 //!
 //! Nothing here says anything about a home. But an administrator can get into any account with a link for a
-//! new password, and nothing prevents that. It leaves traces: the user is logged out everywhere, the
-//! password that they know does not work any more, and once they have another one, their account says that it
-//! was set with a link. Whoever does not wonder about these does not notice.
+//! new password, and nothing prevents that. The only trace is that the user is logged out everywhere, and that
+//! the password that they know does not work any more. They need another link then, so their account says that
+//! the password was set with a link in either case. Whoever thinks that they have forgotten it does not notice.
 
 use axum::{
     Json,
@@ -19,6 +19,7 @@ use super::{
     access::{self, AdminAccess, parse_number},
     error::{ApiError, ErrorBody, ErrorCode},
     invitations::{self, Invitations, IssuedInvitation, NewInvitation},
+    session,
     sites::NOBODY,
 };
 use crate::{
@@ -97,7 +98,8 @@ pub async fn list_users(
 /// Issue a link for a new password
 ///
 /// Only for administrators. The answer is the only place where the token of the link can be read. It works
-/// once and for 24 hours, and replaces the former one. Until it is used, nothing changes for the user.
+/// once and for 24 hours, and replaces the former one. A new password of the administrator withdraws it. Until
+/// it is used, nothing changes for the user.
 #[utoipa::path(
     post,
     path = "/admin/users/{id}/password-reset",
@@ -119,7 +121,13 @@ pub async fn issue_reset(
     let user = parse_number(&user).ok_or(ErrorCode::NotFound)?;
     let (pool, now) = (app.pool.clone(), app.clock.now());
     let issued = access::change(&app, async move {
-        let (token, expires_at) = resets::issue(&pool, UserId(user), now).await?;
+        let mut tx = pool.begin().await?;
+        let (token, expires_at) = resets::issue(&mut tx, UserId(user), Some(admin.id), now).await?;
+        // As with an invitation: a new password may just have ended the session.
+        if !session::is_valid(&mut *tx, &admin.session, now).await? {
+            return Err(ErrorCode::Unauthenticated.into());
+        }
+        tx.commit().await?;
         // So that it can be found out later who has let somebody into an account.
         info!(user, by = admin.id.0, "link for a new password issued");
         let token = token.expose().to_owned();

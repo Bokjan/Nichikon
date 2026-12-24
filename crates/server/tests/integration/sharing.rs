@@ -942,7 +942,7 @@ async fn a_new_password_withdraws_all_invitations_of_the_user() {
                 (answer.cookie().0, answer.body)
             };
             let with_link = async |_: &str| {
-                let link = resets::issue(&server.pool, alice, Timestamp::now()).await;
+                let link = server.issue_reset(alice, Timestamp::now()).await;
                 let body = json!({"token": link.unwrap().0.expose(), "new_password": NEW});
                 let path = "/api/v1/password-resets/complete";
                 let answer = server.send("POST", path, "", Some(body)).await;
@@ -1412,9 +1412,9 @@ async fn administrators_see_users_and_nothing_of_their_homes() {
     .await;
 }
 
-/// The link is the only way for an administrator into an account, and it leaves traces.
+/// The link is the only way for an administrator into an account, and the user is locked out by it.
 #[tokio::test]
-async fn a_link_for_a_new_password_leaves_traces() {
+async fn a_link_for_a_new_password_replaces_everything_from_before() {
     with_server(
         |_| {},
         async |server| {
@@ -1422,7 +1422,7 @@ async fn a_link_for_a_new_password_leaves_traces() {
             let user = UserId(server.number("SELECT id FROM users").await);
             server.admin("admin").await;
             let admin = server.cookie("admin").await;
-            let from_command = resets::issue(&server.pool, user, Timestamp::now()).await;
+            let from_command = server.issue_reset(user, Timestamp::now()).await;
             let from_command = from_command.unwrap().0;
 
             let path = format!("{USERS}/{}/password-reset", user.0);
@@ -1450,6 +1450,202 @@ async fn a_link_for_a_new_password_leaves_traces() {
             answer.assert_error(401, "unauthenticated");
             let answer = server.login("alice", PASSWORD).await;
             answer.assert_error(401, "invalid_credentials");
+        },
+    )
+    .await;
+}
+
+/// Otherwise, somebody who has been in the account of an administrator could get into another one later, whatever
+/// is done about it.
+#[tokio::test]
+async fn a_new_password_withdraws_the_links_that_an_administrator_has_issued() {
+    with_server(
+        |_| {},
+        async |server| {
+            let admin = server.admin("admin").await;
+            server.admin("other").await;
+            let mut users = Vec::new();
+            for name in ["alice", "bob", "carol"] {
+                users.push(server.user(name).await);
+            }
+            let other = server.cookie("other").await;
+            let reset = async |user: UserId, cookie: &str| {
+                let path = format!("{USERS}/{}/password-reset", user.0);
+                let issued = server.send("POST", &path, cookie, None).await;
+                assert_eq!(issued.status, 201);
+                issued.body["token"].as_str().unwrap().to_owned()
+            };
+            let status = async |token: &str| {
+                let body = Some(json!({"token": token}));
+                let path = "/api/v1/password-resets/lookup";
+                server.send("POST", path, "", body).await.status
+            };
+            let change = async |cookie: &str, present, new| {
+                let answer = server.request(change_request(cookie, present, new)).await;
+                (answer.cookie().0, answer.body["withdrawn_resets"].clone())
+            };
+            let with_link = async |_: &str, _, new| {
+                let (token, _) = server.issue_reset(admin, Timestamp::now()).await.unwrap();
+                let body = Some(json!({"token": token.expose(), "new_password": new}));
+                let path = "/api/v1/password-resets/complete";
+                let answer = server.send("POST", path, "", body).await;
+                answer.body["withdrawn_resets"].clone()
+            };
+            let issue = async |cookie: &str| {
+                // The second one replaces that of the other administrator, and the third one is replaced.
+                reset(users[1], &other).await;
+                let own = [reset(users[0], cookie).await, reset(users[1], cookie).await];
+                reset(users[2], cookie).await;
+                (own, reset(users[2], &other).await)
+            };
+
+            let cookie = server.cookie("admin").await;
+            let (own, others) = issue(&cookie).await;
+            let (cookie, count) = change(&cookie, PASSWORD, NEW).await;
+            assert_eq!(count, 2);
+            for token in &own {
+                assert_eq!(status(token).await, 404);
+            }
+            assert_eq!(status(&others).await, 200, "of somebody else");
+
+            let (own, others) = issue(&cookie).await;
+            assert_eq!(with_link(&cookie, NEW, PASSWORD).await, 2);
+            for token in &own {
+                assert_eq!(status(token).await, 404);
+            }
+            assert_eq!(status(&others).await, 200, "of somebody else");
+
+            // Those from the command belong to nobody.
+            let (command, _) = server
+                .issue_reset(users[0], Timestamp::now())
+                .await
+                .unwrap();
+            let cookie = server.cookie("admin").await;
+            let long_ago = Timestamp::now() - SignedDuration::from_hours(25);
+            let mut connection = server.pool.acquire().await.unwrap();
+            let expired = resets::issue(&mut connection, users[1], Some(admin), long_ago).await;
+            expired.unwrap();
+            let (_, count) = change(&cookie, PASSWORD, NEW).await;
+            assert_eq!(count, 0, "without the expired one");
+            assert_eq!(status(command.expose()).await, 200);
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn a_link_for_a_new_password_ends_with_the_rights_of_its_administrator() {
+    with_server(
+        |_| {},
+        async |server| {
+            let admin = server.admin("admin").await;
+            let cookie = server.cookie("admin").await;
+            let alice = server.user("alice").await;
+            let path = format!("{USERS}/{}/password-reset", alice.0);
+            let issued = server.send("POST", &path, &cookie, None).await;
+            let send = |action, new: Option<&str>| {
+                let mut body = json!({"token": issued.body["token"]});
+                if let Some(new) = new {
+                    body["new_password"] = json!(new);
+                }
+                let path = format!("/api/v1/password-resets/{action}");
+                async move { server.send("POST", &path, "", Some(body)).await }
+            };
+            let set_admin = async |is_admin: bool| {
+                sqlx::query("UPDATE users SET is_admin = $2 WHERE id = $1")
+                    .bind(admin.0)
+                    .bind(is_admin)
+                    .execute(&server.pool)
+                    .await
+                    .unwrap();
+            };
+            set_admin(false).await;
+            for answer in [
+                send("lookup", None).await,
+                send("complete", Some(NEW)).await,
+            ] {
+                answer.assert_error(404, "invalid_link");
+            }
+            set_admin(true).await;
+            assert_eq!(send("lookup", None).await.status, 200);
+            // It must not become one of those from the command.
+            sqlx::query("DELETE FROM users WHERE id = $1")
+                .bind(admin.0)
+                .execute(&server.pool)
+                .await
+                .unwrap();
+            send("lookup", None).await.assert_error(404, "invalid_link");
+            assert_eq!(server.login("alice", PASSWORD).await.status, 200);
+        },
+    )
+    .await;
+}
+
+/// See `no_invitation_is_issued_with_a_session_that_has_just_ended`.
+#[tokio::test]
+async fn no_link_for_a_password_is_issued_with_a_session_that_has_just_ended() {
+    with_server(
+        |_| {},
+        async |server| {
+            let admin = server.admin("admin").await;
+            let cookie = server.cookie("admin").await;
+            let alice = server.user("alice").await;
+            let mut outside = server.outside().await;
+            sqlx::raw_sql("BEGIN").execute(&mut outside).await.unwrap();
+            // Only the row of the administrator.
+            sqlx::query("SELECT FROM users WHERE id = $1 FOR NO KEY UPDATE")
+                .bind(admin.0)
+                .execute(&mut outside)
+                .await
+                .unwrap();
+            let change = async {
+                server.wait_for_locks(1).await;
+                end(outside, "DELETE FROM sessions; COMMIT").await;
+            };
+            let path = format!("{USERS}/{}/password-reset", alice.0);
+            let issue = server.send("POST", &path, &cookie, None);
+            let (answer, ()) = tokio::join!(issue, change);
+            answer.assert_error(401, "unauthenticated");
+            assert_eq!(
+                server.number("SELECT count(*) FROM password_resets").await,
+                0
+            );
+        },
+    )
+    .await;
+}
+
+/// Each of them has issued a link for the other one, so both changes delete the same two links.
+#[tokio::test]
+async fn new_passwords_of_two_administrators_do_not_block_each_other() {
+    with_server(
+        |_| {},
+        async |server| {
+            let (first, second) = (server.admin("a").await, server.admin("b").await);
+            let mut cookies = [server.cookie("a").await, server.cookie("b").await];
+            let mut passwords = [PASSWORD, NEW];
+            for _ in 0..5 {
+                for (cookie, user) in cookies.iter().zip([second, first]) {
+                    let path = format!("{USERS}/{}/password-reset", user.0);
+                    let issued = server.send("POST", &path, cookie, None).await;
+                    assert_eq!(issued.status, 201);
+                }
+                let mut outside = server.outside().await;
+                sqlx::raw_sql("BEGIN; SELECT FROM password_resets FOR UPDATE")
+                    .execute(&mut outside)
+                    .await
+                    .unwrap();
+                let go = async {
+                    server.wait_for_locks(2).await;
+                    end(outside, "ROLLBACK").await;
+                };
+                let change =
+                    |cookie| server.request(change_request(cookie, passwords[0], passwords[1]));
+                let (one, two, ()) = tokio::join!(change(&cookies[0]), change(&cookies[1]), go);
+                assert_eq!((one.status, two.status), (200, 200));
+                cookies = [one.cookie().0, two.cookie().0];
+                passwords.reverse();
+            }
         },
     )
     .await;

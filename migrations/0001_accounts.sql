@@ -35,7 +35,10 @@ CREATE TABLE password_resets (
     user_id    bigint PRIMARY KEY REFERENCES users ON DELETE CASCADE,
     -- SHA-256 of what follows the # in the link, which is 256 random bits.
     token_hash bytea NOT NULL UNIQUE CHECK (octet_length(token_hash) = 32),
-    expires_at timestamptz NOT NULL
+    expires_at timestamptz NOT NULL,
+    -- NULL if it was issued with a command. The others only work as long as this is an administrator, so they
+    -- go together with the user instead of becoming one of the command.
+    issued_by  bigint REFERENCES users ON DELETE CASCADE
 );
 
 CREATE TABLE sites (

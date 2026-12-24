@@ -68,14 +68,14 @@ describe('a link', () => {
     const { user, path, store } = openApp(LINK);
     const title = await heading(FORM);
     expect(document.title).toBe(`${FORM} - Nichikon`);
-    expect(document.activeElement).toBe(title);
+    await waitFor(() => expect(document.activeElement).toBe(title));
     const name = field('ユーザー名');
     expect([name.value, name.autocomplete, name.readOnly]).toEqual(['alice', 'username', true]);
     expect(field('新しいパスワード').autocomplete).toBe('new-password');
     expect(screen.queryByLabelText('現在のパスワード')).toBeNull();
     await fill(user);
     const done = await heading(DONE);
-    expect(document.activeElement).toBe(done);
+    await waitFor(() => expect(document.activeElement).toBe(done));
     expect(screen.getByText(/alice としてログインしました/)).toBeDefined();
     expect(screen.queryByText(/招待リンク/)).toBeNull();
     expect(server.users.alice?.password).toBe('Another-password');
@@ -89,7 +89,7 @@ describe('a link', () => {
   });
 
   it('says what has become of invitations, and leads to where to look further', async () => {
-    server.withdrawn = 2;
+    server.withdrawn = [2, 0];
     const { user } = openApp(LINK);
     await heading(FORM);
     await fill(user);
@@ -97,7 +97,7 @@ describe('a link', () => {
     expect(screen.getByText(/招待リンク 2 件を取り消しました/)).toBeDefined();
     await user.click(screen.getByRole('link', { name: '「アカウント」を開く' }));
     await heading('アカウント');
-    const own = screen.getByRole('link', { name: '「自宅」の共有を確かめる' });
+    const own = screen.getByRole('link', { name: '「自宅」の設定を確かめる' });
     expect(own.getAttribute('href')).toBe('/sites/1/settings');
   });
 
@@ -112,6 +112,15 @@ describe('a link', () => {
       expect(server.count(LOOKUP)).toBe(link === LINK ? 2 : 0);
     },
   );
+
+  it('can be left alone, also without the buttons of a browser', async () => {
+    server.user = 'bob';
+    const { user, path } = openApp(LINK);
+    await heading(FORM);
+    await user.click(screen.getByRole('link', { name: '設定せずに、最初の画面へ' }));
+    await waitFor(() => expect(path()).toBe('/sites/3'));
+    expect(server.users.alice?.password).toBe('secret');
+  });
 
   it('can be used up by somebody else meanwhile', async () => {
     const { user } = openApp(LINK);

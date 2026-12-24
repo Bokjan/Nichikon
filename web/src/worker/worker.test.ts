@@ -5,13 +5,15 @@ import { run } from './worker';
 const ORIGIN = 'https://battery.example';
 const FILES = ['/assets/app-1.js', '/icon.svg'];
 
+type Fetch = (request: Request | string, init?: RequestInit) => Promise<Response>;
+
 /** What a browser gives to a worker, as far as this one uses it. */
 class FakeScope {
   readonly location = new URL(ORIGIN);
   readonly skipWaiting = vi.fn(async () => {});
   readonly registration = { unregister: vi.fn(async () => true) };
   readonly stored: Map<string, Map<string, Response>>;
-  readonly fetch: (request: Request | string) => Promise<Response>;
+  readonly fetch: Fetch;
   readonly #listeners = new Map<string, (event: unknown) => void>();
 
   constructor(stored: FakeScope['stored'], fetch: FakeScope['fetch']) {
@@ -26,12 +28,6 @@ class FakeScope {
       return {
         match: async (path: string) => files.get(path)?.clone(),
         put: async (path: string, response: Response) => void files.set(path, response),
-        addAll: async (paths: string[]) => {
-          const responses = await Promise.all(paths.map((path) => this.fetch(path)));
-          if (responses.some(({ ok }) => !ok)) throw new TypeError('not found');
-          for (const [index, path] of paths.entries())
-            files.set(path, responses[index] as Response);
-        },
       };
     },
     match: async (path: string) => {
@@ -81,23 +77,41 @@ let version: string;
 /** What the network does instead of answering as the server would. */
 let network: ((path: string) => Response | Promise<Response>) | null;
 let asked: string[];
+/** What was wanted with the last request for something. */
+let wanted: Map<string, RequestInit | undefined>;
 let stored: FakeScope['stored'];
 
-const serve = async (request: Request | string): Promise<Response> => {
+/** What is in a file stands here for its hash. */
+const serve: Fetch = async (request, init) => {
   const path = typeof request === 'string' ? request : new URL(request.url).pathname;
   asked.push(path);
-  if (network) return network(path);
+  wanted.set(path, init);
+  const response = await (network ?? answer)(path);
+  if (init?.integrity && init.integrity !== (await response.clone().text())) {
+    throw new TypeError('integrity');
+  }
+  return response;
+};
+
+const answer = (path: string): Response => {
   if (path.includes('missing')) return new Response('', { status: 404 });
   return new Response(/\.[^/]*$/.test(path) ? `file of ${version}` : `page of ${version}`);
 };
 
 /** The files still come from a cache on the way. */
 const stopped = (path: string) => new Response('v1', { status: path === '/' ? 503 : 200 });
+/** It says that everything is fine. */
+const login = () => new Response('<h1>Login</h1>');
+/** The login has expired just after the page. */
+const loginLater = (path: string) => (path === '/' ? answer(path) : login());
+/** The user has logged in there just after the page. */
+const loginBefore = (path: string) => (path === '/' ? login() : answer(path));
 const offline = () => Promise.reject(new TypeError('no network'));
 
 function start(build = version, files = FILES): FakeScope {
   const scope = new FakeScope(stored, serve);
-  run(scope as unknown as ServiceWorkerGlobalScope, { version: build, files });
+  const contents = Object.fromEntries(files.map((path) => [path, `file of ${build}`]));
+  run(scope as unknown as ServiceWorkerGlobalScope, { version: build, files: contents });
   return scope;
 }
 
@@ -114,6 +128,7 @@ beforeEach(() => {
   version = 'v1';
   network = null;
   asked = [];
+  wanted = new Map();
   stored = new Map();
 });
 
@@ -160,7 +175,12 @@ it.each(['/', '/sites/1', '/invitation', '/password-reset', '/apis', '/a.b/c'])(
 it.each([
   [502, 'page of v1'],
   [500, 'page of v1'],
-  [404, 'from the network'],
+  [404, 'page of v1'],
+  [400, 'page of v1'],
+  // The page for the login of the proxy itself.
+  [401, 'from the network'],
+  [403, 'from the network'],
+  [203, 'from the network'],
 ])(
   'takes the stored page if the server behind a proxy is stopped (%i)',
   async (status, expected) => {
@@ -244,6 +264,9 @@ it.each([
   ['a file is missing', () => {}, ['/assets/missing.js']],
   ['there is no connection', () => (network = offline), FILES],
   ['the server is stopped', () => (network = stopped), FILES],
+  ['a proxy answers with its login', () => (network = login), FILES],
+  ['a proxy answers with its login for the page', () => (network = loginBefore), FILES],
+  ['a proxy answers with its login for the files', () => (network = loginLater), FILES],
 ])('is not installed if %s', async (_, happen, files) => {
   version = 'v0';
   await install();
@@ -254,6 +277,22 @@ it.each([
   expect(scope.skipWaiting).not.toHaveBeenCalled();
   // The one before goes on, and nothing half done is left.
   expect([...stored.keys()]).toEqual(['nichikon-v0']);
+});
+
+it('asks for each file whether it is still that one', async () => {
+  await install();
+  expect(wanted.get('/')).toEqual({ cache: 'no-cache' });
+  for (const path of FILES) {
+    expect(wanted.get(path)).toEqual({ cache: 'no-cache', integrity: 'file of v1' });
+  }
+});
+
+it('keeps the version before also after the server went back to an old one', async () => {
+  for (const build of ['v1', 'v2', 'v1', 'v3']) {
+    version = build;
+    await install(build, [`/assets/part-${build}.js`]);
+  }
+  expect([...stored.keys()]).toEqual(['nichikon-v1', 'nichikon-v3']);
 });
 
 it('can be removed by the server', async () => {

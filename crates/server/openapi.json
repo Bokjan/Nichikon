@@ -545,7 +545,7 @@
     "/api/v1/admin/users/{id}/password-reset": {
       "post": {
         "summary": "Issue a link for a new password",
-        "description": "Only for administrators. The answer is the only place where the token of the link can be read. It works\nonce and for 24 hours, and replaces the former one. Until it is used, nothing changes for the user.",
+        "description": "Only for administrators. The answer is the only place where the token of the link can be read. It works\nonce and for 24 hours, and replaces the former one. A new password of the administrator withdraws it. Until\nit is used, nothing changes for the user.",
         "operationId": "issue_reset",
         "parameters": [
           {
@@ -4285,7 +4285,8 @@
         "description": "What a new password has changed.",
         "required": [
           "account",
-          "withdrawn_invitations"
+          "withdrawn_invitations",
+          "withdrawn_resets"
         ],
         "properties": {
           "account": {
@@ -4294,6 +4295,11 @@
           "withdrawn_invitations": {
             "type": "integer",
             "description": "How many invitations of the user have been withdrawn that could still have been used.",
+            "minimum": 0
+          },
+          "withdrawn_resets": {
+            "type": "integer",
+            "description": "The same for links with which others could have set a new password. Only administrators issue those.",
             "minimum": 0
           }
         }

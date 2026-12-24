@@ -48,6 +48,9 @@ pub struct PasswordSet {
     /// How many invitations of the user have been withdrawn that could still have been used.
     #[schema(minimum = 0)]
     pub withdrawn_invitations: usize,
+    /// The same for links with which others could have set a new password. Only administrators issue those.
+    #[schema(minimum = 0)]
+    pub withdrawn_resets: usize,
 }
 
 /// The present password and the one that replaces it.

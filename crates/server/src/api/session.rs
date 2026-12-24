@@ -305,8 +305,8 @@ pub enum Permission {
     },
 }
 
-/// Sets a new password, ends all sessions of the user, withdraws their invitations, and starts a new session
-/// for the browser that has asked for it. All of it or nothing.
+/// Sets a new password, ends all sessions of the user, withdraws the links that they have issued, and starts a
+/// new session for the browser that has asked for it. All of it or nothing.
 ///
 /// This is the only way to change a password. Whoever could do so has shown who they are, so the failures
 /// that have been counted for the user are forgotten.
@@ -348,6 +348,7 @@ pub async fn set_password(
         )
         .fetch_optional(&mut *tx)
         .await?;
+        let links = resets::withdraw(&mut *tx, user, now).await?;
         // It may have been lost since it was looked at, for example by the same change elsewhere.
         let (is_valid, refusal, replaced) = match permission {
             Permission::Session(session) => {
@@ -355,12 +356,11 @@ pub async fn set_password(
                 (session.is_some(), ErrorCode::Unauthenticated, None)
             }
             Permission::Link { token, replaced } => {
-                let is_valid = resets::take(&mut *tx, &token).await?;
+                let is_valid = links.own.is_some_and(|link| link == token.hash());
                 (is_valid, ErrorCode::InvalidLink, replaced)
             }
         };
         let account = account.filter(|_| is_valid).ok_or(refusal)?;
-        resets::withdraw(&mut *tx, user).await?;
         let withdrawn_invitations = invitations::withdraw_all(&mut *tx, user, now).await?;
         sqlx::query!("DELETE FROM sessions WHERE user_id = $1", user.0)
             .execute(&mut *tx)
@@ -371,6 +371,7 @@ pub async fn set_password(
             user = user.0,
             with_link,
             invitations = withdrawn_invitations,
+            resets = links.for_others,
             "password changed"
         );
         changes.succeeded(Name::of(user));
@@ -379,6 +380,7 @@ pub async fn set_password(
         let set = PasswordSet {
             account,
             withdrawn_invitations,
+            withdrawn_resets: links.for_others,
         };
         Ok(((token, set), logged_out))
     })

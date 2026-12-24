@@ -148,9 +148,14 @@ export const accountOf = (username: string, change: Partial<Account> = {}): Acco
 });
 
 /** The answer to a new password. */
-export const passwordSetOf = (account: Account, withdrawn_invitations = 0): PasswordSet => ({
+export const passwordSetOf = (
+  account: Account,
+  withdrawn_invitations = 0,
+  withdrawn_resets = 0,
+): PasswordSet => ({
   account,
   withdrawn_invitations,
+  withdrawn_resets,
 });
 
 /** What an invitation is for: a home, or only an account. */
@@ -199,8 +204,8 @@ export class FakeServer {
   readonly invited = new Map<string, Invited>();
   /** Those among them that the user can see as an owner or an administrator. */
   invitations: Invitation[] = [];
-  /** How many a new password withdraws. */
-  withdrawn = 0;
+  /** How many of them a new password withdraws, and how many links for a password. */
+  withdrawn: [invitations: number, resets: number] = [0, 0];
   /** Users whose password was set with a link. */
   readonly withLink = new Set<string>();
   /** With whom the home is shared. */
@@ -242,7 +247,7 @@ export class FakeServer {
   constructor() {
     vi.stubGlobal('fetch', (target: Request | string, init: RequestInit) =>
       this.#fetch(
-        typeof target === 'string' ? new Request(new URL(target, location.href)) : target,
+        typeof target === 'string' ? new Request(new URL(target, location.href), init) : target,
         init,
       ),
     );
@@ -275,7 +280,7 @@ export class FakeServer {
     this.user = username;
     this.others = 0;
     this.withLink[isWithLink ? 'add' : 'delete'](username);
-    return json(passwordSetOf(this.#account(), this.withdrawn));
+    return json(passwordSetOf(this.#account(), ...this.withdrawn));
   }
 
   #account(): Account {

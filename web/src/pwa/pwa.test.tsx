@@ -1,4 +1,12 @@
-import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { heading, openApp } from '../test/app';
 import { FakeServer, HOME, json, later } from '../test/server';
@@ -7,11 +15,14 @@ import { registerWorker } from './register';
 import { hearVersion } from './version';
 
 let server: FakeServer;
+/** Asked for before the page is loaded again. */
+const PAGE = 'HEAD /';
 /** jsdom cannot load a page again, and does not let its function be replaced. */
 const reload = vi.hoisted(() => vi.fn());
 vi.mock('../reload', async (original) => {
   const module = await original<typeof import('../reload')>();
-  return { ...module, reloadForUpdate: () => module.reloadForUpdate(reload) };
+  const reloadForUpdate = (isWanted: () => boolean) => module.reloadForUpdate(isWanted, reload);
+  return { ...module, reloadForUpdate };
 });
 
 /** What the server says with its next answers. */
@@ -26,6 +37,7 @@ function setPage(version: string) {
 beforeEach(() => {
   server = new FakeServer();
   server.user = 'alice';
+  server.overrides.set(PAGE, () => new Response(null));
   sessionStorage.clear();
   setPage('one');
   tell('one');
@@ -47,24 +59,149 @@ afterEach(() => {
 describe('after an update of the server', () => {
   const notice = () => screen.queryByText(/サーバーが更新されました/);
 
-  it.each([
-    ['現在', '/sites/1', /自宅/],
-    ['履歴', '/sites/1/history/day/2026-12-20', /自宅/],
-  ])('「%s」 is loaded again, once nothing is touched', async (_, path, title) => {
+  it('「現在」 is loaded again once nothing has been touched for five minutes', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    openApp(path);
-    await screen.findByRole('heading', { level: 1, name: title });
+    openApp('/sites/1');
+    await heading('自宅');
     await pass(60_000);
-    expect(reload).not.toHaveBeenCalled();
     fireEvent.keyDown(window, { key: 'a' });
     tell('two');
-    await pass(9000);
-    fireEvent.wheel(window);
-    await pass(9000);
+    await pass(4.9 * 60_000);
     expect(reload).not.toHaveBeenCalled();
     expect(notice()).toBeNull();
-    await pass(3000);
+    await pass(0.2 * 60_000);
     expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('counts from when the page was opened', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    openApp('/sites/1');
+    await heading('自宅');
+    tell('two');
+    await pass(4.9 * 60_000);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it.each(['scroll', 'focusin', 'touchmove', 'pointermove', 'pointerdown'])(
+    'counts %s as a touch',
+    async (name) => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      openApp('/sites/1');
+      await heading('自宅');
+      tell('two');
+      for (let count = 0; count < 2; count++) {
+        await pass(4 * 60_000);
+        fireEvent(window, new Event(name));
+      }
+      await pass(4 * 60_000);
+      expect(reload).not.toHaveBeenCalled();
+      await pass(1.1 * 60_000);
+      expect(reload).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each(['/sites/1/history', '/sites/1/history/week', '/sites/1/history/day/2026-12-20'])(
+    '%s is only replaced by the next period, and says so',
+    async (path) => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const { go } = openApp(path);
+      await heading('自宅の履歴');
+      tell('two');
+      expect(notice()?.textContent).not.toContain('入力した');
+      // The same period, compared with another one.
+      act(() => void go(`${path}?compare=previous`));
+      await pass(30 * 60_000);
+      expect(reload).not.toHaveBeenCalled();
+      act(() => void go('/sites/1/history/month/2026-11-01'));
+      await pass(0);
+      expect(reload).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each(['/sites/1/settings', '/sites/1/setup', '/account', '/licenses'])(
+    'nothing may be lost on %s, neither there nor by going there',
+    async (path) => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const { go } = openApp('/sites/1');
+      await heading('自宅');
+      tell('two');
+      act(() => void go(path));
+      await pass(30 * 60_000);
+      expect(reload).not.toHaveBeenCalled();
+      expect(notice()?.textContent).toContain('入力した内容');
+    },
+  );
+
+  it('keeps the page while the server is away', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    openApp('/sites/1');
+    await heading('自宅');
+    let asked = 0;
+    server.overrides.set(PAGE, () => {
+      asked++;
+      return Promise.reject(new TypeError('no network'));
+    });
+    tell('two');
+    await pass(5.9 * 60_000);
+    expect(reload).not.toHaveBeenCalled();
+    expect(notice()).toBeNull();
+    // Not every second.
+    expect(asked).toBeGreaterThanOrEqual(4);
+    expect(asked).toBeLessThanOrEqual(6);
+    server.overrides.set(PAGE, () => new Response(null));
+    await pass(12_000);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not take away the next screen because of the one before', async () => {
+    const { go } = openApp('/sites/1');
+    await heading('自宅');
+    const answer = later();
+    server.overrides.set(PAGE, answer.wait);
+    tell('two');
+    act(() => void go('/sites/1/history'));
+    await waitFor(() => expect(server.count(PAGE)).toBe(1));
+    act(() => void go('/account/password'));
+    await heading('パスワードの変更');
+    await act(async () => answer.answer(new Response(null)));
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('can be closed until the next version', async () => {
+    const { user, go } = openApp('/account');
+    const title = await heading('アカウント');
+    tell('two');
+    await user.click(screen.getByRole('button', { name: '閉じる' }));
+    expect(notice()).toBeNull();
+    // Not lost with the button.
+    expect(document.activeElement).toBe(title);
+    act(() => void go('/account/password'));
+    await heading('パスワードの変更');
+    expect(notice()).toBeNull();
+    tell('three');
+    expect(notice()).not.toBeNull();
+  });
+
+  it('can be closed for good where nothing can be remembered', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('forbidden');
+    });
+    openApp('/sites/1');
+    await heading('自宅');
+    tell('two');
+    await pass(5.1 * 60_000);
+    fireEvent.click(screen.getByRole('button', { name: '閉じる' }));
+    await pass(20 * 60_000);
+    expect(notice()).toBeNull();
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('is not claimed before the server has said anything', async () => {
+    vi.resetModules();
+    const { useNewVersion } = await import('./version');
+    const { result } = renderHook(() => useNewVersion());
+    expect(result.current).toBeNull();
   });
 
   it('does not do it for ever if the old page comes again, and tells the user', async () => {
@@ -77,7 +214,7 @@ describe('after an update of the server', () => {
     expect(notice()).not.toBeNull();
     // Nothing can be typed here.
     expect(notice()?.textContent).not.toContain('入力した');
-    await pass(2 * 60_000);
+    await pass(7 * 60_000);
     expect(reload).toHaveBeenCalledTimes(2);
   });
 
@@ -87,7 +224,7 @@ describe('after an update of the server', () => {
     await heading('自宅');
     fireEvent.click(screen.getByRole('button', { name: 'メニュー' }));
     tell('two');
-    await pass(60_000);
+    await pass(6 * 60_000);
     expect(reload).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: '閉じる' }));
     await pass(2000);
@@ -260,6 +397,7 @@ describe('the hint to install the program', () => {
     await open();
     expect(hint()).not.toBeNull();
     expect(screen.getByText(/「ホーム画面に追加」を選びます/)).toBeDefined();
+    expect(screen.getByText(/「ウェブアプリとして開く」/).textContent).toContain('オンのまま');
     expect(screen.queryByRole('button', { name: '追加する' })).toBeNull();
   });
 
@@ -298,9 +436,12 @@ describe('the hint to install the program', () => {
 
   it('leaves a button to load the page again only where the browser has none', async () => {
     setBrowser({ isStandalone: true });
-    await open();
+    const { user } = await open();
     const name = '画面を再読み込み';
-    expect(screen.getAllByRole('button', { name }).length).toBeGreaterThan(0);
+    // At the side of a wide screen, and in the menu of a phone.
+    expect(screen.getAllByRole('button', { name })).toHaveLength(1);
+    await user.click(screen.getByRole('button', { name: 'メニュー' }));
+    expect(screen.getAllByRole('button', { name })).toHaveLength(2);
     cleanup();
     setBrowser({});
     await open();

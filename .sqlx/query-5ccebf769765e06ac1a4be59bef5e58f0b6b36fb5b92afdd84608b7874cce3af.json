@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT u.id, u.username FROM password_resets r JOIN users u ON u.id = r.user_id\n         WHERE r.token_hash = $1 AND r.expires_at > $2",
+  "query": "SELECT u.id, u.username FROM password_resets r JOIN users u ON u.id = r.user_id\n         WHERE r.token_hash = $1 AND r.expires_at > $2\n           AND (r.issued_by IS NULL\n                OR EXISTS (SELECT FROM users i WHERE i.id = r.issued_by AND i.is_admin))",
   "describe": {
     "columns": [
       {
@@ -37,5 +37,5 @@
       false
     ]
   },
-  "hash": "138cdad10707e3f5eae7fa783acc78e56b4cf8081e65091d95a2e6a99154eafd"
+  "hash": "5ccebf769765e06ac1a4be59bef5e58f0b6b36fb5b92afdd84608b7874cce3af"
 }

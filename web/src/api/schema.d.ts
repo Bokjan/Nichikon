@@ -139,7 +139,8 @@ export interface paths {
         /**
          * Issue a link for a new password
          * @description Only for administrators. The answer is the only place where the token of the link can be read. It works
-         *     once and for 24 hours, and replaces the former one. Until it is used, nothing changes for the user.
+         *     once and for 24 hours, and replaces the former one. A new password of the administrator withdraws it. Until
+         *     it is used, nothing changes for the user.
          */
         post: operations["issue_reset"];
         delete?: never;
@@ -1153,6 +1154,8 @@ export interface components {
             account: components["schemas"]["Account"];
             /** @description How many invitations of the user have been withdrawn that could still have been used. */
             withdrawn_invitations: number;
+            /** @description The same for links with which others could have set a new password. Only administrators issue those. */
+            withdrawn_resets: number;
         };
         /**
          * @description The highest power that was read, mostly every second. Of times for which there is only one reading a

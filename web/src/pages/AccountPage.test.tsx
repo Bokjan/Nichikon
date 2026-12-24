@@ -51,7 +51,7 @@ describe('the account', () => {
     const title = await heading('アカウント');
     expect(path()).toBe('/account');
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(document.activeElement).toBe(title);
+    await waitFor(() => expect(document.activeElement).toBe(title));
     expect(document.title).toBe('アカウント - Nichikon');
     // The way back is the home that was shown before.
     const [link] = screen.getAllByRole('link', { name: '現在' });
@@ -99,16 +99,32 @@ describe('the password', () => {
     expect(within(section()).getAllByRole('link')).toHaveLength(1);
   });
 
+  it.each([false, true])('says which links go with it (administrator: %s)', async (isAdmin) => {
+    if (isAdmin) server.admins.add('alice');
+    const { user } = openApp('/account');
+    await heading('アカウント');
+    const text = isAdmin
+      ? /使われていない招待リンクと再設定リンクも取り消されます/
+      : /使われていない招待リンクも取り消されます/;
+    expect(section().textContent).toMatch(text);
+    await user.click(screen.getByRole('link', { name: 'パスワードを変更' }));
+    await heading('パスワードの変更');
+    expect(screen.getByText(text)).toBeDefined();
+  });
+
   it('may have been set by somebody else if that was done with a link', async () => {
     server.withLink.add('alice');
     openApp('/account');
     await heading('アカウント');
     expect(section().textContent).toMatch(/管理者が作った再設定リンクで/);
     expect(section().textContent).toMatch(/ほかの人がこのアカウントに入った可能性/);
+    expect(section().textContent).toMatch(
+      /共有している相手と、collector の認証情報に、知らないもの/,
+    );
     // Only the own home. That of somebody else is not for the user to look after.
     const links = within(section()).getAllByRole('link');
     expect(links.map((link) => link.textContent)).toEqual([
-      '「自宅」の共有を確かめる',
+      '「自宅」の設定を確かめる',
       'パスワードを変更',
     ]);
   });
@@ -119,19 +135,21 @@ describe('the password', () => {
     openApp('/account');
     await heading('アカウント');
     expect(section().textContent).toMatch(/再設定リンクで/);
-    expect(section().textContent).not.toMatch(/共有/);
+    expect(section().textContent).not.toMatch(/共有|認証情報/);
   });
 
   it.each([
-    [0, 'パスワードを変更しました。他の端末はログアウトしました。'],
-    [3, /ログアウトしました。使われていない招待リンク 3 件を取り消しました/],
-  ])('says after a change that %i invitations are gone', async (count, text) => {
-    server.withdrawn = count;
+    [0, 0, 'パスワードを変更しました。他の端末はログアウトしました。'],
+    [3, 0, /ログアウトしました。使われていない招待リンク 3 件を取り消しました/],
+    [0, 1, /ログアウトしました。使われていない再設定リンク 1 件を取り消しました/],
+    [3, 1, /使われていない招待リンク 3 件と再設定リンク 1 件を取り消しました/],
+  ])('says after a change that %i and %i links are gone', async (invitations, resets, text) => {
+    server.withdrawn = [invitations, resets];
     server.withLink.add('alice');
     const { fill } = await openForm();
     await fill(['secret', 'Another-password', 'Another-password']);
     await heading('アカウント');
-    expect(document.activeElement).toBe(screen.getByText(text));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByText(text)));
     expect(section().textContent).not.toMatch(/再設定リンク/);
   });
 });
@@ -295,7 +313,7 @@ describe('the form for a new password', () => {
     const { fill, user } = await openForm();
     await fill(['wrong', 'Another-password', 'Another-password']);
     await waitFor(() => expect(alert()).toBe('現在のパスワードが違います。'));
-    expect(document.activeElement).toBe(current());
+    await waitFor(() => expect(document.activeElement).toBe(current()));
     expect(current().getAttribute('aria-invalid')).toBe('true');
     // Selected, so that the next attempt replaces it. The other two are still there.
     await user.keyboard('secret{Enter}');
@@ -388,7 +406,7 @@ describe('the form for a new password', () => {
     const { fill } = await openForm();
     await fill(['secret', 'Another-password', 'Another-password']);
     await waitFor(() => expect(alert()).toMatch(/別のタブで/));
-    expect(document.activeElement).toBe(current());
+    await waitFor(() => expect(document.activeElement).toBe(current()));
     expect(screen.queryByText(/もう一度ログイン/)).toBeNull();
   });
 

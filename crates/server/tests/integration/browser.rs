@@ -7,8 +7,9 @@ use hyper::{HeaderMap, Request, body::Incoming, client::conn::http1, http::reque
 use hyper_util::rt::TokioIo;
 use jiff::{SignedDuration, Timestamp};
 use nichikon_server::{
-    SiteId, UserId,
+    LinkToken, SiteId, UserId,
     accounts::{create_collector, create_site, create_user},
+    resets,
 };
 use serde_json::{Value, json};
 use tokio::{net::TcpStream, task::JoinHandle, time::timeout};
@@ -77,6 +78,16 @@ pub fn assert_account(
 }
 
 impl TestServer {
+    /// Issues a link for a new password, as the command does.
+    pub async fn issue_reset(
+        &self,
+        user: UserId,
+        time: Timestamp,
+    ) -> Result<(LinkToken, Timestamp), resets::IssueError> {
+        let mut connection = self.pool.acquire().await.unwrap();
+        resets::issue(&mut connection, user, None, time).await
+    }
+
     pub async fn send(
         &self,
         method: &str,

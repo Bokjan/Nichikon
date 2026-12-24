@@ -55,6 +55,25 @@ async fn every_answer_of_the_api_says_which_pages_the_server_has() {
     .await;
 }
 
+#[cfg(feature = "web")]
+#[tokio::test]
+async fn browsers_lose_their_service_worker_if_the_server_is_told_so() {
+    for no_service_worker in [false, true] {
+        with_server(
+            |config| config.no_service_worker = no_service_worker,
+            async |server| {
+                let request = get("/sw.js").body(String::new()).unwrap();
+                let (head, body) = server.request_bytes(request).await;
+                assert_eq!(head.status, 200);
+                let body = String::from_utf8(body).unwrap();
+                assert_eq!(body.contains("unregister()"), no_service_worker);
+                assert_eq!(body.contains("/assets/"), !no_service_worker);
+            },
+        )
+        .await;
+    }
+}
+
 #[tokio::test]
 async fn pages_are_there_if_they_are_part_of_the_program() {
     with_server(

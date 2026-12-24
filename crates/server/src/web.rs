@@ -460,6 +460,27 @@ mod tests {
         }
     }
 
+    /// As the browser writes it in `integrity`.
+    #[cfg(feature = "web")]
+    fn base64(bytes: &[u8]) -> String {
+        const DIGITS: &[u8; 64] =
+            b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut text = String::new();
+        for part in bytes.chunks(3) {
+            let byte = |index| u32::from(*part.get(index).unwrap_or(&0));
+            let bits = byte(0) << 16 | byte(1) << 8 | byte(2);
+            for index in 0..4 {
+                let digit = DIGITS[(bits >> (18 - 6 * index) & 63) as usize];
+                text.push(if index <= part.len() {
+                    digit.into()
+                } else {
+                    '='
+                });
+            }
+        }
+        text
+    }
+
     /// The real pages, as far as the policy and this module depend on how they are built.
     #[cfg(feature = "web")]
     #[test]
@@ -487,7 +508,16 @@ mod tests {
         // What is needed to install the program, and to start it without a connection.
         let version = version(FILES).unwrap();
         let text = |path| str::from_utf8(find(path).unwrap().plain).unwrap();
-        assert!(text(WORKER).contains(version.to_str().unwrap()));
+        let worker = text(WORKER);
+        assert!(worker.contains(version.to_str().unwrap()));
+        // Browsers refuse to store a file with another content.
+        for file in FILES {
+            if file.path.starts_with(HASHED) || file.path == "icon.svg" {
+                let hash = base64(&Sha256::digest(file.plain));
+                let entry = format!("\"/{}\":\"sha256-{hash}\"", file.path);
+                assert!(worker.contains(&entry), "{entry}");
+            }
+        }
         let manifest: serde_json::Value =
             serde_json::from_str(text("manifest.webmanifest")).unwrap();
         let icons = manifest["icons"].as_array().unwrap();

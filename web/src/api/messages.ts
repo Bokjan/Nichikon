@@ -1,4 +1,5 @@
 import { withUnit } from '../format';
+import type { Account, PasswordSet } from './client';
 import { ApiError, type ClientErrorCode, type ErrorCode } from './errors';
 import { PASSWORD_RULE, SHORTEST_PASSWORD } from './passwordRule';
 
@@ -21,7 +22,7 @@ const MESSAGES: Record<ErrorCode | ClientErrorCode, string> = {
   other_user:
     '別のタブで、ログインしているユーザーが替わりました。表示を確かめてから、もう一度お試しください。',
   too_many_invitations: `招待の上限（${withUnit(20, '人')}）に達しています。使われていない招待を取り消してください。家の共有では、すでに見られる人も数えます。`,
-  too_many_new_users: `新しい人を招待できるのは、${withUnit(30, '日間')}に ${withUnit(20, '人')}までです。使われていない招待と、あなたが招待した人からの招待も数えます。招待を取り消すか、日を改めてお試しください。`,
+  too_many_new_users: `招待で増やせるのは、${withUnit(30, '日間')}に ${withUnit(20, '人')}までです。使われていない招待のほか、あなたを招待した人や、同じ人から招待された人の分も合わせて数えます。日を改めるか、サーバーの管理者に招待を頼んでください。`,
   owner_cannot_leave: '所有者は、自分の家から抜けられません。',
   invalid_name: `改行のない ${withUnit('1～50', '文字')}で入力してください。`,
   invalid_timezone: 'このタイムゾーンは使えません。別のものを選んでください。',
@@ -69,8 +70,17 @@ function waitText(seconds: number): string {
     : withUnit(Math.ceil(seconds / 60), '分');
 }
 
-/** What a new password has done to invitations. Nothing if there were none. */
-export const withdrawnText = (invitations: number) =>
-  invitations === 0
+/** What a new password makes useless. The administrator alone issues links of both kinds. */
+export const linksOf = ({ is_admin }: Account) =>
+  is_admin ? '招待リンクと再設定リンク' : '招待リンク';
+
+/** What a new password has made useless. Nothing if there was none. */
+export function withdrawnText({ withdrawn_invitations, withdrawn_resets }: PasswordSet): string {
+  const kinds = [
+    withdrawn_invitations > 0 && `招待リンク ${withUnit(withdrawn_invitations, '件')}`,
+    withdrawn_resets > 0 && `再設定リンク ${withUnit(withdrawn_resets, '件')}`,
+  ].filter(Boolean);
+  return kinds.length === 0
     ? ''
-    : `使われていない招待リンク ${withUnit(invitations, '件')}を取り消しました。必要なら作り直してください。`;
+    : `使われていない${kinds.join('と')}を取り消しました。必要なら作り直してください。`;
+}

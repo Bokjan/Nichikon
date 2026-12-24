@@ -54,6 +54,16 @@ describe('the address', () => {
   });
 });
 
+it.each([null, 'bob'])('can be left alone by %s', async (name) => {
+  server.user = name;
+  const { user, path } = openApp(LINK);
+  await heading(TITLE);
+  await user.click(screen.getByRole('link', { name: '参加せずに、最初の画面へ' }));
+  await waitFor(() => expect(path()).toBe(name ? '/sites/3' : '/login'));
+  expect(server.count(ACCEPT)).toBe(0);
+  expect(server.invited.size).toBe(1);
+});
+
 describe('somebody without an account', () => {
   it('creates one and sees the home', async () => {
     const { user, path, store } = openApp(LINK);
@@ -311,6 +321,33 @@ describe('somebody with an account', () => {
     await screen.findByRole('heading', { name: 'アカウントを作る' });
     expect(screen.getByText(/もう一度ログインしてください.*まだ使われていません/)).toBeDefined();
     expect(server.invited.size).toBe(1);
+  });
+
+  it('is not told twice if the same user is still logged in', async () => {
+    server.user = 'bob';
+    const { user } = openApp(LINK);
+    await heading(TITLE);
+    const checks = server.count(ACCOUNT);
+    server.overrides.set(ACCEPT, () => failure(409, 'other_user'));
+    await user.click(button('この家を追加'));
+    await waitFor(() => expect(server.count(ACCOUNT)).toBe(checks + 1));
+    await waitFor(() => expect(alert()).toMatch(/ユーザーが替わりました/));
+    // That would be for somebody else.
+    expect(screen.queryByText(/招待はまだ使われていません/)).toBeNull();
+  });
+
+  it('is not asked to log in after that has been done', async () => {
+    server.user = 'bob';
+    const { user } = openApp(LINK);
+    await heading(TITLE);
+    server.user = null;
+    await user.click(button('この家を追加'));
+    await screen.findByText(/もう一度ログインしてください/);
+    await user.click(button('アカウントを持っている人はログイン'));
+    await user.type(field('ユーザー名'), 'bob');
+    await user.type(field('パスワード'), `${server.users.bob?.password}{Enter}`);
+    await screen.findByText(/bob としてログインしています/);
+    expect(screen.queryByText(/もう一度ログインしてください/)).toBeNull();
   });
 
   it('is told if the home has been added elsewhere meanwhile', async () => {

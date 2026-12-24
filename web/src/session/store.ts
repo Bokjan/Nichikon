@@ -186,19 +186,19 @@ export class SessionStore {
   }
 
   /**
-   * Sets a password with the token of a link, and logs in as the user for whom it is. Returns how many
-   * invitations of that user have been withdrawn. Throws an {@link ApiError} if it fails, and whoever is
+   * Sets a password with the token of a link, and logs in as the user for whom it is. Returns also what has
+   * been withdrawn. Throws an {@link ApiError} if it fails, and whoever is
    * logged in stays so.
    */
-  async resetPassword(token: string, new_password: string): Promise<number> {
-    let withdrawn = 0;
+  async resetPassword(token: string, new_password: string): Promise<PasswordSet> {
+    let set: PasswordSet | null = null;
     await this.#change(async (api) => {
       const body = { token, new_password };
-      const set = await take(api.POST('/api/v1/password-resets/complete', { body }));
-      withdrawn = set.withdrawn_invitations;
+      set = await take(api.POST('/api/v1/password-resets/complete', { body }));
       this.#enter(set.account);
     });
-    return withdrawn;
+    if (!set) throw new Error('no answer');
+    return set;
   }
 
   /**

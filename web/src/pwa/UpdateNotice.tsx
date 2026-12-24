@@ -2,17 +2,33 @@ import { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router';
 import { reloadForUpdate } from '../reload';
 import styles from './UpdateNotice.module.css';
-import { useIsOutdated } from './version';
+import { useNewVersion } from './version';
 
+/** Always shows what is present, so nothing is lost when the page is loaded again. May hang on a wall for weeks. */
+const PRESENT = /^\/sites\/\d+$/;
 /**
- * 「現在」 and 「履歴」 only show something, and what they show follows from the address. So loading the page
- * again takes nothing from the user there. Elsewhere, something may have been typed or issued.
+ * This and 「履歴」 only show something, and which period that is follows from the address. Elsewhere, something may
+ * have been typed or issued.
  */
 const ONLY_SHOWS = /^\/sites\/\d+(\/history(\/.*)?)?$/;
 
-/** Nobody is in the middle of something if nothing has been touched for this long. */
-const QUIET_MS = 10_000;
-const TOUCHES = ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchmove'];
+/**
+ * So long after the last touch, nobody is reading any more. Loading the page again takes away the place on it, the
+ * part of a chart that is shown, and the focus. There is no hurry: the old page still works for the most part.
+ */
+const QUIET_MS = 5 * 60_000;
+/** Screen readers move the focus, and scroll, often without anything else that could be noticed here. */
+const TOUCHES = [
+  'pointerdown',
+  'pointermove',
+  'keydown',
+  'wheel',
+  'touchmove',
+  'scroll',
+  'focusin',
+];
+/** After the server could not be reached. */
+const RETRY_MS = 10_000;
 
 /**
  * How much of the height the notice may take at the bottom. With large text on a small screen it would leave
@@ -27,19 +43,24 @@ const GAP = 40;
  * user is told and decides.
  */
 export function UpdateNotice() {
-  const isOutdated = useIsOutdated();
+  const version = useNewVersion();
   const { pathname } = useLocation();
-  const lastTouch = useRef(Number.NEGATIVE_INFINITY);
+  const lastTouch = useRef(0);
   /** The screen that was shown when the update was noticed. */
   const noticedOn = useRef<string | null>(null);
   /** It has just been tried, and the same page has come again. */
   const [hasFailed, setFailed] = useState(false);
+  /** Of which version the user does not want to hear any more. */
+  const [closed, setClosed] = useState<string | null>(null);
+  const isOutdated = version !== null;
+  const isPresent = PRESENT.test(pathname);
   const onlyShows = ONLY_SHOWS.test(pathname);
 
   useEffect(() => {
     const touch = () => {
       lastTouch.current = Date.now();
     };
+    touch();
     for (const name of TOUCHES) window.addEventListener(name, touch, { passive: true });
     return () => {
       for (const name of TOUCHES) window.removeEventListener(name, touch);
@@ -54,20 +75,34 @@ export function UpdateNotice() {
     }
     noticedOn.current ??= pathname;
     if (!onlyShows) return;
-    const update = () => setFailed(!reloadForUpdate());
+    let isHere = true;
+    let isTrying = false;
+    let lastTry = Number.NEGATIVE_INFINITY;
+    const update = async (isWanted: () => boolean) => {
+      if (isTrying || Date.now() - lastTry < RETRY_MS) return;
+      isTrying = true;
+      const isPossible = await reloadForUpdate(() => isHere && isWanted());
+      isTrying = false;
+      lastTry = Date.now();
+      if (isHere) setFailed(!isPossible);
+    };
     // The user has just changed the screen, and expects something new anyway.
     if (noticedOn.current !== pathname) {
       noticedOn.current = pathname;
-      update();
+      void update(() => true);
     }
+    const isUnused = () =>
+      document.querySelector('dialog[open]') === null && Date.now() - lastTouch.current > QUIET_MS;
     const timer = setInterval(() => {
-      const isQuiet = Date.now() - lastTouch.current > QUIET_MS;
-      if (isQuiet && document.querySelector('dialog[open]') === null) update();
+      if (isPresent && isUnused()) void update(isUnused);
     }, 1000);
-    return () => clearInterval(timer);
-  }, [isOutdated, onlyShows, pathname]);
+    return () => {
+      isHere = false;
+      clearInterval(timer);
+    };
+  }, [isOutdated, isPresent, onlyShows, pathname]);
 
-  const isShown = isOutdated && (!onlyShows || hasFailed);
+  const isShown = isOutdated && version !== closed && (!isPresent || hasFailed);
   const notice = useRef<HTMLDivElement>(null);
   /** It is then only at the end of the page, where it covers nothing. */
   const [isLarge, setLarge] = useState(false);
@@ -93,6 +128,12 @@ export function UpdateNotice() {
     };
   }, [isShown]);
 
+  const close = () => {
+    // The button disappears, and the browser would let go of the focus.
+    document.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true });
+    setClosed(version);
+  };
+
   return (
     // Always there, because screen readers only notice changes inside of it.
     <div role="status" className={isLarge ? undefined : styles.place}>
@@ -104,9 +145,18 @@ export function UpdateNotice() {
               ? '新しい画面にするには、再読み込みしてください。'
               : '入力した内容や、発行した認証情報とリンクは消えるため、済んでから再読み込みしてください。'}
           </p>
-          <button type="button" className={styles.button} onClick={() => window.location.reload()}>
-            再読み込み
-          </button>
+          <div className={styles.buttons}>
+            <button
+              type="button"
+              className={styles.button}
+              onClick={() => window.location.reload()}
+            >
+              再読み込み
+            </button>
+            <button type="button" className={styles.button} onClick={close}>
+              閉じる
+            </button>
+          </div>
         </div>
       )}
     </div>

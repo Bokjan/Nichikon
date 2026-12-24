@@ -36,7 +36,7 @@ impl TestServer {
 
     /// Issues a link and returns its token.
     async fn link(&self, user: UserId) -> String {
-        let link = resets::issue(&self.pool, user, Timestamp::now()).await;
+        let link = self.issue_reset(user, Timestamp::now()).await;
         link.unwrap().0.expose().to_owned()
     }
 
@@ -106,6 +106,8 @@ async fn a_new_password_logs_out_all_other_browsers() {
             let answer = server.change(&pc, PASSWORD, NEW).await;
             assert_eq!(answer.status, 200);
             assert_eq!(answer.body["withdrawn_invitations"], 0);
+            // The one for alice herself is none of those.
+            assert_eq!(answer.body["withdrawn_resets"], 0);
             assert_account(
                 &answer.body["account"],
                 "alice",
@@ -709,7 +711,7 @@ async fn links_that_do_not_work_all_look_the_same() {
             let alice = server.user("alice").await;
             let bob = server.user("bob").await;
             let issue = async |user, time| {
-                let (token, expires_at) = resets::issue(&server.pool, user, time).await.unwrap();
+                let (token, expires_at) = server.issue_reset(user, time).await.unwrap();
                 assert_eq!(expires_at, time + day);
                 token.expose().to_owned()
             };
@@ -766,8 +768,8 @@ async fn expired_links_are_deleted_by_the_clock_of_the_server() {
             let alice = server.user("alice").await;
             let bob = server.user("bob").await;
             let hours = |hours| now - SignedDuration::from_hours(hours);
-            let (valid, _) = resets::issue(&server.pool, alice, hours(23)).await.unwrap();
-            resets::issue(&server.pool, bob, hours(24)).await.unwrap();
+            let (valid, _) = server.issue_reset(alice, hours(23)).await.unwrap();
+            server.issue_reset(bob, hours(24)).await.unwrap();
             let deleted = async {
                 while server.count("password_resets").await == 2 {
                     sleep(Duration::from_millis(20)).await;
@@ -792,12 +794,12 @@ async fn a_link_that_replaces_an_old_one_is_valid_for_a_full_day() {
             // The first one has expired by now, and the second one would have with its time.
             for issued in [25, 2] {
                 let issued = hours(issued);
-                let (link, until) = resets::issue(&server.pool, alice, issued).await.unwrap();
+                let (link, until) = server.issue_reset(alice, issued).await.unwrap();
                 assert_eq!(until, issued + SignedDuration::from_hours(24));
                 let status = server.lookup(link.expose()).await.status;
                 assert_eq!(status, if until > now { 200 } else { 404 });
             }
-            let nobody = resets::issue(&server.pool, UserId(alice.0 + 1), now).await;
+            let nobody = server.issue_reset(UserId(alice.0 + 1), now).await;
             assert!(matches!(nobody, Err(resets::IssueError::UnknownUser)));
         },
     )

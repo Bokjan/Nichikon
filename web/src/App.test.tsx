@@ -135,7 +135,7 @@ describe('the login', () => {
     const name = screen.getByLabelText<HTMLInputElement>('ユーザー名');
     expect(name.value).toBe('alice');
     // Selected, so that the next attempt replaces it.
-    expect(document.activeElement).toBe(screen.getByLabelText('パスワード'));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText('パスワード')));
     await user.keyboard('secret{Enter}');
     await heading('自宅');
   });
@@ -199,7 +199,7 @@ describe('the homes', () => {
     await user.click(within(sidebar()).getByRole('link', { name: /実家/ }));
     const title = await heading('実家');
     expect(address()).toBe('/sites/2');
-    expect(document.activeElement).toBe(title);
+    await waitFor(() => expect(document.activeElement).toBe(title));
     expect(document.title).toBe('実家 - Nichikon');
     expect(screen.queryByText('7.77')).toBeNull();
     expect(FakeEventSource.open.map((source) => source.url)).toEqual(['/api/v1/sites/2/live']);

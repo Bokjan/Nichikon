@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO password_resets (user_id, token_hash, expires_at, issued_by)\n         SELECT id, $2, $3, $4 FROM users WHERE id = $1\n         ON CONFLICT (user_id) DO UPDATE\n         SET token_hash = excluded.token_hash, expires_at = excluded.expires_at,\n             issued_by = excluded.issued_by\n         RETURNING user_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "user_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "password_resets",
+            "name": "user_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Bytea",
+        "Timestamptz",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "df07888149a17794497c658907304b1c9dd2bb8504380b7d5f67dc4a5261cbed"
+}

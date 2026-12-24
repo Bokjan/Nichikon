@@ -221,7 +221,8 @@ async fn admin(database_url: &str, command: AdminCommand) -> anyhow::Result<()> 
         }
         AdminCommand::ResetPassword { username } => {
             let user = accounts::find_user(&pool, &username).await?;
-            let (token, expires_at) = resets::issue(&pool, user, Timestamp::now()).await?;
+            let (token, expires_at) =
+                resets::issue(&mut *pool.acquire().await?, user, None, Timestamp::now()).await?;
             // Only the link goes to standard output, so that it can be piped to another program.
             eprintln!(
                 "Pass this link on, with the address of the server directly in front, such as \
@@ -356,12 +357,15 @@ mod tests {
     }
 
     #[test]
-    fn insecure_cookies_need_the_flag() {
-        let insecure = |arguments: &[&str]| {
+    fn insecure_cookies_and_no_service_worker_need_their_flags() {
+        let flags = |arguments: &[&str]| {
             let program = ["nichikon-server"].iter().chain(arguments);
-            Cli::try_parse_from(program).unwrap().serve.insecure_cookies
+            let cli = Cli::try_parse_from(program).unwrap();
+            let config = config(String::new(), cli.serve);
+            (config.insecure_cookies, config.no_service_worker)
         };
-        assert!(insecure(&["--insecure-cookies"]));
-        assert!(!insecure(&[]));
+        assert_eq!(flags(&[]), (false, false));
+        assert_eq!(flags(&["--insecure-cookies"]), (true, false));
+        assert_eq!(flags(&["--no-service-worker"]), (false, true));
     }
 }

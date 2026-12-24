@@ -18,10 +18,10 @@ export function hearVersion({ headers }: Response): void {
   for (const listener of listeners) listener();
 }
 
-/** Whether the server has other pages than this one, because it has been updated since. */
-export function isOutdated(): boolean {
+/** The build that the server has instead of this one, because it has been updated. `null` if it has not. */
+function newVersion(): string | null {
   const version = own();
-  return version !== undefined && present !== null && version !== present;
+  return version === undefined || version === present ? null : present;
 }
 
 function subscribe(listener: () => void): () => void {
@@ -29,4 +29,4 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-export const useIsOutdated = () => useSyncExternalStore(subscribe, isOutdated);
+export const useNewVersion = () => useSyncExternalStore(subscribe, newVersion);

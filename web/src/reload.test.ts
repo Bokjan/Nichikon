@@ -2,15 +2,23 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { reloadForMissingParts, reloadForUpdate } from './reload';
 
 const reload = vi.fn();
-let answer: () => Promise<Response>;
+let answer: (path: string, init: RequestInit) => Promise<Response>;
+/** Whether it is the time for an update. */
+let isWanted: boolean;
+const update = async () => {
+  const result = reloadForUpdate(() => isWanted, reload);
+  await vi.advanceTimersByTimeAsync(0);
+  return result;
+};
 let stop: () => void;
 
 beforeEach(() => {
   vi.useFakeTimers();
   sessionStorage.clear();
   reload.mockReset();
+  isWanted = true;
   answer = async () => new Response(null);
-  vi.stubGlobal('fetch', () => answer());
+  vi.stubGlobal('fetch', (path: string, init: RequestInit) => answer(path, init));
   stop = reloadForMissingParts(reload);
 });
 
@@ -48,21 +56,74 @@ it.each([
   expect(reload).toHaveBeenCalledTimes(1);
 });
 
-it('reloads for an update once in ten minutes', () => {
-  expect(reloadForUpdate(reload)).toBe(true);
+it('asks the server itself, and not a memory on the way', async () => {
+  const asked = vi.fn(async () => new Response(null));
+  answer = asked;
+  await fail();
+  expect(asked.mock.calls).toEqual([['/', { method: 'HEAD', cache: 'no-store' }]]);
+});
+
+it('reloads for an update once in ten minutes', async () => {
+  expect(await update()).toBe(true);
   vi.advanceTimersByTime(9 * 60_000);
-  expect(reloadForUpdate(reload)).toBe(false);
+  expect(await update()).toBe(false);
   expect(reload).toHaveBeenCalledTimes(1);
   vi.advanceTimersByTime(60_000);
-  expect(reloadForUpdate(reload)).toBe(true);
+  expect(await update()).toBe(true);
   expect(reload).toHaveBeenCalledTimes(2);
 });
 
-it('does not reload if that could not be remembered', async () => {
-  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
-    throw new Error('full');
-  });
-  await fail();
-  expect(reloadForUpdate(reload)).toBe(false);
+it.each([
+  ['there is no connection', () => Promise.reject(new TypeError('no network'))],
+  ['there is only a proxy', async () => new Response(null, { status: 404 })],
+])('does not reload for an update while %s, and may try again', async (_, happen) => {
+  answer = happen;
+  expect(await update()).toBe(true);
+  expect(reload).not.toHaveBeenCalled();
+  answer = async () => new Response(null);
+  expect(await update()).toBe(true);
+  expect(reload).toHaveBeenCalledTimes(1);
+});
+
+it('does not wait for a server that is too slow', async () => {
+  answer = () => new Promise(() => {});
+  const result = update();
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(await result).toBe(true);
   expect(reload).not.toHaveBeenCalled();
 });
+
+it('does not reload for an update if the user has begun something meanwhile', async () => {
+  let arrive = (_: Response) => {};
+  answer = () => new Promise((resolve) => (arrive = resolve));
+  const result = update();
+  isWanted = false;
+  arrive(new Response(null));
+  expect(await result).toBe(true);
+  expect(reload).not.toHaveBeenCalled();
+  // That does not count as an attempt.
+  isWanted = true;
+  answer = async () => new Response(null);
+  await update();
+  expect(reload).toHaveBeenCalledTimes(1);
+});
+
+it('is not kept from it by a time in the future', async () => {
+  sessionStorage.setItem('nichikon.reloaded', String(Date.now() + 86_400_000));
+  await fail();
+  expect(reload).toHaveBeenCalledTimes(1);
+  await fail();
+  expect(reload).toHaveBeenCalledTimes(1);
+});
+
+it.each(['getItem', 'setItem'] as const)(
+  'does not reload if that could not be remembered: %s',
+  async (name) => {
+    vi.spyOn(Storage.prototype, name).mockImplementation(() => {
+      throw new Error('forbidden');
+    });
+    await fail();
+    expect(await update()).toBe(false);
+    expect(reload).not.toHaveBeenCalled();
+  },
+);

@@ -151,7 +151,7 @@ describe('adding a home', () => {
     const { user } = await open();
     await user.type(field('家の名前'), '自宅{Enter}');
     await waitFor(() => expect(alerts()).toMatch(/同じ名前の家/));
-    expect(document.activeElement).toBe(field('家の名前'));
+    await waitFor(() => expect(document.activeElement).toBe(field('家の名前')));
 
     const answer = later();
     server.overrides.set(ADD, answer.wait);
@@ -651,7 +651,7 @@ describe('the settings', () => {
     expect(server.changes).toEqual([{ name: ISSUE, body: { name: 'NAS' } }]);
     expect(field('新しい認証情報の名前').value).toBe('');
     await waitFor(() => expect(main().getByRole('heading', { name: /NAS/ })).toBeDefined());
-    expect(document.activeElement?.textContent).toMatch(/発行しました/);
+    await waitFor(() => expect(document.activeElement?.textContent).toMatch(/発行しました/));
     // What has to be done now follows at once.
     expect(document.activeElement?.nextElementSibling?.textContent).toContain('nck_made-up-21');
 
@@ -737,7 +737,7 @@ describe('the settings', () => {
     await user.click(revoke());
     await main().findByText('有効な認証情報はありません。');
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(document.activeElement?.textContent).toMatch(/失効させました/);
+    await waitFor(() => expect(document.activeElement?.textContent).toMatch(/失効させました/));
     expect(server.changes).toEqual([{ name: 'DELETE /api/v1/sites/1/collectors/1', body: null }]);
   });
 
@@ -899,7 +899,7 @@ describe('the settings', () => {
     await user.click(release());
     await main().findByText(/まだ登録されていません/);
     expect(server.changes).toEqual([{ name: path, body: null }]);
-    expect(document.activeElement?.textContent).toMatch(/外しました/);
+    await waitFor(() => expect(document.activeElement?.textContent).toMatch(/外しました/));
   });
 
   it('warn of a collector that is refused, unless another one works', async () => {
