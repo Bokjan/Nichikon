@@ -119,7 +119,7 @@ describe('the flow', () => {
       '買電 0.50 kW',
       '家庭 1.23 kW',
       '充電 2.48 kW',
-      '残量 56 %充電中約 2 時間で満充電',
+      '残量 56 %6.0 / 13.0 kWh、13.0 kWh のうち 6.0 kWh充電中約 2 時間で満充電',
       'グリーンモード充電 1:00～1:01放電 1:02～0:50',
     ]) {
       expect(text).toContain(part);
@@ -170,6 +170,28 @@ describe('the flow', () => {
     expect(flow()).not.toContain('モード');
     expect(document.querySelectorAll('[data-unknown]')).toHaveLength(3);
     expect(notices()).toEqual([]);
+  });
+
+  it('says for screen readers what the energy in the battery is a part of', async () => {
+    await open();
+    sendReading({ soc_percent: 60, dischargeable_wh: 7700 });
+    const spoken = screen.getByText(/^残量/).closest('p')?.cloneNode(true) as HTMLElement;
+    for (const hidden of spoken.querySelectorAll('[aria-hidden]')) hidden.remove();
+    expect(spoken.textContent).toBe('残量 60 %、13.0 kWh のうち 7.7 kWh');
+    // Live numbers would be read out each second.
+    expect(screen.getByText('7.7 / 13.0 kWh').closest('[aria-live], [role=status]')).toBeNull();
+  });
+
+  it('has only the percentage if the energy or the capacity is not known', async () => {
+    await open();
+    for (const change of [
+      { dischargeable_wh: null },
+      { discharge_capacity_wh: null },
+      { dischargeable_wh: 0, discharge_capacity_wh: 0 },
+    ]) {
+      sendReading({ soc_percent: 60, ...change });
+      expect(flow()).toContain('残量 60 %充電中');
+    }
   });
 
   it('fills the battery as far as it is charged', async () => {

@@ -1,5 +1,5 @@
 import type { LiveState, Reading } from '../api/client';
-import { isFlowing, withUnit } from '../format';
+import { formatEnergy, isFlowing, withUnit } from '../format';
 
 /** Where power flows on the line between the house and something else. */
 export type Direction = 'to_house' | 'from_house' | 'none';
@@ -137,4 +137,21 @@ function durationText(minutes: number): string {
 /** How much of the battery is filled in the picture, from 0 to 1. */
 export function fillOf(percent: number | null): number {
   return Math.min(Math.max(percent ?? 0, 0), 100) / 100;
+}
+
+/**
+ * The energy that the battery can still deliver, and what it could if it were full, in kWh as shown. `null` if
+ * one of them is not known, or if the device has no capacity to compare with.
+ *
+ * Not the percentage of the capacity: the device gives each of them on its own, and they can differ a little.
+ */
+export function storedEnergy({
+  dischargeable_wh: left,
+  discharge_capacity_wh: full,
+}: Pick<Reading, 'dischargeable_wh' | 'discharge_capacity_wh'>): {
+  left: string;
+  full: string;
+} | null {
+  if (left === null || full === null || full <= 0) return null;
+  return { left: formatEnergy(Math.min(left, full)), full: formatEnergy(full) };
 }

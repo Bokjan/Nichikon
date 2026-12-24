@@ -897,7 +897,16 @@ export interface components {
             battery_power_w: number | null;
             /** Format: int32 */
             chargeable_wh: number | null;
-            /** Format: int32 */
+            /**
+             * Format: int32
+             * @description What it could deliver if it were full, as calculated by the device. Less than its rated capacity,
+             *     which cannot be used completely.
+             */
+            discharge_capacity_wh: number | null;
+            /**
+             * Format: int32
+             * @description What the battery can still deliver, on the AC side.
+             */
             dischargeable_wh: number | null;
             /** @description Whether any part of the device reports a fault. */
             fault: boolean | null;

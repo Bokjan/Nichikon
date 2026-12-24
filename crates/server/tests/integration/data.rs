@@ -200,7 +200,7 @@ async fn the_current_reading_has_everything_the_device_says() {
         async |server, storage, cookie, home| {
             let raw = r#"{
             "027D01": {"88": "42", "CF": "43", "D3": "FFFFFF14", "E4": "22", "A4": "0000006F",
-                       "A5": "00000070", "F0": "02", "F8": "020100010100001700"},
+                       "A3": "00000071", "A5": "00000070", "F0": "02", "F8": "020100010100001700"},
             "027901": {"88": "42", "E0": "0123", "D1": "42"},
             "02A501": {"88": "42", "F5": "FFFFFFE10000010B000000007FFFFFFF"}
         }"#;
@@ -222,7 +222,8 @@ async fn the_current_reading_has_everything_the_device_says() {
                     "operating_state": "discharging", "operation_mode": "green",
                     "schedule": {"charge_start": "01:00", "charge_stop": "01:01",
                                  "discharge_start": "00:00", "discharge_stop": "23:00"},
-                    "output_restrained": true, "chargeable_wh": 111, "dischargeable_wh": 112
+                    "output_restrained": true, "chargeable_wh": 111, "dischargeable_wh": 112,
+                    "discharge_capacity_wh": 113
                 })
             );
             assert_eq!(
@@ -239,7 +240,7 @@ async fn the_current_reading_has_everything_the_device_says() {
             let current = ask(server, home.site, cookie, "current").await;
             let reading = current["reading"].as_object().unwrap();
             assert_eq!(reading["age_s"], json!(0), "never negative");
-            assert_eq!(reading.values().filter(|value| value.is_null()).count(), 12);
+            assert_eq!(reading.values().filter(|value| value.is_null()).count(), 13);
 
             revoke_collector(&server.pool, home.collector)
                 .await

@@ -74,6 +74,7 @@ export function reading(change: Partial<Reading> = {}): Reading {
     output_restrained: false,
     chargeable_wh: 5000,
     dischargeable_wh: 6000,
+    discharge_capacity_wh: 13_034,
     ...change,
   };
 }

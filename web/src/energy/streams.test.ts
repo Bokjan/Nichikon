@@ -9,6 +9,7 @@ import {
   modeText,
   periodText,
   solarStream,
+  storedEnergy,
   thickness,
 } from './streams';
 
@@ -102,4 +103,16 @@ it('has no estimate that contradicts what happens just now', () => {
 
 it('fills the battery as far as it is charged', () => {
   expect([0, 34, 100, 120, null].map(fillOf)).toEqual([0, 0.34, 1, 1, 0]);
+});
+
+it('gives the energy in the battery only together with what fits into it', () => {
+  const stored = (dischargeable_wh: number | null, discharge_capacity_wh: number | null) =>
+    storedEnergy({ dischargeable_wh, discharge_capacity_wh });
+  expect(stored(7749, 13_034)).toEqual({ left: '7.7', full: '13.0' });
+  expect(stored(0, 13_034)).toEqual({ left: '0.0', full: '13.0' });
+  expect(stored(null, 13_034)).toBeNull();
+  expect(stored(7749, null)).toBeNull();
+  expect(stored(0, 0)).toBeNull();
+  // Never more than that, whatever the device says.
+  expect(stored(13_200, 13_034)).toEqual({ left: '13.0', full: '13.0' });
 });

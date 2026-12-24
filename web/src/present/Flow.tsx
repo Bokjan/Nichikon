@@ -10,9 +10,10 @@ import {
   periodText,
   type Stream,
   solarStream,
+  storedEnergy,
   thickness,
 } from '../energy/streams';
-import { formatPercent, formatPower, isFlowing, usedPower } from '../format';
+import { formatPercent, formatPower, isFlowing, usedPower, withUnit } from '../format';
 import { BatteryIcon, GridIcon, HouseIcon, SunIcon } from '../layout/icons';
 import styles from './Flow.module.css';
 
@@ -38,6 +39,7 @@ export const Flow = memo(function Flow({ reading, estimate, isStale }: Props) {
   const grid = gridStream(grid_power_w);
   const battery = batteryStream(battery_power_w);
   const used = usedPower(house_power_w);
+  const stored = reading && storedEnergy(reading);
   return (
     <div className={styles.flow} data-stale={isStale || undefined}>
       <Mode reading={reading} />
@@ -66,6 +68,19 @@ export const Flow = memo(function Flow({ reading, estimate, isStale }: Props) {
           <span className={styles.what}>残量 </span>
           {formatPercent(soc_percent)}
           {soc_percent !== null && <span className={styles.unit}> %</span>}
+          {/* Its place is kept without it, so that nothing moves when it comes or goes. */}
+          <span className={styles.stored}>
+            {stored && (
+              <>
+                <span aria-hidden="true">
+                  {stored.left} / {withUnit(stored.full, 'kWh')}
+                </span>
+                <span className={styles.hidden}>
+                  、{withUnit(stored.full, 'kWh のうち')} {withUnit(stored.left, 'kWh')}
+                </span>
+              </>
+            )}
+          </span>
         </p>
         {reading && <p className={styles.state}>{batteryText(reading)}</p>}
         {!isStale && (

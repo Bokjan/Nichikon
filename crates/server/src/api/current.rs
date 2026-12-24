@@ -133,8 +133,13 @@ pub struct Reading {
     pub output_restrained: Option<bool>,
     #[schema(required)]
     pub chargeable_wh: Option<u32>,
+    /// What the battery can still deliver, on the AC side.
     #[schema(required)]
     pub dischargeable_wh: Option<u32>,
+    /// What it could deliver if it were full, as calculated by the device. Less than its rated capacity,
+    /// which cannot be used completely.
+    #[schema(required)]
+    pub discharge_capacity_wh: Option<u32>,
 }
 
 /// What the battery is doing.
@@ -201,6 +206,7 @@ impl Reading {
             output_restrained: m.output_restraint.map(OutputRestraint::is_restrained),
             chargeable_wh: m.chargeable_wh,
             dischargeable_wh: m.dischargeable_wh,
+            discharge_capacity_wh: m.discharge_capacity_wh,
         }
     }
 }
