@@ -17,6 +17,7 @@ import { backTo, SettingsFrame } from '../settings/SettingsFrame';
 import { SeveralDevices } from '../settings/SeveralDevices';
 import { useAction } from '../settings/useAction';
 import { useIssued } from '../settings/useIssued';
+import { Fold } from '../ui/Fold';
 import { Page } from '../ui/Page';
 import { Section } from '../ui/Section';
 import ui from '../ui/ui.module.css';
@@ -137,13 +138,13 @@ function Steps({ settings, updatedAt }: StepsProps) {
     device:
       problem === 'several_devices' ? (
         <>
-          <h3 className={styles.subtitle}>使う機器を選ぶ</h3>
+          <h3>使う機器を選ぶ</h3>
           <SeveralDevices />
         </>
       ) : (
         settings.other_device && (
           <>
-            <h3 className={styles.subtitle}>コレクターが見つけた機器</h3>
+            <h3>コレクターが見つけた機器</h3>
             <OtherDevice settings={settings} onDone={finish} />
           </>
         )
@@ -169,28 +170,24 @@ function Steps({ settings, updatedAt }: StepsProps) {
   const position = step === null ? STEPS.length : STEPS.indexOf(step);
   return (
     <Page title={`${site.name}の準備`} back={backTo(site)}>
-      <div className={styles.notices}>
-        {done}
-        <div className={styles.now}>
-          <p role="status">
-            {step === null
-              ? '最初の測定値が届きました。準備は完了です。'
-              : // The notice says more.
-                problem === null && NOW[step]}
-          </p>
-          {step === null && (
-            <p>
-              {token ? '認証情報を保存し、機器を確認してから、' : '機器を確認してから、'}
-              <Link to={`/sites/${site.id}`}>「現在」を開いてください</Link>。
-            </p>
-          )}
-        </div>
-        <p role="status" className={styles.quiet}>
-          {isRevoked &&
-            '先ほど発行した認証情報は失効しました。ほかの画面で発行し直した場合は、そちらを使ってください。'}
+      {done}
+      <p role="status" className={styles.quiet}>
+        {step === null
+          ? '最初の測定値が届きました。準備は完了です。'
+          : // The notice says more.
+            problem === null && NOW[step]}
+      </p>
+      {step === null && (
+        <p>
+          {token ? '認証情報を保存し、機器を確認してから、' : '機器を確認してから、'}
+          <Link to={`/sites/${site.id}`}>「現在」を開いてください</Link>。
         </p>
-        <Notice kind="warning" text={problem && PROBLEMS[problem]} />
-      </div>
+      )}
+      <p role="status" className={styles.quiet}>
+        {isRevoked &&
+          '先ほど発行した認証情報は失効しました。ほかの画面で発行し直した場合は、そちらを使ってください。'}
+      </p>
+      <Notice kind="warning" text={problem && PROBLEMS[problem]} />
       <Section>
         <ol className={styles.steps}>
           <StepItem number={1} title="住まいを追加する" state="done" />
@@ -214,10 +211,9 @@ function Steps({ settings, updatedAt }: StepsProps) {
               >
                 {isShown && body[name]}
                 {isFolded && (
-                  <details className={styles.help}>
-                    <summary>コマンドをもう一度見る</summary>
+                  <Fold isInner title="コマンドをもう一度見る">
                     <div className={styles.run}>{body.connection}</div>
-                  </details>
+                  </Fold>
                 )}
               </StepItem>
             );

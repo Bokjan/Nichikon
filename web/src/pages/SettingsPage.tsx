@@ -9,7 +9,6 @@ import { Collectors, collectorState } from '../settings/Collectors';
 import { DeviceDetail, deviceState } from '../settings/DeviceDetail';
 import { HomeName } from '../settings/HomeName';
 import { deviceProblem, PROBLEMS } from '../settings/progress';
-import styles from '../settings/Settings.module.css';
 import { SettingsFrame } from '../settings/SettingsFrame';
 import { Sharing } from '../settings/Sharing';
 import { useSharing } from '../settings/useSharing';
@@ -61,20 +60,18 @@ function Overview({ settings, now }: { settings: SiteSettings; now: number }) {
   const path = `/sites/${site.id}/settings`;
   return (
     <Page title={`${site.name}の設定`}>
-      <div className={styles.notices}>
-        <Notice
-          kind="info"
-          text={
-            has_reading
-              ? null
-              : {
-                  title: 'まだ測定値がありません',
-                  link: { label: '準備の手順を続ける', to: 'setup' },
-                }
-          }
-        />
-        <Problem settings={settings} now={now} />
-      </div>
+      <Notice
+        kind="info"
+        text={
+          has_reading
+            ? null
+            : {
+                title: 'まだ測定値がありません',
+                link: { label: '準備の手順を続ける', to: 'setup' },
+              }
+        }
+      />
+      <Problem settings={settings} now={now} />
       <Group>
         <LinkRow to={`${path}/name`} label="住まいの名前" value={site.name} />
         <LinkRow

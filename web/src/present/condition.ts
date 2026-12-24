@@ -59,13 +59,22 @@ export interface NoticeText {
   /** What it means, or what can be done about it. */
   readonly advice: string;
   /** Where the owner can do something about it: a screen of the home. */
-  readonly link?: { readonly label: string; readonly to: 'settings' | 'settings/setup' };
+  readonly link?: {
+    readonly label: string;
+    readonly to: `settings/${'device' | 'collector' | 'setup'}`;
+  };
 }
 
 /** The name of our module is the same for everybody. It is explained where the owner meets it for the first time. */
 export function noticeText(notice: Cause | Reason, role: Site['role']): NoticeText {
   const isOwner = role === 'owner';
-  const settings = isOwner && { link: { label: '設定を開く', to: 'settings' } as const };
+  // The names are those of the rows in the settings.
+  const device = isOwner && {
+    link: { label: '「蓄電システム」を開く', to: 'settings/device' } as const,
+  };
+  const collector = isOwner && {
+    link: { label: '「コレクター」を開く', to: 'settings/collector' } as const,
+  };
   const setup = isOwner && { link: { label: '手順を見る', to: 'settings/setup' } as const };
   switch (notice) {
     case 'server':
@@ -78,10 +87,10 @@ export function noticeText(notice: Cause | Reason, role: Site['role']): NoticeTe
         title: 'コレクターと通信できません',
         advice: `設置場所のインターネット接続と、コレクターを動かしているコンピューターの電源を確認してください。発電や蓄電池の故障とは限りません。${
           isOwner
-            ? 'コンピューターを再起動した後は、コレクターをもう一度動かす必要があります。手順は設定にあります。'
+            ? 'コンピューターを再起動した後は、コレクターをもう一度動かす必要があります。手順は、設定の「コレクター」にあります。'
             : ''
         }`,
-        ...settings,
+        ...collector,
       };
     case 'device':
       return {
@@ -94,7 +103,7 @@ export function noticeText(notice: Cause | Reason, role: Site['role']): NoticeTe
         advice: isOwner
           ? '機器を交換した場合は、設定で切り替えてください。'
           : '機器を交換した場合は、所有者が設定で切り替える必要があります。',
-        ...settings,
+        ...device,
       };
     case 'several_devices':
       return {
@@ -102,7 +111,7 @@ export function noticeText(notice: Cause | Reason, role: Site['role']): NoticeTe
         advice: isOwner
           ? 'どれを使うか選んでください。'
           : 'どれを使うか、所有者が選ぶ必要があります。',
-        ...setup,
+        ...device,
       };
     case 'old':
       return {

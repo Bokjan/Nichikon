@@ -31,10 +31,8 @@ export function DeviceDetail({ settings, now }: { settings: SiteSettings; now: n
     .at(-1);
   return (
     <Page title="蓄電システム" of={site.name} back={backTo(site)}>
-      <div className={styles.notices}>
-        {done}
-        <Notice kind="warning" text={problem && PROBLEMS[problem]} />
-      </div>
+      {done}
+      <Notice kind="warning" text={problem && PROBLEMS[problem]} />
       {/* The question that only the owner can answer comes first. */}
       {other_device && (
         <Section title="コレクターが見つけた機器">

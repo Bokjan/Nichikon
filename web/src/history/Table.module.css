@@ -91,12 +91,15 @@
 }
 
 .open {
+  white-space: nowrap;
   margin-left: 4px;
   color: var(--text-muted);
   font-size: 0.6875rem;
 }
 
 .mark {
+  /* The sign and its number stay together. */
+  white-space: nowrap;
   line-height: 1;
   font-size: 0.6875rem;
 }
@@ -128,8 +131,8 @@
   }
 }
 
-/* Small phones have just enough room for six amounts of up to 9999.9 with this. */
-@media (max-width: 24em) {
+/* Phones have just enough room for six amounts of up to 99999.9 with this. */
+@media (max-width: 26em) {
   .table[data-long] {
     font-size: 0.6875rem;
   }
@@ -151,6 +154,15 @@
 
 .frame[data-wide] thead th {
   top: 0;
+}
+
+/* The names begin where the title of the card does, and the last values end at its other side. */
+.table :is(th, td):first-child {
+  padding-left: 0;
+}
+
+.table :is(th, td):last-child {
+  padding-right: 0;
 }
 
 /* A month has many rows, and a mouse needs less room for the links. */

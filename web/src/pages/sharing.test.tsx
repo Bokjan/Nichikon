@@ -314,10 +314,14 @@ describe('an administrator', () => {
     const [first] = screen.getAllByRole('link', { name: 'サーバーの管理' });
     await user.click(first as HTMLElement);
     await heading('サーバーの管理');
-    expect(main().getByRole('link', { name: /^ユーザー/ }).textContent).toMatch(/^ユーザー 2\s人$/);
+    expect(main().getByRole('link', { name: /^ユーザー \d/ }).textContent).toMatch(
+      /^ユーザー 2\s人$/,
+    );
     // Nothing waits to be used.
-    expect(main().getByRole('link', { name: /^利用者を招待/ }).textContent).toBe('利用者を招待 ');
-    await user.click(main().getByRole('link', { name: /^ユーザー/ }));
+    expect(main().getByRole('link', { name: /^ユーザーを招待/ }).textContent).toBe(
+      'ユーザーを招待 ',
+    );
+    await user.click(main().getByRole('link', { name: /^ユーザー \d/ }));
     await heading('ユーザー');
     expect(screen.getByRole('main').textContent).toMatch(/alice 管理者/);
     const texts = ['alice', 'bob'].map(
@@ -340,10 +344,10 @@ describe('an administrator', () => {
     server.invitations = [colleague];
     const { user } = openApp('/admin');
     await heading('サーバーの管理');
-    const row = main().getByRole('link', { name: /^利用者を招待/ });
-    expect(row.textContent).toMatch(/^利用者を招待 招待中 1\s件$/);
+    const row = main().getByRole('link', { name: /^ユーザーを招待/ });
+    expect(row.textContent).toMatch(/^ユーザーを招待 招待中 1\s件$/);
     await user.click(row);
-    await heading('利用者を招待');
+    await heading('ユーザーを招待');
     const listed = main().getByRole('heading', { name: /同僚/ }).closest('li');
     expect(listed?.textContent).toMatch(/作った人root/);
     await user.type(note(), '友人{Enter}');
@@ -387,7 +391,7 @@ describe('an administrator', () => {
     await main().findByRole('heading', { name: /friend/ });
     await user.click(main().getByRole('link', { name: 'サーバーの管理' }));
     await heading('サーバーの管理');
-    expect(main().getByRole('link', { name: /^利用者を招待/ }).textContent).not.toMatch(/招待中/);
+    expect(main().getByRole('link', { name: /^ユーザーを招待/ }).textContent).not.toMatch(/招待中/);
   });
 
   it('has no other parts', async () => {

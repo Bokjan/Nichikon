@@ -1,3 +1,4 @@
+import { Fold } from '../ui/Fold';
 import { CopyBox } from './CopyBox';
 import { collectorCommand, dataDir, isLoopback, isOpenHttp } from './command';
 import styles from './Settings.module.css';
@@ -54,26 +55,23 @@ export function RunCollector({ siteId, token }: Props) {
       <p className={styles.muted}>
         データはホームフォルダーの {dataDir(siteId)}&nbsp;に保存されます。
       </p>
-      <div className={styles.problems}>
+      <div>
         <p className={styles.important}>つながらないとき：コレクターの表示を選んでください</p>
-        <details className={styles.help}>
-          <summary>check COLLECTOR_TOKEN</summary>
+        <Fold isInner title="check COLLECTOR_TOKEN">
           <p>認証情報が違います。Ctrl-C で止めて、もう一度実行してください。</p>
-        </details>
-        <details className={styles.help}>
-          <summary>needs UDP port 3610</summary>
+        </Fold>
+        <Fold isInner title="needs UDP port 3610">
           <p>
             同じコンピューターで ECHONET Lite
             を使う別のソフトが動いています。そのソフトを止めてください。
           </p>
-        </details>
-        <details className={styles.help}>
-          <summary>cannot connect to the server</summary>
+        </Fold>
+        <Fold isInner title="cannot connect to the server">
           <p>
             コレクターを動かしているコンピューターで {origin}
             &nbsp;を開けるか確認してください。
           </p>
-        </details>
+        </Fold>
       </div>
     </div>
   );

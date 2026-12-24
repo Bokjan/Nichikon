@@ -49,23 +49,21 @@ export function Collectors({ settings, updatedAt, now }: Props) {
       <p>
         コレクターは、住まいの中で蓄電システムの値を読み取って、このサーバーに送るプログラムです。認証情報は、コレクターごとに一つ必要です。
       </p>
-      <div className={styles.notices}>
-        {done}
-        {/* Right here, where somebody on a phone is after it has been issued. */}
-        {token !== null && (
-          <Section key={token}>
-            <RunCollector siteId={site.id} token={token} />
-          </Section>
-        )}
-        <p role="status" className={styles.quiet}>
-          {isRevoked && '先ほど発行した認証情報は失効しました。'}
-        </p>
-        <Notice
-          kind="warning"
-          text={refusal && PROBLEMS[refusal.reason]}
-          asOf={refusal && formatMoment(refusal.at, site.timezone, now)}
-        />
-      </div>
+      {done}
+      {/* Right here, where somebody on a phone is after it has been issued. */}
+      {token !== null && (
+        <Section key={token}>
+          <RunCollector siteId={site.id} token={token} />
+        </Section>
+      )}
+      <p role="status" className={styles.quiet}>
+        {isRevoked && '先ほど発行した認証情報は失効しました。'}
+      </p>
+      <Notice
+        kind="warning"
+        text={refusal && PROBLEMS[refusal.reason]}
+        asOf={refusal && formatMoment(refusal.at, site.timezone, now)}
+      />
       {credentials.length === 0 ? (
         <Section title="認証情報">
           <p>有効な認証情報はありません。</p>

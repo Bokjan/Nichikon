@@ -382,12 +382,3 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
-
-.badge {
-  padding: 1px 8px;
-  border: 1px solid var(--border-control);
-  border-radius: 999px;
-  color: var(--text);
-  font-size: 0.75rem;
-  white-space: nowrap;
-}

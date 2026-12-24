@@ -13,6 +13,11 @@
   margin-top: 1px;
 }
 
+/* Out of the way, but still there for screen readers to notice what comes. */
+.absent {
+  position: absolute;
+}
+
 .info {
   border-color: var(--border);
   background: var(--card);

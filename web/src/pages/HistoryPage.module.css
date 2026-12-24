@@ -34,8 +34,8 @@
   min-width: 3.25rem;
 }
 
-/* All of its columns fit on the smallest phone with this. */
-.table {
+/* The amounts of all time have up to five digits before the point, and only fit on a phone with this. */
+.table:has([data-long]) {
   padding-inline: min(var(--pad), 2.5vw);
 }
 

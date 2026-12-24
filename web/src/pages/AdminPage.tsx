@@ -75,12 +75,12 @@ function Administration() {
         <Page title="サーバーの管理">
           {status}
           <p>
-            このサーバーの利用者を管理します。管理者でも、共有されていない住まいのデータは見られません。
+            このサーバーのユーザーを管理します。管理者でも、共有されていない住まいのデータは見られません。
           </p>
           <Group>
             <LinkRow
               to="/admin/invitations"
-              label="利用者を招待"
+              label="ユーザーを招待"
               value={invitations.length > 0 && `招待中 ${withUnit(invitations.length, '件')}`}
             />
             <LinkRow to="/admin/users" label="ユーザー" value={withUnit(users.length, '人')} />
@@ -89,7 +89,7 @@ function Administration() {
       );
     case 'invitations':
       return (
-        <Page title="利用者を招待" back={BACK}>
+        <Page title="ユーザーを招待" back={BACK}>
           {status}
           <p>招待された人は、アカウントを作って自分の住まいを追加できます。</p>
           <p className={styles.muted}>

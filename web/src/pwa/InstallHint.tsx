@@ -1,4 +1,5 @@
 import settings from '../settings/Settings.module.css';
+import { Fold } from '../ui/Fold';
 import { Section } from '../ui/Section';
 import ui from '../ui/ui.module.css';
 import { dismissInstall, install, useInstallWay } from './install';
@@ -16,8 +17,7 @@ export function InstallHint() {
           <p>
             ホーム画面に追加すると、ほかのアプリと同じようにアイコンから開けます。最初に開くときに、もう一度ログインが必要な場合があります。
           </p>
-          <details className={settings.help}>
-            <summary>追加の手順</summary>
+          <Fold isInner title="追加の手順">
             <ol>
               <li>
                 「…」を押し、「共有」を選びます。「…」がなければ、共有ボタン（四角から上向きの矢印が出たマーク）を押します。
@@ -31,7 +31,7 @@ export function InstallHint() {
               Safari 以外のブラウザで「ホーム画面に追加」が見つからない場合は、Safari
               で開いてください。
             </p>
-          </details>
+          </Fold>
         </>
       )}
       <div className={settings.row}>

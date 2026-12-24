@@ -9,6 +9,11 @@
   padding: 0 4px;
 }
 
+/* The gap is enough for what has a margin of its own on other screens. */
+.page > div {
+  margin-bottom: 0;
+}
+
 .title {
   padding: 4px 4px 0;
   font-size: var(--type-title);

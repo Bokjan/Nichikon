@@ -24,25 +24,22 @@ export function AccountPage() {
     <Page title="アカウント">
       <NewPassword />
       {/* An administrator could have used the link without the user. What to do then is where it can be done. */}
-      <div>
-        <Notice
-          kind="info"
-          text={
-            password_set_with_link
-              ? {
-                  title: 'パスワードは再設定リンクで設定されています',
-                  advice:
-                    '心当たりがない場合は、ほかの人がこのアカウントに入った可能性があります。',
-                  link: { label: '確認することを見る', to: 'password' },
-                }
-              : null
-          }
-        />
-        <Group>
-          <FactRow label="ユーザー名" value={username} />
-          <LinkRow to="/account/password" label="パスワード" value={`${setOn}に設定`} />
-        </Group>
-      </div>
+      <Notice
+        kind="info"
+        text={
+          password_set_with_link
+            ? {
+                title: 'パスワードは再設定リンクで設定されています',
+                advice: '心当たりがない場合は、ほかの人がこのアカウントに入った可能性があります。',
+                link: { label: '確認することを見る', to: 'password' },
+              }
+            : null
+        }
+      />
+      <Group>
+        <FactRow label="ユーザー名" value={username} />
+        <LinkRow to="/account/password" label="パスワード" value={`${setOn}に設定`} />
+      </Group>
       <SharedHomes />
       <Group>
         <LinkRow

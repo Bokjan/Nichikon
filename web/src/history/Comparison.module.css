@@ -31,7 +31,7 @@
   text-align: right;
 }
 
-.table :is(td, thead th) {
+.table :is(td, th) {
   white-space: nowrap;
 }
 
@@ -90,6 +90,13 @@
   white-space: nowrap;
 }
 
+/* On phones, amounts of a year have four digits before the point, and need all of the width. */
+@container (max-width: 20.5rem) {
+  .table :is(th, td) {
+    padding-left: 5px;
+  }
+}
+
 /* With large text, the percentages are below. */
 @container (max-width: 19rem) {
   .percent {
@@ -102,7 +109,7 @@
 @container (max-width: 17rem) {
   .table,
   .table thead th {
-    font-size: min(0.75rem, 7cqi);
+    font-size: min(0.75rem, 6.2cqi);
   }
 
   .table :is(th, td) {

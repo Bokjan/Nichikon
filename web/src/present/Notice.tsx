@@ -30,7 +30,7 @@ interface Props {
 export function Notice({ kind, text, lastReading, asOf }: Props) {
   const { pathname } = useLocation();
   return (
-    <div className={text ? `${styles.notice} ${styles[kind]}` : undefined}>
+    <div className={text ? `${styles.notice} ${styles[kind]}` : styles.absent}>
       {text && (kind === 'info' ? <InfoIcon /> : <WarningIcon />)}
       <div>
         <div role="status">

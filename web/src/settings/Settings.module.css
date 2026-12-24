@@ -1,4 +1,7 @@
-/* Always there for screen readers, but without a gap while it is empty. */
+/*
+ * Always there, for screen readers to notice what comes, but out of the way while it is empty. A negative margin
+ * would not take the gap away: in a grid, a row is never smaller than nothing.
+ */
 .quiet:empty {
   position: absolute;
 }
@@ -65,7 +68,10 @@
 
 .entry > .result {
   flex-basis: 100%;
-  margin-top: -8px;
+}
+
+.entry > .result:not(:has(> :not(:empty))) {
+  position: absolute;
 }
 
 .entry h3 {
@@ -114,7 +120,6 @@
 }
 
 .confirm > [role="alert"]:empty {
-  /* Out of the way, but still there for screen readers to notice what comes. */
   position: absolute;
 }
 
@@ -166,19 +171,6 @@
   font-weight: 600;
 }
 
-.help summary {
-  min-height: var(--target);
-  align-content: center;
-  cursor: pointer;
-}
-
-.help ul {
-  display: grid;
-  gap: 6px;
-  padding-left: 1.25em;
-  list-style: disc;
-}
-
 .steps {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -209,6 +201,11 @@
   border-width: 2px;
   color: var(--text);
   font-weight: 700;
+}
+
+.step h3 {
+  margin: 0;
+  font-size: 1rem;
 }
 
 .step h2 {
@@ -245,20 +242,4 @@
   .body {
     grid-column: 1 / -1;
   }
-}
-
-.now {
-  padding: 0 4px;
-}
-
-/* What there is to say before everything else. Only what is there takes up room: most of it is always in the
-   document, for screen readers to notice what comes. */
-.notices {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  margin-bottom: calc(-1 * var(--gap));
-}
-
-.notices > [class]:not(:empty) {
-  margin-bottom: var(--gap);
 }

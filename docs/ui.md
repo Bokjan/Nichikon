@@ -144,6 +144,7 @@ Texts are short, polite (「です・ます」) and explain the technology only 
 | 所有者, 共有している相手 | Owner, and the people with whom a home is shared | 住まいの所有者, 見られる人, 閲覧者 |
 | 招待された人 | Who receives an invitation | 招待した人 |
 | 未使用 | Not used yet, of invitations, links and credentials. 「招待中」 only as the short value of a row | 使われていない |
+| ユーザー | Everybody with an account, also as the one who is invited to the server | 利用者 |
 | 端末 | The phone or computer with which the app is used. 「ほかの」 in hiragana | 他の端末 |
 | 蓄電システム, 機器 | The device: the first in headings and where it is mentioned first, the second afterwards | – |
 | コレクター | The collector. It is a name and never replaced by a description, for nobody. What has a power supply and a clock is 「コレクターを動かしているコンピューター」. Where an owner meets it first, it is explained once: 「住まいの中で蓄電システムの値を読み取るプログラム」. Names of commands and files stay as they are | collector in Latin letters, names of its role |

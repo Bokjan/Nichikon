@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useRef } from 'react';
 import { useLocation } from 'react-router';
+import { useBefore } from '../ui/visited';
 
 interface Props {
   /** Title of the page in the browser, without the name of the program. */
@@ -24,13 +25,15 @@ export function Heading({ title, className, children = title }: Props) {
   const heading = useRef<HTMLHeadingElement>(null);
   const { key, state } = useLocation();
   const isStaying = state?.stay === true;
+  const before = useBefore();
   useEffect(() => {
     document.title = `${title} - Nichikon`;
   }, [title]);
   useEffect(() => {
-    // This is the key of the page that the browser has loaded.
-    if (key !== 'default' && !isStaying) heading.current?.focus();
-  }, [key, isStaying]);
+    // This is the key of the page that the browser has loaded. One can come back to it.
+    const isLoaded = key === 'default' && before === null;
+    if (!isLoaded && !isStaying) heading.current?.focus();
+  }, [key, before, isStaying]);
   return (
     <h1 ref={heading} tabIndex={-1} className={className}>
       {children}

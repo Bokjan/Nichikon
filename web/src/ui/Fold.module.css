@@ -14,3 +14,17 @@
 .body {
   padding: 12px var(--pad) var(--pad);
 }
+
+.inner {
+  border-top: 1px solid var(--border);
+}
+
+.inner > summary {
+  min-height: var(--target);
+  padding-inline: 0;
+  border-radius: 0;
+}
+
+.inner > .body {
+  padding: 0 0 12px;
+}

@@ -36,17 +36,15 @@ export function OtherDevice({ settings, onDone }: Props) {
     const body = { key: other.key, replaces: device?.id ?? null };
     await take(api.POST('/api/v1/sites/{id}/devices', { params, body }));
   };
-  // Only a second one makes it necessary to tell them apart.
-  const found = device ? '見つかった機器の' : '';
   const facts = (
     <dl className={styles.facts}>
-      <dt>{found}型番</dt>
+      <dt>型番</dt>
       <dd>{other.product_code ?? '不明'}</dd>
-      <dt>{found}製造番号</dt>
+      <dt>製造番号</dt>
       <dd>{other.serial_number ?? '不明'}</dd>
       {device && (
         <>
-          <dt>登録中の機器の製造番号</dt>
+          <dt>登録中の製造番号</dt>
           <dd>{device.serial_number ?? '不明'}</dd>
         </>
       )}

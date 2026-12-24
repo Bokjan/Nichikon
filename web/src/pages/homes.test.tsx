@@ -525,15 +525,22 @@ describe('the notices of a home', () => {
 
   it.each([
     ['手順を見る', '/sites/1/settings/setup', none],
-    ['設定を開く', '/sites/1/settings', { device: 'other_device_found' }],
+    ['「蓄電システム」を開く', '/sites/1/settings/device', { device: 'other_device_found' }],
+    ['「蓄電システム」を開く', '/sites/1/settings/device', { device: 'several_devices_found' }],
+    ['「コレクター」を開く', '/sites/1/settings/collector', { connection: 'offline' }],
   ])('lead the owner on: %s', async (name, address, collector) => {
     await show(1, collector);
     expect((await main().findByRole('link', { name })).getAttribute('href')).toBe(address);
   });
 
-  it('offer viewers nothing that they cannot use', async () => {
-    await show(2, none);
-    await main().findByText(/所有者が準備を終えると/);
+  it.each([
+    [/所有者が準備を終えると/, none],
+    [/所有者が設定で切り替える/, { device: 'other_device_found' }],
+    [/所有者が選ぶ/, { device: 'several_devices_found' }],
+    [/コレクターと通信できません/, { connection: 'offline' }],
+  ])('offer viewers nothing that they cannot use: %s', async (text, collector) => {
+    await show(2, collector);
+    await main().findByText(text);
     expect(main().queryByRole('link')).toBeNull();
   });
 });
@@ -683,6 +690,19 @@ describe('the settings', () => {
     act(() => void back());
     await heading('自宅の設定');
     expect(document.activeElement).toBe(main().getByRole('link', { name: /^共有/ }));
+  });
+
+  it('have the focus on their title after the way back from the steps', async () => {
+    const { user, back } = await open(undefined, { has_reading: false, device: null });
+    const title = () => screen.getByRole('heading', { level: 1 });
+    // Whatever the browser has opened itself is left as it is.
+    expect(document.activeElement).toBe(document.body);
+    await user.click(main().getByRole('link', { name: '準備の手順を続ける' }));
+    await heading('自宅の準備');
+    expect(document.activeElement).toBe(title());
+    act(() => void back());
+    await heading('自宅の設定');
+    expect(document.activeElement).toBe(title());
   });
 
   it('are above a detail that was opened with its address', async () => {
