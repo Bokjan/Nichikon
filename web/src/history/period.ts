@@ -37,6 +37,11 @@ interface Rules {
    * only fetched for these: the server gives it for 31 days at most.
    */
   readonly hasPower: boolean;
+  /**
+   * Whether it is marked when something was different from usual. Of all of the time, this would only say that
+   * there was something in a year.
+   */
+  readonly hasEvents: boolean;
 }
 
 const WEEK = 7;
@@ -61,6 +66,7 @@ export const KINDS: Record<Kind, Rules> = {
     title: formatFullDay,
     unit: 'hour',
     hasPower: true,
+    hasEvents: true,
   },
   week: {
     name: '週',
@@ -82,6 +88,7 @@ export const KINDS: Record<Kind, Rules> = {
     },
     unit: 'day',
     hasPower: true,
+    hasEvents: true,
   },
   month: {
     name: '月',
@@ -98,6 +105,7 @@ export const KINDS: Record<Kind, Rules> = {
     title: formatMonth,
     unit: 'day',
     hasPower: false,
+    hasEvents: true,
   },
   year: {
     name: '年',
@@ -114,6 +122,7 @@ export const KINDS: Record<Kind, Rules> = {
     title: (from) => `${partsOf(from).year}年`,
     unit: 'month',
     hasPower: false,
+    hasEvents: true,
   },
   all: {
     name: '全期間',
@@ -126,6 +135,7 @@ export const KINDS: Record<Kind, Rules> = {
     title: (_from, _to, first) => (first === null ? '全期間' : `${formatFullDay(first)}～今日`),
     unit: 'year',
     hasPower: false,
+    hasEvents: false,
   },
 };
 
@@ -140,6 +150,9 @@ export interface Period {
   /** The day after the last one. */
   readonly to: string;
 }
+
+/** Some whole days: from the first one up to the day after the last one. */
+export type Days = Pick<Period, 'from' | 'to'>;
 
 export function periodOf(kind: Kind, date: string): Period {
   const from = KINDS[kind].from(date);

@@ -9,6 +9,7 @@ import {
   formatPower,
   formatTime,
   isFlowing,
+  startOf,
 } from './format';
 
 it('writes power in kW, whatever its size and direction', () => {
@@ -81,4 +82,15 @@ it('goes from month to month, to the same day if there is one', () => {
   ] as const) {
     expect(addMonths(date, months), date).toBe(expected);
   }
+});
+
+it('knows when a date begins at the home, also where the clocks are changed', () => {
+  const start = (date: string, zone: string) => new Date(startOf(date, zone)).toISOString();
+  expect(start('2026-12-24', 'Asia/Tokyo')).toBe('2026-12-23T15:00:00.000Z');
+  expect(start('2026-03-29', 'Europe/Berlin')).toBe('2026-03-28T23:00:00.000Z');
+  expect(start('2026-03-30', 'Europe/Berlin')).toBe('2026-03-29T22:00:00.000Z');
+  expect(start('2026-10-26', 'Europe/Berlin')).toBe('2026-10-25T23:00:00.000Z');
+  // The clocks are changed after midnight there, but before midnight in UTC.
+  expect(start('2026-10-04', 'Australia/Sydney')).toBe('2026-10-03T14:00:00.000Z');
+  expect(start('2026-03-09', 'America/New_York')).toBe('2026-03-09T04:00:00.000Z');
 });

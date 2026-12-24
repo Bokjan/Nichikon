@@ -5,6 +5,8 @@ import { leftAt, PLOT, readRem, widthOf } from './geometry';
 
 /** In rem. A digit of the numbers, which are all as wide, and the colour before one of them. */
 const [DIGIT, KEY] = [0.44, 0.75];
+/** Between two of them that are both of one place. */
+const SPACE = 0.1;
 /** As wide as the values beside the selected place can become, which lie over the numbers. */
 const READOUT = 13;
 
@@ -52,8 +54,8 @@ function Numbers(props: Props & { side: Cut['side'] }) {
   const cuts = props.cuts.filter((cut) => cut.side === side);
   const middleOf = (index: number) => left + ((width - left - PLOT.right) * (index + 0.5)) / count;
   const labels = cuts.map(({ index, values }) => {
-    const texts = values.map(({ color, value }) => ({ color, text: write(value) }));
-    const widths = texts.map(({ text }) => text.length * DIGIT + (hasKeys ? KEY : 0));
+    const texts = values.map(({ color, value, isPale }) => ({ color, isPale, text: write(value) }));
+    const widths = texts.map(({ text }) => text.length * DIGIT + (hasKeys ? KEY : 0) + SPACE);
     return {
       ...{ index, texts, at: middleOf(index) },
       width: widths.reduce((sum, width) => sum + width, 0),
@@ -75,8 +77,8 @@ function Numbers(props: Props & { side: Cut['side'] }) {
             data-covered={isCovered(at) || undefined}
             style={{ left: `${place}rem`, width: `${width}rem` }}
           >
-            {texts.map(({ color, text }) => (
-              <span key={color}>
+            {texts.map(({ color, text, isPale }) => (
+              <span key={`${color} ${isPale}`} className={isPale ? styles.pale : undefined}>
                 {hasKeys && <i className={styles.key} style={{ background: `var(${color})` }} />}
                 {text}
               </span>

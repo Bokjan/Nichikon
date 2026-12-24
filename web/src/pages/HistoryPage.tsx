@@ -1,12 +1,14 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { type ReactNode, useEffect, useMemo, useState } from 'react';
-import { useParams } from 'react-router';
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
+import { useLocation, useNavigate, useParams } from 'react-router';
 import type { Site } from '../api/client';
 import { messageFor } from '../api/messages';
 import { useHomeDate } from '../energy/today';
 import { Absence, isAbsent } from '../history/Absence';
 import { BarCourse } from '../history/Bars';
 import { Course } from '../history/Charts';
+import { Comparison } from '../history/Comparison';
+import { type Compare, compareSearch, readCompare } from '../history/compare';
 import { PeriodBar } from '../history/PeriodBar';
 import { addressOf, type Choice, KINDS, periodOf, readChoice, titleOf } from '../history/period';
 import { Rows } from '../history/Table';
@@ -20,7 +22,7 @@ import { useMinute } from '../live/useMinute';
 import { useVisible } from '../live/useVisible';
 import { Notice } from '../present/Notice';
 import { useSession } from '../session/context';
-import { Heading } from './Heading';
+import { Heading, STAY } from './Heading';
 import styles from './HistoryPage.module.css';
 import { Message, Waiting } from './Message';
 import { SiteNotFoundPage } from './NotFoundPage';
@@ -72,16 +74,24 @@ function Screen({ site, choice, today, minute, isVisible }: ScreenProps) {
   const [view, setView] = useState<View>('charts');
   const { kind, date } = choice;
   const period = useMemo(() => periodOf(kind, date ?? today), [kind, date, today]);
+  const compare = readCompare(useLocation().search);
+  const chooseCompare = useChooseCompare(site, choice);
   const extent = useExtent(site, isVisible);
-  const { data, failure, isMissing } = usePeriod(site, period, isVisible && period.from <= today);
+  const firstDay = extent?.first_day ?? null;
+  const limits = useMemo(() => ({ first: firstDay, today }), [firstDay, today]);
+  const { data, failure, isMissing } = usePeriod(
+    site,
+    period,
+    compare,
+    limits,
+    isVisible && period.from <= today,
+  );
   const { shown, picture } = useShown(data);
   useEffect(() => {
     if (!isMissing) rememberSite(site);
     // The list still has it, and would lead back here.
     else void queries.invalidateQueries({ queryKey: ['sites'] });
   }, [isMissing, site, queries]);
-  const firstDay = extent?.first_day ?? null;
-  const limits = useMemo(() => ({ first: firstDay, today }), [firstDay, today]);
   if (isMissing) return <SiteNotFoundPage />;
 
   return (
@@ -113,6 +123,12 @@ function Screen({ site, choice, today, minute, isVisible }: ScreenProps) {
         <div className={styles.content} data-view={view}>
           <div className={styles.totals}>
             <Totals data={shown} {...{ firstDay, site }} />
+            <Comparison
+              data={shown}
+              chosen={compare}
+              choose={chooseCompare}
+              {...{ firstDay, site }}
+            />
           </div>
           <fieldset className={styles.views}>
             <legend className={styles.hidden}>グラフと表の切り替え</legend>
@@ -141,6 +157,16 @@ function Screen({ site, choice, today, minute, isVisible }: ScreenProps) {
         </div>
       )}
     </>
+  );
+}
+
+/** Writes the comparison into the address of the same period. The focus stays on the button. */
+function useChooseCompare(site: Site, choice: Choice) {
+  const navigate = useNavigate();
+  return useCallback(
+    (compare: Compare | null) =>
+      void navigate(addressOf(site.id, choice) + compareSearch(compare), { state: STAY }),
+    [navigate, site.id, choice],
   );
 }
 

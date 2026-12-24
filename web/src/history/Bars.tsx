@@ -1,23 +1,39 @@
 import { memo, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router';
-import type { EnergyItem, Site } from '../api/client';
+import type { EnergyItem, Periods, Site } from '../api/client';
 import { energyScale, signedEnergyScale } from '../charts/axis';
 import { BarStack, type BarsOf } from '../charts/BarStack';
 import { leftAt, PLOT, WIDE_LEFT, widthOf } from '../charts/geometry';
-import { inWords, NoCharts, Readout, stackHeight, type Row as Value } from '../charts/parts';
+import type { Color } from '../charts/option';
+import {
+  inWords,
+  type Key,
+  NoCharts,
+  Readout,
+  stackHeight,
+  type Row as Value,
+} from '../charts/parts';
 import { AMOUNTS } from '../energy/columns';
-import { formatEnergy, partsOf, withUnit } from '../format';
+import type { Part } from '../energy/update';
+import { formatEnergy, NONE, partsOf, withUnit } from '../format';
+import { useAddress } from './address';
 import styles from './Bars.module.css';
+import { nameOf, paleName, yearText } from './compare';
+import { EventNotes, lackingIn } from './EventNotes';
+import { eventsOf, NO_EVENTS, notesOnBars, onBarAxis, wordsOf } from './events';
 import { Frame } from './Frame';
+import { fitting, type Weighed } from './fit';
 import { gapNotes } from './gaps';
 import { hasEnergy, includesGap, MARKS } from './notes';
 import { dateOf, KINDS, type Limits, type Period } from './period';
 import { addressBehind, firstShown, isMissing, NAMES, namesOf, type Row, rowsOf } from './rows';
-import type { PeriodData } from './usePeriod';
+import { type ComparisonData, isCompared, type PeriodData } from './usePeriod';
 
 /** Heights in rem. */
 const HEIGHTS = [11, 8.5, 8.5] as const;
-const HEIGHT = stackHeight(HEIGHTS);
+/** Beside another period, generation and consumption have a chart each: on a phone, 31 days have no room for four
+ * bars each. */
+const COMPARED_HEIGHTS = [8.5, 8.5, 8.5, 8.5] as const;
 
 /** What differs between days, months and years. */
 const UNITS = {
@@ -40,10 +56,10 @@ export const BarCourse = memo(function BarCourse({ data, picture, site, limits }
   const { value, asOf, hasFailed } = items;
   const drawn = value === null ? (hasFailed ? null : picture) : data;
   const { each, it } = UNITS[unitOf(period)];
+  const height = stackHeight(isCompared(data) ? COMPARED_HEIGHTS : HEIGHTS);
   return (
     <Frame
-      {...{ period, asOf, site, hasFailed }}
-      height={HEIGHT}
+      {...{ period, asOf, site, hasFailed, height }}
       remark={`${each}ごと`}
       bar={
         <p className={styles.hint}>
@@ -58,7 +74,9 @@ export const BarCourse = memo(function BarCourse({ data, picture, site, limits }
           period={drawn.period}
           items={drawn.items.value}
           asked={drawn.items.time}
-          {...{ site, limits }}
+          events={drawn.events}
+          comparison={drawn.comparison}
+          {...{ height, site, limits }}
         />
       )}
     </Frame>
@@ -76,11 +94,17 @@ interface Props {
   items: readonly EnergyItem[];
   /** When they were fetched. */
   asked: number;
+  events: Part<Periods> | null;
+  comparison: ComparisonData | null;
+  height: number;
   site: Site;
   limits: Limits;
 }
 
-function Bars({ period, items, asked, site, limits }: Props) {
+function Bars(props: Props) {
+  const { period, items, asked, comparison, height, site, limits } = props;
+  const { timezone: timeZone } = site;
+  const addressOf = useAddress(site);
   const navigate = useNavigate();
   const unit = unitOf(period);
   const { it, page, left } = UNITS[unit];
@@ -89,64 +113,111 @@ function Bars({ period, items, asked, site, limits }: Props) {
   // Only something new may draw the bars again, and neither the finger that slides over them nor an answer
   // that says the same as the one before.
   const isOpen = rows.at(-1)?.isOpen ?? false;
-  const charts = useMemo(
-    () => chartsOf(items.slice(firstShown(period, items)), isOpen),
-    [period, items, isOpen],
-  );
+  const other = comparison?.other && !comparison.isBefore ? comparison.other : null;
+  const compare = comparison?.compare ?? null;
+  const others = comparison?.items?.value ?? null;
   const dates = useMemo(() => datesOf(period, items), [period, items]);
+  const label = other && compare ? paleName(other, period, compare) : null;
+  const charts = useMemo(() => {
+    const shown = items.slice(firstShown(period, items));
+    if (label === null) return chartsOf(shown, isOpen);
+    // The other month can be longer.
+    return comparedChartsOf(shown, isOpen, (others ?? []).slice(0, dates.length), label);
+  }, [period, items, isOpen, label, others, dates]);
+  const marked = props.events?.value ?? null;
+  const events = useMemo(() => (marked ? eventsOf(marked) : NO_EVENTS), [marked]);
+  const lanes = onBarAxis(events, rows);
+  const otherName = other && compare ? nameOf(period.kind, compare) : undefined;
   const lines = useMemo(
     () => (unit === 'day' ? dates.flatMap((date, index) => (isMonday(date) ? [index] : [])) : []),
     [unit, dates],
   );
   if (!rows.some(({ item }) => hasEnergy(item))) {
-    return <NoCharts text={`${KINDS[period.kind].self}の電力量は分かりません。`} height={HEIGHT} />;
+    return <NoCharts text={`${KINDS[period.kind].self}の電力量は分かりません。`} height={height} />;
   }
   const count = dates.length;
   const addressAt = (index: number) => {
     const date = dates[index];
-    return date === undefined ? null : addressBehind(period, date, site.id, limits);
+    return date === undefined ? null : addressBehind(period, date, addressOf, limits);
   };
   const titleAt = (index: number) => {
     const { isOpen = false } = rows[index] ?? {};
     return `${full(dates[index] ?? '')}${isOpen ? '（途中）' : ''}`;
   };
+  /** What the other period has at the same place. */
+  const otherAt = (index: number) => {
+    const item = other && dateOf(other, index) < other.to ? others?.[index] : undefined;
+    return item && hasEnergy(item) ? item : undefined;
+  };
   const valuesAt = (index: number): Value[] => {
     const row = rows[index];
-    if (!row || isMissing(row)) return [];
+    const isKnown = row !== undefined && !isMissing(row);
+    const theirs = otherAt(index);
+    if (!isKnown && !theirs) return [];
     return AMOUNTS.map(({ place, name, of }) => ({
       place,
       name,
-      value: withUnit(formatEnergy(of(row.item)), 'kWh'),
+      value: isKnown ? withUnit(formatEnergy(of(row.item)), 'kWh') : NONE,
+      ...(theirs && { other: withUnit(formatEnergy(of(theirs)), 'kWh') }),
     }));
+  };
+  const otherTimeAt = (index: number) => {
+    if (!other || !others) return undefined;
+    const date = dateOf(other, index);
+    if (date >= other.to) return `${otherName}に${dayNumber(dates[index])}はありません。`;
+    const item = others[index];
+    const isEmpty = !item || !hasEnergy(item);
+    const year = unit === 'day' ? yearText(date, dates[index] ?? '') : '';
+    return `${otherName}：${year}${full(date)}${isEmpty ? '（測定値なし）' : ''}`;
   };
   const canOpen = (index: number) => addressAt(index) !== null;
   const remarksAt = (index: number) => {
     const row = rows[index];
-    if (!row || isMissing(row)) return ['測定値がありません。'];
-    return row.marks.map((mark) => `＊${MARKS[mark]}`);
+    // Still to come. Only the other period has something there.
+    if (!row) return [];
+    const words = wordsOf(events, row, period, timeZone);
+    if (isMissing(row)) return ['測定値がありません。', ...words];
+    return [...row.marks.map((mark) => `＊${MARKS[mark]}`), ...words];
   };
+  // The days to come have something to compare with.
+  const last = others ? Math.max(Math.min(others.length, count), rows.length) - 1 : rows.length - 1;
   return (
     <>
-      <p className={styles.hidden}>{summaryOf(rows, unit)}</p>
+      <p className={styles.hidden}>
+        {summaryOf(rows, unit)}
+        {label !== null && `${label}の値も並べています。`}
+      </p>
       <BarStack
-        {...{ charts, count, lines, left, page }}
+        {...{ charts, count, lines, left, page, lanes, last }}
         axis={`${period.kind} ${period.from}`}
         first={Math.max(
           rows.findIndex(({ isBefore }) => !isBefore),
           0,
         )}
-        last={rows.length - 1}
+        usual={rows.length - 1}
         present={rows.length < count ? rows.length : null}
         label={`${it}ごとの値`}
         help={`矢印キーで${it}を選びます。Enter キーでその${it}を表示します。`}
         describe={(index) =>
-          [titleAt(index), ...valuesAt(index).map(inWords), ...remarksAt(index)].join('、')
+          [
+            titleAt(index),
+            ...valuesAt(index).map((row) => inWords(row, otherName)),
+            ...remarksAt(index),
+            otherTimeAt(index),
+          ]
+            .filter(Boolean)
+            .join('、')
         }
         readout={(index, isHeld) => {
           const address = addressAt(index);
           return (
             <>
-              <Readout time={titleAt(index)} rows={valuesAt(index)} isOfBars />
+              <Readout
+                time={titleAt(index)}
+                rows={valuesAt(index)}
+                otherTime={otherTimeAt(index)}
+                isOfBars
+              />
               {remarksAt(index).map((remark) => (
                 <p key={remark} className={styles.remark}>
                   {remark}
@@ -169,76 +240,129 @@ function Bars({ period, items, asked, site, limits }: Props) {
       />
       <Labels {...{ period, rows, dates, site, limits, left }} />
       <Remarks {...{ period, rows }} />
+      <EventNotes
+        notes={notesOnBars(events, rows, unit)}
+        // The remarks say on which days.
+        hasMissing={false}
+        truncated={marked?.truncated ?? []}
+        lacking={lackingIn(props.events, comparison?.items ?? null, otherName)}
+      />
     </>
   );
 }
 
+/** 「31日」 */
+const dayNumber = (date = '') => `${partsOf(date).day}日`;
+
 type Values = readonly (number | null)[];
 
-/** `isOpen` says that the last one is not over. */
+/** What the house uses is calculated, and can be negative by a few Wh. */
+const amountsOf = (items: readonly EnergyItem[], of: (item: EnergyItem) => number | null) =>
+  items.map((item) => {
+    const value = of(item);
+    return value === null ? null : Math.max(value, 0);
+  });
+
+const inKwh = (values: Values) => values.map((value) => value && value / 1000);
+
+const write = (value: number) => formatEnergy(Math.round(value * 1000));
+
+/** The charts of one quantity, or of two that go opposite ways. */
+const FLOWS = [
+  { key: { place: 'solar', name: '発電' }, color: '--solar', up: (item) => item.pv_wh },
+  { key: { place: 'house', name: '消費' }, color: '--house', up: (item) => item.house_wh },
+  {
+    ...{ key: { place: 'grid', name: '上が売電、下が買電' }, color: '--grid' },
+    ...{ up: (item) => item.sold_wh, down: (item) => item.bought_wh },
+  },
+  {
+    ...{ key: { place: 'battery', name: '上が充電、下が放電' }, color: '--battery' },
+    ...{ up: (item) => item.charged_wh, down: (item) => item.discharged_wh },
+  },
+] as const satisfies readonly {
+  key: Key;
+  color: Color;
+  up: (item: EnergyItem) => number | null;
+  down?: (item: EnergyItem) => number | null;
+}[];
+
+/** `isOpen` says that the last item is not over. */
 function chartsOf(items: readonly EnergyItem[], isOpen: boolean): BarsOf[] {
-  // What the house uses is calculated, and can be negative by a few Wh.
-  const of = (get: (item: EnergyItem) => number | null) =>
-    items.map((item) => {
-      const value = get(item);
-      return value === null ? null : Math.max(value, 0);
-    });
-  const inKwh = (values: Values) => values.map((value) => value && value / 1000);
-  // The energy of several days in one bar would make all others too low to compare them. So it does not count
-  // for the scale, and is cut off there if it is too high. Unless there is nothing else that is over.
-  const isWhole = items.map((item) => !includesGap(item));
-  const isUsual = (_: unknown, index: number) =>
-    isWhole[index] === true && !(isOpen && index === items.length - 1);
-  const usual = (lists: readonly Values[]): readonly Values[] =>
-    lists.some((values) => values.filter(isUsual).some((value) => value !== null))
-      ? lists.map((values) => values.filter((_, index) => isWhole[index]))
-      : lists;
-  const bothWays = (up: Values, down: Values) => {
-    const [ups = [], downs = []] = usual([up, down]);
-    return signedEnergyScale(ups, downs);
-  };
-  const write = (value: number) => formatEnergy(Math.round(value * 1000));
-  const [solar, house] = [of((item) => item.pv_wh), of((item) => item.house_wh)];
-  const [sold, bought] = [of((item) => item.sold_wh), of((item) => item.bought_wh)];
-  const [charged, discharged] = [of((item) => item.charged_wh), of((item) => item.discharged_wh)];
+  const isSummed = items.map(includesGap);
+  const of = (get: (item: EnergyItem) => number | null): Weighed => ({
+    ...{ values: amountsOf(items, get), isSummed, isOpen },
+  });
+  const [solar, house, ...others] = FLOWS;
+  const both = [of(solar.up), of(house.up)];
   return [
     {
-      keys: [
-        { place: 'solar', name: '発電' },
-        { place: 'house', name: '消費' },
-      ],
-      unit: 'kWh',
-      height: HEIGHTS[0],
-      series: [
-        { color: '--solar', values: inKwh(solar) },
-        { color: '--house', values: inKwh(house) },
-      ],
-      scale: energyScale(usual([solar, house])),
-      write,
+      ...{ keys: [solar.key, house.key], unit: 'kWh', height: HEIGHTS[0], write },
+      series: [solar, house].map(({ color, up }) => ({ color, values: inKwh(of(up).values) })),
+      scale: fitting(both, energyScale),
     },
-    {
-      keys: [{ place: 'grid', name: '上が売電、下が買電' }],
-      unit: 'kWh',
-      height: HEIGHTS[1],
-      series: [
-        { color: '--grid', values: inKwh(sold), side: 'up' },
-        { color: '--grid', values: inKwh(bought), side: 'down' },
-      ],
-      scale: bothWays(sold, bought),
-      write,
-    },
-    {
-      keys: [{ place: 'battery', name: '上が充電、下が放電' }],
-      unit: 'kWh',
-      height: HEIGHTS[2],
-      series: [
-        { color: '--battery', values: inKwh(charged), side: 'up' },
-        { color: '--battery', values: inKwh(discharged), side: 'down' },
-      ],
-      scale: bothWays(charged, discharged),
-      write,
-    },
+    ...others.map((flow, index) => bothWays(flow, HEIGHTS[index + 1] ?? 0, [{ items, isOpen }])),
   ];
+}
+
+/** The items of a period that share a chart, with those of the other one after them. */
+interface Shown {
+  readonly items: readonly EnergyItem[];
+  readonly isOpen: boolean;
+}
+
+/** The charts with the bars of another period behind them, on the scale that fits both. */
+function comparedChartsOf(
+  items: readonly EnergyItem[],
+  isOpen: boolean,
+  others: readonly EnergyItem[],
+  name: string,
+): BarsOf[] {
+  const both = [
+    { items, isOpen },
+    { items: others, isOpen: false },
+  ];
+  return FLOWS.map((flow, index) => {
+    const height = COMPARED_HEIGHTS[index] ?? 0;
+    const pale = { place: flow.key.place, name };
+    if ('down' in flow) return { ...bothWays(flow, height, both), pale };
+    const lists = both.map(
+      ({ items, isOpen }): Weighed => ({
+        ...{ values: amountsOf(items, flow.up), isSummed: items.map(includesGap), isOpen },
+      }),
+    );
+    return {
+      ...{ keys: [flow.key], pale, unit: 'kWh', height, write },
+      series: lists.map(({ values }, index) => ({
+        ...{ color: flow.color, values: inKwh(values), isPale: index > 0 },
+      })),
+      scale: fitting(lists, energyScale),
+    };
+  });
+}
+
+type BothWays = Extract<(typeof FLOWS)[number], { down: unknown }>;
+
+/** A chart of what went one way above 0, and of what went the other way below. */
+function bothWays({ key, color, up, down }: BothWays, height: number, all: readonly Shown[]) {
+  const sides = all.flatMap(({ items, isOpen }, index) => {
+    const isSummed = items.map(includesGap);
+    const isPale = index > 0;
+    return [
+      { side: 'up' as const, values: amountsOf(items, up), isSummed, isOpen, isPale },
+      { side: 'down' as const, values: amountsOf(items, down), isSummed, isOpen, isPale },
+    ];
+  });
+  return {
+    ...{ keys: [key], unit: 'kWh', height, write },
+    series: sides.map(({ side, values, isPale }) => ({
+      ...{ color, values: inKwh(values), side, ...(isPale && { isPale }) },
+    })),
+    scale: fitting(sides, (lists) => {
+      const of = (wanted: 'up' | 'down') =>
+        lists.flatMap((values, index) => (sides[index]?.side === wanted ? values : []));
+      return signedEnergyScale(of('up'), of('down'));
+    }),
+  };
 }
 
 /** The days, months or years on the axis, also those to come. Of all of the time, there are no others. */
@@ -296,6 +420,7 @@ interface LabelsProps {
  * only some of them are written, by their `data-level`. A mark says that there is something to know.
  */
 function Labels({ period, rows, dates, site, limits, left }: LabelsProps) {
+  const addressOf = useAddress(site);
   const unit = unitOf(period);
   const count = dates.length;
   return (
@@ -306,7 +431,7 @@ function Labels({ period, rows, dates, site, limits, left }: LabelsProps) {
     >
       {dates.map((date, index) => {
         const { day, month, year, weekdayName } = partsOf(date);
-        const address = addressBehind(period, date, site.id, limits);
+        const address = addressBehind(period, date, addressOf, limits);
         const { marks = [], isOpen = false } = rows[index] ?? {};
         const text = {
           day: (

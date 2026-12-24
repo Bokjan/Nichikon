@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { EnergyItem } from '../api/client';
 import { addMonths } from '../format';
 import { energyOf } from '../test/server';
-import { type Kind, periodOf } from './period';
+import { addressOf, type Kind, periodOf } from './period';
 import { addressBehind, isMissing, namesOf, rowsOf } from './rows';
 
 const LATER = Date.parse('2026-12-24T03:00:00Z');
@@ -88,7 +88,10 @@ describe('the names of rows', () => {
 describe('what is behind a row', () => {
   const LIMITS = { first: '2021-12-25', today: '2026-12-24' };
   const behind = (kind: Kind, chosen: string, date: string, limits = LIMITS) =>
-    addressBehind(periodOf(kind, chosen), date, 7, limits)?.replace('/sites/7/history/', '');
+    addressBehind(periodOf(kind, chosen), date, (choice) => addressOf(7, choice), limits)?.replace(
+      '/sites/7/history/',
+      '',
+    );
 
   it('is a shorter period, in which the chosen day stays the same', () => {
     expect(behind('month', '2026-12-24', '2026-12-03')).toBe('day/2026-12-03');

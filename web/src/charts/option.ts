@@ -19,6 +19,10 @@ export interface Series {
   /** Also fills the area between it and 0, lightly. */
   readonly isArea?: boolean;
   readonly meaning?: Meaning;
+  /** Of another period, to compare with. It lies behind the others, and stays pale. */
+  readonly isPale?: boolean;
+  /** How long its steps are, from the start of the axis on, if that is something of its own. */
+  readonly stepMinutes?: number;
 }
 
 export interface Lines {
@@ -86,19 +90,34 @@ export function lineOption(
       },
     },
     yAxis: valueAxis(scale, theme),
-    series: series.map(({ color, values, isArea, meaning = 'moment' }) => ({
+    series: series.map(({ color, values, isArea, meaning = 'moment', isPale, ...own }) => ({
       type: 'line',
-      data: near(toPoints(values, stepMinutes, meaning, offset), view),
+      data: near(
+        own.stepMinutes === undefined
+          ? toPoints(values, stepMinutes, meaning, offset)
+          : toPoints(values, own.stepMinutes, meaning),
+        view,
+      ),
       ...(meaning === 'average' && { step: 'end' }),
       symbol: 'none',
       silent: true,
       emphasis: { disabled: true },
-      lineStyle: { color: theme.color(color), width: 2, join: 'round', cap: 'round' },
+      // Behind the others, whatever their order.
+      ...(isPale && { z: 1 }),
+      lineStyle: {
+        color: theme.color(color),
+        ...(isPale
+          ? { width: 1.5, type: [4, 3], opacity: PALE_LINE }
+          : { width: 2, join: 'round', cap: 'round' }),
+      },
       itemStyle: { color: theme.color(color) },
       ...(isArea && { areaStyle: { color: theme.color(color), opacity: 0.15 } }),
     })),
   };
 }
+
+/** How much of its colour something of another period has. A line is thin, and needs more of it. */
+const [PALE_LINE, PALE_BAR] = [0.75, 0.3];
 
 /** Bars of energy, in kWh. */
 export interface BarSeries {
@@ -107,6 +126,11 @@ export interface BarSeries {
   readonly values: readonly (number | null)[];
   /** Above or below 0, for something that goes both ways. Without it, series are beside each other. */
   readonly side?: 'up' | 'down';
+  /**
+   * Of another period, to compare with. It is a wide and pale bar behind the narrow one at the same place.
+   * Then, each side of a chart has only one other series.
+   */
+  readonly isPale?: boolean;
 }
 
 export interface Bars {
@@ -126,30 +150,46 @@ export interface Bars {
 export function barOption(bars: Bars, theme: Theme): Option {
   const { series, count, lines, scale, left, top, bottom = NO_HOURS_HEIGHT } = bars;
   const line = { color: theme.color('--border'), width: 1 };
+  const isCompared = series.some(({ isPale }) => isPale);
+  const data = Array.from({ length: count }, (_, index) => index);
+  const axis = {
+    type: 'category' as const,
+    data,
+    axisLine: { show: false },
+    axisTick: { show: false },
+    axisLabel: { show: false },
+  };
   return {
     animation: false,
     grid: gridOf(theme, bottom, left, top),
-    xAxis: {
-      type: 'category',
+    xAxis: [
       // What they are is written below, where it leads to them.
-      data: Array.from({ length: count }, (_, index) => index),
-      axisLine: { show: false },
-      axisTick: { show: false },
-      axisLabel: { show: false },
-      splitLine: { show: true, interval: (index) => lines.includes(index), lineStyle: line },
-    },
+      {
+        ...axis,
+        splitLine: { show: true, interval: (index) => lines.includes(index), lineStyle: line },
+      },
+      // On an axis of their own, bars do not make room for the others.
+      ...(isCompared ? [{ ...axis, splitLine: { show: false } }] : []),
+    ],
     // `BarStack` has the line at 0, over the bars. This one could be beside it by a part of a pixel.
     yAxis: valueAxis(scale, theme, 'transparent'),
     series: series.map((one) => ({
       type: 'bar',
       data: heightsOf(one, scale),
-      ...(one.side && { stack: 'both' }),
-      barMaxWidth: BAR_WIDTH * theme.rem,
-      barCategoryGap: '36%',
+      // What has the same name lies on top of each other.
+      ...(one.side && { stack: one.isPale ? 'other' : 'both' }),
+      ...(one.isPale && { xAxisIndex: 1, z: 1 }),
+      barMaxWidth: (isCompared && !one.isPale ? NARROW : 1) * BAR_WIDTH * theme.rem,
+      // The rest is as wide as the bars.
+      barCategoryGap: isCompared && !one.isPale ? `${100 - (100 - GAP) * NARROW}%` : `${GAP}%`,
       barGap: '20%',
       silent: true,
       emphasis: { disabled: true },
-      itemStyle: { color: theme.color(one.color), borderRadius: roundEnd(one.side, theme) },
+      itemStyle: {
+        color: theme.color(one.color),
+        borderRadius: roundEnd(one.side, theme),
+        ...(one.isPale && { opacity: PALE_BAR }),
+      },
     })),
   };
 }
@@ -167,6 +207,10 @@ function heightsOf(series: BarSeries, scale: Scale) {
 
 /** In rem. */
 const BAR_WIDTH = 1.5;
+/** Between the places, in percent. */
+const GAP = 36;
+/** Bars in front of others, of which one has to see something on both sides. */
+const NARROW = 0.5;
 
 /** Only the end that shows the value. ECharts makes it less round where a bar is too small for that. */
 function roundEnd(side: BarSeries['side'], { rem }: Theme): number[] {

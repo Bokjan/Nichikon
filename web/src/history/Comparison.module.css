@@ -1,0 +1,186 @@
+.section {
+  container-type: inline-size;
+  margin-top: 16px;
+}
+
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.title {
+  font-size: 1rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.choices {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 24rem;
+  margin: 0;
+  padding: 2px;
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius);
+}
+
+.choices button {
+  flex: 1 1 auto;
+  min-height: calc(var(--target) - 6px);
+  padding: 0 6px;
+  /* Only where the text says so. */
+  overflow-wrap: normal;
+  word-break: keep-all;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+}
+
+.choices button:not([aria-pressed="true"]):hover {
+  background: var(--surface-active);
+}
+
+.choices button[aria-pressed="true"] {
+  background: var(--button);
+  color: var(--button-text);
+  font-weight: 600;
+}
+
+/* Colours of a background are taken away there, and with them the sign of what is chosen. */
+@media (forced-colors: active) {
+  .choices button[aria-pressed="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
+.about {
+  margin-top: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.part,
+.note {
+  margin-top: 4px;
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+}
+
+.table {
+  width: 100%;
+  max-width: 40rem;
+  margin-top: 4px;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.table :is(th, td) {
+  padding: 4px 0 4px 8px;
+  border-bottom: 1px solid var(--border);
+  text-align: right;
+}
+
+.table :is(td, thead th) {
+  white-space: nowrap;
+}
+
+.table thead th {
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+  font-weight: 400;
+}
+
+.table th:first-child {
+  padding-left: 0;
+  font-weight: 400;
+  text-align: left;
+}
+
+.table th[data-place]::before {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  border-radius: 3px;
+  background: var(--color);
+  forced-color-adjust: none;
+  content: "";
+}
+
+.table [data-place="solar"] {
+  --color: var(--solar);
+}
+
+.table [data-place="house"] {
+  --color: var(--house);
+}
+
+.table [data-place="grid"] {
+  --color: var(--grid);
+}
+
+.table [data-place="battery"] {
+  --color: var(--battery);
+}
+
+.unit {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+}
+
+.difference {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.percent {
+  display: inline-block;
+  min-width: 3.4rem;
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+  white-space: nowrap;
+}
+
+/* With large text, the percentages are below. */
+@container (max-width: 19rem) {
+  .percent {
+    display: block;
+    min-width: 0;
+  }
+}
+
+/* With large text on a small screen, there is no room for the unit beside each name. */
+@container (max-width: 17rem) {
+  .choices button {
+    padding: 0 2px;
+  }
+
+  .table,
+  .table thead th {
+    font-size: min(0.75rem, 7cqi);
+  }
+
+  .table :is(th, td) {
+    padding-left: 4px;
+  }
+
+  .unit {
+    display: block;
+  }
+
+  .table th[data-place]::before {
+    display: none;
+  }
+}

@@ -4,8 +4,10 @@ import styles from './BarStack.module.css';
 import { CutBars } from './CutBars';
 import { cutIn, partOf } from './cut';
 import { CUT_HEIGHT, leftAt, NO_HOURS_HEIGHT, PLOT, widthOf } from './geometry';
+import { Lanes, lanesHeight } from './Marks';
+import type { Lane } from './markTypes';
 import type { BarSeries } from './option';
-import { type Key, Legend, PresentLine } from './parts';
+import { type Key, Legend, type PaleKey, PresentLine } from './parts';
 import { Overlay, Surface } from './Surface';
 import { usePosition } from './usePosition';
 import { useReading } from './useReading';
@@ -15,6 +17,8 @@ const BarChart = lazy(() => import('./BarChart'));
 /** One of several charts below each other. The same object as long as nothing changes in it. */
 export interface BarsOf {
   readonly keys: readonly Key[];
+  /** Bars of another period, to compare with. */
+  readonly pale?: PaleKey;
   readonly unit: string;
   /** In rem. */
   readonly height: number;
@@ -31,9 +35,13 @@ interface Props {
   charts: readonly BarsOf[];
   /** How many places there are on the axis, which is the same for all charts. */
   count: number;
-  /** The first one of which something can be known, and the last one that has begun. */
+  /** The first one of which something can be known, and the last one. */
   first: number;
   last: number;
+  /** The last one that has begun, if there is something to compare with after it. */
+  usual?: number;
+  /** What was different from usual, in rows below the charts. The unit is one place. */
+  lanes?: readonly Lane[];
   /** Places before which there is a line. Has to be the same object as long as nothing changes. */
   lines: readonly number[];
   /** Room for the numbers beside the charts, in rem. */
@@ -62,10 +70,19 @@ interface Props {
  */
 export function BarStack(props: Props) {
   const { axis, charts, count, first, last, lines, left, present, label, help, page } = props;
-  const { describe, readout, open, canOpen } = props;
+  const { describe, readout, open, canOpen, usual = last, lanes = [] } = props;
   const surface = useRef<HTMLDivElement>(null);
   const view = { from: 0, to: count };
-  const position = usePosition({ key: axis, surface, view, step: 1, first, last, isSpan: true });
+  const position = usePosition({
+    key: axis,
+    surface,
+    view,
+    step: 1,
+    first,
+    last,
+    usual,
+    isSpan: true,
+  });
   const { selected, said, nearest, select } = position;
   const reading = useReading({ key: axis, surface, position, count, left, open, canOpen });
   const { isHeld, leads, drop, handlers } = reading;
@@ -94,7 +111,7 @@ export function BarStack(props: Props) {
     <Overlay
       start={selected / count}
       end={(selected + 1) / count}
-      bottom={NO_HOURS_HEIGHT}
+      bottom={NO_HOURS_HEIGHT + lanesHeight(lanes)}
       left={left}
     >
       {readout(selected, isHeld)}
@@ -116,6 +133,7 @@ export function BarStack(props: Props) {
           isFirst={index === 0}
         />
       ))}
+      {lanes.length > 0 && <Lanes {...{ lanes, view, left }} />}
     </Surface>
   );
 }
@@ -127,7 +145,7 @@ interface ChartProps extends Pick<Props, 'count' | 'first' | 'lines' | 'left' | 
 }
 
 function Chart({ chart, count, first, lines, left, present, selected, isFirst }: ChartProps) {
-  const { keys, unit, height, series, scale, write } = chart;
+  const { keys, pale, unit, height, series, scale, write } = chart;
   const cuts = cutIn(series, scale);
   // The chart stays as high as it is, and its plot makes room for the values.
   const top = cuts.some(({ side }) => side === 'up') ? CUT_HEIGHT : PLOT.top;
@@ -135,9 +153,13 @@ function Chart({ chart, count, first, lines, left, present, selected, isFirst }:
   const zero = `${zeroAt(scale, height, top, bottom)}rem`;
   return (
     <div>
-      <Legend {...{ keys, unit }} isOfBars />
+      <Legend {...{ keys, unit, pale }} isOfBars />
       <div className={styles.plot} style={{ height: `${height}rem` }}>
-        {missingIn(series, first).map(({ from, to, side }) => (
+        {missingIn(
+          // Where only the other period has nothing, the values say so.
+          series.filter(({ isPale }) => !isPale),
+          first,
+        ).map(({ from, to, side }) => (
           <span
             key={`${side} ${from}`}
             className={styles.missing}

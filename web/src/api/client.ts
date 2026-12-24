@@ -8,6 +8,7 @@ export type Current = components['schemas']['Current'];
 export type EnergyItem = components['schemas']['EnergyItem'];
 export type Extent = components['schemas']['Extent'];
 export type LiveState = components['schemas']['LiveState'];
+export type Periods = components['schemas']['Periods'];
 export type Power = components['schemas']['Power'];
 export type Reading = components['schemas']['Reading'];
 export type Site = components['schemas']['Site'];

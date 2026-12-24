@@ -1,10 +1,21 @@
 import { lazy, Suspense, useMemo, useState } from 'react';
 import type { Scale, Tick } from './axis';
 import { HOURS_HEIGHT, leftAt, NO_HOURS_HEIGHT, PLOT } from './geometry';
+import { Lanes, lanesHeight, Marks } from './Marks';
+import type { Lane, Mark } from './markTypes';
 import { PLACE } from './meaning';
 import type { Series } from './option';
 import { Probe } from './Probe';
-import { inWords, isWithin, type Key, Legend, PresentLine, Readout, type Row } from './parts';
+import {
+  inWords,
+  isWithin,
+  type Key,
+  Legend,
+  type PaleKey,
+  PresentLine,
+  Readout,
+  type Row,
+} from './parts';
 import styles from './Stack.module.css';
 import { partOf, type Span } from './span';
 import type { Zoom } from './useZoom';
@@ -14,6 +25,8 @@ const LineChart = lazy(() => import('./LineChart'));
 /** One of several charts below each other. The same object as long as nothing changes in it. */
 export interface Chart {
   readonly keys: readonly Key[];
+  /** Lines of another period, to compare with. */
+  readonly pale?: PaleKey;
   readonly unit: string;
   /** In rem, with the hours below it if it is the last one. */
   readonly height: number;
@@ -36,9 +49,20 @@ interface Props {
   /** When the first and the last step with a value begin, in minutes since the start of the axis. */
   first: number;
   last: number;
+  /** The last one of the period itself, if there is something to compare with after it. */
+  usual?: number;
   /** When a step was, and what was measured. */
   timeOf: (index: number) => string;
   rowsAt: (index: number) => readonly Row[];
+  /** When the values of another period were that are beside those of a step, if there are any. */
+  otherTimeOf?: (index: number) => string | undefined;
+  /** How one speaks of that period. */
+  otherName?: string | undefined;
+  /** What was different from usual at a step. */
+  remarksAt?: (index: number) => readonly string[];
+  /** The same to look at, behind the lines and below them. In minutes since the start of the axis. */
+  marks?: readonly Mark[];
+  lanes?: readonly Lane[];
   /** A part of the axis in words. */
   spanText: (span: Span) => string;
   /** The present time, in minutes since the start of the axis. It may be outside of it. */
@@ -57,7 +81,8 @@ interface Props {
  */
 export function Stack(props: Props) {
   const { charts, length, zoom, stepMinutes, offset = 0, ticks, hasTickLines = false } = props;
-  const { first, last, timeOf, rowsAt, spanText, present } = props;
+  const { first, last, usual = last, timeOf, rowsAt, spanText, present, otherName } = props;
+  const { otherTimeOf = () => undefined, remarksAt = () => [], marks = [], lanes = [] } = props;
   const isSpan = charts.some(({ series }) => series.some(({ meaning }) => meaning === 'average'));
   const whole = useMemo(() => ({ from: 0, to: length }), [length]);
   const view = zoom.span ?? whole;
@@ -70,26 +95,53 @@ export function Stack(props: Props) {
     );
   }, [charts, settled, offset, stepMinutes, isSpan]);
   const scales = useHeld(fitting, zoom.isMoving);
-  const describe = (index: number) => [timeOf(index), ...rowsAt(index).map(inWords)].join('、');
+  const describe = (index: number) => {
+    const values = rowsAt(index).map((row) => inWords(row, otherName));
+    return [timeOf(index), ...values, ...remarksAt(index), otherTimeOf(index)]
+      .filter(Boolean)
+      .join('、');
+  };
   return (
     <Probe
       label="時刻ごとの値"
-      {...{ length, view, zoom, stepMinutes, offset, isSpan, first, last, describe, spanText }}
-      bottom={HOURS_HEIGHT}
-      readout={(index) => <Readout time={timeOf(index)} rows={rowsAt(index)} />}
+      {...{
+        length,
+        view,
+        zoom,
+        stepMinutes,
+        offset,
+        isSpan,
+        first,
+        last,
+        usual,
+        describe,
+        spanText,
+      }}
+      bottom={HOURS_HEIGHT + lanesHeight(lanes)}
+      readout={(index) => (
+        <>
+          <Readout time={timeOf(index)} rows={rowsAt(index)} otherTime={otherTimeOf(index)} />
+          {remarksAt(index).map((remark) => (
+            <p key={remark} className={styles.remark}>
+              {remark}
+            </p>
+          ))}
+        </>
+      )}
     >
-      {(index) =>
-        charts.map((chart, position) => {
+      {(index) => [
+        ...charts.map((chart, position) => {
           const hasHours = position === charts.length - 1;
           const { series } = chart;
           const scale = scales[position] ?? NO_SCALE;
           const at = (part: number) =>
             index === null ? null : partOf(view, offset + (index + part) * stepMinutes);
+          const minute = index === null ? null : offset + index * stepMinutes;
           return (
             <div key={chart.keys.map(({ name }) => name).join()}>
-              <Legend keys={chart.keys} unit={chart.unit} />
+              <Legend keys={chart.keys} unit={chart.unit} pale={chart.pale} />
               <Plot
-                {...{ chart, scale, index, hasHours, at }}
+                {...{ chart, scale, index, hasHours, at, minute, marks, view }}
                 isNamed={position === 0}
                 present={partOf(view, present)}
               >
@@ -99,8 +151,9 @@ export function Stack(props: Props) {
               </Plot>
             </div>
           );
-        })
-      }
+        }),
+        lanes.length > 0 && <Lanes key="lanes" {...{ lanes, view }} />,
+      ]}
     </Probe>
   );
 }
@@ -124,6 +177,10 @@ interface PlotProps {
   index: number | null;
   /** Where a part of the selected step is in the plot, from 0 to 1. */
   at: (part: number) => number | null;
+  /** When it begins. */
+  minute: number | null;
+  marks: readonly Mark[];
+  view: Span;
   present: number;
   children: React.ReactNode;
 }
@@ -132,25 +189,33 @@ interface PlotProps {
  * A chart, with a dot on each of its lines at the selected step, and a line at the present time. A
  * curve that does not reach that has stopped.
  */
-function Plot({ chart, scale, hasHours, isNamed, index, at, present, children }: PlotProps) {
+function Plot(props: PlotProps) {
+  const { chart, scale, hasHours, isNamed, index, at, minute, marks, view, present } = props;
   const { height, series } = chart;
   const bottom = hasHours ? HOURS_HEIGHT : NO_HOURS_HEIGHT;
   const inner = height - PLOT.top - bottom;
   const min = scale.min ?? 0;
   return (
     <div className={styles.plot} style={{ height: `${height}rem` }}>
-      <Suspense>{children}</Suspense>
+      <Marks {...{ marks, view, bottom }} isFirst={isNamed} />
+      <Suspense>{props.children}</Suspense>
       <PresentLine {...{ present, bottom, isNamed }} />
       {index !== null &&
-        series.map(({ color, values, meaning = 'moment' }) => {
-          const value = values[index] ?? null;
-          const part = at(PLACE[meaning]);
+        series.map(({ color, values, meaning = 'moment', isPale, stepMinutes }) => {
+          // Those of another period have steps of their own.
+          const own = stepMinutes === undefined ? index : Math.floor((minute ?? 0) / stepMinutes);
+          const value = values[own] ?? null;
+          const part =
+            stepMinutes === undefined
+              ? at(PLACE[meaning])
+              : partOf(view, (own + PLACE[meaning]) * stepMinutes);
           // That of an average can be before or after what is visible, although some of its line is not.
           if (value === null || part === null || !isWithin(part)) return null;
           return (
             <span
-              key={color}
+              key={`${color} ${isPale}`}
               className={styles.dot}
+              data-pale={isPale}
               style={{
                 left: leftAt(part),
                 top: `${PLOT.top + inner * (1 - (value - min) / (scale.max - min))}rem`,

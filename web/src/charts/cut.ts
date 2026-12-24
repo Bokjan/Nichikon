@@ -14,19 +14,24 @@ export interface Cut {
   readonly from: number;
   readonly to: number;
   /** What they are in truth, in the order in which they are beside each other. */
-  readonly values: readonly { readonly color: Color; readonly value: number }[];
+  readonly values: readonly {
+    readonly color: Color;
+    readonly value: number;
+    readonly isPale?: boolean;
+  }[];
 }
 
 /** The part of a place that a series has: all of it, or beside each other, its share. */
 export function partOf(series: readonly BarSeries[], index: number): { from: number; to: number } {
-  if (series[index]?.side) return { from: 0, to: 1 };
+  // One that is pale lies behind the others, and has all of it as well.
+  if (series[index]?.side || series.some(({ isPale }) => isPale)) return { from: 0, to: 1 };
   return { from: index / series.length, to: (index + 1) / series.length };
 }
 
 export function cutIn(series: readonly BarSeries[], scale: Scale): Cut[] {
   const cuts = new Map<string, Cut>();
   series.forEach((one, order) => {
-    const { color, side = 'up' } = one;
+    const { color, side = 'up', isPale } = one;
     const { from, to } = partOf(series, order);
     one.values.forEach((value, index) => {
       if (value === null || value <= limitOf(one, scale)) return;
@@ -35,7 +40,7 @@ export function cutIn(series: readonly BarSeries[], scale: Scale): Cut[] {
         ...{ index, side },
         from: before?.from ?? index + from,
         to: index + to,
-        values: [...(before?.values ?? []), { color, value }],
+        values: [...(before?.values ?? []), { color, value, ...(isPale && { isPale }) }],
       });
     });
   });

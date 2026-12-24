@@ -14,6 +14,8 @@ interface Options {
   /** When the first and the last step begin that can be selected. */
   first: number;
   last: number;
+  /** What is said before anything is selected, if that is not the last one. */
+  usual?: number;
   /** Whether a step stands for all of its length, as an average or a bar does, and not only for its start. */
   isSpan: boolean;
 }
@@ -40,6 +42,7 @@ const clamp = (value: number, least: number, most: number) =>
 /** The one position at which the values of all charts with the same axis are read. */
 export function usePosition(options: Options) {
   const { key = '', surface, view, step, offset = 0, first, last, isSpan } = options;
+  const { usual = last } = options;
   const [state, setState] = useState<State>(() => nowhere(key));
   // React draws again with it before anything is shown.
   if (state.key !== key) setState(nowhere(key));
@@ -60,8 +63,8 @@ export function usePosition(options: Options) {
   const high = Math.min(stepAt(last), seen.last);
   const isEmpty = low > high;
   const said = isEmpty
-    ? clamp(stepAt(spoken ?? last), seen.first, seen.last)
-    : clamp(stepAt(spoken ?? last), low, high);
+    ? clamp(stepAt(spoken ?? usual), seen.first, seen.last)
+    : clamp(stepAt(spoken ?? usual), low, high);
   return {
     /** The step that is selected, `null` if there is none. */
     selected: at === null || isEmpty ? null : clamp(stepAt(at), low, high),

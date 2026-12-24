@@ -1,4 +1,4 @@
-import { NavLink, useMatch } from 'react-router';
+import { NavLink, useLocation, useMatch } from 'react-router';
 import type { Site } from '../api/client';
 import { CheckIcon, HouseIcon } from './icons';
 import styles from './Links.module.css';
@@ -13,15 +13,16 @@ interface Props {
   onSelect?: () => void;
 }
 
-/** The homes to choose from. The screen stays the same, and in the history the day as well. */
+/** The homes to choose from. The screen stays the same, and in the history the day and the comparison as well. */
 export function SiteLinks({ sites, onSelect }: Props) {
   const screen = useMatch('/sites/:id/*')?.params['*'];
+  const { search } = useLocation();
   return (
     <ul className={styles.list}>
       {sites.map((site) => (
         <li key={site.id}>
           <NavLink
-            to={`/sites/${site.id}${screen ? `/${screen}` : ''}`}
+            to={`/sites/${site.id}${screen ? `/${screen}${search}` : ''}`}
             className={styles.link ?? ''}
             onClick={onSelect}
           >

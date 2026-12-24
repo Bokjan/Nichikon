@@ -1,14 +1,16 @@
 import { useQuery } from '@tanstack/react-query';
 import { useCallback, useMemo } from 'react';
-import type { EnergyItem, Extent, Power, Site, Summary } from '../api/client';
+import type { EnergyItem, Extent, Periods, Power, Site, Summary } from '../api/client';
 import { take } from '../api/client';
 import { isNotFound, isTemporary } from '../api/errors';
 import { patientDelay } from '../energy/today';
 import { type Fetched, OLD_MS, type Part, useUpdates } from '../energy/update';
-import { elapsedSince, now } from '../live/clock';
+import { startOf } from '../format';
+import { elapsedSince, now, type ServerClock } from '../live/clock';
 import { useSession } from '../session/context';
 import type { Session } from '../session/session';
-import { KINDS, type Period } from './period';
+import { type Common, type Compare, commonDays, offered, otherOf } from './compare';
+import { type Days, KINDS, type Kind, type Limits, type Period } from './period';
 
 const MINUTE_MS = 60_000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
@@ -30,8 +32,35 @@ export interface PeriodData {
   readonly summary: Part<Summary>;
   /** By hour, day, month or year, as the rows of the table. */
   readonly items: Part<EnergyItem[]>;
+  /** When something was different from usual. `null` for a kind of period that is too long for it. */
+  readonly events: Part<Periods> | null;
+  /** What it is compared with, if that was chosen. */
+  readonly comparison: ComparisonData | null;
   /** Whether each of them is there or has failed. */
   readonly isSettled: boolean;
+}
+
+/** Whether the charts have room for another period, also while its values are not there. */
+export function isCompared({ comparison }: PeriodData): boolean {
+  return comparison !== null && comparison.other !== null && !comparison.isBefore;
+}
+
+/** Another period beside the one on the screen. */
+export interface ComparisonData {
+  readonly compare: Compare;
+  /** `null` if there is no such day. */
+  readonly other: Period | null;
+  /** Whether that was before the first record. Then, nothing is fetched. */
+  readonly isBefore: boolean;
+  /** Which days are compared. `null` as long as there is none that is over, and for a day. */
+  readonly common: Common | null;
+  /** The same as those of the period. Without the energy of a week, which nothing shows. */
+  readonly power: Part<Power> | null;
+  readonly items: Part<EnergyItem[]> | null;
+  /** The totals of the days that are compared, unless they are the ones of the period itself. */
+  readonly here: Part<Summary> | null;
+  /** `null` for the present day, of which only the hours can be compared. */
+  readonly there: Part<Summary> | null;
 }
 
 export interface PeriodState {
@@ -48,36 +77,52 @@ export interface PeriodState {
  *
  * `canFetch` is false while nobody is looking, and for a period that has not begun.
  */
-export function usePeriod(site: Site, period: Period, canFetch: boolean): PeriodState {
+export function usePeriod(
+  site: Site,
+  period: Period,
+  compare: Compare | null,
+  limits: Limits,
+  canFetch: boolean,
+): PeriodState {
   const { clock } = useSession();
-  const { hasPower } = KINDS[period.kind];
+  const { hasPower, hasEvents } = KINDS[period.kind];
   const power = usePart(POWER, site, period, canFetch && hasPower);
   const summary = usePart(SUMMARY, site, period, canFetch);
-  const items = usePart(ITEMS, site, period, canFetch);
-  const parts = hasPower ? [power, summary, items] : [summary, items];
-
-  // The functions stay the same. What is over and has arrived does not change any more.
-  const [renewPower, renewSummary, renewItems] = [power, summary, items].map((part) =>
-    part.isOpen && parts.includes(part) ? part.refetch : null,
+  const items = usePart(ITEMS, site, period, canFetch, period.kind);
+  const events = usePart(EVENTS, site, period, canFetch && hasEvents);
+  useRenewal(canFetch, clock, [hasPower ? power : null, summary, items, hasEvents ? events : null]);
+  const { comparison, isSettled: isCompared } = useComparison(
+    site,
+    period,
+    compare,
+    limits,
+    canFetch,
   );
-  const update = useCallback(() => {
-    for (const renew of [renewPower, renewSummary, renewItems]) {
-      // One that is still under way is as good as a new one.
-      void renew?.({ cancelRefetch: false });
-    }
-  }, [renewPower, renewSummary, renewItems]);
-  useUpdates(canFetch && parts.some(({ isOpen }) => isOpen), clock, update);
 
-  const isSettled = parts.every(({ part }) => part.value !== null || part.hasFailed);
+  const parts = [...(hasPower ? [power] : []), summary, items];
+  const all = hasEvents ? [...parts, events] : parts;
+  const isSettled = all.every(isThere) && isCompared;
   const data = useMemo(
     (): PeriodData => ({
       period,
       power: hasPower ? power.part : null,
       summary: summary.part,
       items: items.part,
+      events: hasEvents ? events.part : null,
+      comparison,
       isSettled,
     }),
-    [period, hasPower, power.part, summary.part, items.part, isSettled],
+    [
+      period,
+      hasPower,
+      hasEvents,
+      power.part,
+      summary.part,
+      items.part,
+      events.part,
+      comparison,
+      isSettled,
+    ],
   );
   return {
     data,
@@ -86,31 +131,116 @@ export function usePeriod(site: Site, period: Period, canFetch: boolean): Period
   };
 }
 
+const isThere = ({ part }: Fetching) => part.value !== null || part.hasFailed;
+
+/**
+ * The same of another period. It is only an addition: whether it is there or not, the period itself is
+ * shown.
+ */
+function useComparison(
+  site: Site,
+  period: Period,
+  compare: Compare | null,
+  { first, today }: Limits,
+  canFetch: boolean,
+): { comparison: ComparisonData | null; isSettled: boolean } {
+  const { clock } = useSession();
+  const { kind } = period;
+  const chosen = offered(kind, compare)?.value ?? null;
+  const other = useMemo(() => chosen && otherOf(period, chosen), [period, chosen]);
+  const isBefore = other !== null && first !== null && other.to <= first;
+  const isWanted = canFetch && other !== null && !isBefore;
+  const isToday = kind === 'day' && period.from === today;
+  const common = useMemo(
+    () => (other ? commonDays(period, other, today) : null),
+    [period, other, today],
+  );
+  const { hasPower } = KINDS[kind];
+  const wants = {
+    power: isWanted && hasPower,
+    items: isWanted && (!hasPower || isToday),
+    here: isWanted && common !== null && !common.isWhole,
+    there: isWanted && common !== null,
+  };
+  const power = usePart(POWER, site, other ?? period, wants.power);
+  const items = usePart(ITEMS, site, other ?? period, wants.items, kind);
+  const here = usePart(SUMMARY, site, common?.here ?? period, wants.here);
+  const there = usePart(SUMMARY, site, common?.there ?? period, wants.there);
+  const wanted = [
+    wants.power ? power : null,
+    wants.items ? items : null,
+    wants.here ? here : null,
+    wants.there ? there : null,
+  ] as const;
+  useRenewal(canFetch, clock, wanted);
+  const [powerPart, itemsPart, herePart, therePart] = wanted.map((one) => one?.part ?? null) as [
+    Part<Power> | null,
+    Part<EnergyItem[]> | null,
+    Part<Summary> | null,
+    Part<Summary> | null,
+  ];
+  const comparison = useMemo(
+    (): ComparisonData | null =>
+      chosen && {
+        ...{ compare: chosen, other, isBefore, common },
+        ...{ power: powerPart, items: itemsPart, here: herePart, there: therePart },
+      },
+    [chosen, other, isBefore, common, powerPart, itemsPart, herePart, therePart],
+  );
+  return { comparison, isSettled: wanted.every((one) => one === null || isThere(one)) };
+}
+
+/** What {@link usePart} says about something that is fetched. */
+interface Fetching {
+  readonly part: Part<unknown>;
+  readonly isOpen: boolean;
+  readonly refetch: (options: { cancelRefetch: boolean }) => unknown;
+}
+
+type Renewed = Fetching | null;
+
+/** Asks again each minute for what is not over or has not arrived. `null` stands for what is not wanted. */
+function useRenewal(
+  canFetch: boolean,
+  clock: ServerClock,
+  parts: readonly [Renewed, Renewed, Renewed, Renewed],
+): void {
+  // The functions stay the same. What is over and has arrived does not change any more.
+  const [first, second, third, fourth] = parts.map((part) => (part?.isOpen ? part.refetch : null));
+  const update = useCallback(() => {
+    for (const renew of [first, second, third, fourth]) {
+      // One that is still under way is as good as a new one.
+      void renew?.({ cancelRefetch: false });
+    }
+  }, [first, second, third, fourth]);
+  useUpdates(canFetch && parts.some((part) => part?.isOpen), clock, update);
+}
+
 /** How a part is fetched. */
 interface Source<T> {
   readonly name: string;
-  readonly fetch: (session: Session, id: number, period: Period) => Promise<T>;
+  readonly fetch: (session: Session, site: Site, days: Days, kind: Kind) => Promise<T>;
   /** Until when there will be something new. */
-  readonly endOf: (value: T) => string | undefined;
+  readonly endOf: (value: T) => string | number | undefined;
 }
 
 const POWER: Source<Power> = {
   name: 'power',
-  fetch: ({ api }, id, { from, to }) =>
+  fetch: ({ api }, { id }, { from, to }) =>
     take(api.GET('/api/v1/sites/{id}/power', { params: { path: { id }, query: { from, to } } })),
   endOf: (power) => power.end,
 };
 
 const SUMMARY: Source<Summary> = {
   name: 'summary',
-  fetch: ({ api }, id, { from, to }) =>
+  fetch: ({ api }, { id }, { from, to }) =>
     take(api.GET('/api/v1/sites/{id}/summary', { params: { path: { id }, query: { from, to } } })),
   endOf: (summary) => summary.energy.end,
 };
 
 const ITEMS: Source<EnergyItem[]> = {
   name: 'items',
-  fetch: async ({ api }, id, { kind, from, to }) => {
+  fetch: async ({ api }, { id }, { from, to }, kind) => {
     const query = { from, to, unit: KINDS[kind].unit };
     const { items } = await take(
       api.GET('/api/v1/sites/{id}/energy', { params: { path: { id }, query } }),
@@ -121,19 +251,39 @@ const ITEMS: Source<EnergyItem[]> = {
   endOf: (items) => items.at(-1)?.end,
 };
 
+/** They do not say themselves when the time ends for which they were asked. */
+type Events = Periods & { readonly end: number };
+
+const EVENTS: Source<Events> = {
+  name: 'periods',
+  fetch: async ({ api }, { id, timezone }, { from, to }) => {
+    const periods = await take(
+      api.GET('/api/v1/sites/{id}/periods', { params: { path: { id }, query: { from, to } } }),
+    );
+    return { ...periods, end: startOf(to, timezone) };
+  },
+  endOf: ({ end }) => end,
+};
+
 /** How long an answer came after the end of what it is about. Negative if that was not over. */
 function ageAtArrival<T>(source: Source<T>, { value, time }: Fetched<T>): number {
   const end = source.endOf(value);
-  return end === undefined ? -1 : time - Date.parse(end);
+  return end === undefined ? -1 : time - (typeof end === 'number' ? end : Date.parse(end));
 }
 
-function usePart<T>(source: Source<T>, site: Site, period: Period, canFetch: boolean) {
+function usePart<T>(
+  source: Source<T>,
+  site: Site,
+  days: Days,
+  canFetch: boolean,
+  kind: Kind = 'day',
+) {
   const session = useSession();
-  const { from, to, kind } = period;
+  const { from, to } = days;
   const query = useQuery({
     queryKey: ['history', site.id, source.name, from, to, KINDS[kind].unit],
     queryFn: async (): Promise<Fetched<T>> => {
-      const value = await source.fetch(session, site.id, period);
+      const value = await source.fetch(session, site, days, kind);
       return { value, at: now(), time: session.clock.now() };
     },
     enabled: canFetch,
@@ -170,22 +320,14 @@ function usePart<T>(source: Source<T>, site: Site, period: Period, canFetch: boo
   };
 }
 
-/** Some whole days: from the first one up to the day after the last one. */
-export type Days = Pick<Period, 'from' | 'to'>;
-
 /**
  * The power of a part of a week, which the server gives by the minute if it is short enough and still has
  * that. Like the week, it goes on as long as it is not over. `days` is `null` if none is wanted.
  */
 export function usePartOfWeek(site: Site, week: Period, days: Days | null, canFetch: boolean) {
   const { clock } = useSession();
-  // For one day, this is the same as for its own screen, which then has it already.
-  const period = useMemo(
-    (): Period => (days ? { ...week, kind: 'day', ...days } : week),
-    [week, days],
-  );
   const isWanted = canFetch && days !== null;
-  const { part, isOpen, refetch } = usePart(POWER, site, period, isWanted);
+  const { part, isOpen, refetch } = usePart(POWER, site, days ?? week, isWanted);
   const update = useCallback(() => void refetch({ cancelRefetch: false }), [refetch]);
   useUpdates(isWanted && isOpen, clock, update);
   return days ? part : null;

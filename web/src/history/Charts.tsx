@@ -1,6 +1,6 @@
 import { memo, useMemo, useState } from 'react';
 import { Link } from 'react-router';
-import type { Power, Site } from '../api/client';
+import type { Periods, Power, Site } from '../api/client';
 import {
   dayStarts,
   PERCENT_SCALE,
@@ -9,7 +9,9 @@ import {
   visibleTicks,
 } from '../charts/axis';
 import { leftAt, visiblePart, widthOf } from '../charts/geometry';
-import { NoCharts, stackHeight } from '../charts/parts';
+import type { Meaning } from '../charts/meaning';
+import type { Color } from '../charts/option';
+import { type Key, NoCharts, stackHeight, type Row as Value } from '../charts/parts';
 import { type Chart, Stack } from '../charts/Stack';
 import { partOf, type Span } from '../charts/span';
 import { useZoom, type Zoom } from '../charts/useZoom';
@@ -27,17 +29,22 @@ import {
   timeAt,
 } from '../energy/power';
 import type { Part } from '../energy/update';
-import { addDays, formatDay, partsOf } from '../format';
+import { addDays, dateIn, formatDay, partsOf } from '../format';
+import { useAddress } from './address';
 import styles from './Charts.module.css';
+import { nameOf, paleName, yearText } from './compare';
+import { EventNotes, lackingIn } from './EventNotes';
+import { eventsOf, NO_EVENTS, notesOnTime, onTimeAxis, wordsAt } from './events';
 import { Frame } from './Frame';
-import { addressOf, KINDS, type Period } from './period';
-import { type Days, type PeriodData, usePartOfWeek } from './usePeriod';
+import { type Days, KINDS, type Period } from './period';
+import { type ComparisonData, isCompared, type PeriodData, usePartOfWeek } from './usePeriod';
 
 const MINUTE_MS = 60_000;
 
 /** Heights in rem. The last one has the hours of a day below it. */
 const HEIGHTS = [11, 8.5, 8.5, 7.25] as const;
-const HEIGHT = stackHeight(HEIGHTS);
+/** Beside another period, generation and consumption have a chart each. Four lines would be too many. */
+const COMPARED_HEIGHTS = [8.5, 8.5, 8.5, 8.5, 7.25] as const;
 
 interface CourseProps {
   data: PeriodData;
@@ -59,6 +66,7 @@ export const Course = memo(function Course(props: CourseProps) {
   const { value: power, hasFailed } = all;
   const curves = power ?? (hasFailed ? null : (picture?.power?.value ?? null));
   const isWeek = period.kind === 'week';
+  const height = stackHeight(isCompared(data) ? COMPARED_HEIGHTS : HEIGHTS);
 
   const zoom = useZoom(`${period.kind} ${period.from}`);
   const starts = useMemo(
@@ -81,8 +89,7 @@ export const Course = memo(function Course(props: CourseProps) {
   const isDrawn = power !== null && firstMeasured(power) !== null;
   return (
     <Frame
-      {...{ period, asOf, site, hasFailed }}
-      height={HEIGHT}
+      {...{ period, asOf, site, hasFailed, height }}
       remark={
         drawn && isAveraged(drawn)
           ? `${drawn.step_s < 3600 ? `${drawn.step_s / 60} 分` : `${drawn.step_s / 3600} 時間`}ごとの平均`
@@ -104,7 +111,10 @@ export const Course = memo(function Course(props: CourseProps) {
         <Charts
           power={curves}
           drawn={drawn ?? curves}
-          {...{ zoom, starts, period, site, now, today }}
+          // Until its own are there, those that belong to the picture.
+          events={(power === null ? picture : data)?.events ?? null}
+          comparison={(power === null ? picture : data)?.comparison ?? null}
+          {...{ height, zoom, starts, period, site, now, today }}
         />
       )}
     </Frame>
@@ -156,6 +166,9 @@ interface Props {
   zoom: Zoom;
   /** Where the days of a week begin. */
   starts: readonly number[];
+  events: Part<Periods> | null;
+  comparison: ComparisonData | null;
+  height: number;
   period: Period;
   site: Site;
   now: number;
@@ -163,13 +176,32 @@ interface Props {
 }
 
 /** Four charts below each other, with the same time axis. */
-function Charts({ power, drawn, zoom, starts, period, site, now, today }: Props) {
+function Charts(props: Props) {
+  const { power, drawn, zoom, starts, comparison, height, period, site, now, today } = props;
   const { timezone: timeZone } = site;
   const { start, end } = limitsOf(power);
   const isWeek = period.kind === 'week';
   const length = (end - start) / MINUTE_MS;
   // Only something new may draw the charts again, and not the finger that slides over them.
-  const charts = useMemo(() => chartsOf(drawn), [drawn]);
+  const offset = (limitsOf(drawn).start - start) / MINUTE_MS;
+  const other = comparison?.other && !comparison.isBefore ? comparison.other : null;
+  const compare = comparison?.compare ?? null;
+  const values = comparison?.power?.value ?? null;
+  const label = other && compare ? paleName(other, period, compare) : null;
+  const charts = useMemo(
+    () => (label === null ? chartsOf(drawn) : comparedChartsOf(drawn, offset, values, label)),
+    [drawn, offset, values, label],
+  );
+  const marked = props.events?.value ?? null;
+  const events = useMemo(() => (marked ? eventsOf(marked) : NO_EVENTS), [marked]);
+  const otherName = other && compare ? nameOf(period.kind, compare) : undefined;
+  const { marks, lanes } = useMemo(() => onTimeAxis(events, start), [events, start]);
+  /** The step of the other period at the same place on the axis, which can be longer or shorter. */
+  const otherAt = (index: number) => {
+    if (!values) return null;
+    const at = Math.floor((offset * 60 + index * drawn.step_s) / values.step_s);
+    return at < values.pv_power_w.length ? at : null;
+  };
   const view = useMemo(() => zoom.span ?? { from: 0, to: length }, [zoom.span, length]);
   const ticks = useMemo(
     () => visibleTicks(start, end, timeZone, view, starts),
@@ -185,33 +217,175 @@ function Charts({ power, drawn, zoom, starts, period, site, now, today }: Props)
       ? []
       : [first, last].map((index) => (timeAt(power, index) - start) / MINUTE_MS);
   });
+  // What is still to come has something to compare with.
+  const lastOther = Math.min(
+    ((values && lastMeasured(values)) ?? 0) * ((values?.step_s ?? 0) / 60),
+    length - drawn.step_s / 60,
+  );
   if (firstMeasured(power) === null) {
     const text = `${KINDS[period.kind].self}の電力と残量の測定値はありません。`;
-    return <NoCharts text={text} height={HEIGHT} />;
+    return <NoCharts text={text} height={height} />;
   }
   return (
     <>
       <p className={styles.hidden}>{summary}</p>
       <Stack
-        {...{ charts, zoom, ticks, length }}
+        {...{ charts, zoom, ticks, length, marks, lanes, offset }}
         first={Math.min(...measured)}
-        last={Math.max(...measured)}
+        last={Math.max(...measured, lastOther)}
+        usual={Math.max(...measured)}
         stepMinutes={drawn.step_s / 60}
-        offset={(limitsOf(drawn).start - start) / MINUTE_MS}
         hasTickLines
         timeOf={(index) => stepText(drawn, index, timeZone, isWeek)}
-        rowsAt={(index) => rowsAt(drawn, index, true)}
+        rowsAt={(index) => {
+          const at = otherAt(index);
+          return comparedRows(
+            rowsAt(drawn, index, true),
+            values && at !== null ? rowsAt(values, at, true) : null,
+          );
+        }}
+        otherTimeOf={(index) => {
+          const at = otherAt(index);
+          if (!values || at === null) return undefined;
+          const [date = '', beside = ''] = [timeAt(values, at), timeAt(drawn, index)].map((time) =>
+            dateIn(time, timeZone),
+          );
+          return `${otherName}：${yearText(date, beside)}${stepText(values, at, timeZone, true)}`;
+        }}
+        otherName={otherName}
+        remarksAt={(index) => {
+          const [from, to] = [index, index + 1].map((step) => timeAt(drawn, step));
+          return wordsAt(events, { start: from ?? 0, end: to ?? 0 });
+        }}
         spanText={(span) => spanText(span, start, timeZone, isWeek)}
         present={(now - start) / MINUTE_MS}
       />
       {isWeek && <DaysBelow {...{ starts, view, period, site, today }} />}
+      <EventNotes
+        notes={notesOnTime(events, period, timeZone)}
+        hasMissing={events.missing.length > 0}
+        truncated={marked?.truncated ?? []}
+        lacking={lackingIn(props.events, comparison?.power ?? null, otherName)}
+      />
     </>
   );
 }
 
+/**
+ * The rows with the values of the other period. What flows one way now and went the other way then has another
+ * name there.
+ */
+function comparedRows(rows: readonly Value[], others: readonly Value[] | null): Value[] {
+  return rows.map((row, index) => {
+    const other = others?.[index];
+    if (!other) return row;
+    return {
+      ...row,
+      // It would be a third number for the same.
+      most: undefined,
+      other: other.name === row.name ? other.value : `${other.name} ${other.value}`,
+    };
+  });
+}
+
+/** What the charts show if there is another period behind them, in their order. */
+const COMPARED = [
+  { key: { place: 'solar', name: '発電' }, color: '--solar', of: (power) => power.pv_power_w },
+  { key: { place: 'house', name: '消費' }, color: '--house', of: (power) => power.house_power_w },
+  {
+    ...{ key: { place: 'grid', name: '上が売電、下が買電' }, color: '--grid', isSigned: true },
+    of: (power) => power.grid_power_w,
+  },
+  {
+    ...{
+      key: { place: 'battery', name: '上が充電、下が放電' },
+      color: '--battery',
+      isSigned: true,
+    },
+    of: (power) => power.battery_power_w,
+  },
+] as const satisfies readonly {
+  key: Key;
+  color: Color;
+  isSigned?: boolean;
+  of: (power: Power) => readonly (number | null)[];
+}[];
+
+/**
+ * The charts with the lines of another period behind them, on the scale that fits both. `offset` is where the
+ * first step is, in minutes. The other period begins where the axis does, and can have longer steps.
+ */
+function comparedChartsOf(
+  power: Power,
+  offset: number,
+  other: Power | null,
+  name: string,
+): Chart[] {
+  const [mine, theirs] = [meaningsOf(power), other && meaningsOf(other)];
+  const stepMinutes = (other?.step_s ?? 0) / 60;
+  const behind = (color: Color, values: readonly (number | null)[] | null, meaning?: Meaning) =>
+    values && meaning ? [{ color, values, meaning, isPale: true, stepMinutes }] : [];
+  /** The steps of the other period within some of this one. */
+  const partOfOther = (values: readonly (number | null)[], from: number, to: number) => {
+    const [first, last] = [from, to].map(
+      (step) => (offset + (step * power.step_s) / 60) / stepMinutes,
+    ) as [number, number];
+    return values.slice(Math.max(Math.floor(first), 0), Math.max(Math.ceil(last), 0));
+  };
+  const flows = COMPARED.map((one, position): Chart => {
+    const { key, color, of } = one;
+    const isSigned = 'isSigned' in one;
+    const inUnit = isSigned ? inSignedKw : inKw;
+    const [values, others] = [of(power), other && of(other)];
+    return {
+      ...{ keys: [key], pale: { place: key.place, name }, unit: 'kW' },
+      height: COMPARED_HEIGHTS[position] ?? 0,
+      series: [
+        { color, values: inUnit(values), isArea: true, meaning: mine.power },
+        ...behind(color, others && inUnit(others), theirs?.power),
+      ],
+      scaleOf: (from, to) => {
+        const all = [values.slice(from, to), others ? partOfOther(others, from, to) : []];
+        return isSigned ? signedPowerScale(all.flat()) : powerScale(all);
+      },
+    };
+  });
+  const charge: Chart = {
+    ...chargeOf(power),
+    pale: { place: 'battery', name },
+  };
+  return [
+    ...flows,
+    {
+      ...charge,
+      series: [
+        ...charge.series,
+        ...behind('--battery', other?.soc_percent ?? null, theirs?.charge),
+      ],
+    },
+  ];
+}
+
+/** How full the battery was. */
+function chargeOf(power: Power): Chart {
+  return {
+    keys: [{ place: 'battery', name: '蓄電池の残量' }],
+    unit: '%',
+    height: HEIGHTS[3],
+    series: [
+      {
+        ...{ color: '--battery', values: power.soc_percent },
+        ...{ isArea: true, meaning: meaningsOf(power).charge },
+      },
+    ],
+    // How full it is can only be seen between empty and full.
+    scaleOf: () => PERCENT_SCALE,
+  };
+}
+
 function chartsOf(power: Power): Chart[] {
   const meaning = meaningsOf(power);
-  const { pv_power_w, house_power_w, grid_power_w, battery_power_w, soc_percent } = power;
+  const { pv_power_w, house_power_w, grid_power_w, battery_power_w } = power;
   const shape = { isArea: true, meaning: meaning.power };
   return [
     {
@@ -242,14 +416,7 @@ function chartsOf(power: Power): Chart[] {
       series: [{ color: '--battery', values: inSignedKw(battery_power_w), ...shape }],
       scaleOf: (from, to) => signedPowerScale(battery_power_w.slice(from, to)),
     },
-    {
-      keys: [{ place: 'battery', name: '蓄電池の残量' }],
-      unit: '%',
-      height: HEIGHTS[3],
-      series: [{ color: '--battery', values: soc_percent, isArea: true, meaning: meaning.charge }],
-      // How full it is can only be seen between empty and full.
-      scaleOf: () => PERCENT_SCALE,
-    },
+    chargeOf(power),
   ];
 }
 
@@ -267,6 +434,7 @@ const LEAST_PART = 0.08;
 
 /** The visible days below the charts of a week. Each leads to its own screen. */
 function DaysBelow({ starts, view, period, site, today }: DaysProps) {
+  const addressOf = useAddress(site);
   return (
     <ol className={styles.days} aria-label="この週の日">
       {starts.slice(0, -1).map((start, index) => {
@@ -284,10 +452,7 @@ function DaysBelow({ starts, view, period, site, today }: DaysProps) {
         return (
           <li key={date} style={{ left: leftAt(from), width: widthOf(width) }}>
             {date <= today ? (
-              <Link
-                to={addressOf(site.id, { kind: 'day', date })}
-                aria-label={`${formatDay(date)}を表示`}
-              >
+              <Link to={addressOf({ kind: 'day', date })} aria-label={`${formatDay(date)}を表示`}>
                 {text}
               </Link>
             ) : (

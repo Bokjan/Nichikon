@@ -39,6 +39,12 @@
   visibility: hidden;
 }
 
+/* Of the period that is compared. */
+.pale {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
 .key {
   display: inline-block;
   width: 0.4rem;

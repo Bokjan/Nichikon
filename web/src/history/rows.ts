@@ -3,8 +3,8 @@ import { limitsOf } from '../energy/power';
 import { formatDay, formatMonth, partsOf } from '../format';
 import { hasEnergy, type Mark, marksOf } from './notes';
 import {
-  addressOf,
   BEHIND,
+  type Choice,
   chosenIn,
   dateOf,
   KINDS,
@@ -99,7 +99,7 @@ export const isMissing = ({ item, isBefore }: Row) => !isBefore && !hasEnergy(it
 export function addressBehind(
   period: Period,
   date: string,
-  siteId: number,
+  addressOf: (choice: Choice) => string,
   limits: Limits,
 ): string | null {
   const kind = BEHIND[KINDS[period.kind].unit];
@@ -108,5 +108,5 @@ export function addressBehind(
   if (first !== null && KINDS[kind].to(date) <= first) return null;
   // On the way to a month, the day that was chosen stays the same as when moving between months.
   const chosen = kind === 'day' ? date : chosenIn(kind, date, period.date, limits);
-  return addressOf(siteId, { kind, date: chosen });
+  return addressOf({ kind, date: chosen });
 }

@@ -23,6 +23,24 @@ describe('what is cut off', () => {
     ]);
   });
 
+  it('is at all of its place beside another period, which has its value there as well', () => {
+    const series = [
+      { color: solar, values: [9, 9] },
+      { color: solar, values: [1, 8], isPale: true },
+    ];
+    const cuts = cutIn(series, { max: 4, interval: 1 });
+    expect(cuts.map(({ from, to, values }) => [from, to, values])).toEqual([
+      [0, 1, [{ color: solar, value: 9 }]],
+      [
+        ...[1, 2],
+        [
+          { color: solar, value: 9 },
+          { color: solar, value: 8, isPale: true },
+        ],
+      ],
+    ]);
+  });
+
   it('is on its own side of 0', () => {
     const series = [
       { color: grid, values: [5, 1, 5], side: 'up' as const },

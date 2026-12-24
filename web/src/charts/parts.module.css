@@ -7,6 +7,19 @@
   white-space: nowrap;
 }
 
+/* With another key beside it. */
+.legend:has([data-pale]) {
+  font-size: min(0.8125rem, 5.2vw);
+}
+
+/* What does not fit is said beside the values as well. */
+.key[data-pale] {
+  flex: 0 1 auto;
+  min-width: 1.5em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .unit {
   margin-left: -8px;
   color: var(--text-muted);
@@ -56,6 +69,11 @@
   line-height: 1.4;
 }
 
+/* Only where it has to: with very large letters. */
+:is(p.time, p.other) {
+  white-space: normal;
+}
+
 .values {
   border-spacing: 0;
   line-height: 1.5;
@@ -80,6 +98,22 @@
   white-space: normal;
 }
 
+/* Two columns have to fit on a small phone, however large the text is. */
+.values:has(.other) {
+  font-size: min(1em, 5.6vw);
+}
+
+/* Of the period that is compared, in the same words and paler. */
+.other {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.values .other {
+  padding-left: 12px;
+  text-align: right;
+}
+
 .empty {
   display: grid;
   place-items: center;
@@ -96,4 +130,18 @@
   height: 10px;
   border-radius: 3px;
   vertical-align: -1px;
+}
+
+/* The same as in the charts: a line of dashes, and a pale bar. */
+.key[data-pale] {
+  color: var(--text-muted);
+}
+
+.key[data-pale]::before {
+  background: repeating-linear-gradient(90deg, var(--color) 0 4px, transparent 4px 7px);
+}
+
+.key[data-pale][data-bar]::before {
+  background: var(--color);
+  opacity: 0.3;
 }

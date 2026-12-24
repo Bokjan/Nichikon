@@ -1,0 +1,96 @@
+/* Nothing is known here, which is something else than 0. */
+.mark {
+  position: absolute;
+  pointer-events: none;
+}
+
+.mark[data-look="missing"] {
+  min-width: 2px;
+  background: repeating-linear-gradient(135deg, var(--border) 0 1px, transparent 1px 6px);
+  forced-color-adjust: none;
+}
+
+/* Faint, since a lane says what it is. */
+.mark[data-look="tint"] {
+  min-width: 2px;
+  background: color-mix(in srgb, var(--text-muted) 14%, transparent);
+}
+
+.mark[data-look="change"] {
+  border-left: 1px dotted var(--text-muted);
+}
+
+.lanes {
+  font-size: 0.6875rem;
+  line-height: 1;
+}
+
+.lane {
+  position: relative;
+  height: 1.25rem;
+}
+
+.name {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  align-content: center;
+  height: 100%;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+/* The row itself, so that one sees that nothing was there. */
+.track {
+  position: absolute;
+  top: 50%;
+  border-top: 1px solid var(--border);
+}
+
+.item {
+  position: absolute;
+  top: 0.125rem;
+  bottom: 0.125rem;
+  /* Also a minute of a week is still to be seen. */
+  min-width: 3px;
+}
+
+.item[data-look="low"] {
+  top: 0.4375rem;
+  bottom: 0.4375rem;
+  border-radius: 1px;
+  background: var(--border-control);
+  forced-color-adjust: none;
+}
+
+.item[data-look="high"] {
+  top: 0.25rem;
+  bottom: 0.25rem;
+  border-radius: 1px;
+  background: var(--text);
+  forced-color-adjust: none;
+}
+
+.item[data-look="part"] {
+  display: flex;
+  /* A name without enough room goes to the next line, which is not visible. A part of one would tell nothing. */
+  flex-wrap: wrap;
+  overflow: hidden;
+  border: 1px solid var(--border-control);
+  border-radius: 2px;
+  background: var(--surface-active);
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.item[data-look="part"]::before {
+  width: 4px;
+  height: 100%;
+  content: "";
+}
+
+.text {
+  flex: none;
+  align-self: center;
+}

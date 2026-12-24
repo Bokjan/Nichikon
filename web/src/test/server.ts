@@ -1,5 +1,5 @@
 import { vi } from 'vitest';
-import type { EnergyItem, Extent, Power, Reading, Site, Summary } from '../api/client';
+import type { EnergyItem, Extent, Periods, Power, Reading, Site, Summary } from '../api/client';
 import { addDays, addMonths } from '../format';
 import { STATE } from './eventSource';
 
@@ -127,6 +127,11 @@ export class FakeServer {
   /** What is different in an hour or a day, by its start. Unless given, nothing is missing at its end. */
   items: (start: string, unit: string) => Partial<EnergyItem> = () => ({});
   summary: Partial<Summary> = {};
+  /** What is different in the curves and in the totals from one date to another. */
+  curves: (from: string, to: string) => Partial<Power> = () => ({});
+  totals: (from: string, to: string) => Partial<EnergyItem> = () => ({});
+  /** Of any time: what was different from usual. */
+  events: Periods = { periods: [], truncated: [] };
   extent: Extent = { first_day: '2021-12-25', last_day: '2026-12-24' };
   /** Its clock, if that is not the one of the browser. */
   now: (() => number) | null = null;
@@ -240,10 +245,15 @@ export class FakeServer {
     const site = user.sites.find((site) => String(site.id) === id);
     if (!site) return failure(404, 'not_found');
     const now = this.now?.() ?? Date.now();
+    if (what === 'periods') return json(this.events);
     if (what === 'extent') return json(this.extent);
-    if (what === 'power') return json(powerOf(date, this.power, this.offset, to));
+    if (what === 'power') {
+      return json(powerOf(date, { ...this.power, ...this.curves(date, to) }, this.offset, to));
+    }
     if (what === 'summary') {
-      const energy = energyOf(date, this.energy, this.offset, to);
+      const energy = energyOf(
+        ...[date, { ...this.energy, ...this.totals(date, to) }, this.offset, to],
+      );
       const energy_until = this.energy.energy_until ?? knownUntil(energy, now);
       return json(summaryOf({ ...energy, energy_until }, this.summary));
     }

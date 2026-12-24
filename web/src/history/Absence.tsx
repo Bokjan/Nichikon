@@ -3,7 +3,8 @@ import type { Extent, Site } from '../api/client';
 import { firstMeasured } from '../energy/power';
 import { formatFullDay } from '../format';
 import styles from './Absence.module.css';
-import { addressOf, KINDS } from './period';
+import { useAddress } from './address';
+import { KINDS } from './period';
 import type { PeriodData } from './usePeriod';
 
 /**
@@ -28,6 +29,7 @@ interface Props {
 /** Why there is nothing to show of a period, and where there is something. */
 export function Absence({ data: { period, summary }, extent, today, site }: Props) {
   const { self, moves } = KINDS[period.kind];
+  const addressOf = useAddress(site);
   // Where there is nothing in all of the time, the first day may not be known yet.
   if (!moves || (extent && extent.first_day === null)) {
     return (
@@ -47,9 +49,7 @@ export function Absence({ data: { period, summary }, extent, today, site }: Prop
     return (
       <Text title={`${self}の記録はありません`}>
         記録は {formatFullDay(extent.first_day)}に始まりました。
-        <Link to={addressOf(site.id, { kind: period.kind, date: extent.first_day })}>
-          最初の記録を表示
-        </Link>
+        <Link to={addressOf({ kind: period.kind, date: extent.first_day })}>最初の記録を表示</Link>
       </Text>
     );
   }

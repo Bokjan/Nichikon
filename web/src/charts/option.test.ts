@@ -152,6 +152,33 @@ it('draws an average that has begun before what is visible', () => {
   ]);
 });
 
+it('draws a line of another period with its own steps, behind and with dashes', () => {
+  const { series } = lineOption(
+    {
+      series: [
+        { color: '--solar', values: [1, 2] },
+        { color: '--solar', values: [3, 4], meaning: 'average', isPale: true, stepMinutes: 15 },
+      ],
+      ...{ stepMinutes: 1, offset: 10, ticks: [], view: { from: 0, to: 60 } },
+      ...{ scale: { max: 4, interval: 1 }, hasHours: false },
+    },
+    { color: (name) => name, font: 'f', fontSize: 12, rem: 16 },
+  );
+  const [line, pale] = series as { data: unknown[]; z?: number; lineStyle: { type?: unknown } }[];
+  expect(line?.data).toEqual([
+    [10, 1],
+    [11, 2],
+  ]);
+  // From the start of the axis on, whatever part of it the other one is.
+  expect(pale?.data).toEqual([
+    [0, 3],
+    [15, 4],
+    [30, 4],
+  ]);
+  expect([line?.lineStyle.type, line?.z, pale?.z]).toEqual([undefined, undefined, 1]);
+  expect(pale?.lineStyle.type).toBeDefined();
+});
+
 describe('bars', () => {
   const theme = { color: (name: string) => name, font: 'f', fontSize: 12, rem: 16 };
   const option = (change: Partial<Bars>) =>
@@ -211,12 +238,32 @@ describe('bars', () => {
     expect(grid).toMatchObject({ top: 1.25 * theme.rem, bottom: 1.5 * theme.rem });
   });
 
+  it('are in front of the pale and wider ones of another period, at the same place', () => {
+    const { series, xAxis } = option({
+      series: [
+        { color: '--grid', values: [1], side: 'up' },
+        { color: '--grid', values: [1], side: 'down' },
+        { color: '--grid', values: [2], side: 'up', isPale: true },
+      ],
+      scale: { min: -2, max: 2, interval: 1 },
+    });
+    type Compared = Drawn & { xAxisIndex?: number; z?: number; barMaxWidth: number };
+    const [up, down, pale] = series as Compared[];
+    expect(xAxis).toHaveLength(2);
+    // What has the same name would be on top of each other.
+    expect(up?.stack).toBe(down?.stack);
+    expect(pale?.stack).not.toBe(up?.stack);
+    expect([up?.xAxisIndex, pale?.xAxisIndex, pale?.z]).toEqual([undefined, 1, 1]);
+    expect(pale?.barMaxWidth).toBe(2 * (up?.barMaxWidth ?? 0));
+    expect(pale?.itemStyle).toMatchObject({ color: '--grid', opacity: 0.3 });
+    expect(option({ series: [{ color: '--grid', values: [1] }] }).xAxis).toHaveLength(1);
+  });
+
   it('have a place each, also those to come, and room for long numbers', () => {
     const { xAxis, grid } = option({ count: 4, lines: [2] });
-    const { data, splitLine } = xAxis as {
-      data: unknown[];
-      splitLine: { interval: (index: number) => boolean };
-    };
+    const [{ data, splitLine }] = xAxis as [
+      { data: unknown[]; splitLine: { interval: (index: number) => boolean } },
+    ];
     expect(data).toHaveLength(4);
     expect([0, 1, 2, 3].map(splitLine.interval)).toEqual([false, false, true, false]);
     expect(grid).toMatchObject({ left: 44, right: 16, top: 8, bottom: 8 });

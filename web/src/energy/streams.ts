@@ -48,6 +48,19 @@ const MODES: Record<NonNullable<Reading['operation_mode']>, string> = {
   other: 'その他のモード',
 };
 
+const SHORT_MODES: typeof MODES = {
+  green: 'グリーン',
+  selling: '売電',
+  manual_charging: '充電',
+  other: 'その他',
+};
+
+/** The same where there is little room, beside something that says that this is a mode. */
+export function modeName(mode: Reading['operation_mode']): string {
+  if (mode === null) return '';
+  return Object.hasOwn(SHORT_MODES, mode) ? SHORT_MODES[mode] : SHORT_MODES.other;
+}
+
 /** The mode in which the device is. A server that is newer than this page can know more of them. */
 export function modeText(mode: Reading['operation_mode']): string | null {
   if (mode === null) return null;

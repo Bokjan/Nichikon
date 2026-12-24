@@ -5,6 +5,7 @@ import { AMOUNTS } from '../energy/columns';
 import { limitsOf, timeAt } from '../energy/power';
 import type { Part } from '../energy/update';
 import { formatEnergy, formatMinute, formatPercent, knowsZone, partsOf } from '../format';
+import { useAddress } from './address';
 import { MARKS, type Mark, shortMomentText } from './notes';
 import { KINDS, type Limits, type Period } from './period';
 import { addressBehind, NAMES, rowsOf } from './rows';
@@ -174,7 +175,7 @@ interface RowNameProps {
 /** The name of a day, month or year, which leads to its own screen. */
 function RowName({ unit, date, period, site, limits }: RowNameProps) {
   const { short, full } = NAMES[unit];
-  const address = addressBehind(period, date, site.id, limits);
+  const address = addressBehind(period, date, useAddress(site), limits);
   const text =
     unit === 'day' ? `${partsOf(date).day}（${partsOf(date).weekdayName}）` : short(date);
   if (address === null) return text;

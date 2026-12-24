@@ -19,6 +19,8 @@ interface Props {
   /** When the first and the last step begin that can be selected. */
   first: number;
   last: number;
+  /** The one that is said before anything is selected, if that is not the last one. */
+  usual?: number;
   /** Whether a step stands for all of its time, as an average does, and not only for its start. */
   isSpan?: boolean;
   /** Room below the last chart, in rem, where the line does not go. */
@@ -70,10 +72,11 @@ function keyMinutes(key: string, visible: number): number | null {
  */
 export function Probe(props: Props) {
   const { label, length, view, zoom, stepMinutes, offset = 0, first, last } = props;
+  const { usual = last } = props;
   const { isSpan = false, bottom, describe, readout, spanText, children } = props;
   const surface = zoom.charts;
   const position = usePosition({
-    ...{ surface, view, offset, first, last, isSpan },
+    ...{ surface, view, offset, first, last, usual, isSpan },
     step: stepMinutes,
   });
   const { selected, said, startOf, nearest, select, leave } = position;

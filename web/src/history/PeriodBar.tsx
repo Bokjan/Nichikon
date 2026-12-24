@@ -5,9 +5,9 @@ import { partsOf } from '../format';
 import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon } from '../layout/icons';
 import { Sheet } from '../layout/Sheet';
 import { STAY } from '../pages/Heading';
+import { useAddress } from './address';
 import styles from './PeriodBar.module.css';
 import {
-  addressOf,
   type Choice,
   chosenIn,
   isDate,
@@ -36,7 +36,8 @@ interface Props {
 export function PeriodBar({ site, choice, period, shown, limits }: Props) {
   const navigate = useNavigate();
   // The focus stays here, so that one can go on.
-  const go = (choice: Choice) => void navigate(addressOf(site.id, choice), { state: STAY });
+  const addressOf = useAddress(site);
+  const go = (choice: Choice) => void navigate(addressOf(choice), { state: STAY });
   const { moves } = KINDS[period.kind];
   const step = (count: 1 | -1) => {
     const date = moved(period, count, limits);
