@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react';
 import { type Device, type Site, take } from '../api/client';
-import { withUnit } from '../format';
 import { useSession } from '../session/context';
 import { Confirm } from './Confirm';
 import { DEVICE_CHANGED } from './OtherDevice';
+import styles from './Settings.module.css';
 
 interface Props {
   site: Site;
@@ -33,15 +33,15 @@ export function ReleaseDevice({ site, device, button, onDone }: Props): ReactNod
       }
       onVanish={() => onDone(DEVICE_CHANGED)}
     >
+      {/* First, because most of those who come here have a new device. How that goes is beside the button. */}
+      <p className={styles.important}>
+        機器を交換した場合は、外す必要はありません。新しい機器が見つかると、設定で切り替えられます。
+      </p>
       <p>
         違う機器だったときや、機器を別の住まいに移すとき、手放すときに使います。これまでの測定値はすべて残ります。違う機器だった場合も、その測定値は履歴から消えません。
       </p>
       <p>
         外すと、この機器の値は記録されなくなり、コレクターがほかの機器を探します。見つかった機器は自動では登録されないため、確認してから登録してください。
-      </p>
-      <p>
-        交換した場合は、外す必要はありません。新しい機器をネットワークにつないで、コレクターを動かしておいてください。見つかると、設定で切り替えられます。見つかるまで最長{' '}
-        {withUnit(1, '時間')}ほどかかります。すぐに探すには、コレクターを再起動してください。
       </p>
     </Confirm>
   );

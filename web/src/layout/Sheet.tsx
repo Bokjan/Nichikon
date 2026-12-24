@@ -74,7 +74,7 @@ export function Sheet(props: Props) {
         onClick={closeOutside}
         onClose={() => onToggle?.(false)}
       >
-        <div className={styles.content}>
+        <div className={styles.content} data-question={isQuestion}>
           <h2
             ref={heading}
             id={titleId}

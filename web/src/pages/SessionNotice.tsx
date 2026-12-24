@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { messageFor } from '../api/messages';
 import { useStore } from '../session/context';
 import type { SessionState } from '../session/store';
+import ui from '../ui/ui.module.css';
 import { Card } from './Card';
 import form from './Form.module.css';
 import { Message, Waiting } from './Message';
@@ -71,7 +72,11 @@ function Unreachable({ error }: { error: unknown }) {
   return (
     <Card title="表示できません">
       <p>{messageFor(error)}つながると自動で表示します。</p>
-      <button type="button" className={form.submit} onClick={() => void store.check()}>
+      <button
+        type="button"
+        className={`${ui.action} ${ui.primary} ${form.submit}`}
+        onClick={() => void store.check()}
+      >
         もう一度試す
       </button>
     </Card>

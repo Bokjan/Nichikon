@@ -7,6 +7,7 @@ import { ErrorBoundary } from '../pages/ErrorBoundary';
 import { Message, Waiting } from '../pages/Message';
 import { UpdateNotice } from '../pwa/UpdateNotice';
 import { useSession } from '../session/context';
+import { BeforeProvider, useVisited } from '../ui/visited';
 import { BottomBar } from './BottomBar';
 import styles from './Layout.module.css';
 import { Sidebar } from './Sidebar';
@@ -20,6 +21,7 @@ import { TopBar } from './TopBar';
 export function Layout() {
   const { api, signal, queries, seenSites } = useSession();
   const { pathname } = useLocation();
+  const before = useVisited();
   const isVisible = useVisible();
   const query = useQuery({
     queryKey: ['sites'],
@@ -48,7 +50,9 @@ export function Layout() {
       <main id="main" tabIndex={-1} className={styles.main}>
         {query.data ? (
           <ErrorBoundary address={pathname}>
-            <Outlet context={query.data} />
+            <BeforeProvider value={before}>
+              <Outlet context={query.data} />
+            </BeforeProvider>
           </ErrorBoundary>
         ) : query.failureCount > 1 ? (
           <Message

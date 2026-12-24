@@ -38,74 +38,66 @@
   line-height: 1;
 }
 
+/*
+ * How many are beside each other depends on the number of them and on the width. The ranges of the same
+ * number of tiles never overlap, so no rule can win over another one. Each begins where the padding still
+ * fits around the longest value: 「123.4 kWh」 of a day or month, and 「12345.6 kWh」 of all time from three
+ * columns on.
+ */
 .tiles {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
   gap: 8px;
 }
 
-@container (min-width: 32.5rem) {
-  .tiles {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-}
-
-/* Six of them. What belongs together is one above the other in three columns, and side by side
-   otherwise: generated and used, bought and sold, charged and discharged. */
-@container (min-width: 19.75rem) {
-  .tiles[data-count="6"]:not([data-long]) {
-    grid-template-rows: repeat(2, auto);
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    grid-auto-flow: column;
-  }
-
-  .tiles[data-count="6"]:not([data-long]) .tile {
-    padding: 6px 6px;
-  }
-
-  .tiles[data-count="6"]:not([data-long]) .number {
-    font-size: 1.25rem;
-  }
-}
-
-/* Four digits before the point need more room. */
-@container (min-width: 24rem) {
-  .tiles[data-count="6"] {
-    grid-template-rows: repeat(2, auto);
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    grid-auto-flow: column;
-  }
-
-  .tiles[data-count="6"] .tile {
-    padding: 6px 8px;
-  }
-
-  .tiles[data-count="6"] .number {
-    font-size: 1.25rem;
-  }
-}
-
-@container (min-width: 47rem) {
-  .tiles[data-count="6"] {
-    grid-template-rows: auto;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-    grid-auto-flow: row;
-  }
-
-  .tiles[data-count="6"] .tile {
-    padding: 8px 12px;
-  }
-}
-
 /* Only with large text on a small screen. */
-@container (max-width: 13rem) {
-  .tiles[data-long] {
-    grid-template-columns: minmax(0, 1fr);
+@container (width < 15.5rem) {
+  .tiles {
+    --columns: 1;
+  }
+}
+
+@container (15.5rem <= width < 32.5rem) {
+  .tiles[data-count="4"] {
+    --columns: 2;
+  }
+}
+
+@container (width >= 32.5rem) {
+  .tiles[data-count="4"] {
+    --columns: 4;
+  }
+}
+
+/* Generated and used, bought and sold, charged and discharged: each pair is a row, */
+@container (15.5rem <= width < 29rem) {
+  .tiles[data-count="6"] {
+    --columns: 2;
+  }
+}
+
+/* or a column, */
+@container (29rem <= width < 57rem) {
+  .tiles[data-count="6"] {
+    --columns: 3;
+    grid-template-rows: repeat(2, auto);
+    grid-auto-flow: column;
+  }
+}
+
+/* or side by side with the others. */
+@container (width >= 57rem) {
+  .tiles[data-count="6"] {
+    --columns: 6;
   }
 }
 
 .tile {
-  padding: 8px 12px;
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  /* The same on every screen and at every width. */
+  padding: 12px 14px;
   border-radius: var(--radius);
   background: var(--surface);
 }
@@ -114,7 +106,17 @@
   display: flex;
   align-items: center;
   gap: 6px;
+  color: var(--text-muted);
   font-size: var(--type-small);
+  line-height: 1.4;
+}
+
+/* If there is no room for the unit, as for five digits on the smallest phone, it goes below. */
+.tile dd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 4px;
 }
 
 .tile svg {
@@ -143,17 +145,12 @@
 
 .tile .number {
   font-size: 1.375rem;
-  line-height: 1.4;
+  line-height: 1.2;
 }
 
 .unit {
+  color: var(--text-muted);
   font-size: var(--type-small);
-}
-
-@container (max-width: 24rem) {
-  .tiles[data-long] .tile {
-    padding-inline: 6px;
-  }
 }
 
 /* On a line of its own rather than cut in two. */

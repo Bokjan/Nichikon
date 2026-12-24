@@ -285,6 +285,8 @@ export interface Difference {
   readonly percent: string | null;
   /** The difference in words. */
   readonly words: string;
+  /** Whether there is no difference for a reason that the notes give. */
+  readonly isNoted: boolean;
 }
 
 export interface Comparison {
@@ -319,6 +321,12 @@ export function compareSides({ here, there }: Sides, names: Names): Comparison {
   const isComparable = here !== null && there !== null && reasons.length === 0;
   const isSameLength = !here || !there || isAlike(lengthOf(here), lengthOf(there));
   const partial = new Set([...(here?.partial ?? []), ...(there?.partial ?? [])]);
+  /** What the notes say about some amounts: that they are not all of it. */
+  const noted = [here, there].flatMap((side) => (side ? partlyKnown(side) : []));
+  const unknown = (...from: string[]) => {
+    const isNoted = reasons.length > 0 || from.some((name) => noted.includes(name));
+    return isNoted ? { ...UNKNOWN, isNoted, words: `${UNKNOWN.words}。${SEE_NOTES}` } : UNKNOWN;
+  };
   const notes = [
     ...reasons.map(({ text }) => text),
     ...(isComparable && !isSameLength
@@ -337,7 +345,7 @@ export function compareSides({ here, there }: Sides, names: Names): Comparison {
     const [text, otherText] = [formatEnergy(a), formatEnergy(b)];
     const row = { place, name, here: text, there: otherText };
     if (!isComparable || partial.has(name) || a === null || b === null)
-      return { ...row, ...UNKNOWN };
+      return { ...row, ...unknown(name) };
     // Of what is shown, so that it can be checked.
     const difference = Number(text) - Number(otherText);
     const percent = Math.round(((a - b) / b) * 100);
@@ -353,6 +361,7 @@ export function compareSides({ here, there }: Sides, names: Names): Comparison {
       difference: signed(difference, 1),
       percent: isTelling ? withUnit(signed(percent, 0), '%') : null,
       words: words(difference, withUnit(Math.abs(difference).toFixed(1), 'kWh')),
+      isNoted: false,
     };
   });
   const shares = SHARES.map(({ name, of, from }): Difference => {
@@ -361,13 +370,14 @@ export function compareSides({ here, there }: Sides, names: Names): Comparison {
       side && !from.some((amount) => side.partial.includes(amount)) ? of(side.energy) : null;
     const [a, b] = [shareOf(here), shareOf(there)];
     const row = { place: null, name, here: formatPercent(a), there: formatPercent(b) };
-    if (!isComparable || a === null || b === null) return { ...row, ...UNKNOWN };
+    if (!isComparable || a === null || b === null) return { ...row, ...unknown(...from) };
     const difference = Math.round(a) - Math.round(b);
     return {
       ...row,
       difference: withUnit(signed(difference, 0), 'pt'),
       percent: null,
       words: words(difference, withUnit(Math.abs(difference), 'ポイント'), '高い', '低い'),
+      isNoted: false,
     };
   });
   return { rows: [...amounts, ...shares], notes: [...new Set(notes)] };
@@ -379,7 +389,13 @@ const SHARES = [
   { name: '自家消費率', of: selfConsumption, from: ['発電', '売電'] },
 ];
 
-const UNKNOWN = { difference: NONE, percent: null, words: '差は表示できません' };
+const UNKNOWN = {
+  difference: NONE,
+  percent: null,
+  words: '差は表示できません',
+  isNoted: false,
+};
+const SEE_NOTES = '理由は表の下にあります';
 
 function words(difference: number, amount: string, more = '多い', less = '少ない'): string {
   if (Number(difference.toFixed(1)) === 0) return '同じ';
@@ -441,12 +457,16 @@ function obstacles(side: Side, name: string, isHere = false): Reason[] {
 }
 
 /** Which amounts are not all of it. */
-function partialText({ energy, partial }: Side, name: string): string | null {
-  // Of an amount that is not known at all, there is no value either.
-  const some = AMOUNTS.filter((one) => partial.includes(one.name) && one.of(energy) !== null);
-  if (some.length === 0) return null;
-  return `${name}の${some.map((one) => one.name).join('、')}は、一部の値が欠けています。`;
+function partialText(side: Side, name: string): string | null {
+  const some = partlyKnown(side);
+  return some.length === 0 ? null : `${name}の${some.join('、')}は、一部の値が欠けています。`;
 }
+
+/** Of an amount that is not known at all, there is no value either. */
+const partlyKnown = ({ energy, partial }: Side): string[] =>
+  AMOUNTS.filter(({ name, of }) => partial.includes(name) && of(energy) !== null).map(
+    ({ name }) => name,
+  );
 
 /** Above the two columns: how the period and the other one differ, as short as possible. */
 export function columnNames(period: Period, other: Period, compare: Compare): [string, string] {

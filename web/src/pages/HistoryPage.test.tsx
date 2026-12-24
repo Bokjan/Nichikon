@@ -1001,13 +1001,13 @@ describe('longer periods', () => {
 
   it('make room for long numbers from 1000 kWh on', async () => {
     const isLong = () =>
-      [...document.querySelectorAll('dl, table')].map((e) => e.hasAttribute('data-long'));
+      [...document.querySelectorAll('table')].map((e) => e.hasAttribute('data-long'));
     await open(month);
-    expect(isLong()).toEqual([false, false]);
+    expect(isLong()).toEqual([false]);
     cleanup();
     server.energy = { ...KNOWN, pv_wh: 1_000_000 };
     await open(month);
-    expect(isLong()).toEqual([true, true]);
+    expect(isLong()).toEqual([true]);
   });
 
   it('tell what is not known from what was nothing, and mark what lacks something', async () => {
@@ -1976,7 +1976,13 @@ describe('comparing', () => {
     expect(comparison()).toContain(
       '前月の値には、その前に測定が途切れていた間の分も含まれています。',
     );
-    expect(difference('発電')).toEqual(['370.2', '382.5', '差は表示できません－']);
+    // The place of the difference leads to the reason, for the eye and for screen readers.
+    expect(difference('発電')).toEqual([
+      '370.2',
+      '382.5',
+      '差は表示できません。理由は表の下にあります－※',
+    ]);
+    expect(comparison()).toContain('※前月の値には');
   });
 
   it('draws both, on one scale, each quantity on its own', async () => {

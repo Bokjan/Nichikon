@@ -100,6 +100,49 @@
   cursor: default;
 }
 
+/* For what has to be done with some thought. As high as a finger needs, and with words. */
+.action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--target);
+  padding: 8px 18px;
+  /* Where the system chooses the colours, this is all that is left of the area. */
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: var(--surface-active);
+  color: var(--text);
+  font-weight: 600;
+  text-align: center;
+  text-decoration: none;
+}
+
+/* The one thing that the screen or the question is there for. */
+.primary {
+  min-height: 48px;
+  min-width: min(100%, 12em);
+  background: var(--button);
+  color: var(--button-text);
+}
+
+/* Not `opacity`, as below. */
+.action:disabled {
+  background: var(--surface-active);
+  color: var(--text-muted);
+}
+
+.action:not(:disabled):hover {
+  background: var(--track);
+}
+
+.primary:not(:disabled):hover {
+  background: var(--button);
+}
+
+.error {
+  color: var(--text-error);
+}
+
 /* Several rows in a card of their own, each of which leads to something or opens. */
 .group {
   padding: 0;
@@ -125,8 +168,25 @@
   text-decoration: none;
 }
 
+.row > svg {
+  flex: none;
+  color: var(--text-muted);
+}
+
 .row:hover {
   background: var(--surface);
+}
+
+/* Our icon is a dark tile, which would vanish on what is dark as well. */
+.icon {
+  flex: none;
+  border-radius: 22%;
+}
+
+@media (prefers-color-scheme: dark) {
+  .icon {
+    box-shadow: 0 0 0 1px var(--border-control);
+  }
 }
 
 /* Only for screen readers. */

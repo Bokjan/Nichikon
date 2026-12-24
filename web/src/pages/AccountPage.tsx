@@ -1,97 +1,59 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
-import { Link } from 'react-router';
 import { type Site, take } from '../api/client';
 import { isNotFound } from '../api/errors';
-import { linksOf, messageFor, withdrawnText } from '../api/messages';
-import { browserZone, dateIn, formatFullDay, formatMinute, person, withUnit } from '../format';
+import { messageFor, withdrawnText } from '../api/messages';
+import { browserZone, dateIn, formatFullDay, person, withUnit } from '../format';
 import { useSites } from '../layout/Layout';
+import { Notice } from '../present/Notice';
 import { InstallHint } from '../pwa/InstallHint';
 import { useNewPassword, useSession, useStore } from '../session/context';
 import { Confirm } from '../settings/Confirm';
 import { useDone } from '../settings/Done';
-import styles from './AccountPage.module.css';
-import { Heading } from './Heading';
+import styles from '../settings/Settings.module.css';
+import { Page } from '../ui/Page';
+import { FactRow, Group, LinkRow } from '../ui/Rows';
+import ui from '../ui/ui.module.css';
 
 /** 「アカウント」: what concerns the user and not a home. */
 export function AccountPage() {
-  const store = useStore();
   const { account } = useSession();
+  const { username, password_set_at, password_set_with_link } = account;
+  const setOn = formatFullDay(dateIn(password_set_at, browserZone()));
   return (
-    <div className={styles.page}>
-      <Heading title="アカウント" className={styles.title} />
+    <Page title="アカウント">
       <NewPassword />
-      <section className={styles.section}>
-        <h2>ユーザー名</h2>
-        <p>{account.username}</p>
-      </section>
-      <Password />
-      <section className={styles.section}>
-        <h2>住まい</h2>
-        <p>ご自分の蓄電システムを、このアプリで見られるようにします。</p>
-        <Link to="/account/new-home" className={styles.button}>
-          住まいを追加
-        </Link>
-      </section>
+      {/* An administrator could have used the link without the user. What to do then is where it can be done. */}
+      <div>
+        <Notice
+          kind="info"
+          text={
+            password_set_with_link
+              ? {
+                  title: 'パスワードは再設定リンクで設定されています',
+                  advice:
+                    '心当たりがない場合は、ほかの人がこのアカウントに入った可能性があります。',
+                  link: { label: '確認することを見る', to: 'password' },
+                }
+              : null
+          }
+        />
+        <Group>
+          <FactRow label="ユーザー名" value={username} />
+          <LinkRow to="/account/password" label="パスワード" value={`${setOn}に設定`} />
+        </Group>
+      </div>
       <SharedHomes />
+      <Group>
+        <LinkRow
+          to="/account/new-home"
+          label="住まいを追加"
+          remark="ご自分の蓄電システムを、このアプリで見られるようにします"
+        />
+      </Group>
       <InstallHint />
-      <OtherDevices />
-      <section className={styles.section}>
-        <h2>この端末</h2>
-        <button type="button" className={styles.button} onClick={() => void store.logout()}>
-          この端末からログアウト
-        </button>
-      </section>
-    </div>
-  );
-}
-
-/**
- * How the password was set, and a way to change it. An administrator could have used a link without the user,
- * so what to do then is said here.
- */
-function Password() {
-  const { account } = useSession();
-  const { password_set_at, password_set_with_link } = account;
-  const own = useSites().filter(({ role }) => role === 'owner');
-  const zone = browserZone();
-  return (
-    <section className={styles.section}>
-      <h2>パスワード</h2>
-      <p>
-        設定日時：{formatFullDay(dateIn(password_set_at, zone))}{' '}
-        {formatMinute(password_set_at, zone)}
-        {password_set_with_link && '（管理者が作った再設定リンクを使用）'}
-      </p>
-      {password_set_with_link && (
-        <p>
-          パスワードを忘れていないのにログインできなくなり、再設定リンクを受け取った場合は、ほかの人がこのアカウントに入った可能性があります。管理者に確認してください。
-        </p>
-      )}
-      {password_set_with_link && own.length > 0 && (
-        <>
-          <p>
-            住まいの設定で、共有している相手とコレクターの認証情報に、心当たりのないものがないか確認してください。どちらも、パスワードを変えても残ります。
-          </p>
-          <ul>
-            {own.map(({ id, name }) => (
-              <li key={id}>
-                <Link to={`/sites/${id}/settings`} className={styles.back}>
-                  「{name}」の設定を確認
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-      <p>
-        変更すると、ほかの端末はすべてログアウトされ、未使用の{linksOf(account)}
-        も取り消されます。
-      </p>
-      <Link to="/account/password" className={styles.button}>
-        パスワードを変更
-      </Link>
-    </section>
+      <Logout />
+    </Page>
   );
 }
 
@@ -136,42 +98,41 @@ function SharedHomes() {
     <>
       {done}
       {shared.length > 0 && (
-        <section className={styles.section}>
-          <h2>共有されている住まい</h2>
-          <ul className={styles.homes}>
-            {shared.map((site) => (
-              <li key={site.id}>
+        <Group title="共有されている住まい">
+          {shared.map((site) => (
+            <li key={site.id} className={styles.entry}>
+              <div>
+                <h3>{site.name}</h3>
+                {site.shared_by !== null && (
+                  <p className={styles.muted}>所有者：{site.shared_by}</p>
+                )}
+              </div>
+              <Confirm
+                title={`「${site.name}」の共有から抜けますか`}
+                button="共有から抜ける…"
+                buttonLabel={`「${site.name}」の共有から抜ける`}
+                labels={['共有から抜ける', '処理しています…']}
+                run={() => leave(site)}
+                onDone={() => void finish(site)}
+                onVanish={() => void finish(site)}
+              >
                 <p>
-                  {site.name}
-                  {site.shared_by !== null && (
-                    <span className={styles.owner}>所有者：{site.shared_by}</span>
-                  )}
+                  この住まいのデータを見られなくなります。もう一度見るには、
+                  {site.shared_by === null ? '所有者' : person(site.shared_by)}
+                  からの招待が必要です。ほかの人には影響しません。
                 </p>
-                <Confirm
-                  title={`「${site.name}」の共有から抜けますか`}
-                  button="共有から抜ける…"
-                  buttonLabel={`「${site.name}」の共有から抜ける`}
-                  labels={['共有から抜ける', '処理しています…']}
-                  run={() => leave(site)}
-                  onDone={() => void finish(site)}
-                  onVanish={() => void finish(site)}
-                >
-                  <p>
-                    この住まいのデータを見られなくなります。もう一度見るには、
-                    {site.shared_by === null ? '所有者' : person(site.shared_by)}
-                    からの招待が必要です。ほかの人には影響しません。
-                  </p>
-                </Confirm>
-              </li>
-            ))}
-          </ul>
-        </section>
+              </Confirm>
+            </li>
+          ))}
+        </Group>
       )}
     </>
   );
 }
 
-function OtherDevices() {
+/** Here, and everywhere else. */
+function Logout() {
+  const store = useStore();
   const { api } = useSession();
   const logout = useMutation({
     mutationFn: () => take(api.DELETE('/api/v1/account/sessions')),
@@ -179,27 +140,37 @@ function OtherDevices() {
     networkMode: 'always',
   });
   return (
-    <section className={styles.section}>
-      <h2>ほかの端末</h2>
-      <p>
-        端末をなくしたときや、ログアウトし忘れたときに使います。この端末はログインしたままで、パスワードも変わりません。
-      </p>
-      <button
-        type="button"
-        className={styles.button}
-        disabled={logout.isPending}
-        onClick={() => logout.mutate()}
-      >
-        {logout.isPending ? 'ログアウトしています…' : 'ほかの端末からログアウト'}
-      </button>
-      {/* Both are always there, because screen readers only notice changes inside of them. */}
-      <div>
-        <p role="status">{logout.data && resultText(logout.data.ended)}</p>
-        <p role="alert" className={styles.error}>
-          {logout.error && messageFor(logout.error)}
-        </p>
-      </div>
-    </section>
+    <Group title="ログアウト">
+      <li className={styles.entry}>
+        <div>
+          <h3>ほかの端末</h3>
+          <p className={styles.muted}>
+            端末をなくしたときや、ログアウトし忘れたときに使います。この端末はログインしたままで、パスワードも変わりません。
+          </p>
+        </div>
+        <button
+          type="button"
+          className={ui.action}
+          disabled={logout.isPending}
+          onClick={() => logout.mutate()}
+        >
+          {logout.isPending ? 'ログアウトしています…' : 'ほかの端末からログアウト'}
+        </button>
+        {/* Both are always there, because screen readers only notice changes inside of them. */}
+        <div className={styles.result}>
+          <p role="status">{logout.data && resultText(logout.data.ended)}</p>
+          <p role="alert" className={ui.error}>
+            {logout.error && messageFor(logout.error)}
+          </p>
+        </div>
+      </li>
+      <li className={styles.entry}>
+        <h3>この端末</h3>
+        <button type="button" className={ui.action} onClick={() => void store.logout()}>
+          この端末からログアウト
+        </button>
+      </li>
+    </Group>
   );
 }
 

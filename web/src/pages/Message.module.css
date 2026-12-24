@@ -1,13 +1,13 @@
 .message {
   display: grid;
   gap: 12px;
-  max-width: 560px;
-  margin: 0 auto;
-  padding: calc(48px + var(--safe-top)) 16px 48px;
+  max-width: min(520px, 100% - 2 * var(--gutter));
+  margin: calc(32px + var(--safe-top)) auto 32px;
+  padding: 24px;
 }
 
 .title {
-  font-size: 1.375rem;
+  font-size: 1.25rem;
   line-height: 1.4;
 }
 
@@ -16,24 +16,6 @@
   flex-wrap: wrap;
   gap: 12px;
   margin-top: 8px;
-}
-
-.action {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--target);
-  padding: 8px 20px;
-  border: 1px solid var(--border-control);
-  border-radius: var(--radius);
-  background: none;
-  color: var(--text);
-  text-decoration: none;
-}
-
-.action:first-child {
-  border-color: var(--button);
-  background: var(--button);
-  color: var(--button-text);
 }
 
 .waiting {

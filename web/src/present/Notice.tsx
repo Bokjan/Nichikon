@@ -1,13 +1,20 @@
-import { Link } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import { withUnit } from '../format';
 import { InfoIcon, WarningIcon } from '../layout/icons';
-import type { NoticeText } from './condition';
+import { from } from '../ui/visited';
 import styles from './Notice.module.css';
+
+interface Text {
+  readonly title: string;
+  /** Not needed if the link leads to where it is said. */
+  readonly advice?: string;
+  readonly link?: { readonly label: string; readonly to: string };
+}
 
 interface Props {
   kind: 'info' | 'warning' | 'fault';
   /** `null` if there is nothing to say. */
-  text: NoticeText | null;
+  text: Text | null;
   /** Of the values that are still shown. */
   lastReading?: string | null;
   /** Follows the title, for the eye only: another band tells it to screen readers. */
@@ -21,6 +28,7 @@ interface Props {
  * read it when it appears, but not the time below, which can change while it is shown.
  */
 export function Notice({ kind, text, lastReading, asOf }: Props) {
+  const { pathname } = useLocation();
   return (
     <div className={text ? `${styles.notice} ${styles[kind]}` : undefined}>
       {text && (kind === 'info' ? <InfoIcon /> : <WarningIcon />)}
@@ -32,12 +40,12 @@ export function Notice({ kind, text, lastReading, asOf }: Props) {
                 {text.title}
                 {asOf && <span aria-hidden="true">（{withUnit(asOf, '時点')}）</span>}
               </p>
-              <p>{text.advice}</p>
+              {text.advice && <p>{text.advice}</p>}
             </>
           )}
         </div>
         {text?.link && (
-          <Link to={text.link.to} relative="path" className={styles.link}>
+          <Link to={text.link.to} relative="path" state={from(pathname)} className={styles.link}>
             {text.link.label}
           </Link>
         )}

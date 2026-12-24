@@ -51,24 +51,30 @@ export function RunCollector({ siteId, token }: Props) {
           いま開いているアドレスは暗号化されていません（http）。認証情報や測定値を途中で読み取られるおそれがあるため、信頼できるネットワークの中だけで使ってください。
         </p>
       )}
-      <details className={styles.help}>
-        <summary>つながらないときは</summary>
-        <ul>
-          <li>
-            コレクターに「check COLLECTOR_TOKEN」と表示されたら、認証情報が違います。Ctrl-C
-            で止めて、もう一度実行してください。
-          </li>
-          <li>
-            「needs UDP port 3610」と表示されたら、同じコンピューターで ECHONET Lite
+      <p className={styles.muted}>
+        データはホームフォルダーの {dataDir(siteId)}&nbsp;に保存されます。
+      </p>
+      <div className={styles.problems}>
+        <p className={styles.important}>つながらないとき：コレクターの表示を選んでください</p>
+        <details className={styles.help}>
+          <summary>check COLLECTOR_TOKEN</summary>
+          <p>認証情報が違います。Ctrl-C で止めて、もう一度実行してください。</p>
+        </details>
+        <details className={styles.help}>
+          <summary>needs UDP port 3610</summary>
+          <p>
+            同じコンピューターで ECHONET Lite
             を使う別のソフトが動いています。そのソフトを止めてください。
-          </li>
-          <li>
-            「cannot connect to the server」と表示されたら、そのコンピューターで {origin}
+          </p>
+        </details>
+        <details className={styles.help}>
+          <summary>cannot connect to the server</summary>
+          <p>
+            コレクターを動かしているコンピューターで {origin}
             &nbsp;を開けるか確認してください。
-          </li>
-          <li>データはホームフォルダーの {dataDir(siteId)}&nbsp;に保存されます。</li>
-        </ul>
-      </details>
+          </p>
+        </details>
+      </div>
     </div>
   );
 }

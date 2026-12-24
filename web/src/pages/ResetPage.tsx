@@ -4,6 +4,7 @@ import { createApi, type PasswordSet, take } from '../api/client';
 import { ApiError } from '../api/errors';
 import { messageFor, withdrawnText } from '../api/messages';
 import { useSessionState, useStore } from '../session/context';
+import ui from '../ui/ui.module.css';
 import { Card } from './Card';
 import styles from './Form.module.css';
 import { Message, Waiting } from './Message';
@@ -113,7 +114,7 @@ function ResetLink({ token }: { token: string }) {
             {link.username}&nbsp;としてログインしました。ほかの端末からはログアウトしました。
             {withdrawnText(link.set)}
           </p>
-          <Link to="/" replace className={styles.submit}>
+          <Link to="/" replace className={`${ui.action} ${ui.primary} ${styles.submit}`}>
             最初の画面へ
           </Link>
           <p>

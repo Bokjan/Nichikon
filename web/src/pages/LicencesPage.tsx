@@ -1,7 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
 import { ApiError, isTemporary } from '../api/errors';
 import { messageFor } from '../api/messages';
-import { Heading } from './Heading';
+import { Page } from '../ui/Page';
+import ui from '../ui/ui.module.css';
 import styles from './LicencesPage.module.css';
 import { Message, Waiting } from './Message';
 
@@ -26,13 +27,12 @@ export function LicencesPage() {
   });
   if (data !== undefined) {
     return (
-      <>
-        <Heading title="ライセンス" className={styles.title} />
+      <Page title="ライセンス">
         {/* biome-ignore lint/a11y/noNoninteractiveTabindex: it can be wider than the screen, and has to be scrolled */}
-        <pre className={styles.text} lang="en" tabIndex={0}>
+        <pre className={`${ui.card} ${styles.text}`} lang="en" tabIndex={0}>
           {data}
         </pre>
-      </>
+      </Page>
     );
   }
   if (error === null) return <Waiting />;

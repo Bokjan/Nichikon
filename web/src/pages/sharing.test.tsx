@@ -5,7 +5,7 @@ import { heading, openApp } from '../test/app';
 import { FakeEventSource } from '../test/eventSource';
 import { FakeServer, failure, HOME, invitationOf, PARENTS } from '../test/server';
 
-const SETTINGS = '/sites/1/settings';
+const SETTINGS = '/sites/1/settings/sharing';
 const INVITE = 'POST /api/v1/sites/1/invitations';
 const OPEN = 'GET /api/v1/sites/1/invitations';
 const BOB = { id: 2, username: 'bob', since: '2026-12-20T00:00:00Z' };
@@ -18,7 +18,6 @@ beforeEach(() => {
 });
 
 const main = () => within(screen.getByRole('main'));
-const region = (name: string) => main().getByRole('region', { name });
 const button = (name: string | RegExp) => main().getByRole<HTMLButtonElement>('button', { name });
 const note = () => screen.getByLabelText<HTMLInputElement>('メモ（任意）');
 const link = () =>
@@ -30,16 +29,20 @@ const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
 describe('the owner of a home', () => {
   it('issues a link that is shown once', async () => {
     const { user } = openApp(SETTINGS);
-    await heading('自宅の設定');
+    await heading('共有');
     await main().findByText('まだ誰とも共有していません。');
-    expect(region('共有').textContent).toMatch(/あなたのユーザー名（alice）が表示されます/);
+    // Between the field, which is private, and the button.
+    const disclosure = main().getByText(/あなたのユーザー名（alice）が表示されます/);
+    const { DOCUMENT_POSITION_FOLLOWING: after } = Node;
+    expect(note().compareDocumentPosition(disclosure)).toBe(after);
+    expect(disclosure.compareDocumentPosition(button('招待リンクを作る'))).toBe(after);
     await user.type(note(), ' 母 ');
     await user.click(button('招待リンクを作る'));
     const done = await main().findByText(/招待リンクを作りました/);
     await waitFor(() => expect(document.activeElement).toBe(done));
     expect(server.changes).toEqual([{ name: INVITE, body: { note: '母' } }]);
     expect(link()).toEqual([`${window.location.origin}/invitation#made-up-101`]);
-    expect(region('共有').textContent).toMatch(/7 日以内に一度だけ/);
+    expect(screen.getByRole('main').textContent).toMatch(/7 日以内に一度だけ/);
     expect(note().value).toBe('');
     const open = await main().findByRole('heading', { name: /母 番号 101/ });
     expect(open.closest('li')?.textContent).toMatch(/期限12月31日 9:00/);
@@ -52,10 +55,10 @@ describe('the owner of a home', () => {
 
   it('can leave the note empty but not make it too long', async () => {
     const { user } = openApp(SETTINGS);
-    await heading('自宅の設定');
+    await heading('共有');
     await main().findByText('まだ誰とも共有していません。');
     await user.type(note(), `${'あ'.repeat(51)}{Enter}`);
-    expect(region('共有').textContent).toMatch(/1～50 文字/);
+    expect(screen.getByRole('main').textContent).toMatch(/1～50 文字/);
     expect(server.changes).toEqual([]);
     await user.clear(note());
     await user.click(button('招待リンクを作る'));
@@ -66,7 +69,7 @@ describe('the owner of a home', () => {
   it('is told about the limit', async () => {
     server.overrides.set(INVITE, () => failure(409, 'too_many_invitations'));
     const { user } = openApp(SETTINGS);
-    await heading('自宅の設定');
+    await heading('共有');
     await main().findByText('まだ誰とも共有していません。');
     await user.click(button('招待リンクを作る'));
     await main().findByText(/上限の 20 人/);
@@ -78,7 +81,7 @@ describe('the owner of a home', () => {
 
   it('withdraws an invitation, and its link goes', async () => {
     const { user } = openApp(SETTINGS);
-    await heading('自宅の設定');
+    await heading('共有');
     await main().findByText('まだ誰とも共有していません。');
     await user.type(note(), '母{Enter}');
     await user.click(await main().findByRole('button', { name: /「母」への招待.*を取り消す/ }));
@@ -94,7 +97,7 @@ describe('the owner of a home', () => {
   it('keeps a link while another invitation is withdrawn', async () => {
     server.invitations = [invitationOf({ note: '父' })];
     const { user } = openApp(SETTINGS);
-    await heading('自宅の設定');
+    await heading('共有');
     await main().findByText('まだ誰とも共有していません。');
     await user.type(note(), '母{Enter}');
     await main().findByRole('button', { name: /「母」への招待.*を取り消す/ });
@@ -107,7 +110,7 @@ describe('the owner of a home', () => {
   it('is not told that an invitation was withdrawn if it has been used', async () => {
     server.invitations = [invitationOf({ note: '母' })];
     const { user } = openApp(SETTINGS);
-    await heading('自宅の設定');
+    await heading('共有');
     await user.click(await main().findByRole('button', { name: /を取り消す$/ }));
     server.invitations = [];
     server.viewers = [BOB];
@@ -120,7 +123,7 @@ describe('the owner of a home', () => {
   it('sees at some time that somebody has joined', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const { user } = openApp(SETTINGS);
-    await heading('自宅の設定');
+    await heading('共有');
     await main().findByText('まだ誰とも共有していません。');
     await user.click(button('招待リンクを作る'));
     await main().findByText(/#made-up/);
@@ -129,7 +132,7 @@ describe('the owner of a home', () => {
     await pass(15_000);
     await main().findByRole('heading', { name: 'bob' });
     expect(link()).toEqual([]);
-    expect(region('共有').textContent).toMatch(/使われたか取り消されました/);
+    expect(screen.getByRole('main').textContent).toMatch(/使われたか取り消されました/);
     expect(main().queryByText(/招待リンクを作りました/)).toBeNull();
   });
 
@@ -137,7 +140,7 @@ describe('the owner of a home', () => {
     server.viewers = [BOB, { ...BOB, id: 3, username: 'carol' }];
     server.invitations = [invitationOf()];
     const { user } = openApp(SETTINGS);
-    await heading('自宅の設定');
+    await heading('共有');
     await user.click(await main().findByRole('button', { name: 'bob さんとの共有を解除' }));
     const question = screen.getByRole('dialog', { name: 'bob さんとの共有を解除しますか' });
     expect(question.textContent).toMatch(/「自宅」を見られなくなります/);
@@ -154,7 +157,7 @@ describe('the owner of a home', () => {
   it('can go on although the other one has just left', async () => {
     server.viewers = [BOB];
     const { user } = openApp(SETTINGS);
-    await heading('自宅の設定');
+    await heading('共有');
     await user.click(await main().findByRole('button', { name: /との共有を解除$/ }));
     server.viewers = [];
     await user.click(button('共有を解除する'));
@@ -164,7 +167,7 @@ describe('the owner of a home', () => {
   it('is told if the lists cannot be loaded', async () => {
     server.overrides.set(OPEN, () => failure(500, 'internal'));
     const { user } = openApp(SETTINGS);
-    await heading('自宅の設定');
+    await heading('共有');
     await main().findByText(/共有の状態を表示できません/);
     server.overrides.clear();
     await user.click(button('もう一度試す'));
@@ -176,7 +179,7 @@ describe('passing a link on', () => {
   const issue = async (share: unknown) => {
     vi.stubGlobal('navigator', Object.assign(Object.create(navigator), share));
     const { user } = openApp(SETTINGS);
-    await heading('自宅の設定');
+    await heading('共有');
     await main().findByText('まだ誰とも共有していません。');
     await user.click(button('招待リンクを作る'));
     await main().findByText(/#made-up/);
@@ -311,7 +314,12 @@ describe('an administrator', () => {
     const [first] = screen.getAllByRole('link', { name: 'サーバーの管理' });
     await user.click(first as HTMLElement);
     await heading('サーバーの管理');
-    expect(region('ユーザー').textContent).toMatch(/alice 管理者/);
+    expect(main().getByRole('link', { name: /^ユーザー/ }).textContent).toMatch(/^ユーザー 2\s人$/);
+    // Nothing waits to be used.
+    expect(main().getByRole('link', { name: /^利用者を招待/ }).textContent).toBe('利用者を招待 ');
+    await user.click(main().getByRole('link', { name: /^ユーザー/ }));
+    await heading('ユーザー');
+    expect(screen.getByRole('main').textContent).toMatch(/alice 管理者/);
     const texts = ['alice', 'bob'].map(
       (name) => main().getByRole('heading', { name: new RegExp(name) }).nextSibling?.textContent,
     );
@@ -332,6 +340,10 @@ describe('an administrator', () => {
     server.invitations = [colleague];
     const { user } = openApp('/admin');
     await heading('サーバーの管理');
+    const row = main().getByRole('link', { name: /^利用者を招待/ });
+    expect(row.textContent).toMatch(/^利用者を招待 招待中 1\s件$/);
+    await user.click(row);
+    await heading('利用者を招待');
     const listed = main().getByRole('heading', { name: /同僚/ }).closest('li');
     expect(listed?.textContent).toMatch(/作った人root/);
     await user.type(note(), '友人{Enter}');
@@ -345,8 +357,8 @@ describe('an administrator', () => {
   });
 
   it('issues a link for a new password', async () => {
-    const { user } = openApp('/admin');
-    await heading('サーバーの管理');
+    const { user } = openApp('/admin/users');
+    await heading('ユーザー');
     await user.click(button('bob さんのパスワードの再設定'));
     const question = screen.getByRole('dialog', { name: 'bob さんの再設定リンクを作りますか' });
     expect(question.textContent).toMatch(/すべてログアウトされます/);
@@ -356,14 +368,16 @@ describe('an administrator', () => {
     expect(link()).toEqual([`${window.location.origin}/password-reset#made-up-101`]);
     expect(server.changes.at(-1)?.name).toBe('POST /api/v1/admin/users/2/password-reset');
     // Unlike an invitation, it stays there after that.
-    expect(region('ユーザー').textContent).toMatch(/使われたかどうかは、この画面では分かりません/);
+    expect(screen.getByRole('main').textContent).toMatch(
+      /使われたかどうかは、この画面では分かりません/,
+    );
   });
 
   it('sees at some time that somebody has accepted', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     server.invitations = [invitationOf({ note: '友人' })];
-    openApp('/admin');
-    await heading('サーバーの管理');
+    const { user } = openApp('/admin/users');
+    await heading('ユーザー');
     const [first] = USERS;
     server.accounts = [...USERS, { ...(first as User), id: 3, username: 'friend' }];
     server.invitations = [];
@@ -371,7 +385,21 @@ describe('an administrator', () => {
     expect(main().queryByRole('heading', { name: /friend/ })).toBeNull();
     await pass(1000);
     await main().findByRole('heading', { name: /friend/ });
-    expect(main().queryByRole('heading', { name: /友人/ })).toBeNull();
+    await user.click(main().getByRole('link', { name: 'サーバーの管理' }));
+    await heading('サーバーの管理');
+    expect(main().getByRole('link', { name: /^利用者を招待/ }).textContent).not.toMatch(/招待中/);
+  });
+
+  it('has no other parts', async () => {
+    openApp('/admin/other');
+    await heading('ページが見つかりません');
+  });
+
+  it.each(['/admin', '/admin/users', '/admin/invitations'])('is needed for %s', async (path) => {
+    server.admins.clear();
+    openApp(path);
+    await heading('ページが見つかりません');
+    expect(server.count('GET /api/v1/admin/users')).toBe(0);
   });
 
   it('is told if the screen cannot be loaded', async () => {

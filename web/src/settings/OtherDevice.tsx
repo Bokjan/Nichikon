@@ -55,7 +55,6 @@ export function OtherDevice({ settings, onDone }: Props) {
   const texts = device ? CHANGE : ADD;
   return (
     <div className={styles.other}>
-      <h3>コレクターが見つけた機器</h3>
       {facts}
       {other.registration === 'possible' && (
         <div>

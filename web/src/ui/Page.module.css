@@ -1,0 +1,44 @@
+.page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--gap);
+}
+
+/* What is said on the canvas begins where the title does. A message that gets the focus is a box of its own. */
+.page > p:not([tabindex]) {
+  padding: 0 4px;
+}
+
+.title {
+  padding: 4px 4px 0;
+  font-size: var(--type-title);
+  line-height: 1.4;
+}
+
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: var(--target);
+  padding-inline-end: 12px;
+  border-radius: var(--radius);
+  color: var(--text-muted);
+  text-decoration: none;
+}
+
+.back > svg {
+  flex: none;
+}
+
+.back:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+
+@media (min-width: 60em) {
+  .page {
+    --submit-width: auto;
+    /* As wide as a line can be read. Narrower windows are filled, as by the other screens. */
+    max-width: 640px;
+  }
+}

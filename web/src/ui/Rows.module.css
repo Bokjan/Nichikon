@@ -1,0 +1,34 @@
+.title {
+  padding: 4px 4px 8px;
+  font-size: var(--type-medium);
+  font-weight: 600;
+}
+
+/* The value goes below the name where there is no room for it beside. */
+.content {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 16px;
+  min-width: 0;
+}
+
+.content > span {
+  min-width: 0;
+}
+
+.value {
+  color: var(--text-muted);
+}
+
+.remark {
+  display: block;
+  color: var(--text-muted);
+  font-size: var(--type-small);
+}
+
+.fact:hover {
+  background: none;
+}

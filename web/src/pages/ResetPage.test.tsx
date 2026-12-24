@@ -97,6 +97,8 @@ describe('a link', () => {
     expect(screen.getByText(/招待リンク 2 件を取り消しました/)).toBeDefined();
     await user.click(screen.getByRole('link', { name: '「アカウント」を開く' }));
     await heading('アカウント');
+    await user.click(screen.getByRole('link', { name: '確認することを見る' }));
+    await heading('パスワードの変更');
     const own = screen.getByRole('link', { name: '「自宅」の設定を確認' });
     expect(own.getAttribute('href')).toBe('/sites/1/settings');
   });

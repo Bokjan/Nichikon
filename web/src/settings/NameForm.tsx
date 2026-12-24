@@ -2,6 +2,7 @@ import { type FormEvent, type ReactNode, useId, useRef, useState } from 'react';
 import { ApiError, type ErrorCode, isTemporary } from '../api/errors';
 import { messageFor } from '../api/messages';
 import styles from '../pages/Form.module.css';
+import ui from '../ui/ui.module.css';
 import { useAction } from './useAction';
 
 /** As `MAX_NAME_CHARS` in `crates/server/src/accounts.rs`. */
@@ -106,7 +107,11 @@ export function NameForm({
               </p>
             ))}
         </div>
-        <button type="submit" className={styles.submit} disabled={isPending}>
+        <button
+          type="submit"
+          className={`${ui.action} ${ui.primary} ${styles.submit}`}
+          disabled={isPending}
+        >
           {labels[isPending ? 1 : 0]}
         </button>
       </div>

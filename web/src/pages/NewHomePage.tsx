@@ -7,9 +7,9 @@ import { useSites } from '../layout/Layout';
 import { useSession } from '../session/context';
 import { NameForm } from '../settings/NameForm';
 import { TIME_ZONES } from '../settings/timeZones';
-import styles from './AccountPage.module.css';
+import { Page } from '../ui/Page';
+import { Section } from '../ui/Section';
 import form from './Form.module.css';
-import { Heading } from './Heading';
 
 /** Adds a home. After that, the steps of the installation follow. */
 export function NewHomePage() {
@@ -42,40 +42,41 @@ export function NewHomePage() {
     navigate(`/sites/${site.id}/settings/setup`, { replace: true });
   };
   return (
-    <div className={styles.page}>
-      <Heading title="住まいを追加" className={styles.title} />
+    <Page title="住まいを追加" back={{ to: '/account', label: 'アカウント' }}>
       <p>
         追加すると、あなたが所有者になります。続けて、コレクター（住まいの中で蓄電システムの値を読み取るプログラム）を動かす手順を案内します。
       </p>
-      <NameForm
-        label="住まいの名前"
-        hint="例：自宅、実家。共有した相手にも表示されます。あとから変更できます。"
-        labels={['追加して次へ', '追加しています…']}
-        doubt="追加できたか確認できませんでした。住まいの一覧を見てから、もう一度お試しください。"
-        instead={
-          added && (
-            <p>
-              「{added.name}」は、先ほどの操作で追加されています。
-              <Link to={`/sites/${added.id}/settings/setup`}>「{added.name}」の準備に進む</Link>
-            </p>
-          )
-        }
-        save={save}
-      >
-        <label className={form.field}>
-          タイムゾーン
-          <select name="timezone" defaultValue={TIME_ZONES[0]?.name} aria-describedby="zone-hint">
-            {TIME_ZONES.map(({ name, label }) => (
-              <option key={name} value={name}>
-                {label}
-              </option>
-            ))}
-          </select>
-          <span id="zone-hint" className={form.hint}>
-            1&nbsp;日の区切りに使います。あとから変更できません。
-          </span>
-        </label>
-      </NameForm>
-    </div>
+      <Section>
+        <NameForm
+          label="住まいの名前"
+          hint="例：自宅、実家。共有した相手にも表示されます。あとから変更できます。"
+          labels={['追加して次へ', '追加しています…']}
+          doubt="追加できたか確認できませんでした。住まいの一覧を見てから、もう一度お試しください。"
+          instead={
+            added && (
+              <p>
+                「{added.name}」は、先ほどの操作で追加されています。
+                <Link to={`/sites/${added.id}/settings/setup`}>「{added.name}」の準備に進む</Link>
+              </p>
+            )
+          }
+          save={save}
+        >
+          <label className={form.field}>
+            タイムゾーン
+            <select name="timezone" defaultValue={TIME_ZONES[0]?.name} aria-describedby="zone-hint">
+              {TIME_ZONES.map(({ name, label }) => (
+                <option key={name} value={name}>
+                  {label}
+                </option>
+              ))}
+            </select>
+            <span id="zone-hint" className={form.hint}>
+              1&nbsp;日の区切りに使います。あとから変更できません。
+            </span>
+          </label>
+        </NameForm>
+      </Section>
+    </Page>
   );
 }

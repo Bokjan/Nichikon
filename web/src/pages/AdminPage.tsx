@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
+import { useParams } from 'react-router';
 import { take, type User } from '../api/client';
 import { ApiError } from '../api/errors';
 import { messageFor } from '../api/messages';
@@ -13,14 +14,19 @@ import { useDone } from '../settings/Done';
 import { Invitations } from '../settings/Invitations';
 import { IssuedLink } from '../settings/IssuedLink';
 import styles from '../settings/Settings.module.css';
-import page from './AccountPage.module.css';
-import { Heading } from './Heading';
+import { Badge } from '../ui/Badge';
+import { Page } from '../ui/Page';
+import { Group, LinkRow } from '../ui/Rows';
+import { Section } from '../ui/Section';
+import ui from '../ui/ui.module.css';
 import { Message, Waiting } from './Message';
 import { NotFoundPage } from './NotFoundPage';
 
 /** Somebody may accept an invitation while an administrator is looking. */
 const INTERVAL_MS = 15_000;
 const KEY = ['admin'];
+
+const BACK = { to: '/admin', label: 'サーバーの管理' };
 
 /** 「サーバーの管理」, for administrators only. It says nothing about the homes of others. */
 export function AdminPage() {
@@ -29,6 +35,7 @@ export function AdminPage() {
 }
 
 function Administration() {
+  const { section } = useParams();
   const { api, clock, account } = useSession();
   const isVisible = useVisible();
   const now = useMinute(clock, isVisible);
@@ -56,40 +63,66 @@ function Administration() {
       />
     );
   }
-  return (
-    <div className={styles.page}>
-      <Heading title="サーバーの管理" className={page.title} />
-      <div role="status" className={styles.quiet}>
-        {error && <p className={page.error}>最新の状態を確認できません。{messageFor(error)}</p>}
-      </div>
-      <p>
-        このサーバーの利用者を管理します。管理者でも、共有されていない住まいのデータは見られません。
-      </p>
-      <section className={styles.section} aria-labelledby="invitations">
-        <h2 id="invitations">利用者を招待</h2>
-        <p>
-          招待された人は、アカウントを作って自分の住まいを追加できます。家族などに発電や蓄電池の様子を見せるだけなら、住まいの「設定」にある「共有」から招待してください。アカウントもそのときに作れます。
-        </p>
-        <Invitations
-          queryKey={KEY}
-          invitations={data.invitations}
-          updatedAt={dataUpdatedAt}
-          timeZone={browserZone()}
-          now={now}
-          hint={`招待された人には、あなたのユーザー名（${account.username}）が表示されます。`}
-          message={`発電や蓄電池の様子を見られるアプリ「Nichikon」への招待です。リンクは ${withUnit(7, '日以内')}に一度だけ使えます。`}
-          issue={(body) => take(api.POST('/api/v1/admin/invitations', { body }))}
-          withdraw={(invitation_id) => {
-            const path = { invitation_id };
-            return take(
-              api.DELETE('/api/v1/admin/invitations/{invitation_id}', { params: { path } }),
-            );
-          }}
-        />
-      </section>
-      <Users users={data.users} />
+  const status = (
+    <div role="status" className={styles.quiet}>
+      {error && <p className={ui.error}>最新の状態を確認できません。{messageFor(error)}</p>}
     </div>
   );
+  const { invitations, users } = data;
+  switch (section) {
+    case undefined:
+      return (
+        <Page title="サーバーの管理">
+          {status}
+          <p>
+            このサーバーの利用者を管理します。管理者でも、共有されていない住まいのデータは見られません。
+          </p>
+          <Group>
+            <LinkRow
+              to="/admin/invitations"
+              label="利用者を招待"
+              value={invitations.length > 0 && `招待中 ${withUnit(invitations.length, '件')}`}
+            />
+            <LinkRow to="/admin/users" label="ユーザー" value={withUnit(users.length, '人')} />
+          </Group>
+        </Page>
+      );
+    case 'invitations':
+      return (
+        <Page title="利用者を招待" back={BACK}>
+          {status}
+          <p>招待された人は、アカウントを作って自分の住まいを追加できます。</p>
+          <p className={styles.muted}>
+            家族などに発電や蓄電池の様子を見せるだけなら、住まいの「設定」にある「共有」から招待してください。アカウントもそのときに作れます。
+          </p>
+          <Invitations
+            queryKey={KEY}
+            invitations={invitations}
+            updatedAt={dataUpdatedAt}
+            timeZone={browserZone()}
+            now={now}
+            disclosure={`招待された人には、あなたのユーザー名（${account.username}）が表示されます。`}
+            message={`発電や蓄電池の様子を見られるアプリ「Nichikon」への招待です。リンクは ${withUnit(7, '日以内')}に一度だけ使えます。`}
+            issue={(body) => take(api.POST('/api/v1/admin/invitations', { body }))}
+            withdraw={(invitation_id) => {
+              const path = { invitation_id };
+              return take(
+                api.DELETE('/api/v1/admin/invitations/{invitation_id}', { params: { path } }),
+              );
+            }}
+          />
+        </Page>
+      );
+    case 'users':
+      return (
+        <Page title="ユーザー" back={BACK}>
+          {status}
+          <Users users={users} />
+        </Page>
+      );
+    default:
+      return <NotFoundPage />;
+  }
 }
 
 interface Reset {
@@ -102,28 +135,28 @@ function Users({ users }: { users: readonly User[] }) {
   // Only here, and gone with the screen.
   const [reset, setReset] = useState<Reset | null>(null);
   return (
-    <section className={styles.section} aria-labelledby="users">
-      <h2 id="users">ユーザー</h2>
+    <>
       <p>
         パスワードを忘れた人には、再設定リンクを作って渡してください。本人がリンクを開いて、新しいパスワードを設定します。
       </p>
       {done}
       {reset && (
-        <IssuedLink
-          key={reset.token}
-          label="再設定リンク"
-          path={RESET_PAGE}
-          token={reset.token}
-          message={`Nichikon のパスワードを再設定するリンクです（ユーザー名：${reset.username}）。${withUnit(24, '時間以内')}に一度だけ使えます。`}
-        >
-          <p>
-            {person(reset.username)}のパスワードを再設定するリンクです。{withUnit(24, '時間以内')}
-            に一度だけ使えます。使った人は、そのまま {person(reset.username)}
-            としてログインします。使われたかどうかは、この画面では分かりません。
-          </p>
-        </IssuedLink>
+        <Section key={reset.token}>
+          <IssuedLink
+            label="再設定リンク"
+            path={RESET_PAGE}
+            token={reset.token}
+            message={`Nichikon のパスワードを再設定するリンクです（ユーザー名：${reset.username}）。${withUnit(24, '時間以内')}に一度だけ使えます。`}
+          >
+            <p>
+              {person(reset.username)}のパスワードを再設定するリンクです。{withUnit(24, '時間以内')}
+              に一度だけ使えます。使った人は、そのまま {person(reset.username)}
+              としてログインします。使われたかどうかは、この画面では分かりません。
+            </p>
+          </IssuedLink>
+        </Section>
       )}
-      <ul className={styles.credentials}>
+      <Group>
         {users.map((user) => (
           <UserItem
             key={user.id}
@@ -134,8 +167,8 @@ function Users({ users }: { users: readonly User[] }) {
             }}
           />
         ))}
-      </ul>
-    </section>
+      </Group>
+    </>
   );
 }
 
@@ -150,14 +183,16 @@ function UserItem({ user, onIssued }: { user: User; onIssued: (token: string) =>
     token.current = (await take(issued)).token;
   };
   return (
-    <li className={styles.credential}>
-      <h3>
-        {username} {is_admin && <span className={styles.muted}>管理者</span>}
-      </h3>
-      <p className={styles.muted}>
-        {formatFullDay(dateIn(created_at, browserZone()))}に登録
-        {invited_by !== null && `（${person(invited_by)}が招待）`}
-      </p>
+    <li className={styles.entry}>
+      <div>
+        <h3>
+          {username} {is_admin && <Badge>管理者</Badge>}
+        </h3>
+        <p className={styles.muted}>
+          {formatFullDay(dateIn(created_at, browserZone()))}に登録
+          {invited_by !== null && `（${person(invited_by)}が招待）`}
+        </p>
+      </div>
       <Confirm
         title={`${person(username)}の再設定リンクを作りますか`}
         button="パスワードの再設定…"

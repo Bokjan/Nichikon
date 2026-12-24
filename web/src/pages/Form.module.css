@@ -5,6 +5,7 @@
 
 .form {
   gap: 16px;
+  max-width: 480px;
 }
 
 .field {
@@ -42,6 +43,7 @@
   border: 1px solid var(--border-control);
   border-radius: var(--radius);
   background: var(--card);
+  text-overflow: ellipsis;
   /* With less than 16 px, iOS would zoom in. */
   font-size: 1rem;
   font-weight: 400;
@@ -67,30 +69,17 @@
   margin-bottom: 16px;
 }
 
+/* As wide as the fields, but for the screens in the frame of a wide window. */
 .submit {
-  display: grid;
-  place-items: center;
-  width: 100%;
-  min-height: 48px;
-  /* Where the system chooses the colours, this is all that is left of the area. */
-  border: 1px solid transparent;
-  border-radius: var(--radius);
-  background: var(--button);
-  color: var(--button-text);
-  font-weight: 600;
-  text-decoration: none;
-}
-
-.submit:disabled {
-  opacity: 0.6;
+  width: var(--submit-width, 100%);
 }
 
 /* It gets the focus from the program, to be read out. */
 .reason {
   padding: 12px 14px;
-  border: 1px solid var(--border-control);
+  border: 1px solid transparent;
   border-radius: var(--radius);
-  background: var(--surface);
+  background: var(--surface-active);
   font-weight: 600;
 }
 
@@ -100,20 +89,6 @@
 
 .subtitle {
   font-size: 1.125rem;
-}
-
-/* The way that fewer people take. */
-.other {
-  min-height: var(--target);
-  padding: 8px 12px;
-  border: 1px solid var(--border-control);
-  border-radius: var(--radius);
-  background: none;
-  color: var(--text);
-}
-
-.other:disabled {
-  opacity: 0.6;
 }
 
 .leave {

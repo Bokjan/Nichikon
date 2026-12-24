@@ -15,7 +15,7 @@
 
 .info {
   border-color: var(--border);
-  background: var(--surface);
+  background: var(--card);
 }
 
 .warning {

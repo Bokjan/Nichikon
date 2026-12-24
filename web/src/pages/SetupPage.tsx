@@ -13,13 +13,13 @@ import { PROBLEMS, progressOf, STEPS, type Step } from '../settings/progress';
 import { ReleaseDevice } from '../settings/ReleaseDevice';
 import { RunCollector } from '../settings/RunCollector';
 import styles from '../settings/Settings.module.css';
-import { SettingsFrame } from '../settings/SettingsFrame';
+import { backTo, SettingsFrame } from '../settings/SettingsFrame';
 import { SeveralDevices } from '../settings/SeveralDevices';
 import { useAction } from '../settings/useAction';
 import { useIssued } from '../settings/useIssued';
-import page from './AccountPage.module.css';
-import form from './Form.module.css';
-import { Heading } from './Heading';
+import { Page } from '../ui/Page';
+import { Section } from '../ui/Section';
+import ui from '../ui/ui.module.css';
 
 /** Somebody is waiting for the next step. */
 const INTERVAL_MS = 2000;
@@ -92,7 +92,7 @@ function Steps({ settings, updatedAt }: StepsProps) {
       .finally(refresh);
 
   const issueError = (
-    <p role="alert" className={page.error}>
+    <p role="alert" className={ui.error}>
       {issue.error !== null && messageFor(issue.error)}
     </p>
   );
@@ -104,7 +104,7 @@ function Steps({ settings, updatedAt }: StepsProps) {
         </p>
         <button
           type="button"
-          className={form.submit}
+          className={`${ui.action} ${ui.primary}`}
           disabled={issue.isPending}
           onClick={() => void issueCredential()}
         >
@@ -123,7 +123,7 @@ function Steps({ settings, updatedAt }: StepsProps) {
             </p>
             <button
               type="button"
-              className={page.button}
+              className={ui.action}
               disabled={issue.isPending}
               onClick={() => void issueCredential()}
             >
@@ -136,9 +136,17 @@ function Steps({ settings, updatedAt }: StepsProps) {
     ),
     device:
       problem === 'several_devices' ? (
-        <SeveralDevices />
+        <>
+          <h3 className={styles.subtitle}>使う機器を選ぶ</h3>
+          <SeveralDevices />
+        </>
       ) : (
-        settings.other_device && <OtherDevice settings={settings} onDone={finish} />
+        settings.other_device && (
+          <>
+            <h3 className={styles.subtitle}>コレクターが見つけた機器</h3>
+            <OtherDevice settings={settings} onDone={finish} />
+          </>
+        )
       ),
     reading: device && (
       <div className={styles.other}>
@@ -160,11 +168,10 @@ function Steps({ settings, updatedAt }: StepsProps) {
   };
   const position = step === null ? STEPS.length : STEPS.indexOf(step);
   return (
-    <div className={styles.page}>
-      <Heading title={`${site.name}の準備`} className={page.title} />
+    <Page title={`${site.name}の準備`} back={backTo(site)}>
       <div className={styles.notices}>
         {done}
-        <div>
+        <div className={styles.now}>
           <p role="status">
             {step === null
               ? '最初の測定値が届きました。準備は完了です。'
@@ -184,41 +191,43 @@ function Steps({ settings, updatedAt }: StepsProps) {
         </p>
         <Notice kind="warning" text={problem && PROBLEMS[problem]} />
       </div>
-      <ol className={styles.steps}>
-        <StepItem number={1} title="住まいを追加する" state="done" />
-        {STEPS.map((name, index) => {
-          const state = index < position ? 'done' : index === position ? 'current' : 'open';
-          // The credential stays in sight until the user leaves, to be saved. Without it, the command
-          // is still there for whoever has closed the window in which it ran.
-          // The first reading may come before the user has compared the device.
-          const isShown =
-            state === 'current' ||
-            (name === 'connection' && token !== null) ||
-            (name === 'reading' && step === null);
-          const isFolded = state === 'done' && name === 'connection' && token === null;
-          return (
-            <StepItem
-              key={name}
-              number={index + 2}
-              title={TITLES[name]}
-              state={state}
-              hasProblem={state === 'current' && problem !== null}
-            >
-              {isShown && body[name]}
-              {isFolded && (
-                <details className={styles.help}>
-                  <summary>コマンドをもう一度見る</summary>
-                  <div className={styles.run}>{body.connection}</div>
-                </details>
-              )}
-            </StepItem>
-          );
-        })}
-      </ol>
+      <Section>
+        <ol className={styles.steps}>
+          <StepItem number={1} title="住まいを追加する" state="done" />
+          {STEPS.map((name, index) => {
+            const state = index < position ? 'done' : index === position ? 'current' : 'open';
+            // The credential stays in sight until the user leaves, to be saved. Without it, the command
+            // is still there for whoever has closed the window in which it ran.
+            // The first reading may come before the user has compared the device.
+            const isShown =
+              state === 'current' ||
+              (name === 'connection' && token !== null) ||
+              (name === 'reading' && step === null);
+            const isFolded = state === 'done' && name === 'connection' && token === null;
+            return (
+              <StepItem
+                key={name}
+                number={index + 2}
+                title={TITLES[name]}
+                state={state}
+                hasProblem={state === 'current' && problem !== null}
+              >
+                {isShown && body[name]}
+                {isFolded && (
+                  <details className={styles.help}>
+                    <summary>コマンドをもう一度見る</summary>
+                    <div className={styles.run}>{body.connection}</div>
+                  </details>
+                )}
+              </StepItem>
+            );
+          })}
+        </ol>
+      </Section>
       <p className={styles.muted}>
         この画面は閉じても大丈夫です。続きは「設定」からいつでも開けます。コレクターを動かしているウィンドウ（ターミナル）は、開いたままにしてください。
       </p>
-    </div>
+    </Page>
   );
 }
 

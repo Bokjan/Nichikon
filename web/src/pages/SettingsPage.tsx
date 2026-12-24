@@ -1,343 +1,124 @@
-import { useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
-import { Link } from 'react-router';
-import {
-  type Credential,
-  type IssuedCredential,
-  type Site,
-  type SiteSettings,
-  take,
-} from '../api/client';
-import { dateIn, formatFullDay, formatMoment, withUnit } from '../format';
+import { useParams } from 'react-router';
+import type { SiteSettings } from '../api/client';
+import { formatMoment, withUnit } from '../format';
 import { useMinute } from '../live/useMinute';
 import { useVisible } from '../live/useVisible';
 import { Notice } from '../present/Notice';
 import { useSession } from '../session/context';
-import { Confirm } from '../settings/Confirm';
-import { dataDir } from '../settings/command';
-import { useDone } from '../settings/Done';
-import { NameForm } from '../settings/NameForm';
-import { OtherDevice } from '../settings/OtherDevice';
-import { deviceProblem, PROBLEMS, type Problem } from '../settings/progress';
-import { ReleaseDevice } from '../settings/ReleaseDevice';
-import { RunCollector } from '../settings/RunCollector';
+import { Collectors, collectorState } from '../settings/Collectors';
+import { DeviceDetail, deviceState } from '../settings/DeviceDetail';
+import { HomeName } from '../settings/HomeName';
+import { deviceProblem, PROBLEMS } from '../settings/progress';
 import styles from '../settings/Settings.module.css';
 import { SettingsFrame } from '../settings/SettingsFrame';
-import { SeveralDevices } from '../settings/SeveralDevices';
 import { Sharing } from '../settings/Sharing';
-import { useIssued } from '../settings/useIssued';
-import page from './AccountPage.module.css';
-import { Heading } from './Heading';
+import { useSharing } from '../settings/useSharing';
+import { Page } from '../ui/Page';
+import { FactRow, Group, LinkRow } from '../ui/Rows';
+import { NotFoundPage } from './NotFoundPage';
 
 const INTERVAL_MS = 5000;
 
-/** 「設定」 of a home, for its owner. */
+/** 「設定」 of a home, for its owner: what is set, and a screen for each part of it. */
 export function SettingsPage() {
+  const { section } = useParams();
   return (
     <SettingsFrame intervalMs={INTERVAL_MS}>
-      {(settings, updatedAt) => <Settings settings={settings} updatedAt={updatedAt} />}
+      {(settings, updatedAt) => (
+        <Settings section={section} settings={settings} updatedAt={updatedAt} />
+      )}
     </SettingsFrame>
   );
 }
 
-interface SettingsProps {
+interface Props {
+  section: string | undefined;
   settings: SiteSettings;
   updatedAt: number;
 }
 
-function Settings({ settings, updatedAt }: SettingsProps) {
-  const { site, credentials, has_reading } = settings;
-  const { clock } = useSession();
-  const now = useMinute(clock, useVisible());
-  const queries = useQueryClient();
-  const { token, isRevoked, keep } = useIssued(['settings', site.id], credentials, updatedAt);
-  const { done, say, sayIssued } = useDone(isRevoked);
-  const refresh = () => void queries.invalidateQueries({ queryKey: ['settings', site.id] });
-  const finish = (text: string) => {
-    say(text);
-    refresh();
-  };
-  const problem = problemOf(settings);
+function Settings({ section, settings, updatedAt }: Props) {
+  const now = useMinute(useSession().clock, useVisible());
+  // Each keeps what it has issued to itself, so that it is gone with the screen.
+  switch (section) {
+    case undefined:
+      return <Overview settings={settings} now={now} />;
+    case 'name':
+      return <HomeName site={settings.site} />;
+    case 'device':
+      return <DeviceDetail settings={settings} now={now} />;
+    case 'sharing':
+      return <Sharing site={settings.site} now={now} />;
+    case 'collector':
+      return <Collectors settings={settings} updatedAt={updatedAt} now={now} />;
+    default:
+      return <NotFoundPage />;
+  }
+}
+
+function Overview({ settings, now }: { settings: SiteSettings; now: number }) {
+  const { site, device, has_reading } = settings;
+  const path = `/sites/${site.id}/settings`;
   return (
-    <div className={styles.page}>
-      <Heading title={`${site.name}の設定`} className={page.title} />
+    <Page title={`${site.name}の設定`}>
       <div className={styles.notices}>
-        {done}
-        {/* Right here, where somebody on a phone is after it has been issued. */}
-        {token !== null && <RunCollector key={token} siteId={site.id} token={token} />}
-        <p role="status" className={styles.quiet}>
-          {isRevoked && '先ほど発行した認証情報は失効しました。'}
-        </p>
-        {/* It leads away, and the credential would be lost. */}
-        {!has_reading && token === null && (
-          <p>
-            まだ測定値がありません。
-            <Link to="setup" className={page.back}>
-              準備の手順を続ける
-            </Link>
-          </p>
-        )}
         <Notice
-          kind="warning"
-          text={problem && PROBLEMS[problem]}
-          asOf={
-            settings.refused_connection && problem === settings.refused_connection.reason
-              ? formatMoment(settings.refused_connection.at, site.timezone, now)
-              : null
+          kind="info"
+          text={
+            has_reading
+              ? null
+              : {
+                  title: 'まだ測定値がありません',
+                  link: { label: '準備の手順を続ける', to: 'setup' },
+                }
           }
         />
+        <Problem settings={settings} now={now} />
       </div>
-      <Name site={site} onDone={finish} />
-      <Device settings={settings} now={now} onDone={finish} />
-      <Sharing site={site} now={now} />
-      <section className={styles.section} aria-labelledby="credentials">
-        <h2 id="credentials">コレクターの認証情報</h2>
-        <p>
-          コレクターは、住まいの中で蓄電システムの値を読み取って、このサーバーに送るプログラムです。認証情報は、コレクターごとに一つ必要です。
-        </p>
-        {credentials.length === 0 ? (
-          <p>有効な認証情報はありません。</p>
-        ) : (
-          <ul className={styles.credentials}>
-            {credentials.map((credential) => (
-              <CredentialItem
-                key={credential.id}
-                credential={credential}
-                site={site}
-                now={now}
-                onDone={finish}
-              />
-            ))}
-          </ul>
-        )}
-        <IssueForm
-          site={site}
-          onIssued={async (issued) => {
-            await keep(issued);
-            sayIssued('認証情報を発行しました。次の手順でコレクターを動かしてください。');
-            refresh();
-          }}
+      <Group>
+        <LinkRow to={`${path}/name`} label="住まいの名前" value={site.name} />
+        <LinkRow
+          to={`${path}/device`}
+          label="蓄電システム"
+          value={device ? deviceState(settings) : '未登録'}
         />
-        {token === null && (
-          <details className={styles.help}>
-            <summary>コレクターを動かす手順</summary>
-            <RunCollector siteId={site.id} token={null} />
-          </details>
-        )}
-      </section>
-    </div>
+        <LinkRow to={`${path}/collector`} label="コレクター" value={collectorState(settings)} />
+        <LinkRow to={`${path}/sharing`} label="共有" value={<SharingState settings={settings} />} />
+        <FactRow
+          label="タイムゾーン"
+          remark={<>1&nbsp;日の区切りに使うため、変更できません</>}
+          value={site.timezone}
+        />
+      </Group>
+    </Page>
   );
 }
 
-/** What is wrong right now. A refusal is no problem while another collector works. */
-function problemOf(settings: SiteSettings): Problem | null {
-  const isOnline = settings.credentials.some(({ connection }) => connection === 'online');
-  const refusal = isOnline ? null : settings.refused_connection;
-  return deviceProblem(settings) ?? refusal?.reason ?? null;
-}
-
-function Name({ site, onDone }: { site: Site; onDone: (text: string) => void }) {
-  const { api } = useSession();
-  const queries = useQueryClient();
-  const save = async (name: string) => {
-    const path = { id: site.id };
-    const renamed = await take(
-      api.PATCH('/api/v1/sites/{id}', { params: { path }, body: { name } }),
-    );
-    await queries.cancelQueries({ queryKey: ['sites'] });
-    queries.setQueryData<Site[]>(['sites'], (sites) =>
-      sites?.map((other) => (other.id === site.id ? renamed : other)),
-    );
-    onDone(`名前を「${renamed.name}」に変更しました。`);
-  };
+/** What is wrong right now, in a few words. What to do about it is in the detail, beside the means for it. */
+function Problem({ settings, now }: { settings: SiteSettings; now: number }) {
+  const { site, credentials, refused_connection } = settings;
+  const device = deviceProblem(settings);
+  // A refusal is no problem while another collector works.
+  const isOnline = credentials.some(({ connection }) => connection === 'online');
+  const refusal = device || isOnline ? null : refused_connection;
+  const problem = device ?? refusal?.reason;
+  const link = device
+    ? { label: '「蓄電システム」を開く', to: 'device' }
+    : { label: '「コレクター」を開く', to: 'collector' };
   return (
-    <section className={styles.section} aria-labelledby="name">
-      <h2 id="name">名前</h2>
-      <NameForm
-        // A new name from elsewhere replaces what is in the field.
-        key={site.name}
-        label="住まいの名前"
-        hint="共有している相手にも表示されます。"
-        initial={site.name}
-        labels={['名前を変更', '変更しています…']}
-        save={save}
-      />
-      <p className={styles.muted}>
-        タイムゾーン：{site.timezone}（1&nbsp;日の区切りに使うため、変更できません）
-      </p>
-    </section>
-  );
-}
-
-interface DeviceProps {
-  settings: SiteSettings;
-  now: number;
-  onDone: (text: string) => void;
-}
-
-function Device({ settings, now, onDone }: DeviceProps) {
-  const { site, device, had_device, credentials } = settings;
-  const state = deviceState(settings);
-  const isChanging = device !== null && state === CHANGING;
-  const seen = credentials
-    .map(({ last_seen_at }) => last_seen_at ?? '')
-    .sort()
-    .at(-1);
-  return (
-    <section className={styles.section} aria-labelledby="device">
-      <h2 id="device">蓄電システム</h2>
-      {device ? (
-        <>
-          <dl className={styles.facts}>
-            <dt>状態</dt>
-            <dd>{state}</dd>
-            <dt>型番</dt>
-            <dd>{device.product_code ?? '不明'}</dd>
-            <dt>製造番号</dt>
-            <dd>{device.serial_number ?? '不明'}</dd>
-            <dt>登録日</dt>
-            <dd>{formatFullDay(dateIn(device.bound_at, site.timezone))}</dd>
-            {seen && (
-              <>
-                <dt>最後の通信</dt>
-                <dd>{formatMoment(seen, site.timezone, now)}</dd>
-              </>
-            )}
-          </dl>
-          {state === MISSING && (
-            <p className={styles.muted}>
-              機器を交換した場合は、新しい機器が見つかると、ここで切り替えられます。見つかるまで最長{' '}
-              {withUnit(1, '時間')}ほどかかります。すぐに探すには、コレクターを再起動してください。
-            </p>
-          )}
-          <div>
-            <ReleaseDevice site={site} device={device} button="機器を外す…" onDone={onDone} />
-          </div>
-        </>
-      ) : (
-        <p>
-          まだ登録されていません。
-          {had_device
-            ? 'コレクターが機器を見つけたら、確認して登録してください。'
-            : 'コレクターが最初に見つけた機器が自動で登録されます。'}
-        </p>
-      )}
-      <OtherDevice settings={settings} onDone={onDone} />
-      {deviceProblem(settings) === 'several_devices' && <SeveralDevices />}
-      {isChanging && (
-        <p className={styles.muted}>
-          数分たっても切り替わらない場合は、コレクターを止めて、データフォルダー（手順どおりなら、ホームフォルダーの{' '}
-          {dataDir(site.id)}）にある device.json を削除してから、再起動してください。
-        </p>
-      )}
-    </section>
-  );
-}
-
-const MISSING = '応答なし';
-const CHANGING = '新しい機器への切り替え待ち';
-
-/** The collector that is connected knows best. Without one, nobody knows. */
-function deviceState({ credentials, other_device }: SiteSettings): string {
-  const online = credentials.filter(({ connection }) => connection === 'online');
-  if (online.length === 0) return '不明（コレクターが未接続）';
-  if (online.some(({ device }) => device === 'found')) return '通信中';
-  if (online.some(({ device }) => device === 'other_device_found')) {
-    // What it has found is that of the home by now, but it still waits for the former one.
-    return other_device ? '応答なし（別の機器が見つかりました）' : CHANGING;
-  }
-  return online.some(({ device }) => device === 'not_found') ? MISSING : '探しています';
-}
-
-const CONNECTIONS: Record<Credential['connection'], string> = {
-  online: '接続中',
-  connecting: '接続待ち',
-  offline: '未接続',
-};
-
-interface CredentialProps {
-  credential: Credential;
-  site: Site;
-  now: number;
-  onDone: (text: string) => void;
-}
-
-function CredentialItem({ credential, site, now, onDone }: CredentialProps) {
-  const { api } = useSession();
-  const { id, name, connection, last_seen_at, created_at, version } = credential;
-  const revoke = async () => {
-    const path = { id: site.id, collector_id: id };
-    await take(api.DELETE('/api/v1/sites/{id}/collectors/{collector_id}', { params: { path } }));
-  };
-  return (
-    <li className={styles.credential}>
-      <h3>
-        {name} <span className={styles.muted}>番号 {id}</span>
-      </h3>
-      <dl className={styles.facts}>
-        <dt>状態</dt>
-        <dd>{last_seen_at === null ? '未使用' : CONNECTIONS[connection]}</dd>
-        {last_seen_at !== null && (
-          <>
-            <dt>最後の接続</dt>
-            <dd>{formatMoment(last_seen_at, site.timezone, now)}</dd>
-          </>
-        )}
-        {version !== null && (
-          <>
-            <dt>バージョン</dt>
-            <dd>{version}</dd>
-          </>
-        )}
-        <dt>発行日</dt>
-        <dd>{formatFullDay(dateIn(created_at, site.timezone))}</dd>
-      </dl>
-      <Confirm
-        title={`「${name}」（番号 ${id}）を失効させますか`}
-        button="失効させる…"
-        buttonLabel={`「${name}」（番号 ${id}）を失効させる`}
-        labels={['失効させる', '失効させています…']}
-        run={revoke}
-        onDone={() => onDone(`認証情報「${name}」（番号 ${id}）を失効させました。`)}
-        onVanish={() => onDone(`認証情報「${name}」（番号 ${id}）はすでに失効しています。`)}
-      >
-        <p>
-          {connection === 'online'
-            ? 'この認証情報を使っているコレクターはすぐに切断され、測定値が届かなくなります。'
-            : 'この認証情報を使うコレクターは接続できなくなります。'}
-          元には戻せません。もう一度つなぐには、新しい認証情報が必要です。これまでの測定値は残ります。
-        </p>
-      </Confirm>
-    </li>
-  );
-}
-
-function IssueForm({
-  site,
-  onIssued,
-}: {
-  site: Site;
-  onIssued: (issued: IssuedCredential) => Promise<void>;
-}) {
-  const { api } = useSession();
-  // Begins anew after each, with an empty field.
-  const [count, setCount] = useState(0);
-  const save = async (name: string) => {
-    const path = { id: site.id };
-    const issued = await take(
-      api.POST('/api/v1/sites/{id}/collectors', { params: { path }, body: { name } }),
-    );
-    setCount(count + 1);
-    await onIssued(issued);
-  };
-  return (
-    <NameForm
-      key={count}
-      label="新しい認証情報の名前"
-      hint="例：Raspberry Pi。どのコレクターで使うものか、見分けるための名前です。"
-      labels={['認証情報を発行', '発行しています…']}
-      doubt="一覧に新しい認証情報が増えていても、その内容は表示できません。失効させてから、発行し直してください。"
-      save={save}
+    <Notice
+      kind="warning"
+      text={problem ? { title: PROBLEMS[problem].title, link } : null}
+      asOf={refusal && formatMoment(refusal.at, site.timezone, now)}
     />
   );
+}
+
+function SharingState({ settings }: { settings: SiteSettings }) {
+  const { data, error } = useSharing(settings.site);
+  if (!data) return error ? '確認できません' : null;
+  const { viewers, invitations } = data;
+  const people = viewers.length === 0 ? 'なし' : withUnit(viewers.length, '人');
+  if (invitations.length === 0) return people;
+  return `${people}（招待中 ${withUnit(invitations.length, '件')}）`;
 }

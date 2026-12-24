@@ -1,4 +1,5 @@
 import { Link } from 'react-router';
+import ui from '../ui/ui.module.css';
 import { Heading } from './Heading';
 import styles from './Message.module.css';
 
@@ -18,12 +19,12 @@ interface Props {
 /** Says what is wrong and what can be done about it. */
 export function Message({ title, text, action, secondAction }: Props) {
   return (
-    <div className={styles.message}>
+    <div className={`${ui.card} ${styles.message}`}>
       <Heading title={title} className={styles.title} />
       <p>{text}</p>
       {action && (
         <p className={styles.actions}>
-          <ActionButton {...action} />
+          <ActionButton {...action} isPrimary />
           {secondAction && <ActionButton {...secondAction} />}
         </p>
       )}
@@ -31,13 +32,14 @@ export function Message({ title, text, action, secondAction }: Props) {
   );
 }
 
-function ActionButton({ label, run }: Action) {
+function ActionButton({ label, run, isPrimary }: Action & { isPrimary?: boolean }) {
+  const className = `${ui.action} ${isPrimary ? ui.primary : ''}`;
   return typeof run === 'string' ? (
-    <Link to={run} className={styles.action}>
+    <Link to={run} className={className}>
       {label}
     </Link>
   ) : (
-    <button type="button" className={styles.action} onClick={run}>
+    <button type="button" className={className} onClick={run}>
       {label}
     </button>
   );

@@ -432,6 +432,8 @@ describe('what differs', () => {
   it('is not known as long as one of them is not there, which leaves the other one', () => {
     const { rows, notes } = compareSides({ here: side(...NOVEMBER), there: null }, NAMES);
     expect([rows.length, notes]).toEqual([8, []]);
+    // There is no reason to be found, only nothing yet.
+    expect(rows.some(({ isNoted }) => isNoted)).toBe(false);
     expect(rows[0]).toMatchObject({ here: '1.0', there: NONE, difference: NONE });
   });
 });
@@ -552,6 +554,8 @@ describe('what cannot be compared', () => {
     expect(notes).toEqual(['前月の売電は、一部の値が欠けています。']);
     const unknown = rows.filter(({ difference }) => difference === NONE).map(({ name }) => name);
     expect(unknown).toEqual(['売電', '自家消費率']);
+    // Each of them leads to the note.
+    expect(rows.filter(({ isNoted }) => isNoted).map(({ name }) => name)).toEqual(unknown);
     // The share would be of only a part. What there is of the amount stays.
     expect(rows.find(({ name }) => name === '自家消費率')?.there).toBe(NONE);
     expect(rows.find(({ name }) => name === '売電')?.there).toBe('5.0');

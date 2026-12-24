@@ -91,6 +91,7 @@ function Body({ data, comparison, period, firstDay, site }: BodyProps) {
     );
   }
   const { compared, part, problem } = result;
+  const isNoted = compared?.rows.some((row) => row.isNoted);
   return (
     <>
       <p className={styles.about}>
@@ -110,7 +111,14 @@ function Body({ data, comparison, period, firstDay, site }: BodyProps) {
           <Differences {...{ period, other, compare, compared }} />
           <Notes
             notes={compared.notes}
-            summary={<>比較するときの注意（{withUnit(compared.notes.length, '件')}）</>}
+            // Beside each difference that is not there, so that it leads here.
+            {...(isNoted && { sign: '※' })}
+            summary={
+              <>
+                {isNoted ? '差を表示できない理由など' : '比較するときの注意'}（
+                {withUnit(compared.notes.length, '件')}）
+              </>
+            }
           />
         </>
       )}
@@ -241,6 +249,7 @@ function Differences({ period, other, compare, compared }: DifferencesProps) {
                 <span className={ui.hidden}>{row.words}</span>
                 <span aria-hidden="true" className={styles.difference}>
                   {row.difference}
+                  {row.isNoted && '※'}
                 </span>
                 {row.percent !== null && <span className={styles.percent}> {row.percent}</span>}
               </td>

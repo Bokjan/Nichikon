@@ -1,47 +1,34 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { type Invitation, type Member, type Site, take } from '../api/client';
 import { isNotFound } from '../api/errors';
 import { messageFor } from '../api/messages';
 import { dateIn, formatFullDay, person, withUnit } from '../format';
-import { useVisible } from '../live/useVisible';
-import page from '../pages/AccountPage.module.css';
 import { useSession } from '../session/context';
+import { Page } from '../ui/Page';
+import { Group } from '../ui/Rows';
+import { Section } from '../ui/Section';
+import ui from '../ui/ui.module.css';
 import { Confirm } from './Confirm';
 import { useDone } from './Done';
 import { Invitations } from './Invitations';
 import styles from './Settings.module.css';
+import { backTo } from './SettingsFrame';
+import { sharingKey, useSharing } from './useSharing';
 
-/** Somebody may accept an invitation while its owner is looking. */
-const INTERVAL_MS = 15_000;
-
-/** 「共有」: who else can see a home, and the invitations for it. For its owner. */
+/** 「共有」 in the settings: who else can see a home, and the invitations for it. */
 export function Sharing({ site, now }: { site: Site; now: number }) {
   const { api, account } = useSession();
-  const isVisible = useVisible();
-  const queryKey = ['sharing', site.id];
+  const { data, dataUpdatedAt, error, refetch } = useSharing(site);
   const params = { path: { id: site.id } };
-  // Together, because an invitation that is used leaves one list for the other.
-  const { data, dataUpdatedAt, error, refetch } = useQuery({
-    queryKey,
-    queryFn: async () => {
-      const [{ invitations }, { viewers }] = await Promise.all([
-        take(api.GET('/api/v1/sites/{id}/invitations', { params })),
-        take(api.GET('/api/v1/sites/{id}/members', { params })),
-      ]);
-      return { invitations, viewers };
-    },
-    refetchInterval: isVisible ? INTERVAL_MS : false,
-  });
   return (
-    <section className={styles.section} aria-labelledby="sharing">
-      <h2 id="sharing">共有</h2>
+    <Page title="共有" of={site.name} back={backTo(site)}>
       <p>
         家族などを招待すると、この住まいの「現在」と「履歴」を見てもらえます。招待された人は、設定を変えたり、ほかの人を招待したりはできません。
       </p>
       {/* Always there, because screen readers only notice changes inside of it. */}
       <div role="status" className={styles.quiet}>
         {error && (
-          <p className={page.error}>
+          <p className={ui.error}>
             {data ? '最新の状態を確認できません。' : '共有の状態を表示できません。'}
             {messageFor(error)}
           </p>
@@ -49,7 +36,7 @@ export function Sharing({ site, now }: { site: Site; now: number }) {
       </div>
       {error && !data && (
         <div>
-          <button type="button" className={page.button} onClick={() => void refetch()}>
+          <button type="button" className={ui.action} onClick={() => void refetch()}>
             もう一度試す
           </button>
         </div>
@@ -57,14 +44,14 @@ export function Sharing({ site, now }: { site: Site; now: number }) {
       {data && (
         <>
           <Viewers site={site} viewers={data.viewers} invitations={data.invitations} />
-          <h3 className={styles.subtitle}>ほかの人を招待</h3>
           <Invitations
-            queryKey={queryKey}
+            title="ほかの人を招待"
+            queryKey={sharingKey(site)}
             invitations={data.invitations}
             updatedAt={dataUpdatedAt}
             timeZone={site.timezone}
             now={now}
-            hint={`招待された人には、住まいの名前とあなたのユーザー名（${account.username}）が表示されます。`}
+            disclosure={`招待された人には、住まいの名前とあなたのユーザー名（${account.username}）が表示されます。`}
             message={`「${site.name}」の発電や蓄電池の様子を見られるアプリ「Nichikon」への招待です。リンクは ${withUnit(7, '日以内')}に一度だけ使えます。`}
             issue={(body) => take(api.POST('/api/v1/sites/{id}/invitations', { params, body }))}
             withdraw={(invitation_id) => {
@@ -76,7 +63,7 @@ export function Sharing({ site, now }: { site: Site; now: number }) {
           />
         </>
       )}
-    </section>
+    </Page>
   );
 }
 
@@ -92,7 +79,7 @@ function Viewers({ site, viewers, invitations }: ViewersProps) {
   const { done, say } = useDone();
   const finish = (name: string) => {
     say(`${person(name)}との共有を解除しました。`);
-    void queries.invalidateQueries({ queryKey: ['sharing', site.id] });
+    void queries.invalidateQueries({ queryKey: sharingKey(site) });
   };
   const remove = async (user_id: number) => {
     const path = { id: site.id, user_id };
@@ -106,15 +93,18 @@ function Viewers({ site, viewers, invitations }: ViewersProps) {
   return (
     <>
       {done}
-      <h3 className={styles.subtitle}>共有している相手</h3>
       {viewers.length === 0 ? (
-        <p>まだ誰とも共有していません。</p>
+        <Section title="共有している相手">
+          <p>まだ誰とも共有していません。</p>
+        </Section>
       ) : (
-        <ul className={styles.credentials}>
+        <Group title="共有している相手">
           {viewers.map(({ id, username, since }) => (
-            <li key={id} className={styles.credential}>
-              <h4>{username}</h4>
-              <p className={styles.muted}>{formatFullDay(dateIn(since, site.timezone))}から</p>
+            <li key={id} className={styles.entry}>
+              <div>
+                <h3>{username}</h3>
+                <p className={styles.muted}>{formatFullDay(dateIn(since, site.timezone))}から</p>
+              </div>
               <Confirm
                 title={`${person(username)}との共有を解除しますか`}
                 button="共有を解除…"
@@ -138,7 +128,7 @@ function Viewers({ site, viewers, invitations }: ViewersProps) {
               </Confirm>
             </li>
           ))}
-        </ul>
+        </Group>
       )}
     </>
   );

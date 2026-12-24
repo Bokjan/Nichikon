@@ -60,15 +60,11 @@
 }
 
 /* Of the others, two short ones are together as high as a long one. */
-.items[data-wide]:not([data-few]) [data-name="average"] {
+.items[data-wide] [data-name="average"] {
   grid-row: span 2;
 }
 
-.items[data-wide][data-few] [data-name="battery"] {
-  grid-area: 1 / 2 / 3 / 3;
-}
-
-.items[data-wide]:not([data-few]) [data-name="battery"] {
+.items[data-wide] [data-name="battery"] {
   grid-column: 1 / -1;
 }
 
@@ -363,13 +359,13 @@
 }
 
 /* As wide as two of the other cards. */
-.items[data-wide]:not([data-few]) [data-name="battery"] .facts {
+.items[data-wide] [data-name="battery"] .facts {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0 32px;
 }
 
-.items[data-wide]:not([data-few]) [data-name="battery"] .fact:nth-child(2) {
+.items[data-wide] [data-name="battery"] .fact:nth-child(2) {
   border-top: 0;
 }
 

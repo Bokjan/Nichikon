@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useRef } from 'react';
 import { messageFor } from '../api/messages';
 import { Sheet } from '../layout/Sheet';
-import page from '../pages/AccountPage.module.css';
+import ui from '../ui/ui.module.css';
 import styles from './Settings.module.css';
 import { useAction } from './useAction';
 
@@ -46,7 +46,7 @@ export function Confirm(props: Props) {
       title={title}
       button={button}
       buttonLabel={buttonLabel}
-      buttonClassName={page.button}
+      buttonClassName={ui.action}
       isQuestion
       onToggle={(open) => {
         isOpen.current = open;
@@ -55,12 +55,12 @@ export function Confirm(props: Props) {
       {(close) => (
         <div className={styles.confirm}>
           {children}
-          <p role="alert" className={page.error}>
+          <p role="alert" className={ui.error}>
             {action.error !== null && messageFor(action.error)}
           </p>
           <button
             type="button"
-            className={styles.danger}
+            className={`${ui.action} ${ui.primary}`}
             disabled={action.isPending}
             onClick={async () => {
               if (!(await action.run(run))) return;

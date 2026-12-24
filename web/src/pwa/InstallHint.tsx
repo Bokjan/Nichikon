@@ -1,4 +1,6 @@
-import styles from '../pages/AccountPage.module.css';
+import settings from '../settings/Settings.module.css';
+import { Section } from '../ui/Section';
+import ui from '../ui/ui.module.css';
 import { dismissInstall, install, useInstallWay } from './install';
 
 /** Says how to put the program on the home screen, until it is there or the user does not want to know. */
@@ -6,8 +8,7 @@ export function InstallHint() {
   const way = useInstallWay();
   if (way === null) return null;
   return (
-    <section className={styles.section}>
-      <h2>アプリとして使う</h2>
+    <Section title="アプリとして使う">
       {way === 'button' ? (
         <p>ホーム画面やデスクトップに追加すると、ほかのアプリと同じようにアイコンから開けます。</p>
       ) : (
@@ -15,31 +16,34 @@ export function InstallHint() {
           <p>
             ホーム画面に追加すると、ほかのアプリと同じようにアイコンから開けます。最初に開くときに、もう一度ログインが必要な場合があります。
           </p>
-          <ol className={styles.steps}>
-            <li>
-              「…」を押し、「共有」を選びます。「…」がなければ、共有ボタン（四角から上向きの矢印が出たマーク）を押します。
-            </li>
-            <li>
-              「ホーム画面に追加」を選びます。見当たらなければ、「その他」を押すか、下にスクロールします。
-            </li>
-            <li>「追加」を押します。「ウェブアプリとして開く」があれば、オンのままにします。</li>
-          </ol>
-          <p>
-            Safari 以外のブラウザで「ホーム画面に追加」が見つからない場合は、Safari
-            で開いてください。
-          </p>
+          <details className={settings.help}>
+            <summary>追加の手順</summary>
+            <ol>
+              <li>
+                「…」を押し、「共有」を選びます。「…」がなければ、共有ボタン（四角から上向きの矢印が出たマーク）を押します。
+              </li>
+              <li>
+                「ホーム画面に追加」を選びます。見当たらなければ、「その他」を押すか、下にスクロールします。
+              </li>
+              <li>「追加」を押します。「ウェブアプリとして開く」があれば、オンのままにします。</li>
+            </ol>
+            <p>
+              Safari 以外のブラウザで「ホーム画面に追加」が見つからない場合は、Safari
+              で開いてください。
+            </p>
+          </details>
         </>
       )}
-      <div className={styles.buttons}>
+      <div className={settings.row}>
         {way === 'button' && (
-          <button type="button" className={styles.button} onClick={() => void install()}>
+          <button type="button" className={ui.action} onClick={() => void install()}>
             追加する
           </button>
         )}
-        <button type="button" className={styles.button} onClick={dismissInstall}>
+        <button type="button" className={ui.action} onClick={dismissInstall}>
           今後表示しない
         </button>
       </div>
-    </section>
+    </Section>
   );
 }

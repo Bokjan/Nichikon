@@ -66,12 +66,12 @@ function Screens() {
               </Suspense>
             }
           />
-          <Route path="/sites/:id/settings" element={<SettingsPage />} />
+          <Route path="/sites/:id/settings/:section?" element={<SettingsPage />} />
           <Route path="/sites/:id/settings/setup" element={<SetupPage />} />
           <Route path="/account/new-home" element={<NewHomePage />} />
           <Route path="/account" element={<AccountPage />} />
           <Route path="/account/password" element={<PasswordPage />} />
-          <Route path="/admin" element={<AdminPage />} />
+          <Route path="/admin/:section?" element={<AdminPage />} />
           <Route path="/licenses" element={<LicencesPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Route>

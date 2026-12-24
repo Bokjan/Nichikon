@@ -1,26 +1,6 @@
-.page {
-  display: grid;
-  gap: 28px;
-  max-width: 640px;
-}
-
-.section {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
-}
-
-.section > h2 {
-  font-size: 1.125rem;
-}
-
-.section > form {
-  max-width: 480px;
-}
-
 /* Always there for screen readers, but without a gap while it is empty. */
 .quiet:empty {
-  margin-top: -16px;
+  position: absolute;
 }
 
 .muted {
@@ -35,10 +15,10 @@
 
 /* It gets the focus from the program, to be read out. */
 .done {
-  padding: 12px 14px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
+  padding: 12px var(--pad);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-card);
+  background: var(--card);
   font-weight: 600;
 }
 
@@ -57,7 +37,7 @@
 }
 
 /* With large text, the names would leave no room for the values. */
-@media (max-width: 22em) {
+@media (max-width: 18em) {
   .facts {
     grid-template-columns: minmax(0, 1fr);
     gap: 0;
@@ -68,25 +48,34 @@
   }
 }
 
-.credentials {
-  display: grid;
-  gap: 12px;
+/* One of several, in a row of its own: what it is, and what can be done with it. */
+.entry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 12px var(--pad);
 }
 
-.credential {
-  display: grid;
-  gap: 8px;
-  justify-items: start;
-  padding: 14px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
+.entry > div {
+  flex: 1 1 14em;
+  min-width: 0;
 }
 
-.credential h3,
-.credential h4,
-.subtitle {
+.entry > .result {
+  flex-basis: 100%;
+  margin-top: -8px;
+}
+
+.entry h3 {
   margin: 0;
   font-size: 1rem;
+}
+
+.entry .facts {
+  margin-top: 4px;
+  font-size: var(--type-medium);
 }
 
 .confirm {
@@ -112,9 +101,6 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 10px;
-  padding: 14px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
 }
 
 .other h3 {
@@ -129,21 +115,7 @@
 
 .confirm > [role="alert"]:empty {
   /* Out of the way, but still there for screen readers to notice what comes. */
-  margin-top: -12px;
-}
-
-.danger {
-  min-height: 48px;
-  padding: 8px 20px;
-  border: 1px solid transparent;
-  border-radius: var(--radius);
-  background: var(--button);
-  color: var(--button-text);
-  font-weight: 600;
-}
-
-.danger:disabled {
-  opacity: 0.6;
+  position: absolute;
 }
 
 .run,
@@ -264,6 +236,10 @@
   margin-top: 8px;
 }
 
+.body > button {
+  justify-self: start;
+}
+
 /* With large text on a small screen, the marks would take away half of the width. */
 @media (max-width: 22em) {
   .body {
@@ -271,9 +247,18 @@
   }
 }
 
-/* The notice below has a margin of its own if there is one, and no height if not. */
+.now {
+  padding: 0 4px;
+}
+
+/* What there is to say before everything else. Only what is there takes up room: most of it is always in the
+   document, for screen readers to notice what comes. */
 .notices {
   display: grid;
-  gap: 16px;
-  margin-bottom: -16px;
+  grid-template-columns: minmax(0, 1fr);
+  margin-bottom: calc(-1 * var(--gap));
+}
+
+.notices > [class]:not(:empty) {
+  margin-bottom: var(--gap);
 }

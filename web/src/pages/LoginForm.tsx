@@ -2,6 +2,7 @@ import { type FormEvent, useRef, useState } from 'react';
 import { ApiError } from '../api/errors';
 import { messageFor } from '../api/messages';
 import { useStore } from '../session/context';
+import ui from '../ui/ui.module.css';
 import styles from './Form.module.css';
 import { passwordField, ShowPasswords } from './ShowPasswords';
 
@@ -64,7 +65,11 @@ export function LoginForm() {
         <div role="alert" className={styles.error}>
           {error !== null && <p>{messageFor(error)}</p>}
         </div>
-        <button type="submit" className={styles.submit} disabled={isPending}>
+        <button
+          type="submit"
+          className={`${ui.action} ${ui.primary} ${styles.submit}`}
+          disabled={isPending}
+        >
           {isPending ? 'ログインしています…' : 'ログイン'}
         </button>
       </div>

@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useEffect } from 'react';
 import { useParams } from 'react-router';
-import type { SiteSettings } from '../api/client';
+import type { Site, SiteSettings } from '../api/client';
 import { ApiError, isNotFound } from '../api/errors';
 import { messageFor } from '../api/messages';
 import { useSites } from '../layout/Layout';
@@ -17,6 +17,12 @@ interface Props {
   /** Also gets when the settings have arrived. */
   children: (settings: SiteSettings, updatedAt: number) => ReactNode;
 }
+
+/** From a detail to all of the settings. */
+export const backTo = ({ id, name }: Site) => ({
+  to: `/sites/${id}/settings`,
+  label: `${name}の設定`,
+});
 
 /** Loads the settings of the home in the address, and keeps them up to date. */
 export function SettingsFrame({ intervalMs, children }: Props) {

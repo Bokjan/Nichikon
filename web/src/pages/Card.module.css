@@ -2,26 +2,41 @@
   display: grid;
   place-items: center;
   min-height: 100dvh;
-  padding: calc(24px + var(--safe-top)) calc(16px + var(--safe-right))
-    calc(24px + var(--safe-bottom)) calc(16px + var(--safe-left));
+  padding: calc(24px + var(--safe-top)) calc(var(--gutter) + var(--safe-right))
+    calc(24px + var(--safe-bottom)) calc(var(--gutter) + var(--safe-left));
+}
+
+.content {
+  display: grid;
+  gap: 16px;
+  width: 100%;
+  max-width: 408px;
 }
 
 .card {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
-  width: 100%;
-  max-width: 360px;
+  padding: 24px;
 }
 
 .brand {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 12px;
-  font-size: 1.25rem;
+  font-size: 1.125rem;
   font-weight: 700;
 }
 
 .title {
-  font-size: 1.375rem;
+  font-size: 1.25rem;
   line-height: 1.4;
+}
+
+/* Where every bit of the width is needed for the text. */
+@media (max-width: 22.5em) {
+  .card {
+    padding: 16px var(--pad);
+  }
 }

@@ -1,5 +1,6 @@
 import type { Site } from '../api/client';
 import { useSession } from '../session/context';
+import ui from '../ui/ui.module.css';
 import { AccountLinks } from './AccountLinks';
 import { LicencesLink } from './LicencesLink';
 import { LogoutButton } from './LogoutButton';
@@ -19,7 +20,7 @@ export function Sidebar({ sites, site }: Props) {
   return (
     <div className={styles.sidebar}>
       <p className={styles.brand}>
-        <img src="/icon.svg" alt="" width="28" height="28" />
+        <img src="/icon.svg" alt="" width="28" height="28" className={ui.icon} />
         Nichikon
       </p>
       {sites.length > 1 && (

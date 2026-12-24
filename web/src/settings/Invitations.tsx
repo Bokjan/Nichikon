@@ -5,6 +5,8 @@ import { isNotFound } from '../api/errors';
 import { formatMoment, withUnit } from '../format';
 import { INVITATION_PAGE } from '../links';
 import { useSession } from '../session/context';
+import { Group } from '../ui/Rows';
+import { Section } from '../ui/Section';
 import { Confirm } from './Confirm';
 import { useDone } from './Done';
 import { IssuedLink } from './IssuedLink';
@@ -13,6 +15,8 @@ import styles from './Settings.module.css';
 import { useIssued } from './useIssued';
 
 interface Props {
+  /** Of the form, unless the screen is about nothing else. */
+  title?: string;
   /** Of the query that has the list. */
   queryKey: QueryKey;
   /** Those that can still be used, and when they have arrived. */
@@ -21,7 +25,7 @@ interface Props {
   timeZone: string;
   now: number;
   /** What the one who is invited gets to see of the user. */
-  hint: ReactNode;
+  disclosure: ReactNode;
   /** Goes with the link. */
   message: string;
   issue: (invitation: NewInvitation) => Promise<IssuedInvitation>;
@@ -32,8 +36,8 @@ const GONE =
   'この招待は、すでに使われたか、取り消されたか、期限が切れています。使われたかどうかは、一覧で確認してください。';
 
 /** Issues invitations, and shows those that have not been used. For homes and for the server. */
-export function Invitations({ queryKey, invitations, updatedAt, message, ...props }: Props) {
-  const { timeZone, now, hint, issue, withdraw } = props;
+export function Invitations({ title, queryKey, invitations, updatedAt, message, ...props }: Props) {
+  const { timeZone, now, disclosure, issue, withdraw } = props;
   const { account } = useSession();
   const queries = useQueryClient();
   const { token, isRevoked, keep, forget } = useIssued(queryKey, invitations, updatedAt);
@@ -52,51 +56,48 @@ export function Invitations({ queryKey, invitations, updatedAt, message, ...prop
     <>
       {done}
       {token !== null && (
-        <IssuedLink
-          key={token}
-          label="招待リンク"
-          path={INVITATION_PAGE}
-          token={token}
-          message={message}
-        >
-          <p>
-            このリンクは {withUnit(7, '日以内')}
-            に一度だけ使えます。使われる前なら、下の一覧から取り消せます。
-          </p>
-        </IssuedLink>
+        <Section key={token}>
+          <IssuedLink label="招待リンク" path={INVITATION_PAGE} token={token} message={message}>
+            <p>
+              このリンクは {withUnit(7, '日以内')}
+              に一度だけ使えます。使われる前なら、下の一覧から取り消せます。
+            </p>
+          </IssuedLink>
+        </Section>
       )}
       <p role="status" className={styles.quiet}>
         {isRevoked && '先ほど作ったリンクは、使われたか取り消されました。'}
       </p>
-      <NameForm
-        key={count}
-        isOptional
-        label="メモ（任意）"
-        hint={<>例：母。誰への招待かを見分けるためのもので、相手には表示されません。{hint}</>}
-        labels={['招待リンクを作る', '作っています…']}
-        doubt="未使用の招待に新しいものが増えていても、そのリンクは表示できません。取り消してから、作り直してください。"
-        save={save}
-      />
+      <Section {...(title !== undefined && { title })}>
+        <NameForm
+          key={count}
+          isOptional
+          label="メモ（任意）"
+          hint="例：母。誰への招待かを見分けるためのもので、相手には表示されません。"
+          labels={['招待リンクを作る', '作っています…']}
+          doubt="未使用の招待に新しいものが増えていても、そのリンクは表示できません。取り消してから、作り直してください。"
+          save={save}
+        >
+          <p>{disclosure}</p>
+        </NameForm>
+      </Section>
       {invitations.length > 0 && (
-        <>
-          <h3 className={styles.subtitle}>未使用の招待</h3>
-          <ul className={styles.credentials}>
-            {invitations.map((invitation) => (
-              <InvitationItem
-                key={invitation.id}
-                invitation={invitation}
-                issuer={invitation.issued_by === account.username ? null : invitation.issued_by}
-                moment={(time) => formatMoment(time, timeZone, now)}
-                withdraw={withdraw}
-                onDone={(text) => {
-                  forget(invitation.id);
-                  say(text);
-                  refresh();
-                }}
-              />
-            ))}
-          </ul>
-        </>
+        <Group title="未使用の招待">
+          {invitations.map((invitation) => (
+            <InvitationItem
+              key={invitation.id}
+              invitation={invitation}
+              issuer={invitation.issued_by === account.username ? null : invitation.issued_by}
+              moment={(time) => formatMoment(time, timeZone, now)}
+              withdraw={withdraw}
+              onDone={(text) => {
+                forget(invitation.id);
+                say(text);
+                refresh();
+              }}
+            />
+          ))}
+        </Group>
       )}
     </>
   );
@@ -127,22 +128,24 @@ function InvitationItem({ invitation, issuer, moment, withdraw, onDone }: ItemPr
     }
   };
   return (
-    <li className={styles.credential}>
-      <h4>
-        {note ?? 'メモなし'} <span className={styles.muted}>番号 {id}</span>
-      </h4>
-      <dl className={styles.facts}>
-        <dt>作成</dt>
-        <dd>{moment(created_at)}</dd>
-        <dt>期限</dt>
-        <dd>{moment(expires_at)}</dd>
-        {issuer !== null && (
-          <>
-            <dt>作った人</dt>
-            <dd>{issuer}</dd>
-          </>
-        )}
-      </dl>
+    <li className={styles.entry}>
+      <div>
+        <h3>
+          {note ?? 'メモなし'} <span className={styles.muted}>番号 {id}</span>
+        </h3>
+        <dl className={styles.facts}>
+          <dt>作成</dt>
+          <dd>{moment(created_at)}</dd>
+          <dt>期限</dt>
+          <dd>{moment(expires_at)}</dd>
+          {issuer !== null && (
+            <>
+              <dt>作った人</dt>
+              <dd>{issuer}</dd>
+            </>
+          )}
+        </dl>
+      </div>
       <Confirm
         title={`${name}を取り消しますか`}
         button="取り消す…"

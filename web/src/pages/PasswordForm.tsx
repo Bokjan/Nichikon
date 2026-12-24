@@ -8,6 +8,7 @@ import {
   PASSWORD_RULES_ATTRIBUTE,
   SHORTEST_PASSWORD,
 } from '../api/passwordRule';
+import ui from '../ui/ui.module.css';
 import styles from './Form.module.css';
 import { passwordField, ShowPasswords } from './ShowPasswords';
 
@@ -184,7 +185,11 @@ export function PasswordForm({ username, needsCurrent, labels, doubt, save }: Pr
         <div id={errorId} role="alert" className={styles.error}>
           {problem && <p>{problem.text}</p>}
         </div>
-        <button type="submit" className={styles.submit} disabled={isPending}>
+        <button
+          type="submit"
+          className={`${ui.action} ${ui.primary} ${styles.submit}`}
+          disabled={isPending}
+        >
           {labels[isPending ? 1 : 0]}
         </button>
       </div>

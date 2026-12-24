@@ -36,8 +36,6 @@ interface Props {
 export function Amounts(props: Props) {
   const { id, title, time, badge, shares, amounts, isStale, notes, failure } = props;
   const { isElsewhere = false } = props;
-  // From 1000 kWh on, as in a year, two of them do not fit beside each other everywhere.
-  const isLong = amounts.some(({ value }) => formatEnergy(value).length > 5);
   /** Then, a title would stand there alone. Who jumps from one to the next still finds it. */
   const isEmpty = isElsewhere && time === null && !badge && failure === null && notes.length === 0;
   return (
@@ -64,7 +62,7 @@ export function Amounts(props: Props) {
         )}
       </div>
       {!isElsewhere && (
-        <dl className={styles.tiles} data-count={amounts.length} data-long={isLong || undefined}>
+        <dl className={styles.tiles} data-count={amounts.length}>
           {amounts.map(({ place, name, value }) => {
             const Icon = PLACE_ICONS[place];
             return (

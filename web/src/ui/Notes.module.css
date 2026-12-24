@@ -19,6 +19,8 @@
   gap: 4px;
   width: fit-content;
   min-height: var(--target);
+  /* Where it needs two lines, there is something left between them and the rest. */
+  padding: 4px 0;
   list-style: none;
   cursor: pointer;
 }

@@ -7,6 +7,7 @@ import { browserZone, formatMoment, person, withUnit } from '../format';
 import { useSessionState, useStore } from '../session/context';
 import type { Session } from '../session/session';
 import { useAction } from '../settings/useAction';
+import ui from '../ui/ui.module.css';
 import { Card } from './Card';
 import styles from './Form.module.css';
 import { LoginForm } from './LoginForm';
@@ -230,7 +231,7 @@ function Newcomer({ details, reason, signUp }: NewcomerProps) {
       <Card key="login" title="ログインして参加">
         <p>ログインすると、「{details.site_name}」を追加できます。</p>
         <LoginForm />
-        <button type="button" className={styles.other} onClick={() => setHasAccount(false)}>
+        <button type="button" className={ui.action} onClick={() => setHasAccount(false)}>
           アカウントを新しく作る
         </button>
       </Card>
@@ -250,7 +251,7 @@ function Newcomer({ details, reason, signUp }: NewcomerProps) {
       )}
       {/* Before the form, so that nobody creates a second account because they have not seen it. */}
       {isForSite && (
-        <button type="button" className={styles.other} onClick={() => setHasAccount(true)}>
+        <button type="button" className={ui.action} onClick={() => setHasAccount(true)}>
           アカウントをお持ちの方はログイン
         </button>
       )}
@@ -298,7 +299,7 @@ function Join({ session, details, reason, join }: UserProps & { join: () => Prom
         </div>
         <button
           type="button"
-          className={styles.submit}
+          className={`${ui.action} ${ui.primary} ${styles.submit}`}
           disabled={isPending}
           onClick={() => void run(join)}
         >
@@ -325,7 +326,11 @@ function Member({ session, details, reason }: UserProps) {
           : `このアカウントでは、「${details.site_name}」をすでに見られます。`}
         この招待は未使用なので、ほかの人が使えます。
       </p>
-      <button type="button" className={styles.submit} onClick={() => navigate('/')}>
+      <button
+        type="button"
+        className={`${ui.action} ${ui.primary} ${styles.submit}`}
+        onClick={() => navigate('/')}
+      >
         最初の画面へ
       </button>
       <OtherUser isDisabled={false} />
@@ -348,7 +353,7 @@ function OtherUser({ isDisabled }: { isDisabled: boolean }) {
   return (
     <button
       type="button"
-      className={styles.other}
+      className={ui.action}
       disabled={isDisabled}
       onClick={() => void store.logout()}
     >

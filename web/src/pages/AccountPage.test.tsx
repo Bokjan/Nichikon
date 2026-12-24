@@ -87,55 +87,57 @@ describe('the account', () => {
 });
 
 describe('the password', () => {
-  const section = () =>
-    screen.getByRole('heading', { name: 'パスワード' }).parentElement as HTMLElement;
+  const screenText = () => screen.getByRole('main').textContent;
+  const row = () => screen.getByRole('link', { name: /^パスワード/ });
 
   it('has a date, and nothing more if the user has set it', async () => {
     vi.stubEnv('TZ', 'Asia/Tokyo');
-    openApp('/account');
+    const { user } = openApp('/account');
     await heading('アカウント');
-    expect(section().textContent).toMatch(/設定日時：2026年12月1日（火） 20:15/);
-    expect(section().textContent).not.toMatch(/再設定リンク|可能性/);
-    expect(within(section()).getAllByRole('link')).toHaveLength(1);
+    expect(row().textContent).toBe('パスワード 2026年12月1日（火）に設定');
+    expect(screenText()).not.toMatch(/再設定リンク|可能性/);
+    await user.click(row());
+    await heading('パスワードの変更');
+    expect(screenText()).toMatch(/設定日時：2026年12月1日（火） 20:15/);
+    expect(screenText()).not.toMatch(/再設定リンク|可能性/);
   });
 
   it.each([false, true])('says which links go with it (administrator: %s)', async (isAdmin) => {
     if (isAdmin) server.admins.add('alice');
-    const { user } = openApp('/account');
-    await heading('アカウント');
+    openApp('/account/password');
+    await heading('パスワードの変更');
     const text = isAdmin
       ? /未使用の招待リンクと再設定リンクも取り消されます/
       : /未使用の招待リンクも取り消されます/;
-    expect(section().textContent).toMatch(text);
-    await user.click(screen.getByRole('link', { name: 'パスワードを変更' }));
-    await heading('パスワードの変更');
-    expect(screen.getByText(text)).toBeDefined();
+    // Before the button, where it can still make a difference.
+    const button = screen.getByRole('button', { name: '変更する' });
+    const order = screen.getByText(text).compareDocumentPosition(button);
+    expect(order).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
   it('may have been set by somebody else if that was done with a link', async () => {
     server.withLink.add('alice');
-    openApp('/account');
+    const { user } = openApp('/account');
     await heading('アカウント');
-    expect(section().textContent).toMatch(/管理者が作った再設定リンクを使用/);
-    expect(section().textContent).toMatch(/ほかの人がこのアカウントに入った可能性/);
-    expect(section().textContent).toMatch(
-      /共有している相手とコレクターの認証情報に、心当たりのないもの/,
-    );
+    expect(screenText()).toMatch(/再設定リンクで設定されています/);
+    expect(screenText()).toMatch(/ほかの人がこのアカウントに入った可能性/);
+    await user.click(screen.getByRole('link', { name: '確認することを見る' }));
+    await heading('パスワードの変更');
+    expect(screenText()).toMatch(/管理者が作った再設定リンクが使われました/);
+    expect(screenText()).toMatch(/ほかの人がこのアカウントに入った可能性/);
+    expect(screenText()).toMatch(/共有している相手とコレクターの認証情報に、心当たりのないもの/);
     // Only the own home. That of somebody else is not for the user to look after.
-    const links = within(section()).getAllByRole('link');
-    expect(links.map((link) => link.textContent)).toEqual([
-      '「自宅」の設定を確認',
-      'パスワードを変更',
-    ]);
+    const links = within(screen.getByRole('main')).getAllByRole('link');
+    expect(links.map((link) => link.textContent)).toEqual(['アカウント', '「自宅」の設定を確認']);
   });
 
   it('has nothing to do with sharing for somebody without a home', async () => {
     server.withLink.add('alice');
     server.users.alice = { password: 'secret', sites: [PARENTS] };
-    openApp('/account');
-    await heading('アカウント');
-    expect(section().textContent).toMatch(/再設定リンクを使用/);
-    expect(section().textContent).not.toMatch(/共有|認証情報/);
+    openApp('/account/password');
+    await heading('パスワードの変更');
+    expect(screenText()).toMatch(/再設定リンクが使われました/);
+    expect(screenText()).not.toMatch(/共有|認証情報/);
   });
 
   it.each([
@@ -150,7 +152,7 @@ describe('the password', () => {
     await fill(['secret', 'Another-password', 'Another-password']);
     await heading('アカウント');
     await waitFor(() => expect(document.activeElement).toBe(screen.getByText(text)));
-    expect(section().textContent).not.toMatch(/再設定リンク/);
+    expect(screenText()).not.toMatch(/再設定リンクで設定/);
   });
 });
 
@@ -158,9 +160,8 @@ describe('the other devices', () => {
   const button = () =>
     screen.getByRole<HTMLButtonElement>('button', { name: /ほかの端末から|して/ });
   const status = () => {
-    const section = screen.getByRole('heading', { name: 'ほかの端末' })
-      .parentElement as HTMLElement;
-    return within(section).getByRole('status').textContent;
+    const group = screen.getByRole('region', { name: 'ログアウト' });
+    return within(group).getByRole('status').textContent;
   };
 
   it('are logged out, and their number is told', async () => {
@@ -374,9 +375,9 @@ describe('the form for a new password', () => {
     server.overrides.set(CHANGE, answer.wait);
     const { fill, user } = await openForm();
     await fill(['secret', 'First-password', 'First-password']);
-    await user.click(screen.getByRole('link', { name: 'アカウントに戻る' }));
+    await user.click(within(screen.getByRole('main')).getByRole('link', { name: 'アカウント' }));
     await heading('アカウント');
-    await user.click(screen.getByRole('link', { name: 'パスワードを変更' }));
+    await user.click(screen.getByRole('link', { name: /^パスワード/ }));
     await heading('パスワードの変更');
     await fill(['secret', 'Second-password', 'Second-password']);
     await waitFor(() => expect(alert()).toMatch(/今回の内容は送っていません/));

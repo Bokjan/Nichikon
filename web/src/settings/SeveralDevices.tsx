@@ -4,7 +4,6 @@ import styles from './Settings.module.css';
 export function SeveralDevices() {
   return (
     <div className={styles.other}>
-      <h3>使う機器を選ぶ</h3>
       <ol>
         <li>
           ご自分の機器の IP

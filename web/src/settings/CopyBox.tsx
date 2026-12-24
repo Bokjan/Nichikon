@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from 'react';
-import page from '../pages/AccountPage.module.css';
+import ui from '../ui/ui.module.css';
 import { copyText } from './copy';
 import styles from './Settings.module.css';
 
@@ -28,7 +28,7 @@ export function CopyBox({ label, text }: Props) {
         <code ref={code}>{text}</code>
       </pre>
       <div className={styles.row}>
-        <button type="button" className={page.button} onClick={() => void copy()}>
+        <button type="button" className={ui.action} onClick={() => void copy()}>
           {label}をコピー
         </button>
         <span role="status">{result}</span>

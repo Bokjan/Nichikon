@@ -81,6 +81,11 @@
   background: var(--track);
 }
 
+/* As wide as the button above it. */
+.content[data-question] > .close {
+  margin: 0 12px 8px;
+}
+
 @keyframes rise {
   from {
     transform: translateY(24px);

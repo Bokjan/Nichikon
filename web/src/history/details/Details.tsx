@@ -73,7 +73,6 @@ export default memo(function Details({ data, site, limits, state, change, canFet
         className={isWide ? styles.items : `${ui.card} ${ui.group} ${styles.items}`}
         ref={place}
         data-wide={isWide || undefined}
-        data-few={!hasHours || undefined}
       >
         {hasHours &&
           item('hours', () => (
