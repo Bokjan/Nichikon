@@ -7,7 +7,7 @@ use argon2::{Argon2, PasswordHasher as _};
 use jiff::{Timestamp, tz::TimeZone};
 use nichikon_protocol::MAX_TEXT_CHARS;
 use serde::Serialize;
-use sqlx::PgPool;
+use sqlx::{PgExecutor, PgPool};
 use utoipa::ToSchema;
 
 use crate::{CollectorId, SiteId, Token, UserId};
@@ -15,41 +15,75 @@ use crate::{CollectorId, SiteId, Token, UserId};
 /// Channel on which the server hears that a token has been revoked, also by another process.
 pub(crate) const REVOKED_CHANNEL: &str = "nichikon_collector_revoked";
 
-/// The pages say it too, before anything is sent (`web/src/api/messages.ts`).
-pub(crate) const MIN_PASSWORD_CHARS: usize = 10;
+pub(crate) const MIN_PASSWORD_CHARS: usize = 8;
+/// Nobody types that many. Only there so that nobody can have a whole book hashed.
 pub(crate) const MAX_PASSWORD_BYTES: usize = 1024;
+/// Of upper case, lower case, digits and symbols.
+const MIN_PASSWORD_KINDS: usize = 3;
 
 /// Why something cannot be a new password.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum UnfitPassword {
+pub enum UnfitPassword {
+    InvalidCharacters,
     TooShort,
     TooLong,
+    TooSimple,
 }
 
 impl fmt::Display for UnfitPassword {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "a password needs at least {MIN_PASSWORD_CHARS} characters \
-             and at most {MAX_PASSWORD_BYTES} bytes"
-        )
+        match self {
+            Self::InvalidCharacters => f.write_str(
+                "a password can only have the letters A to Z and a to z, digits, and the symbols of \
+                 an English keyboard, but no spaces",
+            ),
+            Self::TooShort => {
+                write!(f, "a password needs at least {MIN_PASSWORD_CHARS} characters")
+            }
+            Self::TooLong => {
+                write!(f, "a password can have at most {MAX_PASSWORD_BYTES} characters")
+            }
+            Self::TooSimple => write!(
+                f,
+                "a password needs at least {MIN_PASSWORD_KINDS} of these: upper case letters, lower \
+                 case letters, digits, symbols"
+            ),
+        }
     }
 }
 
 impl std::error::Error for UnfitPassword {}
 
-/// The rules for every new password, whoever sets it and wherever.
+/// The rule for every new password, whoever sets it and wherever. Not for those that exist: they go on
+/// working.
 ///
-/// Only the length counts. Rules about digits and signs make people choose what is easy to guess and
-/// hard to remember.
+/// The pages have the same rule (`web/src/api/passwordRule.ts`). `tests/passwords.json` has examples for
+/// the tests of both.
 pub(crate) fn check_password(password: &str) -> Result<(), UnfitPassword> {
-    if password.chars().count() < MIN_PASSWORD_CHARS {
-        Err(UnfitPassword::TooShort)
-    } else if password.len() > MAX_PASSWORD_BYTES {
-        Err(UnfitPassword::TooLong)
-    } else {
-        Ok(())
+    // First, because the other reasons would make no sense for a text in another script. From here on,
+    // each character is one byte.
+    if !password.bytes().all(|b| b.is_ascii_graphic()) {
+        return Err(UnfitPassword::InvalidCharacters);
     }
+    if password.len() < MIN_PASSWORD_CHARS {
+        return Err(UnfitPassword::TooShort);
+    }
+    if password.len() > MAX_PASSWORD_BYTES {
+        return Err(UnfitPassword::TooLong);
+    }
+    let kinds = [
+        u8::is_ascii_uppercase,
+        u8::is_ascii_lowercase,
+        u8::is_ascii_digit,
+        u8::is_ascii_punctuation,
+    ];
+    let used = kinds
+        .iter()
+        .filter(|kind| password.as_bytes().iter().any(kind));
+    if used.count() < MIN_PASSWORD_KINDS {
+        return Err(UnfitPassword::TooSimple);
+    }
+    Ok(())
 }
 
 /// The hash that is stored for a password. Takes a lot of memory and a processor, on purpose.
@@ -94,31 +128,81 @@ pub async fn role(pool: &PgPool, user: UserId, site: SiteId) -> sqlx::Result<Opt
     Ok(role.as_deref().map(Role::from_column))
 }
 
+/// Why a user has not been created.
+#[derive(Debug)]
+pub enum CreateUserError {
+    InvalidName,
+    UnfitPassword(UnfitPassword),
+    NameTaken,
+    Database(sqlx::Error),
+    /// The hash cannot be calculated.
+    Hash(anyhow::Error),
+}
+
+impl fmt::Display for CreateUserError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidName => f.write_str(
+                "a user name consists of 1 to 254 letters, digits and the characters . _ @ + -",
+            ),
+            Self::UnfitPassword(reason) => reason.fmt(f),
+            Self::NameTaken => f.write_str("this user name is taken"),
+            Self::Database(error) => error.fmt(f),
+            Self::Hash(error) => error.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for CreateUserError {}
+
+impl From<sqlx::Error> for CreateUserError {
+    fn from(error: sqlx::Error) -> Self {
+        Self::Database(error)
+    }
+}
+
 /// Creates a user. Names are not case sensitive.
+///
+/// For commands only, because it calculates the hash right here. A handler of the API has to wait for its
+/// turn (`api::passwords`) between [`check_new_user`] and [`insert_user`].
 pub async fn create_user(
     pool: &PgPool,
     username: &str,
     password: &str,
     is_admin: bool,
-) -> anyhow::Result<UserId> {
+) -> Result<UserId, CreateUserError> {
+    let username = check_new_user(username, password)?;
+    let hash = hash_password(password).map_err(CreateUserError::Hash)?;
+    insert_user(pool, &username, &hash, is_admin).await
+}
+
+/// Whether there can be a user with this name and password. Returns the name as it is stored.
+pub(crate) fn check_new_user(username: &str, password: &str) -> Result<String, CreateUserError> {
     let username = username.to_lowercase();
-    ensure!(
-        is_username(&username),
-        "a user name consists of 1 to 254 letters, digits and the characters . _ @ + -"
-    );
-    check_password(password)?;
-    let hash = hash_password(password)?;
+    if !is_username(&username) {
+        return Err(CreateUserError::InvalidName);
+    }
+    check_password(password).map_err(CreateUserError::UnfitPassword)?;
+    Ok(username)
+}
+
+/// Adds a user with a name from [`check_new_user`] and the hash of the password.
+pub(crate) async fn insert_user(
+    connection: impl PgExecutor<'_>,
+    username: &str,
+    password_hash: &str,
+    is_admin: bool,
+) -> Result<UserId, CreateUserError> {
     let id = sqlx::query_scalar!(
         "INSERT INTO users (username, password_hash, is_admin) VALUES ($1, $2, $3)
          ON CONFLICT DO NOTHING RETURNING id",
         username,
-        hash,
+        password_hash,
         is_admin
     )
-    .fetch_optional(pool)
-    .await?
-    .context("this user name is taken")?;
-    Ok(UserId(id))
+    .fetch_optional(connection)
+    .await?;
+    id.map(UserId).ok_or(CreateUserError::NameTaken)
 }
 
 fn is_username(name: &str) -> bool {
@@ -456,27 +540,33 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_new_password_is_judged_by_its_length_alone() {
-        let accepted = [
-            "0123456789",
-            // Ten characters of more than one byte.
-            "あいうえおかきくけこ",
-            "          ",
-            &"x".repeat(1024),
-        ];
-        for password in accepted {
-            assert_eq!(check_password(password), Ok(()), "{password}");
+    fn exactly_these_characters_are_allowed() {
+        const SYMBOLS: &str = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~";
+        assert_eq!(SYMBOLS.len(), 32);
+        for c in ('\0'..='\u{ff}').chain(['Ａ', '１', '！', 'あ']) {
+            let is_allowed = c.is_ascii_alphanumeric() || SYMBOLS.contains(c);
+            // Fits the rule without it.
+            let expected = if is_allowed {
+                Ok(())
+            } else {
+                Err(UnfitPassword::InvalidCharacters)
+            };
+            assert_eq!(check_password(&format!("Abcdefg1{c}")), expected, "{c:?}");
         }
-        for (password, reason) in [
-            ("", UnfitPassword::TooShort),
-            ("012345678", UnfitPassword::TooShort),
-            // 27 bytes.
-            ("あいうえおかきくけ", UnfitPassword::TooShort),
-            (&"x".repeat(1025), UnfitPassword::TooLong),
-            // 342 characters.
-            (&"あ".repeat(342), UnfitPassword::TooLong),
-        ] {
-            assert_eq!(check_password(password), Err(reason), "{password}");
+        // Each of them also counts as a symbol.
+        for symbol in SYMBOLS.chars() {
+            assert_eq!(check_password(&format!("Abcdefg{symbol}")), Ok(()));
         }
+    }
+
+    #[test]
+    fn a_password_can_have_1024_characters() {
+        let long = |length: usize| format!("Ab1{}", "x".repeat(length - 3));
+        assert_eq!(check_password(&long(1024)), Ok(()));
+        assert_eq!(check_password(&long(1025)), Err(UnfitPassword::TooLong));
+        assert_eq!(
+            check_password(&"x".repeat(1025)),
+            Err(UnfitPassword::TooLong)
+        );
     }
 }

@@ -53,7 +53,13 @@ function Screens() {
     case 'leaving':
       return (
         <main>
-          <Waiting text="ログアウトしています…" />
+          <Waiting
+            text={
+              state.isWaiting
+                ? 'パスワードの設定が終わるのを待って、ログアウトします…'
+                : 'ログアウトしています…'
+            }
+          />
         </main>
       );
     case 'logout_failed':

@@ -171,12 +171,12 @@ describe('the form for a new password', () => {
 
   it('changes the password, says so once, and leaves no password behind', async () => {
     const { fill, user, path, entry, store } = await openForm();
-    await fill(['secret', 'another password', 'another password']);
+    await fill(['secret', 'Another-password', 'Another-password']);
     await heading('アカウント');
     expect(path()).toBe('/account');
     const message = screen.getByText(/パスワードを変更しました/);
     await waitFor(() => expect(document.activeElement).toBe(message));
-    expect(server.users.alice?.password).toBe('another password');
+    expect(server.users.alice?.password).toBe('Another-password');
     expect(entry()).not.toContain('another');
     expect(store.getState().kind).toBe('in');
 
@@ -189,26 +189,50 @@ describe('the form for a new password', () => {
 
   it('checks the new password before anything is sent', async () => {
     const { fill, user } = await openForm();
-    await fill(['secret', '123456789', '123456789']);
-    expect(alert()).toBe('パスワードは 10 文字以上にしてください。');
+    await fill(['secret', 'Abcdef1', 'Abcdef1']);
+    expect(alert()).toBe('パスワードは 8 文字以上にしてください。');
     expect(document.activeElement).toBe(next());
     expect(next().getAttribute('aria-invalid')).toBe('true');
-    expect(next()).toHaveProperty('selectionEnd', 9);
-    // Nine characters, although each of them is a surrogate pair.
-    await fill(['secret', '😀'.repeat(9), '😀'.repeat(9)]);
-    expect(alert()).toMatch(/10 文字以上/);
-    await fill(['secret', 'another password', 'another passwort']);
+    expect(next()).toHaveProperty('selectionEnd', 7);
+    await fill(['secret', 'abcdefg1', 'abcdefg1']);
+    expect(alert()).toBe('あと 1 種類必要です。大文字か記号を加えてください。');
+    await fill(['secret', 'Abcdef1!　', 'Abcdef1!　']);
+    expect(alert()).toMatch(/空白は使えません/);
+    expect(next().value).toBe('Abcdef1!　');
+    await fill(['secret', 'Another-password', 'Another-passwort']);
     expect(alert()).toBe('確認用のパスワードが一致しません。');
     expect(document.activeElement).toBe(repeated());
     expect(next().getAttribute('aria-invalid')).toBe('false');
     expect(server.count(CHANGE)).toBe(0);
-    await user.keyboard('another password{Enter}');
+    await user.keyboard('Another-password{Enter}');
     await heading('アカウント');
+  });
+
+  it('does not send an empty present password, which would count as a wrong one', async () => {
+    const { fill } = await openForm();
+    await fill(['', 'Another-password', 'Another-password']);
+    expect(alert()).toBe('現在のパスワードを入力してください。');
+    expect(document.activeElement).toBe(current());
+    expect(server.count(CHANGE)).toBe(0);
+  });
+
+  it('says what a password has to be like before anything is typed', async () => {
+    await openForm();
+    const hint = document.getElementById(next().getAttribute('aria-describedby') ?? '');
+    expect(hint?.textContent).toBe(
+      '8 文字以上で、大文字・小文字・数字・記号のうち 3 種類以上を使ってください。',
+    );
+    for (const input of [next(), repeated()]) {
+      expect(input.minLength).toBe(8);
+      expect(input.maxLength, 'nothing is cut off').toBe(-1);
+      expect(input.getAttribute('passwordrules')).toMatch(/^minlength: 8; required: lower;/);
+    }
+    expect(current().hasAttribute('passwordrules')).toBe(false);
   });
 
   it('says that the present password is wrong, and goes on', async () => {
     const { fill, user } = await openForm();
-    await fill(['wrong', 'another password', 'another password']);
+    await fill(['wrong', 'Another-password', 'Another-password']);
     await waitFor(() => expect(alert()).toBe('現在のパスワードが違います。'));
     expect(document.activeElement).toBe(current());
     expect(current().getAttribute('aria-invalid')).toBe('true');
@@ -218,18 +242,22 @@ describe('the form for a new password', () => {
   });
 
   it.each([
-    [() => failure(429, 'too_many_attempts', { 'Retry-After': '61' }), /2 分後に/, false],
-    [() => failure(400, 'password_too_long'), /長すぎます/, false],
-    [() => failure(503, 'unavailable'), /混み合っています/, true],
-    [() => Promise.reject(new TypeError('Failed to fetch')), /接続できません/, true],
-  ])('explains other failures', async (answer, text, isInDoubt) => {
+    [() => failure(429, 'too_many_attempts', { 'Retry-After': '61' }), /2 分後に/, false, false],
+    [() => failure(400, 'password_too_long'), /長すぎます/, false, true],
+    [() => failure(400, 'password_too_simple'), /3 種類以上/, false, true],
+    [() => failure(400, 'password_invalid_characters'), /使えない文字/, false, true],
+    [() => failure(503, 'unavailable'), /混み合っています/, true, false],
+    [() => Promise.reject(new TypeError('Failed to fetch')), /接続できません/, true, false],
+  ])('explains other failures', async (answer, text, isInDoubt, isAboutNext) => {
     const { fill } = await openForm();
     server.overrides.set(CHANGE, answer);
-    await fill(['secret', 'another password', 'another password']);
+    await fill(['secret', 'Another-password', 'Another-password']);
     await waitFor(() => expect(alert()).toMatch(text));
     // It may have worked although there is no answer.
     expect(/新しいパスワードでログイン/.test(alert() ?? '')).toBe(isInDoubt);
-    expect(next().value).toBe('another password');
+    expect(next().value).toBe('Another-password');
+    expect(next().getAttribute('aria-invalid')).toBe(String(isAboutNext));
+    expect(document.activeElement === next()).toBe(isAboutNext);
     const button = screen.getByRole<HTMLButtonElement>('button', { name: '変更する' });
     expect(button.disabled).toBe(false);
   });
@@ -238,7 +266,7 @@ describe('the form for a new password', () => {
     const answer = later();
     server.overrides.set(CHANGE, answer.wait);
     const { fill } = await openForm();
-    await fill(['secret', 'another password', 'another password']);
+    await fill(['secret', 'Another-password', 'Another-password']);
     const button = screen.getByRole<HTMLButtonElement>('button', { name: '変更しています…' });
     expect(button.disabled).toBe(true);
     await act(async () => button.form?.requestSubmit());
@@ -252,12 +280,55 @@ describe('the form for a new password', () => {
   it('leads to the login if the session has ended meanwhile, and back', async () => {
     const { fill, user, path } = await openForm();
     server.user = null;
-    await fill(['secret', 'another password', 'another password']);
+    await fill(['secret', 'Another-password', 'Another-password']);
     await heading('ログイン');
     await user.type(field('ユーザー名'), 'alice');
     await user.type(field('パスワード'), 'secret{Enter}');
     await heading('パスワードの変更');
     expect(path()).toBe('/account/password');
+  });
+
+  it('is refused while another one is on its way, and says so', async () => {
+    const answer = later();
+    server.overrides.set(CHANGE, answer.wait);
+    const { fill, user } = await openForm();
+    await fill(['secret', 'First-password', 'First-password']);
+    await user.click(screen.getByRole('link', { name: 'アカウントに戻る' }));
+    await heading('アカウント');
+    await user.click(screen.getByRole('link', { name: 'パスワードを変更' }));
+    await heading('パスワードの変更');
+    await fill(['secret', 'Second-password', 'Second-password']);
+    await waitFor(() => expect(alert()).toMatch(/今回の内容は送っていません/));
+    expect(server.count(CHANGE)).toBe(1);
+    expect(screen.queryByText(/パスワードを変更しました/)).toBeNull();
+    answer.answer(json({ username: 'alice', is_admin: false }));
+    await screen.findByText(/パスワードを変更しました/);
+  });
+
+  it('is finished before a logout, which is said on both screens', async () => {
+    const answer = later();
+    server.overrides.set(CHANGE, answer.wait);
+    const { fill, user, path } = await openForm();
+    await fill(['secret', 'Another-password', 'Another-password']);
+    await user.click(screen.getByRole('button', { name: 'メニュー' }));
+    await user.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'ログアウト' }),
+    );
+    expect(screen.getByRole('status').textContent).toMatch(/終わるのを待って、ログアウトします/);
+    answer.answer(json({ username: 'alice', is_admin: false }));
+    await heading('ログイン');
+    expect(path()).toBe('/login');
+    expect(screen.getByText(/パスワードを変更して、ログアウトしました/)).toBeDefined();
+    expect(server.user).toBeNull();
+  });
+
+  it('says that another tab was faster', async () => {
+    server.overrides.set(CHANGE, () => failure(401, 'unauthenticated'));
+    const { fill } = await openForm();
+    await fill(['secret', 'Another-password', 'Another-password']);
+    await waitFor(() => expect(alert()).toMatch(/別のタブで/));
+    expect(document.activeElement).toBe(current());
+    expect(screen.queryByText(/もう一度ログイン/)).toBeNull();
   });
 
   it('does not disturb another tab', async () => {
@@ -266,7 +337,7 @@ describe('the form for a new password', () => {
     const other = new SessionStore();
     const stop = other.start();
     await waitFor(() => expect(other.getState().kind).toBe('in'));
-    await act(() => other.changePassword('secret', 'another password'));
+    await act(() => other.changePassword('secret', 'Another-password'));
     await waitFor(() => expect(server.count('GET /api/v1/account')).toBeGreaterThan(2));
     expect(screen.getByRole('heading', { level: 1, name: '自宅' })).toBeDefined();
     stop();

@@ -138,7 +138,8 @@ if [ -n "$reset" ] || [ -z "$exists" ] || [ ! -s "$login" ] || [ ! -s "$token" ]
     "$bin/createdb" --maintenance-db "$server_url/postgres" "$database"
     rm -rf "$stack"
     mkdir -p "$stack"
-    password=$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')
+    # The beginning is there for the rule that a password has to fit.
+    password=Dev-$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')
     echo "$password" | "$target/nichikon-server" admin create-user demo >/dev/null
     site=$("$target/nichikon-server" admin create-site "サンプルの家" --owner demo)
     "$target/nichikon-server" admin create-collector --site "${site#site }" >"$token"

@@ -21,7 +21,7 @@ beforeEach(() => {
 
 const field = (label: string) => screen.getByLabelText<HTMLInputElement>(label);
 
-async function fill(user: ReturnType<typeof openApp>['user'], password = 'another password') {
+async function fill(user: ReturnType<typeof openApp>['user'], password = 'Another-password') {
   await user.type(field('新しいパスワード'), password);
   await user.type(field('新しいパスワード（確認）'), `${password}{Enter}`);
 }
@@ -49,6 +49,20 @@ describe('the address', () => {
   });
 });
 
+describe('the history', () => {
+  it('does not keep the token either', async () => {
+    const { user, go, back, path } = openApp('/login');
+    await heading('ログイン');
+    act(() => void go(LINK));
+    await heading(FORM);
+    expect(path()).toBe('/password-reset');
+    await user.type(field('新しいパスワード'), 'x');
+    act(() => back());
+    await heading('ログイン');
+    expect(path()).toBe('/login');
+  });
+});
+
 describe('a link', () => {
   it('sets a new password and logs in', async () => {
     const { user, path, store } = openApp(LINK);
@@ -63,13 +77,14 @@ describe('a link', () => {
     const done = await heading(DONE);
     expect(document.activeElement).toBe(done);
     expect(screen.getByText(/alice としてログインしました/)).toBeDefined();
-    expect(server.users.alice?.password).toBe('another password');
+    expect(server.users.alice?.password).toBe('Another-password');
     expect(store.getState().kind).toBe('in');
     await user.click(screen.getByRole('link', { name: '画面を開く' }));
     await heading('自宅');
     expect(path()).toBe('/sites/1');
     // Nothing of a change that the user has asked for here.
-    expect(store.hasNewPassword).toBe(false);
+    const state = store.getState();
+    expect(state.kind === 'in' && state.session.hasNewPassword).toBe(false);
   });
 
   it.each([LINK, '/password-reset', '/password-reset#'])(
@@ -115,8 +130,8 @@ describe('the form', () => {
   it('has the same rules as for a change', async () => {
     const { user } = openApp(LINK);
     await heading(FORM);
-    await fill(user, 'too short');
-    expect(screen.getByRole('alert').textContent).toMatch(/10 文字以上/);
+    await fill(user, 'Abcdef1');
+    expect(screen.getByRole('alert').textContent).toMatch(/8 文字以上/);
     expect(server.count(COMPLETE)).toBe(0);
   });
 

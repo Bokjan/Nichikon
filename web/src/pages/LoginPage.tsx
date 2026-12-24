@@ -4,6 +4,7 @@ import { ApiError } from '../api/errors';
 import { messageFor } from '../api/messages';
 import { useSessionState, useStore } from '../session/context';
 import { returnPath } from '../session/returnTo';
+import type { NewPassword } from '../session/store';
 import { Card } from './Card';
 import styles from './Form.module.css';
 import { passwordField, ShowPasswords } from './ShowPasswords';
@@ -17,10 +18,19 @@ export function LoginPage() {
       {state.kind === 'out' && state.reason === 'ended' && (
         <p>ログインの状態が終了しました。もう一度ログインしてください。</p>
       )}
+      {state.kind === 'out' && state.newPassword && <p>{NEW_PASSWORD[state.newPassword]}</p>}
       <LoginForm />
     </Card>
   );
 }
+
+/** For whoever logged out before there was an answer. */
+const NEW_PASSWORD: Record<NewPassword, string> = {
+  changed:
+    'パスワードを変更して、ログアウトしました。次からは新しいパスワードでログインしてください。',
+  uncertain:
+    'ログアウトしました。パスワードが変更されたかどうかは確認できていません。新しいパスワードでログインできなければ、前のパスワードをお試しください。',
+};
 
 function LoginForm() {
   const store = useStore();

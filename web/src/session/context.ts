@@ -21,9 +21,11 @@ export function useSessionState(): SessionState {
  * asks for it, and is over after that.
  */
 export function useHasNewPassword(): boolean {
-  const store = useStore();
-  const [hasNewPassword] = useState(store.hasNewPassword);
-  useEffect(() => store.forgetNewPassword(), [store]);
+  const session = useSession();
+  const [hasNewPassword] = useState(session.hasNewPassword);
+  useEffect(() => {
+    session.hasNewPassword = false;
+  }, [session]);
   return hasNewPassword;
 }
 

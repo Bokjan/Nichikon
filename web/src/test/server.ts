@@ -210,7 +210,7 @@ export class FakeServer {
       const username = this.links.get(token);
       if (username === undefined) return failure(404, 'invalid_link');
       if (what === 'lookup') return json({ username });
-      if (new_password.length < 10) return failure(400, 'password_too_short');
+      if (new_password.length < 8) return failure(400, 'password_too_short');
       this.links.delete(token);
       this.#setPassword(username, new_password);
       this.user = username;
@@ -227,7 +227,7 @@ export class FakeServer {
     if (name === 'POST /api/v1/account/password') {
       const { current_password, new_password } = await request.json();
       if (user.password !== current_password) return failure(403, 'wrong_password');
-      if (new_password.length < 10) return failure(400, 'password_too_short');
+      if (new_password.length < 8) return failure(400, 'password_too_short');
       this.#setPassword(this.user ?? '', new_password);
       return json({ username: this.user, is_admin: false });
     }

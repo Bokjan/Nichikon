@@ -591,7 +591,7 @@ async fn the_longest_name_and_password_fit_however_they_are_written() {
     with_server(
         |_| {},
         async |server| {
-            let (name, password) = ("n".repeat(254), "p".repeat(1024));
+            let (name, password) = ("n".repeat(254), format!("Pp-{}", "p".repeat(1021)));
             create_user(&server.pool, &name, &password, false)
                 .await
                 .unwrap();

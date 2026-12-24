@@ -36,7 +36,9 @@ pub struct ResetUser {
 pub struct PasswordReset {
     #[schema(format = Password)]
     token: String,
-    #[schema(format = Password, min_length = 10)]
+    /// At least 3 of upper case, lower case, digits and symbols, and nothing but printable ASCII without
+    /// spaces.
+    #[schema(format = Password, min_length = 8, max_length = 1024)]
     new_password: String,
 }
 
@@ -79,7 +81,7 @@ pub async fn lookup_reset(
         (status = 200, description = "Changed and logged in", body = Account, headers(
             ("Set-Cookie" = String, description = "The session")
         )),
-        (status = 400, description = "`password_too_short`, `password_too_long` or `invalid_request`", body = ErrorBody),
+        (status = 400, description = "`password_too_short`, `password_too_long`, `password_too_simple`, `password_invalid_characters` or `invalid_request`", body = ErrorBody),
         (status = 403, description = "`forbidden_origin`", body = ErrorBody),
         (status = 404, description = "`invalid_link`, whatever the reason", body = ErrorBody),
         (status = 413, description = "`request_too_large`", body = ErrorBody),

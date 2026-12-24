@@ -28,6 +28,10 @@ pub enum ErrorCode {
     PasswordTooShort,
     /// A new password has too many characters.
     PasswordTooLong,
+    /// A new password has fewer than 3 of upper case, lower case, digits and symbols.
+    PasswordTooSimple,
+    /// A new password has something else than ASCII letters, digits and symbols, such as a space.
+    PasswordInvalidCharacters,
     /// The link does not exist, or has been used, replaced or withdrawn, or has expired.
     InvalidLink,
     /// The request comes from a different web site.
@@ -56,9 +60,11 @@ pub struct ErrorBody {
 impl ErrorCode {
     fn status(self) -> StatusCode {
         match self {
-            Self::InvalidRequest | Self::PasswordTooShort | Self::PasswordTooLong => {
-                StatusCode::BAD_REQUEST
-            }
+            Self::InvalidRequest
+            | Self::PasswordTooShort
+            | Self::PasswordTooLong
+            | Self::PasswordTooSimple
+            | Self::PasswordInvalidCharacters => StatusCode::BAD_REQUEST,
             Self::Unauthenticated | Self::InvalidCredentials => StatusCode::UNAUTHORIZED,
             // Not 401, which says that nobody is logged in.
             Self::WrongPassword | Self::ForbiddenOrigin => StatusCode::FORBIDDEN,
@@ -129,6 +135,8 @@ impl From<UnfitPassword> for ApiError {
         match reason {
             UnfitPassword::TooShort => ErrorCode::PasswordTooShort.into(),
             UnfitPassword::TooLong => ErrorCode::PasswordTooLong.into(),
+            UnfitPassword::TooSimple => ErrorCode::PasswordTooSimple.into(),
+            UnfitPassword::InvalidCharacters => ErrorCode::PasswordInvalidCharacters.into(),
         }
     }
 }
@@ -198,7 +206,10 @@ impl IntoResponse for ApiError {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
     use super::*;
+    use crate::accounts;
 
     #[test]
     fn a_wait_is_rounded_up() {
@@ -208,6 +219,23 @@ mod tests {
                 error.into_response().headers()[header::RETRY_AFTER],
                 seconds
             );
+        }
+    }
+
+    /// The tests of the pages use the same examples, so that both keep the same rule.
+    #[test]
+    fn examples_of_passwords_get_their_code() {
+        let examples: HashMap<String, Vec<String>> =
+            serde_json::from_str(include_str!("../../tests/passwords.json")).unwrap();
+        assert_eq!(examples.len(), 4);
+        for (expected, passwords) in examples {
+            for password in passwords {
+                let code = match accounts::check_password(&password) {
+                    Ok(()) => serde_json::json!("accepted"),
+                    Err(reason) => serde_json::json!(ApiError::from(reason).code),
+                };
+                assert_eq!(code, expected, "{password:?}");
+            }
         }
     }
 

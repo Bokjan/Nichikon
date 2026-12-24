@@ -2,6 +2,7 @@
 
 use std::{process::Command, time::Duration};
 
+use argon2::{Argon2, PasswordHasher as _};
 use futures_util::future::join_all;
 use hyper::Request;
 use jiff::{SignedDuration, Timestamp};
@@ -20,7 +21,7 @@ use crate::{
 const OTHERS: &str = "/api/v1/account/sessions";
 const LOOKUP: &str = "/api/v1/password-resets/lookup";
 const COMPLETE: &str = "/api/v1/password-resets/complete";
-const NEW: &str = "another password";
+const NEW: &str = "Another-password";
 
 impl TestServer {
     async fn change(&self, cookie: &str, present: &str, new: &str) -> Answer {
@@ -170,11 +171,14 @@ async fn a_new_password_has_to_fit_the_rules() {
         async |server| {
             let alice = server.user("alice").await;
             let link = server.link(alice).await;
-            let cookie = server.session(alice).await;
+            let cookie = server.session(alice, "ab".repeat(32)).await;
             for (new, code) in [
                 ("", "password_too_short"),
-                ("012345678", "password_too_short"),
-                (&"x".repeat(1025), "password_too_long"),
+                ("Abcdef1", "password_too_short"),
+                ("abcdefg1", "password_too_simple"),
+                ("Abcdef 1!", "password_invalid_characters"),
+                ("Ａbcdef1!", "password_invalid_characters"),
+                (&format!("Ab1{}", "x".repeat(1022)), "password_too_long"),
             ] {
                 for _ in 0..2 {
                     let answer = server.change(&cookie, PASSWORD, new).await;
@@ -200,9 +204,8 @@ async fn a_new_password_has_to_fit_the_rules() {
 }
 
 impl TestServer {
-    /// A session without a login, for a server that calculates no hashes.
-    async fn session(&self, user: UserId) -> String {
-        let value = "ab".repeat(32);
+    /// A session without a login.
+    async fn session(&self, user: UserId, value: String) -> String {
         sqlx::query(
             "INSERT INTO sessions (token_hash, user_id, created_at, last_used_at)
              VALUES (sha256(convert_to($1, 'UTF8')), $2, now(), now())",
@@ -222,10 +225,11 @@ async fn the_longest_passwords_fit_however_they_are_written() {
         |_| {},
         async |server| {
             let alice = server.user("alice").await;
-            let longest = "p".repeat(1024);
+            let longest = format!("Pp-{}", "p".repeat(1021));
             let link = server.link(alice).await;
             let cookie = server.complete(&link, &longest).await.cookie().0;
-            let escaped = "\\u0070".repeat(1024);
+            let escaped = longest.bytes().map(|b| format!("\\u{b:04x}"));
+            let escaped: String = escaped.collect();
             let body =
                 format!(r#"{{"current_password": "{escaped}", "new_password": "{escaped}"}}"#);
             let request = post(CHANGE)
@@ -233,6 +237,32 @@ async fn the_longest_passwords_fit_however_they_are_written() {
                 .header("cookie", cookie);
             let answer = server.request(request.body(body).unwrap()).await;
             assert_eq!(answer.status, 200, "{:?}", answer.body);
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn a_password_from_before_the_rule_goes_on_working() {
+    with_server(
+        |_| {},
+        async |server| {
+            server.user("alice").await;
+            let old = "古い password";
+            let hash = Argon2::default().hash_password(old.as_bytes()).unwrap();
+            sqlx::query("UPDATE users SET password_hash = $1")
+                .bind(hash.to_string())
+                .execute(&server.pool)
+                .await
+                .unwrap();
+            let login = server.login("alice", old).await;
+            assert_eq!(login.status, 200);
+            let cookie = login.cookie().0;
+            // It cannot be set again, though.
+            let answer = server.change(&cookie, old, old).await;
+            answer.assert_error(400, "password_invalid_characters");
+            assert_eq!(server.change(&cookie, old, NEW).await.status, 200);
+            assert_eq!(server.login("alice", NEW).await.status, 200);
         },
     )
     .await;
@@ -296,6 +326,27 @@ async fn failed_logins_do_not_keep_a_user_from_changing_the_password() {
                 answer.assert_error(403, "wrong_password");
             }
             assert_eq!(server.change(&cookie, NEW, PASSWORD).await.status, 200);
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn a_right_password_is_no_failure_if_the_database_fails_afterwards() {
+    with_server(
+        |config| {
+            config.limits.step_timeout = Duration::from_secs(1);
+            config.login.failures = 1;
+        },
+        async |server| {
+            server.user("alice").await;
+            let cookie = server.cookie("alice").await;
+            // The present password can still be read.
+            let outside = server.hold_users().await;
+            let answer = server.change(&cookie, PASSWORD, NEW).await;
+            answer.assert_error(503, "unavailable");
+            release(outside).await;
+            assert_eq!(server.change(&cookie, PASSWORD, NEW).await.status, 200);
         },
     )
     .await;
@@ -469,14 +520,14 @@ async fn of_two_changes_at_the_same_time_one_counts() {
                 release(outside).await;
             };
             let (first, second, ()) = tokio::join!(
-                server.change(&pc, PASSWORD, "password of the pc"),
-                server.change(&phone, PASSWORD, "password of the phone"),
+                server.change(&pc, PASSWORD, "Password-of-the-pc"),
+                server.change(&phone, PASSWORD, "Password-of-the-phone"),
                 go
             );
             let (won, lost, password) = if first.status == 200 {
-                (first, second, "password of the pc")
+                (first, second, "Password-of-the-pc")
             } else {
-                (second, first, "password of the phone")
+                (second, first, "Password-of-the-phone")
             };
             assert_eq!(won.status, 200);
             lost.assert_error(401, "unauthenticated");
@@ -613,7 +664,7 @@ async fn a_link_sets_a_new_password_once() {
             assert_eq!(server.login("alice", NEW).await.status, 200);
 
             server.lookup(&link).await.assert_error(404, "invalid_link");
-            let again = server.complete(&link, "a third password").await;
+            let again = server.complete(&link, "A-third-password").await;
             again.assert_error(404, "invalid_link");
             assert_eq!(again.header("set-cookie"), None);
             assert_eq!(server.count("password_resets").await, 0);
@@ -708,6 +759,29 @@ async fn expired_links_are_deleted_by_the_clock_of_the_server() {
 }
 
 #[tokio::test]
+async fn a_link_that_replaces_an_old_one_is_valid_for_a_full_day() {
+    let now = at("2031-05-06T07:08:09Z");
+    with_server(
+        |config| config.clock = Clock::starting_at(now),
+        async |server| {
+            let alice = server.user("alice").await;
+            let hours = |hours| now - SignedDuration::from_hours(hours);
+            // The first one has expired by now, and the second one would have with its time.
+            for issued in [25, 2] {
+                let issued = hours(issued);
+                let (link, until) = resets::issue(&server.pool, alice, issued).await.unwrap();
+                assert_eq!(until, issued + SignedDuration::from_hours(24));
+                let status = server.lookup(link.expose()).await.status;
+                assert_eq!(status, if until > now { 200 } else { 404 });
+            }
+            let nobody = resets::issue(&server.pool, UserId(alice.0 + 1), now).await;
+            assert!(matches!(nobody, Err(resets::IssueError::UnknownUser)));
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
 async fn of_two_uses_of_a_link_at_the_same_time_one_counts() {
     with_server(
         |_| {},
@@ -721,14 +795,14 @@ async fn of_two_uses_of_a_link_at_the_same_time_one_counts() {
                 release(outside).await;
             };
             let (first, second, ()) = tokio::join!(
-                server.complete(&link, "password of the first"),
-                server.complete(&link, "password of the second"),
+                server.complete(&link, "Password-of-the-first"),
+                server.complete(&link, "Password-of-the-second"),
                 go
             );
             let (won, lost, password) = if first.status == 200 {
-                (first, second, "password of the first")
+                (first, second, "Password-of-the-first")
             } else {
-                (second, first, "password of the second")
+                (second, first, "Password-of-the-second")
             };
             assert_eq!(won.status, 200);
             lost.assert_error(404, "invalid_link");
@@ -789,6 +863,78 @@ async fn a_link_replaces_the_session_of_somebody_else_in_the_same_browser() {
             assert!(!server.is_logged_in(&bob).await);
             assert!(server.is_logged_in(&on_phone).await);
             assert_eq!(server.login("bob", PASSWORD).await.status, 200);
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn links_that_are_used_in_each_others_browsers_do_not_block_each_other() {
+    with_server(
+        |_| {},
+        async |server| {
+            let (alice, bob) = (server.user("alice").await, server.user("bob").await);
+            for round in 0..5 {
+                let at_alice = server.session(alice, format!("a{round:063}")).await;
+                let at_bob = server.session(bob, format!("b{round:063}")).await;
+                let request = async |user, cookie: &str| {
+                    let mut request = complete_request(&server.link(user).await, NEW);
+                    let cookie = cookie.parse().unwrap();
+                    request.headers_mut().insert("cookie", cookie);
+                    request
+                };
+                let for_bob = request(bob, &at_alice).await;
+                let for_alice = request(alice, &at_bob).await;
+                let outside = server.hold_users().await;
+                let go = async {
+                    server.wait_for_locks(2).await;
+                    release(outside).await;
+                };
+                let (first, second, ()) =
+                    tokio::join!(server.request(for_bob), server.request(for_alice), go);
+                assert_eq!((first.status, second.status), (200, 200));
+                assert!(!server.is_logged_in(&at_alice).await);
+                assert!(!server.is_logged_in(&at_bob).await);
+            }
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn the_clean_up_does_not_wait_for_a_session_that_is_being_deleted() {
+    with_server(
+        |config| config.maintenance_interval = Duration::from_millis(100),
+        async |server| {
+            let alice = server.user("alice").await;
+            let mut outside = server.outside().await;
+            sqlx::query(
+                "INSERT INTO sessions (token_hash, user_id, created_at, last_used_at)
+                 SELECT sha256(convert_to(n::text, 'UTF8')), $1, now(), now() - interval '91 days'
+                 FROM generate_series(1, 2) n",
+            )
+            .bind(alice.0)
+            .execute(&mut outside)
+            .await
+            .unwrap();
+            // Unless the clean-up was faster.
+            sqlx::raw_sql("BEGIN; SELECT FROM sessions WHERE token_hash = sha256('1') FOR UPDATE")
+                .execute(&mut outside)
+                .await
+                .unwrap();
+            let rest = async {
+                while server.count("sessions").await > 1 {
+                    sleep(Duration::from_millis(20)).await;
+                }
+            };
+            timeout(PATIENCE, rest).await.expect("the other one goes");
+            release(outside).await;
+            let all = async {
+                while server.count("sessions").await > 0 {
+                    sleep(Duration::from_millis(20)).await;
+                }
+            };
+            timeout(PATIENCE, all).await.expect("now this one as well");
         },
     )
     .await;
@@ -883,7 +1029,7 @@ async fn no_password_and_no_link_gets_into_the_log() {
             let alice = server.user("alice").await;
             let cookie = server.cookie("alice").await;
             server.change(&cookie, "wrong-one", NEW).await;
-            server.change(&cookie, PASSWORD, "too-short").await;
+            server.change(&cookie, PASSWORD, "Shrt-1").await;
             let changed = server.change(&cookie, PASSWORD, NEW).await.cookie().0;
             server.end_others(&changed).await;
             let link = server.link(alice).await;
@@ -895,8 +1041,8 @@ async fn no_password_and_no_link_gets_into_the_log() {
                 let answer = server.request(link_request(COMPLETE, body)).await;
                 answer.assert_error(400, "invalid_request");
             }
-            let used = server.complete(&link, "a third password").await.cookie().0;
-            server.complete(&link, "a fourth password").await;
+            let used = server.complete(&link, "A-third-password").await.cookie().0;
+            server.complete(&link, "A-fourth-password").await;
             server.get(SITES, &used).await;
 
             let text = log.text();
@@ -908,9 +1054,9 @@ async fn no_password_and_no_link_gets_into_the_log() {
                 PASSWORD,
                 NEW,
                 "wrong-one",
-                "too-short",
-                "a third password",
-                "a fourth password",
+                "Shrt-1",
+                "A-third-password",
+                "A-fourth-password",
                 "4815162342",
                 &link,
                 &value(&cookie),

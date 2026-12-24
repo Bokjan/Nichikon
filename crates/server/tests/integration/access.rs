@@ -262,19 +262,23 @@ async fn sites_never_see_each_others_data() {
 #[tokio::test]
 async fn accounts_and_roles() {
     with_database(async |pool| {
-        let password = "correct horse";
+        let password = "Correct-horse";
         let owner = accounts::create_user(&pool, "Alice", password, true)
             .await
             .unwrap();
         let other = accounts::create_user(&pool, "bob", password, true)
             .await
             .unwrap();
-        for (name, password) in [("ALICE", password), ("carol", "short"), ("a b", password)] {
-            assert!(
-                accounts::create_user(&pool, name, password, false)
-                    .await
-                    .is_err()
-            );
+        for (name, password, reason) in [
+            ("ALICE", password, "NameTaken"),
+            ("a b", password, "InvalidName"),
+            ("", password, "InvalidName"),
+            ("carol", "Short-1", "UnfitPassword(TooShort)"),
+            ("carol", "correct-horse", "UnfitPassword(TooSimple)"),
+            ("carol", "Correct horse", "UnfitPassword(InvalidCharacters)"),
+        ] {
+            let answer = accounts::create_user(&pool, name, password, false).await;
+            assert_eq!(format!("{:?}", answer.unwrap_err()), reason);
         }
         let hash: String = sqlx::query_scalar("SELECT password_hash FROM users WHERE id = $1")
             .bind(owner.0)

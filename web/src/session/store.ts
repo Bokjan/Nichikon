@@ -2,6 +2,9 @@ import { type Account, createApi, take } from '../api/client';
 import { ApiError } from '../api/errors';
 import { Session } from './session';
 
+/** Whether a password has been changed. If it is not certain, the user may have to try both. */
+export type NewPassword = 'changed' | 'uncertain';
+
 export type SessionState =
   /** Just started: the server has been asked who is logged in. */
   | { readonly kind: 'checking' }
@@ -11,9 +14,15 @@ export type SessionState =
    * Nobody is logged in: from the start (`absent`), because the session has ended without the user
    * having asked for it here (`ended`), or because of a logout (`logged_out`).
    */
-  | { readonly kind: 'out'; readonly reason: 'absent' | 'ended' | 'logged_out' }
+  | {
+      readonly kind: 'out';
+      readonly reason: 'absent' | 'ended' | 'logged_out';
+      /** What has become of a new password for which the logout had to wait. */
+      readonly newPassword?: NewPassword | undefined;
+    }
   | { readonly kind: 'in'; readonly session: Session }
-  | { readonly kind: 'leaving' }
+  /** With `isWaiting`, a new password is still being set, and the logout comes after that. */
+  | { readonly kind: 'leaving'; readonly isWaiting: boolean }
   /** The session still exists, because the server could not be told to end it. */
   | { readonly kind: 'logout_failed'; readonly error: unknown };
 
@@ -29,14 +38,20 @@ const CHANNEL = 'nichikon.session';
  *
  * With a new password, there is a new cookie as well. If that fails, though, the user goes on with the
  * same session, so everything else is ended only once it has worked.
+ *
+ * There is only one of these at a time, since each leaves another cookie behind. None is given up once it
+ * has been sent, because nobody would know which cookie there is then. A logout waits for the one before,
+ * and everything else is refused with the code `busy`.
  */
 export class SessionStore {
   #state: SessionState = { kind: 'checking' };
   readonly #listeners = new Set<() => void>();
   /** Of the request that is not part of a session. There is never more than one. */
   #request = new AbortController();
-  /** A login, a logout or a new password is under way, which nothing may disturb. */
-  #isChanging = false;
+  /** A login, a logout or a new password that is under way, which nothing may disturb. */
+  #changing: Promise<void> | null = null;
+  /** The user has asked for a logout, which is under way or still has to wait. */
+  #leaving: Promise<void> | null = null;
   /** Checks that are under way. */
   #checks: Promise<void> | null = null;
   /** There was a reason for a check while it was not possible. */
@@ -44,7 +59,6 @@ export class SessionStore {
   /** The user has asked for the present check. */
   #isAsked = false;
   #channel: BroadcastChannel | null = null;
-  #hasNewPassword = false;
 
   readonly getState = (): SessionState => this.#state;
 
@@ -85,7 +99,7 @@ export class SessionStore {
    */
   check(isAsked = false): Promise<void> {
     this.#isAsked ||= isAsked;
-    if (this.#isChanging || this.#checks) {
+    if (this.#changing || this.#checks) {
       this.#isCheckDue = true;
       return this.#checks ?? Promise.resolve();
     }
@@ -97,7 +111,7 @@ export class SessionStore {
     do {
       this.#isCheckDue = false;
       await this.#checkOnce();
-    } while (this.#isCheckDue && !this.#isChanging);
+    } while (this.#isCheckDue && !this.#changing);
     this.#isAsked = false;
     this.#checks = null;
   }
@@ -147,18 +161,25 @@ export class SessionStore {
 
   /**
    * Replaces the password, which logs all other devices out. Throws an {@link ApiError} if it fails, and
-   * the session goes on.
+   * the session goes on, unless there is another one by now.
    */
   async changePassword(current_password: string, new_password: string): Promise<void> {
+    const state = this.#state;
+    const username = state.kind === 'in' ? state.session.account.username : null;
     await this.#change(async (api) => {
       const body = { current_password, new_password };
       try {
         const account = await take(api.POST('/api/v1/account/password', { body }));
-        this.#hasNewPassword = true;
-        this.#enter(account);
+        this.#enter(account, true);
       } catch (error) {
-        // Leads to the login if it is true, which it is not if another tab has a new cookie by now.
-        if (error instanceof ApiError && error.code === 'unauthenticated') this.#isCheckDue = true;
+        if (!(error instanceof ApiError) || error.code !== 'unauthenticated') throw error;
+        // Another tab may have a new cookie by now, for example after using a link.
+        const present = await take(api.GET('/api/v1/account')).catch(() => null);
+        if (present !== null && present.username === username) {
+          throw new ApiError('session_replaced');
+        }
+        // Leads to the login, or to whoever is logged in now.
+        this.#isCheckDue = true;
         throw error;
       }
     });
@@ -175,44 +196,53 @@ export class SessionStore {
     });
   }
 
-  /**
-   * Whether the user has just changed the password and has not been told yet. All screens begin anew then,
-   * so the form itself cannot say it.
-   */
-  get hasNewPassword(): boolean {
-    return this.#hasNewPassword;
-  }
-
-  /** The user has been told. */
-  forgetNewPassword(): void {
-    this.#hasNewPassword = false;
-  }
-
   /** Does not throw. If it fails, the state says so. */
-  async logout(): Promise<void> {
+  logout(): Promise<void> {
+    this.#leaving ??= this.#logout().finally(() => {
+      this.#leaving = null;
+    });
+    return this.#leaving;
+  }
+
+  async #logout(): Promise<void> {
+    this.#endSession();
+    let newPassword: NewPassword | undefined;
+    // This can only be a new password: nobody can log out while logging in.
+    if (this.#changing) {
+      this.#set({ kind: 'leaving', isWaiting: true });
+      newPassword = await this.#changing.then(
+        () => 'changed' as const,
+        () => 'uncertain' as const,
+      );
+    }
     await this.#change(async (api) => {
-      this.#endSession();
-      this.#set({ kind: 'leaving' });
+      this.#set({ kind: 'leaving', isWaiting: false });
       try {
         await take(api.POST('/api/v1/auth/logout'));
-        this.#set({ kind: 'out', reason: 'logged_out' });
+        this.#set({ kind: 'out', reason: 'logged_out', newPassword });
       } catch (error) {
         this.#set({ kind: 'logout_failed', error });
       }
     });
   }
 
+  /** Never resolves without having done it. */
   async #change(change: (api: ReturnType<typeof createApi>) => Promise<void>): Promise<void> {
-    if (this.#isChanging) return;
-    this.#isChanging = true;
+    if (this.#changing) throw new ApiError('busy');
+    const { api } = this.#newRequest();
+    this.#changing = change(api);
     try {
-      const { api } = this.#newRequest();
-      await change(api);
+      await this.#changing;
       this.#channel?.postMessage(null);
     } finally {
-      this.#isChanging = false;
-      if (this.#isCheckDue) void this.check();
+      this.#changing = null;
+      // The logout comes at once, and would only stop it.
+      if (this.#isCheckDue && !this.#isLogoutWaiting()) void this.check();
     }
+  }
+
+  #isLogoutWaiting(): boolean {
+    return this.#state.kind === 'leaving' && this.#state.isWaiting;
   }
 
   /** Ends the last request that was not part of a session. */
@@ -227,9 +257,12 @@ export class SessionStore {
     if (this.#state.kind === 'in') this.#state.session.end();
   }
 
-  #enter(account: Account): void {
+  #enter(account: Account, hasNewPassword = false): void {
+    // It would be shown for a moment before the logout.
+    if (this.#isLogoutWaiting()) return;
     this.#endSession();
-    const session = new Session(account, (refused) => this.#hearRefusal(refused));
+    const onExpired = (refused: Session) => this.#hearRefusal(refused);
+    const session = new Session(account, onExpired, hasNewPassword);
     this.#set({ kind: 'in', session });
   }
 
@@ -239,7 +272,7 @@ export class SessionStore {
    */
   #hearRefusal(session: Session): void {
     // Otherwise the login would appear for a moment while a new password is being set.
-    if (!this.#isChanging) this.#expire(session);
+    if (!this.#changing) this.#expire(session);
     void this.check();
   }
 

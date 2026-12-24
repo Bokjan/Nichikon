@@ -105,7 +105,7 @@ describe('the login', () => {
     const user = open('/sites/2?a=b#c');
     await login(user, 'alice', 'secret');
     const title = await heading('実家');
-    expect(address()).toBe('/sites/2?a=b#c');
+    expect(address()).toBe('/sites/2?a=b');
     expect(document.title).toBe('実家 - Nichikon');
     await waitFor(() => expect(document.activeElement).toBe(title));
   });

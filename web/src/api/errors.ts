@@ -8,8 +8,14 @@ export type ErrorCode = components['schemas']['ErrorCode'];
  * - `network`: nothing answers.
  * - `unexpected`: something else answers, such as the login page of a hotel or a proxy whose server
  *   is stopped.
+ *
+ * And what this page finds out itself:
+ *
+ * - `busy`: the user has sent something else before, and there is no answer yet. This was not sent.
+ * - `session_replaced`: nothing has been done, because the session has just been replaced by another one
+ *   of the same user, in another tab.
  */
-export type ClientErrorCode = 'network' | 'unexpected';
+export type ClientErrorCode = 'network' | 'unexpected' | 'busy' | 'session_replaced';
 
 /** A request that has failed. */
 export class ApiError extends Error {

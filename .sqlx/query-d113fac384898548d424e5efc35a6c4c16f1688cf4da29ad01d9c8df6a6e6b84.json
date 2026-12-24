@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM sessions WHERE token_hash IN (\n             SELECT token_hash FROM sessions WHERE last_used_at <= $1 FOR UPDATE SKIP LOCKED\n         )",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d113fac384898548d424e5efc35a6c4c16f1688cf4da29ad01d9c8df6a6e6b84"
+}

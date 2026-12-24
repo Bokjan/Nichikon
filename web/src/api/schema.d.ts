@@ -496,7 +496,7 @@ export interface components {
          * @description What went wrong, for programs. The codes stay the same, so clients can rely on them.
          * @enum {string}
          */
-        ErrorCode: "invalid_request" | "unauthenticated" | "invalid_credentials" | "wrong_password" | "password_too_short" | "password_too_long" | "invalid_link" | "forbidden_origin" | "not_found" | "method_not_allowed" | "request_too_large" | "unsupported_media_type" | "too_many_attempts" | "too_many_streams" | "internal" | "unavailable";
+        ErrorCode: "invalid_request" | "unauthenticated" | "invalid_credentials" | "wrong_password" | "password_too_short" | "password_too_long" | "password_too_simple" | "password_invalid_characters" | "invalid_link" | "forbidden_origin" | "not_found" | "method_not_allowed" | "request_too_large" | "unsupported_media_type" | "too_many_attempts" | "too_many_streams" | "internal" | "unavailable";
         /** @description When the battery will be empty or full if it goes on as in the last 15 minutes. */
         Estimate: {
             kind: components["schemas"]["EstimateKind"];
@@ -560,12 +560,20 @@ export interface components {
         PasswordChange: {
             /** Format: password */
             current_password: string;
-            /** Format: password */
+            /**
+             * Format: password
+             * @description At least 3 of upper case, lower case, digits and symbols, and nothing but printable ASCII without
+             *     spaces.
+             */
             new_password: string;
         };
         /** @description A link and the password that it is used for. */
         PasswordReset: {
-            /** Format: password */
+            /**
+             * Format: password
+             * @description At least 3 of upper case, lower case, digits and symbols, and nothing but printable ASCII without
+             *     spaces.
+             */
             new_password: string;
             /** Format: password */
             token: string;
@@ -877,7 +885,7 @@ export interface operations {
                     "application/json": components["schemas"]["Account"];
                 };
             };
-            /** @description `password_too_short`, `password_too_long` or `invalid_request` */
+            /** @description `password_too_short`, `password_too_long`, `password_too_simple`, `password_invalid_characters` or `invalid_request` */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -1180,7 +1188,7 @@ export interface operations {
                     "application/json": components["schemas"]["Account"];
                 };
             };
-            /** @description `password_too_short`, `password_too_long` or `invalid_request` */
+            /** @description `password_too_short`, `password_too_long`, `password_too_simple`, `password_invalid_characters` or `invalid_request` */
             400: {
                 headers: {
                     [name: string]: unknown;

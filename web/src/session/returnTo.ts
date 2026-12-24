@@ -5,9 +5,23 @@ interface LoginState {
   returnTo: string;
 }
 
-/** Remembers where the user wanted to go, for after the login. */
-export function loginState({ pathname, search, hash }: Location): LoginState {
-  return { returnTo: pathname + search + hash };
+/**
+ * Remembers where the user wanted to go, for after the login. Without what follows a `#`: no screen uses
+ * it, but it is where links have their secret, which must not be kept if such a link is misspelt.
+ */
+export function loginState({ pathname, search }: Location): LoginState {
+  return { returnTo: pathname + search };
+}
+
+/**
+ * Makes one slash of several at the beginning of the address, before the router reads it. They come from
+ * putting the address of the server, with a slash at its end, in front of a path.
+ */
+export function tidyAddress(): void {
+  const { pathname, search, hash } = window.location;
+  const tidy = pathname.replace(/^\/{2,}/, '/');
+  if (tidy !== pathname)
+    window.history.replaceState(window.history.state, '', tidy + search + hash);
 }
 
 /**

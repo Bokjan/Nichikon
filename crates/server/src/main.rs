@@ -82,6 +82,9 @@ enum Command {
 #[derive(Subcommand)]
 enum AdminCommand {
     /// Create a user. Asks for the password, or reads it from standard input if that is no terminal.
+    ///
+    /// A password needs at least 8 characters, and at least 3 of these: upper case letters, lower case
+    /// letters, digits, symbols.
     CreateUser {
         username: String,
         /// Let the user invite others to this server.
@@ -91,7 +94,8 @@ enum AdminCommand {
     /// Print a link with which a user can set a new password. It works once and for 24 hours, and
     /// replaces the former one.
     ///
-    /// Only the path is printed, because the server does not know its public address. Put that in front.
+    /// Only the path is printed, because the server does not know its public address. Put that in front,
+    /// without a slash at its end: https://battery.example/password-reset#...
     ResetPassword { username: String },
     /// Create a site.
     CreateSite {
@@ -214,8 +218,8 @@ async fn admin(database_url: &str, command: AdminCommand) -> anyhow::Result<()> 
             let (token, expires_at) = resets::issue(&pool, user, Timestamp::now()).await?;
             // Only the link goes to standard output, so that it can be piped to another program.
             eprintln!(
-                "Pass this link on, with the address of the server in front, such as \
-                 https://battery.example. It works once, until {expires_at:.0}:"
+                "Pass this link on, with the address of the server directly in front, such as \
+                 https://battery.example (no slash at its end). It works once, until {expires_at:.0}:"
             );
             println!("{}#{}", resets::PAGE, token.expose());
         }

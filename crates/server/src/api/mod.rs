@@ -196,6 +196,7 @@ fn add_headers(response: &mut Response, renewed: Option<HeaderValue>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::accounts;
 
     #[test]
     fn the_committed_description_is_up_to_date() {
@@ -212,9 +213,10 @@ mod tests {
     fn the_description_has_the_rule_for_new_passwords() {
         let document: serde_json::Value = serde_json::from_str(&openapi().unwrap()).unwrap();
         for name in ["PasswordChange", "PasswordReset"] {
-            let path = format!("/components/schemas/{name}/properties/new_password/minLength");
-            let shortest = document.pointer(&path).unwrap();
-            assert_eq!(shortest, crate::accounts::MIN_PASSWORD_CHARS, "{name}");
+            let path = format!("/components/schemas/{name}/properties/new_password");
+            let field = document.pointer(&path).unwrap();
+            assert_eq!(field["minLength"], accounts::MIN_PASSWORD_CHARS, "{name}");
+            assert_eq!(field["maxLength"], accounts::MAX_PASSWORD_BYTES, "{name}");
         }
     }
 

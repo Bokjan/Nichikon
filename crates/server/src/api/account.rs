@@ -40,7 +40,9 @@ pub struct Account {
 pub struct PasswordChange {
     #[schema(format = Password)]
     current_password: String,
-    #[schema(format = Password, min_length = 10)]
+    /// At least 3 of upper case, lower case, digits and symbols, and nothing but printable ASCII without
+    /// spaces.
+    #[schema(format = Password, min_length = 8, max_length = 1024)]
     new_password: String,
 }
 
@@ -171,7 +173,7 @@ pub async fn get_account(user: CurrentUser) -> Json<Account> {
         (status = 200, description = "Changed", body = Account, headers(
             ("Set-Cookie" = String, description = "The new session")
         )),
-        (status = 400, description = "`password_too_short`, `password_too_long` or `invalid_request`", body = ErrorBody),
+        (status = 400, description = "`password_too_short`, `password_too_long`, `password_too_simple`, `password_invalid_characters` or `invalid_request`", body = ErrorBody),
         (status = 401, description = "`unauthenticated`", body = ErrorBody),
         (status = 403, description = "`wrong_password`, if the present one is a different one, or `forbidden_origin`", body = ErrorBody),
         (status = 413, description = "`request_too_large`", body = ErrorBody),
@@ -206,6 +208,8 @@ pub async fn change_password(
         );
         return Err(ErrorCode::WrongPassword.into());
     };
+    // Already here, because the database can still fail.
+    app.password_attempts.succeeded(name);
 
     let permission = Permission::Session(user.session);
     let (token, account) = session::set_password(&app, user.id, new, permission).await?;
@@ -314,7 +318,7 @@ mod tests {
         };
         let request = PasswordChange {
             current_password: "made up password".to_owned(),
-            new_password: "another password".to_owned(),
+            new_password: "Another-password".to_owned(),
         };
         let answer = change_password(State(app), user, Json(request)).await;
         assert_refused_at_once(answer, started);

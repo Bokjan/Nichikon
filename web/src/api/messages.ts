@@ -1,7 +1,5 @@
 import { ApiError, type ClientErrorCode, type ErrorCode } from './errors';
-
-/** The server has the same rule, which decides (`crates/server/src/accounts.rs`). */
-export const SHORTEST_PASSWORD = 10;
+import { PASSWORD_RULE, SHORTEST_PASSWORD } from './passwordRule';
 
 /** The compiler sees to it that no code of the server is missing. */
 const MESSAGES: Record<ErrorCode | ClientErrorCode, string> = {
@@ -11,6 +9,8 @@ const MESSAGES: Record<ErrorCode | ClientErrorCode, string> = {
   wrong_password: '現在のパスワードが違います。',
   password_too_short: `パスワードは ${SHORTEST_PASSWORD} 文字以上にしてください。`,
   password_too_long: 'パスワードが長すぎます。短くしてください。',
+  password_too_simple: PASSWORD_RULE,
+  password_invalid_characters: '使えない文字が含まれています（半角の英数字と記号だけが使えます）。',
   invalid_link: 'このリンクは使えません。',
   forbidden_origin: 'このアドレスからは操作できません。いつものアドレスで開き直してください。',
   not_found: '見つかりません。',
@@ -23,6 +23,9 @@ const MESSAGES: Record<ErrorCode | ClientErrorCode, string> = {
   internal: 'サーバーで問題が起きました。',
   unavailable: 'サーバーが混み合っています。少し待ってからお試しください。',
   network: 'サーバーに接続できません。通信環境を確認してください。',
+  busy: '先に送った変更が、まだ終わっていません。今回の内容は送っていません。少し待ってから、もう一度お試しください。',
+  session_replaced:
+    '変更できませんでした。別のタブで、パスワードが変更されたか、ログインし直されたためです。パスワードが変更されていたら、「現在のパスワード」には新しいほうを入力してください。',
   unexpected: 'サーバーから正しい応答がありません。少し待ってからお試しください。',
 };
 

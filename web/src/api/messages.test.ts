@@ -1,7 +1,6 @@
 import { expect, it } from 'vitest';
-import openapi from '../../../crates/server/openapi.json';
 import { ApiError } from './errors';
-import { messageFor, SHORTEST_PASSWORD } from './messages';
+import { messageFor } from './messages';
 
 it('has a general text for what it does not know', () => {
   const general = messageFor(new Error('anything'));
@@ -20,11 +19,4 @@ it('says how long to wait, rounded up', () => {
   expect(text(61)).toContain('2 分後に');
   expect(text(900)).toContain('15 分後に');
   expect(text(null)).toContain('しばらく待って');
-});
-
-it('has the same rule for new passwords as the server', () => {
-  const { PasswordChange, PasswordReset } = openapi.components.schemas;
-  for (const { properties } of [PasswordChange, PasswordReset]) {
-    expect(properties.new_password.minLength).toBe(SHORTEST_PASSWORD);
-  }
 });

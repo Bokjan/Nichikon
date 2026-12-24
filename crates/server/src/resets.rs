@@ -4,7 +4,8 @@
 //! the same user replaces it. Setting a password in any way deletes it too (`api::session::set_password`),
 //! because it could otherwise undo that for as long as it is valid.
 
-use anyhow::Context as _;
+use std::fmt;
+
 use jiff::{SignedDuration, Timestamp};
 use jiff_sqlx::ToSqlx as _;
 use sqlx::{PgExecutor, PgPool};
@@ -21,6 +22,33 @@ pub const PAGE: &str = "/password-reset";
 /// Time for which a link is valid.
 const LIFETIME: SignedDuration = SignedDuration::from_hours(24);
 
+/// Why a link has not been issued.
+#[derive(Debug)]
+pub enum IssueError {
+    UnknownUser,
+    Database(sqlx::Error),
+    /// The system has no random numbers.
+    Token(anyhow::Error),
+}
+
+impl fmt::Display for IssueError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UnknownUser => f.write_str("there is no user with this number"),
+            Self::Database(error) => error.fmt(f),
+            Self::Token(error) => error.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for IssueError {}
+
+impl From<sqlx::Error> for IssueError {
+    fn from(error: sqlx::Error) -> Self {
+        Self::Database(error)
+    }
+}
+
 /// Issues a link for a user, and makes the former one useless. Returns also when it expires.
 ///
 /// Nothing else changes: until the link is used, the user can go on with the present password.
@@ -28,8 +56,8 @@ pub async fn issue(
     pool: &PgPool,
     user: UserId,
     now: Timestamp,
-) -> anyhow::Result<(LinkToken, Timestamp)> {
-    let token = LinkToken::generate()?;
+) -> Result<(LinkToken, Timestamp), IssueError> {
+    let token = LinkToken::generate().map_err(IssueError::Token)?;
     let expires_at = now + LIFETIME;
     sqlx::query_scalar!(
         "INSERT INTO password_resets (user_id, token_hash, expires_at)
@@ -43,7 +71,7 @@ pub async fn issue(
     )
     .fetch_optional(pool)
     .await?
-    .context("there is no user with this number")?;
+    .ok_or(IssueError::UnknownUser)?;
     Ok((token, expires_at))
 }
 

@@ -148,7 +148,7 @@ describe('a login or logout', () => {
 });
 
 describe('a new password', () => {
-  const change = () => store.changePassword('secret', 'another password');
+  const change = () => store.changePassword('secret', 'Another-password');
 
   it('begins a new session, and what is under way in the old one ends', async () => {
     await start('alice');
@@ -162,9 +162,7 @@ describe('a new password', () => {
     expect(old.signal.aborted).toBe(true);
     expect(session()).not.toBe(old);
     expect(session().account.username).toBe('alice');
-    expect(store.hasNewPassword).toBe(true);
-    store.forgetNewPassword();
-    expect(store.hasNewPassword).toBe(false);
+    expect(session().hasNewPassword).toBe(true);
   });
 
   it.each([
@@ -180,7 +178,7 @@ describe('a new password', () => {
     await settle();
     expect(session()).toBe(old);
     expect(old.signal.aborted).toBe(false);
-    expect(store.hasNewPassword).toBe(false);
+    expect(session().hasNewPassword).toBe(false);
     expect(checks()).toBe(before);
   });
 
@@ -212,6 +210,32 @@ describe('a new password', () => {
     expect(kinds).toEqual(['in']);
   });
 
+  it('in a session that another tab has replaced says so, and the user stays', async () => {
+    await start('alice');
+    const old = session();
+    // The answer is about the old cookie, and the next request has the new one.
+    server.overrides.set(PASSWORD, () => failure(401, 'unauthenticated'));
+    await expect(change()).rejects.toMatchObject({ code: 'session_replaced' });
+    await settle();
+    expect(session()).toBe(old);
+    // Somebody else is a different matter.
+    server.user = 'bob';
+    await expect(change()).rejects.toMatchObject({ code: 'unauthenticated' });
+    await settle();
+    expect(session().account.username).toBe('bob');
+    expect(session().hasNewPassword).toBe(false);
+  });
+
+  it('is not told to the next user', async () => {
+    await start('alice');
+    await change();
+    expect(session().hasNewPassword).toBe(true);
+    server.user = 'bob';
+    await store.check();
+    expect(session().account.username).toBe('bob');
+    expect(session().hasNewPassword).toBe(false);
+  });
+
   it('is told to the other tabs, which stay as they are', async () => {
     await start('alice');
     const other = new SessionStore();
@@ -223,14 +247,13 @@ describe('a new password', () => {
     await settle();
     expect(checks()).toBe(count + 1);
     expect(other.getState()).toBe(before);
-    expect(other.hasNewPassword).toBe(false);
     stopOther();
   });
 
   it('with a link replaces whoever is logged in, unless it fails', async () => {
     await start('bob');
     const old = session();
-    const reset = () => store.resetPassword('token', 'another password');
+    const reset = () => store.resetPassword('token', 'Another-password');
     await expect(reset()).rejects.toMatchObject({ code: 'invalid_link' });
     expect(session()).toBe(old);
     expect(old.signal.aborted).toBe(false);
@@ -238,7 +261,79 @@ describe('a new password', () => {
     await reset();
     expect(session().account.username).toBe('alice');
     expect(old.signal.aborted).toBe(true);
-    expect(store.hasNewPassword).toBe(false);
+    expect(session().hasNewPassword).toBe(false);
+  });
+});
+
+describe('while a new password is on its way', () => {
+  const change = (next: string) => store.changePassword('secret', next);
+  const kinds: string[] = [];
+  let answer: ReturnType<typeof later>;
+  let first: Promise<void>;
+
+  beforeEach(async () => {
+    await start('alice');
+    answer = later();
+    server.overrides.set(PASSWORD, answer.wait);
+    first = change('First-password');
+    kinds.length = 0;
+    store.subscribe(() => {
+      const state = store.getState();
+      kinds.push(state.kind === 'leaving' && state.isWaiting ? 'waiting' : state.kind);
+    });
+  });
+
+  it('nothing else is sent, and nothing looks as if it had been', async () => {
+    for (const other of [
+      () => change('Second-password'),
+      () => store.login('bob', 'hidden'),
+      () => store.resetPassword('token', 'Second-password'),
+    ]) {
+      await expect(other()).rejects.toMatchObject({ code: 'busy' });
+    }
+    expect(server.requests.filter((name) => name.startsWith('POST'))).toEqual([PASSWORD]);
+    expect(server.aborted).toEqual([]);
+    answer.answer(account('alice'));
+    await first;
+    expect(session().hasNewPassword).toBe(true);
+    // Now there is room for the next one.
+    server.overrides.clear();
+    await change('Second-password');
+    expect(server.users.alice?.password).toBe('Second-password');
+  });
+
+  it.each([
+    ['changed', () => account('alice')],
+    ['uncertain', () => failure(503, 'unavailable')],
+  ])('a logout waits for it: %s', async (newPassword, response) => {
+    const old = session();
+    const logout = Promise.all([store.logout(), store.logout()]);
+    await settle();
+    expect(store.getState()).toEqual({ kind: 'leaving', isWaiting: true });
+    expect(old.signal.aborted).toBe(true);
+    expect(server.count(LOGOUT)).toBe(0);
+    expect(server.aborted).toEqual([]);
+    answer.answer(response());
+    await Promise.allSettled([first, logout]);
+    expect(server.count(LOGOUT)).toBe(1);
+    expect(server.user).toBeNull();
+    expect(store.getState()).toEqual({ kind: 'out', reason: 'logged_out', newPassword });
+    // The user was never logged in again in between.
+    expect(kinds).toEqual(['waiting', 'leaving', 'out']);
+  });
+
+  it('a check that has become necessary comes after the logout', async () => {
+    const logout = store.logout();
+    void store.check();
+    // Meanwhile, somebody has logged in in another tab.
+    server.overrides.set(LOGOUT, () => {
+      server.user = 'bob';
+      return new Response(null, { status: 204 });
+    });
+    answer.answer(account('alice'));
+    await logout;
+    await settle();
+    expect(session().account.username).toBe('bob');
   });
 });
 

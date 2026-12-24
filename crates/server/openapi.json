@@ -92,7 +92,7 @@
             }
           },
           "400": {
-            "description": "`password_too_short`, `password_too_long` or `invalid_request`",
+            "description": "`password_too_short`, `password_too_long`, `password_too_simple`, `password_invalid_characters` or `invalid_request`",
             "content": {
               "application/json": {
                 "schema": {
@@ -464,7 +464,7 @@
             }
           },
           "400": {
-            "description": "`password_too_short`, `password_too_long` or `invalid_request`",
+            "description": "`password_too_short`, `password_too_long`, `password_too_simple`, `password_invalid_characters` or `invalid_request`",
             "content": {
               "application/json": {
                 "schema": {
@@ -1660,6 +1660,8 @@
           "wrong_password",
           "password_too_short",
           "password_too_long",
+          "password_too_simple",
+          "password_invalid_characters",
           "invalid_link",
           "forbidden_origin",
           "not_found",
@@ -1852,7 +1854,9 @@
           "new_password": {
             "type": "string",
             "format": "password",
-            "minLength": 10
+            "description": "At least 3 of upper case, lower case, digits and symbols, and nothing but printable ASCII without\nspaces.",
+            "maxLength": 1024,
+            "minLength": 8
           }
         }
       },
@@ -1867,7 +1871,9 @@
           "new_password": {
             "type": "string",
             "format": "password",
-            "minLength": 10
+            "description": "At least 3 of upper case, lower case, digits and symbols, and nothing but printable ASCII without\nspaces.",
+            "maxLength": 1024,
+            "minLength": 8
           },
           "token": {
             "type": "string",

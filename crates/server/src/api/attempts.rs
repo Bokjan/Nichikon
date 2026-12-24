@@ -21,8 +21,8 @@ impl Name {
         Self(Sha256::digest(lower_case).into())
     }
 
-    /// For a user who is logged in. To be counted apart from the names that are typed, which could be the
-    /// same.
+    /// For a user who is logged in. Only for [`Attempts`] of their own, not for those of the names that are
+    /// typed: whoever fails there must not keep this user from anything, nor the other way round.
     pub fn of(user: UserId) -> Self {
         Self(Sha256::digest(user.0.to_be_bytes()).into())
     }

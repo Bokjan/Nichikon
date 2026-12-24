@@ -33,6 +33,7 @@ export function openApp(path: string) {
     path: () => JSON.parse(entry()).pathname as string,
     /** What typing an address into the bar does if only the part after the `#` changes. */
     go: (path: string) => navigate(path),
+    back: () => void navigate(-1),
   };
 }
 

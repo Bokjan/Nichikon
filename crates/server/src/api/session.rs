@@ -5,10 +5,15 @@
 //!
 //! # A new password
 //!
-//! It ends all sessions of the user ([`set_password`]). To miss none, whatever adds one or ends several
-//! of them first locks the row of the user, and the sessions only after that. So a login either is
+//! It ends all sessions of the user ([`set_password`]). To miss none, whatever adds one or ends all of
+//! a user first locks the row of the user, and the sessions only after that. So a login either is
 //! complete before the change, which then ends its session, or sees that its password does not count any
 //! more.
+//!
+//! With a link, the browser may also have had a session of somebody else, which ends too. Two such
+//! changes could each wait for a session that the other one has deleted, so the rows of both users are
+//! locked, in the order of their numbers. The clean-up ([`delete_expired`]) locks no users, and never
+//! waits for a session.
 
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -286,8 +291,22 @@ pub async fn set_password(
     let with_link = matches!(permission, Permission::Link { .. });
     let (logins, changes) = (app.attempts.clone(), app.password_attempts.clone());
     access::change(app, async move {
+        let replaced = match &permission {
+            Permission::Link { replaced, .. } => replaced.as_ref().map(SessionToken::hash),
+            Permission::Session(_) => None,
+        };
         let mut tx = pool.begin().await?;
-        // First, because of the lock. Without the permission, it is rolled back.
+        // Everybody whose sessions end, see above.
+        sqlx::query_scalar!(
+            "SELECT id FROM users
+             WHERE id = $1 OR id = (SELECT user_id FROM sessions WHERE token_hash = $2)
+             ORDER BY id FOR NO KEY UPDATE",
+            user.0,
+            replaced.as_ref().map(|hash| hash.as_slice())
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        // Without the permission, it is rolled back.
         let account = sqlx::query_as!(
             Account,
             "UPDATE users SET password_hash = $2 WHERE id = $1 RETURNING username, is_admin",
@@ -385,9 +404,14 @@ async fn delete_row(
 }
 
 /// Deletes the sessions that have expired. They are refused even before that.
+///
+/// One that somebody else is about to delete is left out. Waiting for it while holding others could block
+/// both for good.
 pub async fn delete_expired(pool: &PgPool, now: Timestamp) -> sqlx::Result<()> {
     sqlx::query!(
-        "DELETE FROM sessions WHERE last_used_at <= $1",
+        "DELETE FROM sessions WHERE token_hash IN (
+             SELECT token_hash FROM sessions WHERE last_used_at <= $1 FOR UPDATE SKIP LOCKED
+         )",
         (now - LIFETIME).to_sqlx()
     )
     .execute(pool)

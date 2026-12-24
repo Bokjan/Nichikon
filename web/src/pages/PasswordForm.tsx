@@ -1,8 +1,22 @@
 import { type FormEvent, type InputHTMLAttributes, type ReactNode, useId, useState } from 'react';
-import { ApiError, isTemporary } from '../api/errors';
-import { messageFor, SHORTEST_PASSWORD } from '../api/messages';
+import { ApiError, type ErrorCode, isTemporary } from '../api/errors';
+import { messageFor } from '../api/messages';
+import {
+  explainPassword,
+  judgePassword,
+  PASSWORD_RULE,
+  PASSWORD_RULES_ATTRIBUTE,
+  SHORTEST_PASSWORD,
+} from '../api/passwordRule';
 import styles from './Form.module.css';
 import { passwordField, ShowPasswords } from './ShowPasswords';
+
+declare module 'react' {
+  interface InputHTMLAttributes<T> {
+    /** Tells password managers what a new password has to be like. React passes it on as it is. */
+    passwordrules?: string;
+  }
+}
 
 type FieldName = 'current' | 'next' | 'repeated';
 
@@ -24,12 +38,25 @@ interface Props {
   save: (next: string, current: string) => Promise<void>;
 }
 
-/** The fields to which an answer of the server refers. */
-const FIELDS = new Map<string, FieldName>([
-  ['wrong_password', 'current'],
-  ['password_too_short', 'next'],
-  ['password_too_long', 'next'],
-]);
+/** What the server can say about a new password. */
+type PasswordCode = Extract<ErrorCode, `password_${string}`>;
+
+/** The fields to which an error refers. The compiler sees to it that no {@link PasswordCode} is missing. */
+const FIELDS: Partial<Record<string, FieldName>> = {
+  wrong_password: 'current',
+  session_replaced: 'current',
+  password_too_short: 'next',
+  password_too_long: 'next',
+  password_too_simple: 'next',
+  password_invalid_characters: 'next',
+} satisfies Record<PasswordCode | 'wrong_password' | 'session_replaced', FieldName>;
+
+/** No `maxLength`: it would cut off what is pasted without a word. */
+const newPassword = {
+  autoComplete: 'new-password',
+  minLength: SHORTEST_PASSWORD,
+  passwordrules: PASSWORD_RULES_ATTRIBUTE,
+};
 
 /**
  * Sets a new password. It is asked for twice: nobody can have a forgotten one sent to them, so a slip that
@@ -56,9 +83,16 @@ export function PasswordForm({ username, needsCurrent, labels, doubt, save }: Pr
       input.focus();
       input.select();
     };
+    // Not left to the server, where it would count as a wrong one.
+    if (needsCurrent && value('current') === '') {
+      report({ text: '現在のパスワードを入力してください。', field: 'current' });
+      return;
+    }
     const next = value('next');
-    if ([...next].length < SHORTEST_PASSWORD) {
-      report({ text: messageFor(new ApiError('password_too_short')), field: 'next' });
+    const code = judgePassword(next);
+    if (code !== null) {
+      const text = explainPassword(code, next) ?? messageFor(new ApiError(code));
+      report({ text, field: 'next' });
       return;
     }
     if (next !== value('repeated')) {
@@ -71,7 +105,7 @@ export function PasswordForm({ username, needsCurrent, labels, doubt, save }: Pr
       await save(next, value('current'));
     } catch (error) {
       const text = messageFor(error) + (isTemporary(error) ? doubt : '');
-      const field = error instanceof ApiError ? FIELDS.get(error.code) : undefined;
+      const field = error instanceof ApiError ? FIELDS[error.code] : undefined;
       report({ text, field });
     } finally {
       setPending(false);
@@ -104,8 +138,9 @@ export function PasswordForm({ username, needsCurrent, labels, doubt, save }: Pr
   };
 
   return (
-    // The method only matters if the script fails: a password must not get into the address.
-    <form className={styles.form} method="post" onSubmit={submit}>
+    // The method only matters if the script fails: a password must not get into the address. The browser
+    // does not check the fields, because `minlength` would then have it say something else than we do.
+    <form className={styles.form} method="post" noValidate onSubmit={submit}>
       <label className={styles.field}>
         ユーザー名
         <input name="username" type="text" autoComplete="username" value={username} readOnly />
@@ -114,12 +149,12 @@ export function PasswordForm({ username, needsCurrent, labels, doubt, save }: Pr
       {field(
         'next',
         '新しいパスワード',
-        { autoComplete: 'new-password' },
+        newPassword,
         <p id={hintId} className={styles.hint}>
-          {SHORTEST_PASSWORD} 文字以上
+          {PASSWORD_RULE}
         </p>,
       )}
-      {field('repeated', '新しいパスワード（確認）', { autoComplete: 'new-password' })}
+      {field('repeated', '新しいパスワード（確認）', newPassword)}
       <ShowPasswords isShown={isShown} onChange={setShown} />
       <div>
         {/* Always there, because screen readers only notice changes inside of it. */}

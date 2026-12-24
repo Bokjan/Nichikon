@@ -393,7 +393,7 @@ async fn ending_a_session_is_not_given_up_with_the_request() {
             let requests = [
                 post(LOGOUT).body(String::new()).unwrap(),
                 login_request("bob", PASSWORD),
-                change_request("", PASSWORD, "another password"),
+                change_request("", PASSWORD, "Another-password"),
             ];
             let mut cookies = vec![cookie];
             for _ in 1..requests.len() {

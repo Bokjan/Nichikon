@@ -16,11 +16,17 @@ export class Session {
   readonly api: Api;
   readonly clock = new ServerClock();
   readonly queries: QueryClient;
+  /**
+   * The user has just changed the password, which has begun this session, and has not been told yet. All
+   * screens begin anew then, so the form itself cannot say it.
+   */
+  hasNewPassword: boolean;
   readonly #controller = new AbortController();
 
   /** `onExpired` is called when the server does not know the login any more. */
-  constructor(account: Account, onExpired: (session: Session) => void) {
+  constructor(account: Account, onExpired: (session: Session) => void, hasNewPassword = false) {
     this.account = account;
+    this.hasNewPassword = hasNewPassword;
     this.api = createApi({
       signal: this.signal,
       onAnswer: (response) => this.clock.hear(response),

@@ -14,7 +14,7 @@ use tokio::{net::TcpStream, task::JoinHandle, time::timeout};
 
 use crate::common::{Answer, PATIENCE, TestServer, TestSite};
 
-pub const PASSWORD: &str = "made up password";
+pub const PASSWORD: &str = "Made-up-password";
 pub const LOGIN: &str = "/api/v1/auth/login";
 pub const LOGOUT: &str = "/api/v1/auth/logout";
 pub const ACCOUNT: &str = "/api/v1/account";
