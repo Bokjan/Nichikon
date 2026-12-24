@@ -4,6 +4,7 @@ import { AccountLinks } from './AccountLinks';
 import { ChevronDownIcon, MenuIcon } from './icons';
 import { LicencesLink } from './LicencesLink';
 import { LogoutButton } from './LogoutButton';
+import { ReloadButton } from './ReloadButton';
 import { Sheet } from './Sheet';
 import { SharedMark, SiteLinks } from './SiteLinks';
 import styles from './TopBar.module.css';
@@ -51,7 +52,8 @@ export function TopBar({ sites, site }: Props) {
           <>
             <AccountLinks onSelect={close} />
             <LogoutButton />
-            <LicencesLink />
+            <LicencesLink onSelect={close} />
+            <ReloadButton />
           </>
         )}
       </Sheet>

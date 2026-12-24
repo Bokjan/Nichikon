@@ -68,6 +68,11 @@ struct ServeArgs {
     /// Let browsers send the session cookie over plain HTTP. For development only.
     #[arg(long, env = "INSECURE_COOKIES", value_parser = parse_switch)]
     insecure_cookies: bool,
+
+    /// Have browsers remove the service worker, which lets the pages start without a connection. For the
+    /// case that something is wrong with it: users do not have to do anything.
+    #[arg(long, env = "NO_SERVICE_WORKER", value_parser = parse_switch)]
+    no_service_worker: bool,
 }
 
 #[derive(Subcommand)]
@@ -187,6 +192,7 @@ fn config(database_url: String, args: ServeArgs) -> ServerConfig {
     };
     config.live.interval = Duration::from_secs(args.reading_interval_secs);
     config.insecure_cookies = args.insecure_cookies;
+    config.no_service_worker = args.no_service_worker;
     config
 }
 

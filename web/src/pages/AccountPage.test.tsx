@@ -80,7 +80,10 @@ describe('the account', () => {
 
 describe('the other devices', () => {
   const button = () => screen.getByRole<HTMLButtonElement>('button', { name: /他の端末を|して/ });
-  const status = () => within(screen.getByRole('main')).getByRole('status').textContent;
+  const status = () => {
+    const section = screen.getByRole('heading', { name: '他の端末' }).parentElement as HTMLElement;
+    return within(section).getByRole('status').textContent;
+  };
 
   it('are logged out, and their number is told', async () => {
     server.others = 2;

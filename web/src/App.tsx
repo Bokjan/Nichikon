@@ -8,6 +8,7 @@ import { AdminPage } from './pages/AdminPage';
 import { ErrorBoundary } from './pages/ErrorBoundary';
 import { HomePage } from './pages/HomePage';
 import { InvitationPage } from './pages/InvitationPage';
+import { LicencesPage } from './pages/LicencesPage';
 import { LoginPage } from './pages/LoginPage';
 import { Waiting } from './pages/Message';
 import { NewHomePage } from './pages/NewHomePage';
@@ -71,6 +72,7 @@ function Screens() {
           <Route path="/account" element={<AccountPage />} />
           <Route path="/account/password" element={<PasswordPage />} />
           <Route path="/admin" element={<AdminPage />} />
+          <Route path="/licenses" element={<LicencesPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Route>
       </Route>

@@ -3,6 +3,7 @@ import { useSession } from '../session/context';
 import { AccountLinks } from './AccountLinks';
 import { LicencesLink } from './LicencesLink';
 import { LogoutButton } from './LogoutButton';
+import { ReloadButton } from './ReloadButton';
 import { ScreenLinks } from './ScreenLinks';
 import styles from './Sidebar.module.css';
 import { SiteLinks } from './SiteLinks';
@@ -36,6 +37,7 @@ export function Sidebar({ sites, site }: Props) {
         <AccountLinks />
         <LogoutButton />
         <LicencesLink />
+        <ReloadButton />
       </div>
     </div>
   );

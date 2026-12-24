@@ -15,6 +15,7 @@
 //!
 //! * Other web sites cannot send requests that change something, see [`origin`].
 //! * Every error is an [`ErrorBody`](error::ErrorBody), also if axum itself refuses the request.
+//! * It says which pages the server has, so that one that has been open for long learns of an update.
 //! * Nothing may be cached, and no answer takes longer to begin than
 //!   [`step_timeout`](crate::ConnectionLimits::step_timeout).
 
@@ -46,7 +47,7 @@ mod tier;
 use axum::{
     Router,
     extract::{DefaultBodyLimit, Request, State},
-    http::{HeaderValue, header},
+    http::{HeaderName, HeaderValue, header},
     middleware::{Next, from_fn_with_state},
     response::{IntoResponse as _, Response},
 };
@@ -73,6 +74,9 @@ use session::RenewedCookie;
 /// Largest body of a request. The longest user name and password, or two passwords, fit even if JSON
 /// writes each byte as `\u0000`.
 const MAX_BODY_BYTES: usize = 16 * 1024;
+
+/// Which build of the pages the server has. Read in `web/src/pwa/version.ts`.
+const PAGE_VERSION: HeaderName = HeaderName::from_static("nichikon-page-version");
 
 /// Shorter answers fit into one packet anyway.
 const MIN_COMPRESSED_BYTES: u64 = 1024;
@@ -200,6 +204,9 @@ async fn common_rules(State(app): State<AppState>, mut request: Request, next: N
     };
     let mut response = answer.await;
     add_headers(&mut response, renewed.take());
+    if let Some(version) = &app.page_version {
+        response.headers_mut().insert(PAGE_VERSION, version.clone());
+    }
     response
 }
 

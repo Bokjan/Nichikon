@@ -11,7 +11,8 @@
     "dev": "vite",
     "build": "vite build",
     "test": "vitest run",
-    "check": "tsc && tsc -p tsconfig.node.json && biome ci . && pnpm run api --check",
+    "check": "tsc && tsc -p tsconfig.node.json && tsc -p tsconfig.worker.json && biome ci . && pnpm run api --check",
+    "icons": "node build/icons.ts",
     "fix": "biome check --write .",
     "api": "openapi-typescript ../crates/server/openapi.json --output src/api/schema.d.ts"
   },

@@ -22,5 +22,5 @@
     "noUnusedParameters": true
   },
   "include": ["src"],
-  "exclude": ["src/**/*.shell.test.ts"]
+  "exclude": ["src/**/*.shell.test.ts", "src/worker"]
 }

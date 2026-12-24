@@ -1,7 +1,7 @@
 use std::{convert::Infallible, net::SocketAddr, sync::Arc, time::Duration};
 
 use anyhow::Context as _;
-use axum::{Router, routing::any};
+use axum::{Router, http::HeaderValue, routing::any};
 use hyper::{
     Request,
     body::Incoming,
@@ -71,6 +71,8 @@ pub(crate) struct AppState {
     pub shutdown: CancellationToken,
     /// Everything that has to finish before the server ends.
     pub tasks: TaskTracker,
+    /// Which build of the pages is part of the program, if any.
+    pub page_version: Option<HeaderValue>,
 }
 
 /// A server that is ready to run.
@@ -110,6 +112,10 @@ impl Server {
             streams: Arc::new(Streams::new(config.limits.streams_per_user)),
             shutdown: CancellationToken::new(),
             tasks: TaskTracker::new(),
+            #[cfg(feature = "web")]
+            page_version: crate::web::version(crate::web::FILES),
+            #[cfg(not(feature = "web"))]
+            page_version: None,
         };
         Ok(Self {
             listener,
@@ -163,7 +169,10 @@ impl Server {
             .nest_service("/api", api::router(&app))
             .with_state(app.clone());
         #[cfg(feature = "web")]
-        let router = router.fallback_service(crate::web::router(crate::web::FILES));
+        let router = {
+            let pages = crate::web::router(crate::web::FILES, !config.no_service_worker);
+            router.fallback_service(pages)
+        };
         tokio::select! {
             () = shutdown => {}
             never = accept(&listener, &router, &app) => match never {},

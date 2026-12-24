@@ -6,6 +6,7 @@ import { isNotFound } from '../api/errors';
 import { messageFor } from '../api/messages';
 import { person, withUnit } from '../format';
 import { useSites } from '../layout/Layout';
+import { InstallHint } from '../pwa/InstallHint';
 import { useHasNewPassword, useSession, useStore } from '../session/context';
 import { Confirm } from '../settings/Confirm';
 import { useDone } from '../settings/Done';
@@ -39,6 +40,7 @@ export function AccountPage() {
         </Link>
       </section>
       <SharedHomes />
+      <InstallHint />
       <OtherDevices />
       <section className={styles.section}>
         <h2>この端末</h2>

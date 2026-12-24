@@ -280,6 +280,7 @@ mod tests {
             streams: Arc::new(Streams::new(0)),
             shutdown: Default::default(),
             tasks: Default::default(),
+            page_version: None,
         }
     }
 

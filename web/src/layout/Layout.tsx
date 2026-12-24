@@ -5,6 +5,7 @@ import { messageFor } from '../api/messages';
 import { useVisible } from '../live/useVisible';
 import { ErrorBoundary } from '../pages/ErrorBoundary';
 import { Message, Waiting } from '../pages/Message';
+import { UpdateNotice } from '../pwa/UpdateNotice';
 import { useSession } from '../session/context';
 import { BottomBar } from './BottomBar';
 import styles from './Layout.module.css';
@@ -61,6 +62,7 @@ export function Layout() {
         ) : (
           <Waiting />
         )}
+        <UpdateNotice />
       </main>
       {site && <BottomBar site={site} />}
     </div>

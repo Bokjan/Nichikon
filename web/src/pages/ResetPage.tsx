@@ -99,6 +99,10 @@ function ResetLink({ token }: { token: string }) {
               }
             }}
           />
+          {/* In a window without the buttons of a browser, there is no other way. */}
+          <Link to="/" className={styles.leave}>
+            設定せずに、最初の画面へ
+          </Link>
         </Card>
       );
     case 'done':

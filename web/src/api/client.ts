@@ -1,4 +1,5 @@
 import createClient, { type Client } from 'openapi-fetch';
+import { hearVersion } from '../pwa/version';
 import { ApiError } from './errors';
 import type { components, paths } from './schema';
 
@@ -75,6 +76,7 @@ async function exchange(request: Request, signal: AbortSignal): Promise<Response
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {
     const response = await fetch(request, { signal: controller.signal });
+    hearVersion(response);
     const body = await response.arrayBuffer();
     if (response.status === 204) return response;
     if (!response.headers.get('Content-Type')?.startsWith('application/json')) {

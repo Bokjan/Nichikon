@@ -23,6 +23,8 @@ pub struct ServerConfig {
     pub login: LoginLimits,
     /// Lets browsers send the session cookie over plain HTTP. For development only.
     pub insecure_cookies: bool,
+    /// Has browsers remove the service worker that they have, in case something is wrong with it.
+    pub no_service_worker: bool,
     /// Source of the current time.
     pub clock: Clock,
     /// Time between two runs of the job that stores the average power of the minutes that are over, and
@@ -50,6 +52,7 @@ impl ServerConfig {
             live: LiveTiming::default(),
             login: LoginLimits::default(),
             insecure_cookies: false,
+            no_service_worker: false,
             clock: Clock::default(),
             rollup_interval: Duration::from_secs(5),
             maintenance_interval: Duration::from_secs(60 * 60),

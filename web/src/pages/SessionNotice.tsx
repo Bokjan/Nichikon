@@ -2,6 +2,8 @@ import { useEffect } from 'react';
 import { messageFor } from '../api/messages';
 import { useStore } from '../session/context';
 import type { SessionState } from '../session/store';
+import { Card } from './Card';
+import form from './Form.module.css';
 import { Message, Waiting } from './Message';
 
 /** What is shown as long as it is not certain who is logged in. */
@@ -49,6 +51,10 @@ export function SessionNotice({
 /** After the last answer, which can take 15 seconds itself. */
 const RECHECK_MS = 10_000;
 
+/**
+ * What there is of the program without a connection. No menu: it would need to know who is logged in and
+ * which homes they see, and nothing of that is kept on the device.
+ */
 function Unreachable({ error }: { error: unknown }) {
   const store = useStore();
   // Each failure is an error of its own, and starts the time again.
@@ -63,12 +69,11 @@ function Unreachable({ error }: { error: unknown }) {
     };
   }, [store, error]);
   return (
-    <main>
-      <Message
-        title="表示できません"
-        text={`${messageFor(error)}つながると自動で表示します。`}
-        action={{ label: 'もう一度試す', run: () => void store.check() }}
-      />
-    </main>
+    <Card title="表示できません">
+      <p>{messageFor(error)}つながると自動で表示します。</p>
+      <button type="button" className={form.submit} onClick={() => void store.check()}>
+        もう一度試す
+      </button>
+    </Card>
   );
 }

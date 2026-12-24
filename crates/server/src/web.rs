@@ -29,6 +29,21 @@ pub struct File {
 
 const PAGE: &str = "index.html";
 
+/// How the page says which build it is. The build puts it there (`web/build/worker.ts`).
+const VERSION: &str = "<meta name=\"version\" content=\"";
+
+/// Runs beside the pages and lets them start without a connection. Browsers look for a new one whenever
+/// a page is opened, so it is the way to reach those that have an old one.
+const WORKER: &str = "sw.js";
+
+/// A worker that removes itself.
+static REMOVE_WORKER: File = File {
+    path: WORKER,
+    plain: include_bytes!("remove-worker.js"),
+    brotli: None,
+    gzip: None,
+};
+
 /// Vite puts a hash of the content into the names of the files in here.
 const HASHED: &str = "assets/";
 
@@ -54,11 +69,21 @@ const SECURITY_HEADERS: [(HeaderName, &str); 4] = [
     ),
 ];
 
-/// Serves the files for all paths that nothing else is responsible for.
-pub fn router(files: &'static [File]) -> Router {
-    let entries = files.iter().map(|file| (file.path, Entry::new(file)));
+/// Serves the files for all paths that nothing else is responsible for. Without `has_worker`, browsers
+/// lose the service worker that they have.
+pub fn router(files: &'static [File], has_worker: bool) -> Router {
+    let replaced = (!has_worker).then_some(&REMOVE_WORKER);
+    let entries = files.iter().chain(replaced);
+    let entries = entries.map(|file| (file.path, Entry::new(file)));
     let pages = Pages(Arc::new(entries.collect()));
     Router::new().fallback(serve).with_state(pages)
+}
+
+/// Which build of the pages this is. `None` if the page does not say so.
+pub fn version(files: &[File]) -> Option<HeaderValue> {
+    let page = files.iter().find(|file| file.path == PAGE)?;
+    let (_, rest) = str::from_utf8(page.plain).ok()?.split_once(VERSION)?;
+    HeaderValue::from_str(rest.split_once('"')?.0).ok()
 }
 
 #[derive(Clone)]
@@ -228,7 +253,11 @@ mod tests {
     }
 
     async fn send(request: Builder) -> Answer {
-        let service = TowerToHyperService::new(router(EXAMPLE));
+        send_to(router(EXAMPLE, true), request).await
+    }
+
+    async fn send_to(router: Router, request: Builder) -> Answer {
+        let service = TowerToHyperService::new(router);
         let response = service.call(request.body(Body::empty()).unwrap()).await;
         let (head, body) = response.unwrap().into_parts();
         let body = body.collect().await.unwrap().to_bytes();
@@ -395,6 +424,42 @@ mod tests {
         }
     }
 
+    /// Its name stays the same, so no cache may answer without asking.
+    #[tokio::test]
+    async fn the_service_worker_can_be_replaced_by_one_that_removes_it() {
+        let usual = get("/sw.js").await;
+        assert_eq!((usual.status, usual.body.as_str()), (200, "// Example\n"));
+        let removing = send_to(router(EXAMPLE, false), Request::get("/sw.js")).await;
+        assert_eq!(removing.status, 200);
+        assert!(removing.body.contains("unregister()"));
+        assert_ne!(removing.header("etag"), usual.header("etag"));
+        for answer in [usual, removing] {
+            assert_eq!(answer.header("cache-control"), Some("no-cache"));
+            assert_eq!(
+                answer.header("content-type"),
+                Some("text/javascript; charset=utf-8")
+            );
+        }
+        // Nothing else is different.
+        let page = send_to(router(EXAMPLE, false), Request::get("/")).await;
+        assert_eq!(page.body, INDEX);
+    }
+
+    #[test]
+    fn the_page_says_which_build_it_is() {
+        assert_eq!(version(EXAMPLE).unwrap(), "example-1");
+        assert_eq!(version(&[]), None);
+        for page in ["", "<meta name=\"version\" content=\"", "<title>1</title>"] {
+            let file = File {
+                path: PAGE,
+                plain: page.as_bytes(),
+                brotli: None,
+                gzip: None,
+            };
+            assert_eq!(version(&[file]), None, "{page}");
+        }
+    }
+
     /// The real pages, as far as the policy and this module depend on how they are built.
     #[cfg(feature = "web")]
     #[test]
@@ -418,5 +483,21 @@ mod tests {
             links += 1;
         }
         assert!(links >= 2);
+
+        // What is needed to install the program, and to start it without a connection.
+        let version = version(FILES).unwrap();
+        let text = |path| str::from_utf8(find(path).unwrap().plain).unwrap();
+        assert!(text(WORKER).contains(version.to_str().unwrap()));
+        let manifest: serde_json::Value =
+            serde_json::from_str(text("manifest.webmanifest")).unwrap();
+        let icons = manifest["icons"].as_array().unwrap();
+        for icon in icons {
+            assert!(
+                find(&icon["src"].as_str().unwrap()[1..]).is_some(),
+                "{icon}"
+            );
+        }
+        assert!(icons.len() >= 3);
+        assert!(find("apple-touch-icon.png").is_some());
     }
 }

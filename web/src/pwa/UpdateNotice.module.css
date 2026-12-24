@@ -1,0 +1,46 @@
+/*
+ * At the bottom of what can be seen, and at the end of the page. So nothing moves away under the finger of
+ * somebody who is filling in a form.
+ */
+@media (min-height: 35em) {
+  .place {
+    position: sticky;
+    bottom: calc(4.5rem + var(--safe-bottom));
+    z-index: 1;
+  }
+}
+
+@media (min-height: 35em) and (min-width: 60em) {
+  .place {
+    bottom: calc(24px + var(--safe-bottom));
+  }
+}
+
+.notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-top: 16px;
+  padding: 10px 14px;
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.notice > p {
+  flex: 1 1 20rem;
+}
+
+.button {
+  flex: none;
+  min-height: var(--target);
+  padding: 8px 20px;
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius);
+  background: none;
+}
+
+.button:hover {
+  background: var(--surface-active);
+}

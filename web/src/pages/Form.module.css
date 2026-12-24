@@ -102,3 +102,11 @@
 .other:disabled {
   opacity: 0.6;
 }
+
+.leave {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  min-height: var(--target);
+  color: var(--text);
+}

@@ -1,15 +1,10 @@
+import { NavLink } from 'react-router';
 import styles from './Links.module.css';
 
-/** Licence texts of the libraries. Only the build writes this file; `pnpm dev` has none. */
-export function LicencesLink() {
+export function LicencesLink({ onSelect }: { onSelect?: () => void }) {
   return (
-    <a
-      href="/licenses.txt"
-      target="_blank"
-      rel="noreferrer"
-      className={`${styles.link} ${styles.small}`}
-    >
+    <NavLink to="/licenses" className={`${styles.link} ${styles.small}`} onClick={onSelect}>
       ライセンス
-    </a>
+    </NavLink>
   );
 }

@@ -220,7 +220,12 @@ export class FakeServer {
   readonly aborted: string[] = [];
 
   constructor() {
-    vi.stubGlobal('fetch', (request: Request, init: RequestInit) => this.#fetch(request, init));
+    vi.stubGlobal('fetch', (target: Request | string, init: RequestInit) =>
+      this.#fetch(
+        typeof target === 'string' ? new Request(new URL(target, location.href)) : target,
+        init,
+      ),
+    );
   }
 
   count(request: string): number {

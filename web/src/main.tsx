@@ -2,6 +2,8 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router';
 import { App } from './App';
+import { watchInstall } from './pwa/install';
+import { registerWorker } from './pwa/register';
 import { reloadForMissingParts } from './reload';
 import { tidyAddress } from './session/returnTo';
 import { SessionStore } from './session/store';
@@ -9,6 +11,8 @@ import './styles/tokens.css';
 import './styles/base.css';
 
 reloadForMissingParts();
+watchInstall();
+registerWorker();
 tidyAddress();
 
 const root = document.getElementById('root');

@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { createApi, type InvitationDetails, take } from '../api/client';
 import { ApiError, isTemporary } from '../api/errors';
 import { messageFor } from '../api/messages';
@@ -227,6 +227,7 @@ function Newcomer({ details, signUp }: NewcomerProps) {
         doubt="アカウントを作れたかどうかは分かりません。もう一度お試しください。"
         save={(password, _, username) => signUp(username, password)}
       />
+      <Leave />
     </Card>
   );
 }
@@ -266,6 +267,7 @@ function Join({ session, details, join }: UserProps & { join: () => Promise<void
         </button>
       </div>
       <OtherUser isDisabled={isPending} />
+      <Leave />
     </Card>
   );
 }
@@ -288,6 +290,15 @@ function Member({ session, details }: UserProps) {
       </button>
       <OtherUser isDisabled={false} />
     </Card>
+  );
+}
+
+/** In a window without the buttons of a browser, there is no other way. */
+function Leave() {
+  return (
+    <Link to="/" className={styles.leave}>
+      参加せずに、最初の画面へ
+    </Link>
   );
 }
 

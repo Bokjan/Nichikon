@@ -57,6 +57,19 @@
   background: var(--surface-active);
 }
 
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.steps {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-inline-start: 1.5rem;
+}
+
 .back {
   display: inline-flex;
   align-items: center;
