@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM collectors WHERE id IN (\n             SELECT id FROM collectors WHERE site_id = $1 AND revoked_at IS NOT NULL\n             ORDER BY revoked_at DESC, id DESC OFFSET $2\n         )",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f6279f4b3cce76b9b2dd24beb57dc05273c5c661502b6a3b3c987738f9bc5cf1"
+}

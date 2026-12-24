@@ -15,7 +15,7 @@ use tracing::{debug, error, info, warn};
 use super::device;
 use crate::{
     CollectorId, ConnectionLimits, Reading, SiteId,
-    hub::{ClockReference, Disconnect, Session},
+    hub::{ClockReference, Disconnect, Refusal, Session},
     ingest::{self, StoreError},
     server::AppState,
 };
@@ -142,6 +142,12 @@ impl Connection {
 
     async fn accept(&mut self, hello: Hello) -> Result<(), End> {
         if hello.protocol != PROTOCOL_VERSION {
+            let refusal = if hello.protocol < PROTOCOL_VERSION {
+                Refusal::CollectorTooOld
+            } else {
+                Refusal::CollectorTooNew
+            };
+            self.tell_owner(refusal);
             return Err(End::Refused(
                 RejectCode::UnsupportedProtocol,
                 "this server speaks a different version of the protocol",
@@ -149,6 +155,7 @@ impl Connection {
         }
         let now = self.app.clock.now();
         if hello.time.duration_since(now).unsigned_abs() > MAX_CLOCK_SKEW {
+            self.tell_owner(Refusal::ClockSkew);
             return Err(End::Refused(
                 RejectCode::ClockSkew,
                 "the clocks of the collector and the server differ too much",
@@ -186,6 +193,13 @@ impl Connection {
             "collector connected"
         );
         Ok(())
+    }
+
+    /// Has the owner of the site see why the connection is refused. The collector is told as well, but its
+    /// log is hard to get at. That the device is refused is in the database, see [`device::bind`].
+    fn tell_owner(&self, refusal: Refusal) {
+        let now = self.app.clock.now();
+        self.app.hub.refused(self.site, refusal, now);
     }
 
     async fn bind(

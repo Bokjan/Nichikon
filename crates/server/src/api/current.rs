@@ -85,7 +85,7 @@ pub enum DeviceState {
 }
 
 impl DeviceState {
-    fn from_column(state: Option<&str>) -> Self {
+    pub fn from_column(state: Option<&str>) -> Self {
         match state {
             Some("found" | "ip_changed") => Self::Found,
             Some("not_found") => Self::NotFound,
@@ -312,7 +312,7 @@ pub async fn snapshot(app: &AppState, site: SiteId) -> sqlx::Result<Snapshot> {
 /// The hub has the live ones, which are not stored. The database has the newest one from before the
 /// server was started, and also one that was too old to be shown when it arrived, after the
 /// connection had been lost for some time.
-async fn newest(app: &AppState, site: SiteId) -> sqlx::Result<Option<Arc<TimedReading>>> {
+pub async fn newest(app: &AppState, site: SiteId) -> sqlx::Result<Option<Arc<TimedReading>>> {
     let stored = db::latest(&app.pool, site).await?.map(|latest| {
         let age = app.clock.now().duration_since(latest.taken_at);
         Arc::new(app.hub.timed(latest.reading, age))

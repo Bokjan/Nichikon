@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO collectors (site_id, name, token_hash)\n         SELECT id, $2, $3 FROM sites WHERE id = $1 RETURNING id",
+  "query": "INSERT INTO collectors (site_id, name, token_hash) VALUES ($1, $2, $3) RETURNING id",
   "describe": {
     "columns": [
       {
@@ -26,5 +26,5 @@
       false
     ]
   },
-  "hash": "fb4146d9998f11e9a50d026a0ede3b14653989d50a59a0c877ed7efd7c445e3d"
+  "hash": "20854411f8b462f12cdc1b44790be516335616fe343d08cbfe5b281821042842"
 }

@@ -2,12 +2,11 @@
 
 use std::fmt;
 
-use anyhow::{Context as _, bail, ensure};
+use anyhow::Context as _;
 use argon2::{Argon2, PasswordHasher as _};
 use jiff::{Timestamp, tz::TimeZone};
-use nichikon_protocol::MAX_TEXT_CHARS;
 use serde::Serialize;
-use sqlx::{PgExecutor, PgPool};
+use sqlx::{PgConnection, PgExecutor, PgPool};
 use utoipa::ToSchema;
 
 use crate::{CollectorId, SiteId, Token, UserId};
@@ -255,6 +254,15 @@ pub async fn find_user(pool: &PgPool, username: &str) -> anyhow::Result<UserId> 
     Ok(UserId(id))
 }
 
+/// Sites that one user can own. Few people have more homes, and nobody can fill the database with them.
+pub(crate) const MAX_SITES: usize = 10;
+/// Tokens of one site that are valid at the same time.
+pub(crate) const MAX_COLLECTORS: i64 = 10;
+/// Tokens of one site that have been revoked and are kept.
+const KEPT_REVOKED: i64 = 10;
+/// Fits on a phone in a few lines.
+pub(crate) const MAX_NAME_CHARS: usize = 50;
+
 /// A site that a user may see.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct Site {
@@ -302,24 +310,99 @@ pub(crate) async fn site(pool: &PgPool, site: SiteId, role: Role) -> sqlx::Resul
     }))
 }
 
-/// Creates a site that belongs to the given user.
+/// Why a site, or something that belongs to one, has not been changed.
+#[derive(Debug)]
+pub enum SiteError {
+    InvalidName,
+    InvalidTimezone,
+    /// The user has another site with this name.
+    NameTaken,
+    UnknownUser,
+    UnknownSite,
+    /// Also one of a different site, if the site has been given.
+    UnknownCollector,
+    /// There is none, or the site never had the one that was given.
+    UnknownDevice,
+    TooManySites,
+    TooManyCollectors,
+    Database(sqlx::Error),
+    /// The system has no random numbers.
+    Token(anyhow::Error),
+}
+
+impl fmt::Display for SiteError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidName => write!(
+                f,
+                "a name needs 1 to {MAX_NAME_CHARS} characters without line breaks"
+            ),
+            Self::InvalidTimezone => f.write_str("unknown time zone"),
+            Self::NameTaken => f.write_str("this user already has a site with this name"),
+            Self::UnknownUser => f.write_str("there is no user with this name"),
+            Self::UnknownSite => f.write_str("there is no site with this number"),
+            Self::UnknownCollector => f.write_str("there is no collector with this number"),
+            Self::UnknownDevice => {
+                f.write_str("there is no site with this number, or it has no device")
+            }
+            Self::TooManySites => write!(f, "a user can have at most {MAX_SITES} sites"),
+            Self::TooManyCollectors => write!(
+                f,
+                "a site can have at most {MAX_COLLECTORS} collectors; revoke one first"
+            ),
+            Self::Database(error) => error.fmt(f),
+            Self::Token(error) => error.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for SiteError {}
+
+impl From<sqlx::Error> for SiteError {
+    fn from(error: sqlx::Error) -> Self {
+        Self::Database(error)
+    }
+}
+
+/// Creates a site that belongs to the user with the given name.
 pub async fn create_site(
     pool: &PgPool,
     owner: &str,
     name: &str,
     timezone: &str,
-) -> anyhow::Result<SiteId> {
-    check_name(name)?;
-    let zone = TimeZone::get(timezone).context("unknown time zone")?;
-    let timezone = zone.iana_name().context("the time zone has no name")?;
-    let mut tx = pool.begin().await?;
+) -> Result<SiteId, SiteError> {
     let owner = sqlx::query_scalar!(
         "SELECT id FROM users WHERE username = $1",
         owner.to_lowercase()
     )
-    .fetch_optional(&mut *tx)
+    .fetch_optional(pool)
     .await?
-    .context("there is no user with this name")?;
+    .ok_or(SiteError::UnknownUser)?;
+    let site = add_site(pool, UserId(owner), name, timezone).await?;
+    Ok(SiteId(site.id))
+}
+
+/// Creates a site that belongs to the given user.
+///
+/// Sites cannot be deleted, so their number is limited. That no two of them have the same name also
+/// keeps a request that is sent twice from leaving a second one behind for ever.
+pub(crate) async fn add_site(
+    pool: &PgPool,
+    owner: UserId,
+    name: &str,
+    timezone: &str,
+) -> Result<Site, SiteError> {
+    let name = check_name(name)?;
+    let zone = TimeZone::get(timezone).map_err(|_| SiteError::InvalidTimezone)?;
+    let timezone = zone.iana_name().ok_or(SiteError::InvalidTimezone)?;
+    let mut tx = pool.begin().await?;
+    let others = lock_sites_of(&mut tx, owner).await?;
+    if others.iter().any(|(_, other)| other == name) {
+        return Err(SiteError::NameTaken);
+    }
+    if others.len() >= MAX_SITES {
+        return Err(SiteError::TooManySites);
+    }
     let id = sqlx::query_scalar!(
         "INSERT INTO sites (name, timezone) VALUES ($1, $2) RETURNING id",
         name,
@@ -330,46 +413,152 @@ pub async fn create_site(
     sqlx::query!(
         "INSERT INTO site_members (site_id, user_id, role) VALUES ($1, $2, 'owner')",
         id,
-        owner
+        owner.0
     )
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
-    Ok(SiteId(id))
+    Ok(Site {
+        id,
+        name: name.to_owned(),
+        timezone: timezone.to_owned(),
+        role: Role::Owner,
+    })
+}
+
+/// Changes the name of a site for everybody who sees it. The user is the one who asks for it, and owns
+/// the site.
+pub(crate) async fn rename_site(
+    pool: &PgPool,
+    owner: UserId,
+    site: SiteId,
+    name: &str,
+) -> Result<Site, SiteError> {
+    let name = check_name(name)?;
+    let mut tx = pool.begin().await?;
+    let mut others = lock_sites_of(&mut tx, owner).await?.into_iter();
+    if others.any(|(id, other)| id != site.0 && other == name) {
+        return Err(SiteError::NameTaken);
+    }
+    let timezone = sqlx::query_scalar!(
+        "UPDATE sites SET name = $2 WHERE id = $1 RETURNING timezone",
+        site.0,
+        name
+    )
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(SiteError::UnknownSite)?;
+    tx.commit().await?;
+    Ok(Site {
+        id: site.0,
+        name: name.to_owned(),
+        timezone,
+        role: Role::Owner,
+    })
+}
+
+/// Number and name of the sites that belong to a user. Until the end of the transaction, nobody else can
+/// add one or rename them in the name of this user.
+async fn lock_sites_of(
+    connection: &mut PgConnection,
+    owner: UserId,
+) -> Result<Vec<(i64, String)>, SiteError> {
+    sqlx::query_scalar!(
+        "SELECT id FROM users WHERE id = $1 FOR NO KEY UPDATE",
+        owner.0
+    )
+    .fetch_optional(&mut *connection)
+    .await?
+    .ok_or(SiteError::UnknownUser)?;
+    let sites = sqlx::query!(
+        "SELECT s.id, s.name FROM site_members m JOIN sites s ON s.id = m.site_id
+         WHERE m.user_id = $1 AND m.role = 'owner'",
+        owner.0
+    )
+    .fetch_all(connection)
+    .await?;
+    Ok(sites.into_iter().map(|row| (row.id, row.name)).collect())
 }
 
 /// Creates a collector for a site. The token cannot be read again later.
+///
+/// Of those that have been revoked, only the last ones are kept, for the list of the administrator.
 pub async fn create_collector(
     pool: &PgPool,
     site: SiteId,
     name: &str,
-) -> anyhow::Result<(CollectorId, Token)> {
-    check_name(name)?;
-    let token = Token::generate()?;
+) -> Result<(CollectorId, Token), SiteError> {
+    let name = check_name(name)?;
+    let token = Token::generate().map_err(SiteError::Token)?;
+    let mut tx = pool.begin().await?;
+    sqlx::query_scalar!(
+        "SELECT id FROM sites WHERE id = $1 FOR NO KEY UPDATE",
+        site.0
+    )
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(SiteError::UnknownSite)?;
+    let valid = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "count!" FROM collectors WHERE site_id = $1 AND revoked_at IS NULL"#,
+        site.0
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    if valid >= MAX_COLLECTORS {
+        return Err(SiteError::TooManyCollectors);
+    }
+    sqlx::query!(
+        "DELETE FROM collectors WHERE id IN (
+             SELECT id FROM collectors WHERE site_id = $1 AND revoked_at IS NOT NULL
+             ORDER BY revoked_at DESC, id DESC OFFSET $2
+         )",
+        site.0,
+        KEPT_REVOKED
+    )
+    .execute(&mut *tx)
+    .await?;
     let id = sqlx::query_scalar!(
-        "INSERT INTO collectors (site_id, name, token_hash)
-         SELECT id, $2, $3 FROM sites WHERE id = $1 RETURNING id",
+        "INSERT INTO collectors (site_id, name, token_hash) VALUES ($1, $2, $3) RETURNING id",
         site.0,
         name,
         &token.hash()
     )
-    .fetch_optional(pool)
-    .await?
-    .context("there is no site with this number")?;
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
     Ok((CollectorId(id), token))
 }
 
 /// Makes a token useless, and has the server close its connection. Revoking twice is no error.
-pub async fn revoke_collector(pool: &PgPool, collector: CollectorId) -> anyhow::Result<()> {
+pub async fn revoke_collector(pool: &PgPool, collector: CollectorId) -> Result<(), SiteError> {
+    revoke(pool, None, collector).await
+}
+
+/// Like [`revoke_collector`], but only if the collector belongs to this site.
+pub(crate) async fn revoke_collector_of(
+    pool: &PgPool,
+    site: SiteId,
+    collector: CollectorId,
+) -> Result<(), SiteError> {
+    revoke(pool, Some(site), collector).await
+}
+
+async fn revoke(
+    pool: &PgPool,
+    site: Option<SiteId>,
+    collector: CollectorId,
+) -> Result<(), SiteError> {
     let mut tx = pool.begin().await?;
     let result = sqlx::query!(
-        "UPDATE collectors SET revoked_at = coalesce(revoked_at, now()) WHERE id = $1",
-        collector.0
+        "UPDATE collectors SET revoked_at = coalesce(revoked_at, now())
+         WHERE id = $1 AND site_id = coalesce($2, site_id)",
+        collector.0,
+        site.map(|site| site.0)
     )
     .execute(&mut *tx)
     .await?;
     if result.rows_affected() == 0 {
-        bail!("there is no collector with this number");
+        return Err(SiteError::UnknownCollector);
     }
     // Delivered when the transaction is committed, so the server is sure to see the change.
     sqlx::query("SELECT pg_notify($1, '')")
@@ -385,33 +574,79 @@ pub async fn revoke_collector(pool: &PgPool, collector: CollectorId) -> anyhow::
 /// readings stay. If the same device is bound again, its energy is counted on without a gap.
 ///
 /// A collector that is connected goes on until it reports a device again. If that is still the old
-/// one, it is bound again.
-pub async fn release_device(pool: &PgPool, site: SiteId) -> anyhow::Result<()> {
+/// one, it is bound again. A collector keeps the device in a file, so that also happens if it is only
+/// restarted.
+pub async fn release_device(pool: &PgPool, site: SiteId) -> Result<(), SiteError> {
     let result = sqlx::query!(
         "UPDATE devices SET released_at = now() WHERE site_id = $1 AND released_at IS NULL",
         site.0
     )
     .execute(pool)
     .await?;
-    ensure!(
-        result.rows_affected() == 1,
-        "there is no site with this number, or it has no device"
-    );
+    if result.rows_affected() == 0 {
+        return Err(SiteError::UnknownDevice);
+    }
     Ok(())
 }
 
-/// Finds the collector that a token belongs to. `None` if the token is unknown or revoked.
-pub(crate) async fn authenticate(
+/// Like [`release_device`], but only this device, given by its number in the table. So it never hits one
+/// that has taken its place, and releasing it twice is no error.
+///
+/// `is_allowed` is asked only if there is something to release. Returns `false` if it refuses.
+pub(crate) async fn release_device_of(
     pool: &PgPool,
-    token: &Token,
-) -> sqlx::Result<Option<(CollectorId, SiteId)>> {
+    site: SiteId,
+    device: i64,
+    is_allowed: impl FnOnce() -> bool,
+) -> Result<bool, SiteError> {
+    let mut tx = pool.begin().await?;
+    let is_released = sqlx::query_scalar!(
+        r#"SELECT released_at IS NOT NULL AS "is_released!" FROM devices
+           WHERE id = $1 AND site_id = $2 FOR UPDATE"#,
+        device,
+        site.0
+    )
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(SiteError::UnknownDevice)?;
+    if is_released {
+        return Ok(true);
+    }
+    if !is_allowed() {
+        return Ok(false);
+    }
+    sqlx::query!(
+        "UPDATE devices SET released_at = now() WHERE id = $1",
+        device
+    )
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(true)
+}
+
+/// To whom a token belongs.
+pub(crate) enum TokenOwner {
+    Collector(CollectorId, SiteId),
+    /// It has been revoked. The owner of the site can be told that somebody still uses it.
+    Revoked(SiteId),
+    Unknown,
+}
+
+/// Finds the collector that a token belongs to.
+pub(crate) async fn authenticate(pool: &PgPool, token: &Token) -> sqlx::Result<TokenOwner> {
     let row = sqlx::query!(
-        "SELECT id, site_id FROM collectors WHERE token_hash = $1 AND revoked_at IS NULL",
+        r#"SELECT id, site_id, revoked_at IS NOT NULL AS "is_revoked!"
+           FROM collectors WHERE token_hash = $1"#,
         &token.hash()
     )
     .fetch_optional(pool)
     .await?;
-    Ok(row.map(|row| (CollectorId(row.id), SiteId(row.site_id))))
+    Ok(match row {
+        Some(row) if row.is_revoked => TokenOwner::Revoked(SiteId(row.site_id)),
+        Some(row) => TokenOwner::Collector(CollectorId(row.id), SiteId(row.site_id)),
+        None => TokenOwner::Unknown,
+    })
 }
 
 /// Which of the given collectors have been revoked or deleted.
@@ -525,14 +760,24 @@ pub async fn list_collectors(pool: &PgPool) -> sqlx::Result<Vec<CollectorInfo>> 
         .collect())
 }
 
-fn check_name(name: &str) -> anyhow::Result<()> {
-    ensure!(
-        !name.trim().is_empty()
-            && name.chars().count() <= MAX_TEXT_CHARS
-            && !name.contains(char::is_control),
-        "a name needs 1 to {MAX_TEXT_CHARS} characters without line breaks"
-    );
-    Ok(())
+/// The name of a site or a collector as it is stored: without the space around it, on one line, and with
+/// something to see. Characters that change the direction of the text are refused, because they would
+/// also turn around what follows the name on a screen.
+fn check_name(name: &str) -> Result<&str, SiteError> {
+    let is_direction = |c| matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+    let is_line_break = |c| matches!(c, '\u{2028}' | '\u{2029}');
+    let is_visible = |c: char| {
+        let is_blank = matches!(c, '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{2060}'..='\u{206f}'
+            | '\u{3164}' | '\u{feff}');
+        !c.is_whitespace() && !is_blank
+    };
+    let name = name.trim();
+    let is_right = name.chars().any(is_visible)
+        && name.chars().count() <= MAX_NAME_CHARS
+        && !name
+            .chars()
+            .any(|c| c.is_control() || is_direction(c) || is_line_break(c));
+    is_right.then_some(name).ok_or(SiteError::InvalidName)
 }
 
 #[cfg(test)]
@@ -556,6 +801,36 @@ mod tests {
         // Each of them also counts as a symbol.
         for symbol in SYMBOLS.chars() {
             assert_eq!(check_password(&format!("Abcdefg{symbol}")), Ok(()));
+        }
+    }
+
+    #[test]
+    fn names_are_one_line_with_something_to_see() {
+        for (name, expected) in [
+            ("自宅", "自宅"),
+            (" \u{3000}Home of Alice\n", "Home of Alice"),
+            ("👨\u{200d}👩\u{200d}👧 の家", "👨\u{200d}👩\u{200d}👧 の家"),
+            ("<b>'\"&", "<b>'\"&"),
+            (&"家".repeat(50), &"家".repeat(50)),
+        ] {
+            assert_eq!(check_name(name).unwrap(), expected);
+        }
+        for name in [
+            "",
+            " \u{3000}\t",
+            "\u{200b}",
+            "\u{feff}\u{2060}",
+            "a\nb",
+            "a\tb",
+            "a\0",
+            "a\u{7f}",
+            "a\u{85}b",
+            "a\u{2028}b",
+            "a\u{202e}b",
+            "a\u{2067}b",
+            &"家".repeat(51),
+        ] {
+            assert!(check_name(name).is_err(), "{name:?}");
         }
     }
 

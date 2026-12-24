@@ -4,8 +4,10 @@ import styles from './Sheet.module.css';
 interface Props {
   title: string;
   /** Name of the button for screen readers, if its content does not say enough. */
-  buttonLabel?: string;
+  buttonLabel?: string | undefined;
   button: ReactNode;
+  /** For a button that does not look like one of the bar. */
+  buttonClassName?: string | undefined;
   /** Gets a function that closes the sheet. */
   children: (close: () => void) => ReactNode;
 }
@@ -16,7 +18,7 @@ interface Props {
  * It is a modal `<dialog>`: the browser keeps the focus inside, closes it with Escape or the back
  * gesture, and gives the focus back to the button.
  */
-export function Sheet({ title, buttonLabel, button, children }: Props) {
+export function Sheet({ title, buttonLabel, button, buttonClassName, children }: Props) {
   const opener = useRef<HTMLButtonElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -39,7 +41,7 @@ export function Sheet({ title, buttonLabel, button, children }: Props) {
       <button
         ref={opener}
         type="button"
-        className={styles.button}
+        className={buttonClassName ?? styles.button}
         aria-haspopup="dialog"
         aria-label={buttonLabel}
         onClick={() => dialog.current?.showModal()}

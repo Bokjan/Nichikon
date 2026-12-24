@@ -39,3 +39,10 @@
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
+
+.link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+  color: var(--text);
+}

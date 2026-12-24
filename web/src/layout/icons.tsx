@@ -75,6 +75,15 @@ export const NowIcon = () => (
   </Icon>
 );
 
+/** Sliders. */
+export const SettingsIcon = () => (
+  <Icon>
+    <path d="M4 7h9m5 0h2M4 17h2m5 0h9" />
+    <circle cx="15.5" cy="7" r="2.5" />
+    <circle cx="8.5" cy="17" r="2.5" />
+  </Icon>
+);
+
 export const AccountIcon = () => (
   <Icon>
     <circle cx="12" cy="8" r="4" />

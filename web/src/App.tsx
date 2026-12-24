@@ -8,9 +8,12 @@ import { ErrorBoundary } from './pages/ErrorBoundary';
 import { HomePage } from './pages/HomePage';
 import { LoginPage } from './pages/LoginPage';
 import { Message, Waiting } from './pages/Message';
+import { NewHomePage } from './pages/NewHomePage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { PasswordPage } from './pages/PasswordPage';
 import { ResetPage } from './pages/ResetPage';
+import { SettingsPage } from './pages/SettingsPage';
+import { SetupPage } from './pages/SetupPage';
 import { SitePage } from './pages/SitePage';
 import { SessionContext, StoreContext, useSessionState, useStore } from './session/context';
 import { loginState } from './session/returnTo';
@@ -90,6 +93,9 @@ function Screens() {
                   </Suspense>
                 }
               />
+              <Route path="/sites/:id/settings" element={<SettingsPage />} />
+              <Route path="/sites/:id/settings/setup" element={<SetupPage />} />
+              <Route path="/account/new-home" element={<NewHomePage />} />
               <Route path="/account" element={<AccountPage />} />
               <Route path="/account/password" element={<PasswordPage />} />
               <Route path="*" element={<NotFoundPage />} />

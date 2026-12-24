@@ -10,7 +10,7 @@ use tracing::error;
 use utoipa::ToSchema;
 
 use super::attempts::TooMany;
-use crate::accounts::UnfitPassword;
+use crate::accounts::{SiteError, UnfitPassword};
 
 /// What went wrong, for programs. The codes stay the same, so clients can rely on them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
@@ -34,6 +34,21 @@ pub enum ErrorCode {
     PasswordInvalidCharacters,
     /// The link does not exist, or has been used, replaced or withdrawn, or has expired.
     InvalidLink,
+    /// The user may see the home, but only its owner can do this.
+    NotOwner,
+    /// A name is empty or too long, or has a line break or another character that is not for names.
+    InvalidName,
+    /// Not the IANA name of a time zone that the server knows.
+    InvalidTimezone,
+    /// The user already has a home with this name.
+    NameTaken,
+    /// The user has as many homes as are allowed.
+    TooManySites,
+    /// The home has as many credentials as are allowed. One has to be revoked first.
+    TooManyCollectors,
+    /// The device cannot be released, because a collector of the home is connected. It would bind the same
+    /// device again.
+    CollectorConnected,
     /// The request comes from a different web site.
     ForbiddenOrigin,
     NotFound,
@@ -64,11 +79,17 @@ impl ErrorCode {
             | Self::PasswordTooShort
             | Self::PasswordTooLong
             | Self::PasswordTooSimple
-            | Self::PasswordInvalidCharacters => StatusCode::BAD_REQUEST,
+            | Self::PasswordInvalidCharacters
+            | Self::InvalidName
+            | Self::InvalidTimezone => StatusCode::BAD_REQUEST,
             Self::Unauthenticated | Self::InvalidCredentials => StatusCode::UNAUTHORIZED,
             // Not 401, which says that nobody is logged in.
-            Self::WrongPassword | Self::ForbiddenOrigin => StatusCode::FORBIDDEN,
+            Self::WrongPassword | Self::ForbiddenOrigin | Self::NotOwner => StatusCode::FORBIDDEN,
             Self::NotFound | Self::InvalidLink => StatusCode::NOT_FOUND,
+            Self::NameTaken
+            | Self::TooManySites
+            | Self::TooManyCollectors
+            | Self::CollectorConnected => StatusCode::CONFLICT,
             Self::MethodNotAllowed => StatusCode::METHOD_NOT_ALLOWED,
             Self::RequestTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
             Self::UnsupportedMediaType => StatusCode::UNSUPPORTED_MEDIA_TYPE,
@@ -137,6 +158,25 @@ impl From<UnfitPassword> for ApiError {
             UnfitPassword::TooLong => ErrorCode::PasswordTooLong.into(),
             UnfitPassword::TooSimple => ErrorCode::PasswordTooSimple.into(),
             UnfitPassword::InvalidCharacters => ErrorCode::PasswordInvalidCharacters.into(),
+        }
+    }
+}
+
+impl From<SiteError> for ApiError {
+    fn from(error: SiteError) -> Self {
+        match error {
+            SiteError::InvalidName => ErrorCode::InvalidName.into(),
+            SiteError::InvalidTimezone => ErrorCode::InvalidTimezone.into(),
+            SiteError::NameTaken => ErrorCode::NameTaken.into(),
+            SiteError::TooManySites => ErrorCode::TooManySites.into(),
+            SiteError::TooManyCollectors => ErrorCode::TooManyCollectors.into(),
+            // Deleted since the access was checked.
+            SiteError::UnknownUser => ErrorCode::Unauthenticated.into(),
+            SiteError::UnknownSite | SiteError::UnknownCollector | SiteError::UnknownDevice => {
+                ErrorCode::NotFound.into()
+            }
+            SiteError::Database(error) => error.into(),
+            SiteError::Token(error) => error.into(),
         }
     }
 }

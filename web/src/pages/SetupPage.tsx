@@ -1,0 +1,198 @@
+import { useQueryClient } from '@tanstack/react-query';
+import { type ReactNode, useState } from 'react';
+import { Link, Navigate } from 'react-router';
+import { type SiteSettings, take } from '../api/client';
+import { messageFor } from '../api/messages';
+import { CheckIcon } from '../layout/icons';
+import { Notice } from '../present/Notice';
+import { useSession } from '../session/context';
+import { PROBLEMS, progressOf, STEPS, type Step } from '../settings/progress';
+import { RunCollector } from '../settings/RunCollector';
+import styles from '../settings/Settings.module.css';
+import { SettingsFrame } from '../settings/SettingsFrame';
+import { useAction } from '../settings/useAction';
+import page from './AccountPage.module.css';
+import form from './Form.module.css';
+import { Heading } from './Heading';
+
+/** Somebody is waiting for the next step. */
+const INTERVAL_MS = 2000;
+
+/** The steps from a new home to its first reading. Where it stands is known to the server alone. */
+export function SetupPage() {
+  return (
+    <SettingsFrame intervalMs={INTERVAL_MS}>
+      {(settings) => <Steps settings={settings} />}
+    </SettingsFrame>
+  );
+}
+
+const TITLES: Record<Step, string> = {
+  credential: '認証情報を発行する',
+  connection: 'collector を動かす',
+  device: '蓄電システムを見つける',
+  reading: '最初の測定値を受け取る',
+};
+
+/** Read out whenever it changes. */
+const NOW: Record<Step, string> = {
+  credential: '',
+  connection: 'collector がつながるのを待っています。つながると、自動で次に進みます。',
+  device: 'collector がつながりました。蓄電システムを探しています。',
+  reading:
+    '蓄電システムが見つかりました。最初の測定値を待っています。ふつうは 1 分以内に届きます。',
+};
+
+function Steps({ settings }: { settings: SiteSettings }) {
+  const { site, credentials } = settings;
+  const { api } = useSession();
+  const queries = useQueryClient();
+  const issue = useAction();
+  // Only here, and gone with this screen.
+  const [token, setToken] = useState<string | null>(null);
+  const { step, problem } = progressOf(settings);
+
+  if (step === null && token === null) return <Navigate to={`/sites/${site.id}`} replace />;
+
+  const issueCredential = () =>
+    issue
+      .run(async () => {
+        const path = { id: site.id };
+        const body = { name: 'collector' };
+        const issued = await take(
+          api.POST('/api/v1/sites/{id}/collectors', { params: { path }, body }),
+        );
+        setToken(issued.token);
+        // Nobody has the ones before that were never used. If this fails, they are in the settings.
+        for (const { id, last_seen_at } of credentials) {
+          if (last_seen_at !== null) continue;
+          const path = { id: site.id, collector_id: id };
+          await take(
+            api.DELETE('/api/v1/sites/{id}/collectors/{collector_id}', { params: { path } }),
+          );
+        }
+      })
+      .finally(() => queries.invalidateQueries({ queryKey: ['settings', site.id] }));
+
+  const issueError = (
+    <p role="alert" className={page.error}>
+      {issue.error !== null && messageFor(issue.error)}
+    </p>
+  );
+  const body: Partial<Record<Step, ReactNode>> = {
+    credential: (
+      <>
+        <p>
+          collector
+          は、家の中で蓄電システムの値を読み、このサーバーに送るプログラムです。認証情報は、この家への送信だけに使えます。
+        </p>
+        <button
+          type="button"
+          className={form.submit}
+          disabled={issue.isPending}
+          onClick={() => void issueCredential()}
+        >
+          {issue.isPending ? '発行しています…' : '認証情報を発行'}
+        </button>
+        {issueError}
+      </>
+    ),
+    connection: (
+      <>
+        <RunCollector siteId={site.id} token={token} />
+        {token === null && (
+          <>
+            <p>
+              認証情報を控えていないときは、発行し直してください。まだ使っていない前のものは、失効します。
+            </p>
+            <button
+              type="button"
+              className={page.button}
+              disabled={issue.isPending}
+              onClick={() => void issueCredential()}
+            >
+              {issue.isPending ? '発行しています…' : '認証情報を発行し直す'}
+            </button>
+          </>
+        )}
+        {issueError}
+      </>
+    ),
+  };
+  const position = step === null ? STEPS.length : STEPS.indexOf(step);
+  return (
+    <div className={styles.page}>
+      <Heading title={`${site.name}の準備`} className={page.title} />
+      <div className={styles.notices}>
+        <div>
+          <p role="status">
+            {step === null
+              ? '最初の測定値が届きました。準備は終わりです。'
+              : // The notice says more.
+                problem === null && NOW[step]}
+          </p>
+          {step === null && (
+            <p>
+              認証情報を保存してから、
+              <Link to={`/sites/${site.id}`}>「現在」を開いてください</Link>。
+            </p>
+          )}
+        </div>
+        <Notice kind="warning" text={problem && PROBLEMS[problem]} />
+      </div>
+      <ol className={styles.steps}>
+        <StepItem number={1} title="家を追加する" state="done" />
+        {STEPS.map((name, index) => {
+          const state = index < position ? 'done' : index === position ? 'current' : 'open';
+          // The credential stays in sight until the user leaves, to be saved.
+          const isShown = state === 'current' || (name === 'connection' && token !== null);
+          return (
+            <StepItem
+              key={name}
+              number={index + 2}
+              title={TITLES[name]}
+              state={state}
+              hasProblem={state === 'current' && problem !== null}
+            >
+              {isShown && body[name]}
+            </StepItem>
+          );
+        })}
+      </ol>
+      <p className={styles.muted}>
+        この画面を閉じても、collector は動き続けます。続きは「設定」からいつでも開けます。
+      </p>
+    </div>
+  );
+}
+
+interface StepProps {
+  number: number;
+  title: string;
+  state: 'done' | 'current' | 'open';
+  hasProblem?: boolean;
+  children?: ReactNode;
+}
+
+const STATES = { done: '完了', current: '進行中', open: '' };
+
+function StepItem({ number, title, state, hasProblem, children }: StepProps) {
+  return (
+    <li
+      className={styles.step}
+      data-state={state}
+      aria-current={state === 'current' ? 'step' : undefined}
+    >
+      <span className={styles.mark} aria-hidden="true">
+        {state === 'done' ? <CheckIcon /> : number}
+      </span>
+      <h2>
+        {title}
+        {state !== 'open' && (
+          <span className={styles.state}>{hasProblem ? '確認が必要' : STATES[state]}</span>
+        )}
+      </h2>
+      {children && <div className={styles.body}>{children}</div>}
+    </li>
+  );
+}

@@ -3,9 +3,7 @@ use std::time::Duration;
 use jiff::SignedDuration;
 use nichikon_decoder::decode;
 use nichikon_protocol::{Ack, RawValues, Sample, ServerMessage};
-use nichikon_server::{
-    Clock, Server, ServerConfig, accounts::create_collector, ingest, partitions, rollup,
-};
+use nichikon_server::{Clock, Server, ServerConfig, ingest, partitions, rollup};
 use sqlx::{AssertSqlSafe, ConnectOptions as _, Connection as _, PgConnection, Transaction};
 use tokio::{
     task::JoinSet,
@@ -51,10 +49,15 @@ async fn a_stuck_lock_of_one_site_does_not_affect_another() {
             let other = server.site().await;
             let mut clients = Vec::new();
             for _ in 0..12 {
-                let (_, token) = create_collector(&server.pool, stuck.site, "stuck")
+                // More than a site can have, so each comes from another one.
+                let extra = server.site().await;
+                sqlx::query("UPDATE collectors SET site_id = $1 WHERE id = $2")
+                    .bind(stuck.site.0)
+                    .bind(extra.collector.0)
+                    .execute(&server.pool)
                     .await
                     .unwrap();
-                let mut client = server.connect_device(&token, 1).await;
+                let mut client = server.connect_device(&extra.token, 1).await;
                 client.store(vec![]).await;
                 clients.push(client);
             }

@@ -155,8 +155,72 @@ export interface paths {
          */
         get: operations["list_sites"];
         put?: never;
+        /**
+         * Add a home
+         * @description It belongs to the user. Every user can have ten, each with a name of its own.
+         */
+        post: operations["create_site"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sites/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Rename a home
+         * @description For everybody who sees it.
+         */
+        patch: operations["rename_site"];
+        trace?: never;
+    };
+    "/api/v1/sites/{id}/collectors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Issue a credential for a collector
+         * @description The answer is the only place where its token can be read. A home can have ten credentials.
+         */
+        post: operations["issue_credential"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sites/{id}/collectors/{collector_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Revoke the credential of a collector
+         * @description Its connection ends at once. Doing it twice is no error.
+         */
+        delete: operations["revoke_credential"];
         options?: never;
         head?: never;
         patch?: never;
@@ -177,6 +241,30 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sites/{id}/devices/{device_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Release the device of a home
+         * @description For a device that has been replaced or has moved. The next one that a collector finds becomes that of
+         *     the home, and this one can become that of another home. The readings stay.
+         *
+         *     Refused while a collector of the home is connected, because that would bind the same device again.
+         *     Doing it twice is no error, and never concerns the device that has taken its place.
+         */
+        delete: operations["release_device"];
         options?: never;
         head?: never;
         patch?: never;
@@ -305,6 +393,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sites/{id}/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The settings of a home
+         * @description Only for its owner.
+         */
+        get: operations["get_settings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sites/{id}/summary": {
         parameters: {
             query?: never;
@@ -361,12 +469,42 @@ export interface components {
          * @enum {string}
          */
         ConnectionState: "online" | "connecting" | "offline";
+        /** @description The credential of a collector, without its secret. */
+        Credential: {
+            connection: components["schemas"]["ConnectionState"];
+            /** Format: date-time */
+            created_at: string;
+            /** @description What the collector has last said about the device. */
+            device: components["schemas"]["DeviceState"];
+            /** Format: int64 */
+            id: number;
+            /**
+             * Format: date-time
+             * @description When a collector last connected with it or had a reading stored. `null` if none ever has.
+             */
+            last_seen_at: string | null;
+            name: string;
+            /** @description Version of the collector. */
+            version: string | null;
+        };
         /** @description The present state of a site. */
         Current: {
             collector: components["schemas"]["Collector"];
             estimate: components["schemas"]["Estimate"] | null;
             reading: components["schemas"]["Reading"] | null;
             site: components["schemas"]["Site"];
+        };
+        /** @description The device of a home. */
+        Device: {
+            /**
+             * Format: date-time
+             * @description Since when it belongs to the home.
+             */
+            bound_at: string;
+            /** Format: int64 */
+            id: number;
+            product_code: string | null;
+            serial_number: string | null;
         };
         /**
          * @description What the collector has last said about the device.
@@ -496,7 +634,7 @@ export interface components {
          * @description What went wrong, for programs. The codes stay the same, so clients can rely on them.
          * @enum {string}
          */
-        ErrorCode: "invalid_request" | "unauthenticated" | "invalid_credentials" | "wrong_password" | "password_too_short" | "password_too_long" | "password_too_simple" | "password_invalid_characters" | "invalid_link" | "forbidden_origin" | "not_found" | "method_not_allowed" | "request_too_large" | "unsupported_media_type" | "too_many_attempts" | "too_many_streams" | "internal" | "unavailable";
+        ErrorCode: "invalid_request" | "unauthenticated" | "invalid_credentials" | "wrong_password" | "password_too_short" | "password_too_long" | "password_too_simple" | "password_invalid_characters" | "invalid_link" | "not_owner" | "invalid_name" | "invalid_timezone" | "name_taken" | "too_many_sites" | "too_many_collectors" | "collector_connected" | "forbidden_origin" | "not_found" | "method_not_allowed" | "request_too_large" | "unsupported_media_type" | "too_many_attempts" | "too_many_streams" | "internal" | "unavailable";
         /** @description When the battery will be empty or full if it goes on as in the last 15 minutes. */
         Estimate: {
             kind: components["schemas"]["EstimateKind"];
@@ -524,6 +662,13 @@ export interface components {
              * @description `null` if there is no data yet.
              */
             last_day: string | null;
+        };
+        /** @description A new credential with its secret, which cannot be read again. */
+        IssuedCredential: {
+            /** Format: int64 */
+            id: number;
+            /** Format: password */
+            token: string;
         };
         /** @description An event of the stream. `event` is its name, and `data` is sent as JSON. */
         LiveEvent: {
@@ -556,6 +701,21 @@ export interface components {
          * @enum {string}
          */
         Mode: "green" | "selling" | "manual_charging" | "other";
+        /** @description A credential to issue. */
+        NewCredential: {
+            /** @description To tell it from others. Without the space around it. One line, with something to see. */
+            name: string;
+        };
+        /** @description A home to add. */
+        NewSite: {
+            /** @description Without the space around it. One line, with something to see. */
+            name: string;
+            /**
+             * @description IANA name of the time zone that decides where a day starts. Cannot be changed later.
+             * @example Asia/Tokyo
+             */
+            timezone: string;
+        };
         /** @description The present password and the one that replaces it. */
         PasswordChange: {
             /** Format: password */
@@ -709,6 +869,21 @@ export interface components {
              */
             ts: string;
         };
+        /**
+         * @description Why a collector could not connect.
+         * @enum {string}
+         */
+        RefusalReason: "token_revoked" | "collector_too_old" | "collector_too_new" | "clock_skew";
+        RefusedConnection: {
+            /** Format: date-time */
+            at: string;
+            reason: components["schemas"]["RefusalReason"];
+        };
+        /**
+         * @description Why a device does not become that of the home.
+         * @enum {string}
+         */
+        RefusedDevice: "other_device" | "other_site";
         /** @description What follows the `#` in a link for a new password. */
         ResetLink: {
             /** Format: password */
@@ -749,6 +924,22 @@ export interface components {
              * @example Asia/Tokyo
              */
             timezone: string;
+        };
+        /** @description A new name for a home. */
+        SiteName: {
+            /** @description Without the space around it. One line, with something to see. */
+            name: string;
+        };
+        /** @description What the owner of a home can see besides its readings. */
+        SiteSettings: {
+            /** @description Those that have not been revoked, the oldest first. */
+            credentials: components["schemas"]["Credential"][];
+            device: components["schemas"]["Device"] | null;
+            /** @description Whether there is any reading of the home. */
+            has_reading: boolean;
+            refused_connection: components["schemas"]["RefusedConnection"] | null;
+            refused_device: components["schemas"]["RefusedDevice"] | null;
+            site: components["schemas"]["Site"];
         };
         Sites: {
             /** @description In the order of their numbers. */
@@ -1387,6 +1578,386 @@ export interface operations {
             };
         };
     };
+    create_site: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewSite"];
+            };
+        };
+        responses: {
+            /** @description Added */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Site"];
+                };
+            };
+            /** @description `invalid_name`, `invalid_timezone` or `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `forbidden_origin` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `name_taken` by another home of the user, or `too_many_sites` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `request_too_large` */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unsupported_media_type` */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `internal` */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unavailable` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    rename_site: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Number of the site */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SiteName"];
+            };
+        };
+        responses: {
+            /** @description Renamed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Site"];
+                };
+            };
+            /** @description `invalid_name` or `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `not_owner` or `forbidden_origin` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `not_found`, also if the user may not see the site */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `name_taken` by another home of the user */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `request_too_large` */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unsupported_media_type` */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `internal` */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unavailable` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    issue_credential: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Number of the site */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewCredential"];
+            };
+        };
+        responses: {
+            /** @description Issued */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssuedCredential"];
+                };
+            };
+            /** @description `invalid_name` or `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `not_owner` or `forbidden_origin` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `not_found`, also if the user may not see the site */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `too_many_collectors` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `request_too_large` */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unsupported_media_type` */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `internal` */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unavailable` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    revoke_credential: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Number of the site */
+                id: number;
+                /** @description Number of the credential */
+                collector_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Revoked */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `not_owner` or `forbidden_origin` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `not_found`, also if the user may not see the site, or the credential belongs to another one */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `internal` */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unavailable` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     get_current: {
         parameters: {
             query?: never;
@@ -1419,6 +1990,83 @@ export interface operations {
             };
             /** @description `not_found`, also if the user may not see the site */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `internal` */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unavailable` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    release_device: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Number of the site */
+                id: number;
+                /** @description Number of the device */
+                device_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Released */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `not_owner` or `forbidden_origin` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `not_found`, also if the user may not see the site, or the device belongs to another one */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `collector_connected` */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1776,6 +2424,74 @@ export interface operations {
             };
             /** @description `unauthenticated` */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `not_found`, also if the user may not see the site */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `internal` */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unavailable` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Number of the site */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiteSettings"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `not_owner` */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

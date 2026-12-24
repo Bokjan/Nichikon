@@ -1,3 +1,4 @@
+import { Link } from 'react-router';
 import { InfoIcon, WarningIcon } from '../layout/icons';
 import type { NoticeText } from './condition';
 import styles from './Notice.module.css';
@@ -34,6 +35,11 @@ export function Notice({ kind, text, lastReading, asOf }: Props) {
             </>
           )}
         </div>
+        {text?.link && (
+          <Link to={text.link.to} relative="path" className={styles.link}>
+            {text.link.label}
+          </Link>
+        )}
         {text && lastReading && <p className={styles.time}>最後の測定：{lastReading}</p>}
       </div>
     </div>

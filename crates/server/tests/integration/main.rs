@@ -14,6 +14,7 @@ mod browser;
 mod common;
 mod data;
 mod device;
+mod homes;
 mod live;
 mod made_up;
 mod minutes;

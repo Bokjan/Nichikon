@@ -2246,8 +2246,10 @@ describe('when something fails', () => {
     server.users.alice = { password: '', sites: [] };
     await pass(MINUTE);
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('家が見つかりません');
-    const count = server.requests.length;
+    // Only whether there is a home by now is still asked.
+    const others = () => server.requests.filter((name) => name !== 'GET /api/v1/sites');
+    const count = others().length;
     await pass(5 * MINUTE);
-    expect(server.requests).toHaveLength(count);
+    expect(others()).toHaveLength(count);
   });
 });

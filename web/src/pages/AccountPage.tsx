@@ -26,6 +26,13 @@ export function AccountPage() {
           パスワードを変更
         </Link>
       </section>
+      <section className={styles.section}>
+        <h2>家</h2>
+        <p>ご自分の家の蓄電システムを、このサーバーで見られるようにします。</p>
+        <Link to="/account/new-home" className={styles.button}>
+          家を追加
+        </Link>
+      </section>
       <OtherDevices />
       <section className={styles.section}>
         <h2>この端末</h2>

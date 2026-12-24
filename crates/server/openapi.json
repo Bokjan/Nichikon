@@ -688,6 +688,459 @@
             }
           }
         }
+      },
+      "post": {
+        "summary": "Add a home",
+        "description": "It belongs to the user. Every user can have ten, each with a name of its own.",
+        "operationId": "create_site",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewSite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Added",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Site"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_name`, `invalid_timezone` or `invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden_origin`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`name_taken` by another home of the user, or `too_many_sites`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`request_too_large`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "`unsupported_media_type`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`unavailable`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sites/{id}": {
+      "patch": {
+        "summary": "Rename a home",
+        "description": "For everybody who sees it.",
+        "operationId": "rename_site",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Number of the site",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SiteName"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Renamed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Site"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_name` or `invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`not_owner` or `forbidden_origin`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`, also if the user may not see the site",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`name_taken` by another home of the user",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`request_too_large`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "`unsupported_media_type`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`unavailable`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sites/{id}/collectors": {
+      "post": {
+        "summary": "Issue a credential for a collector",
+        "description": "The answer is the only place where its token can be read. A home can have ten credentials.",
+        "operationId": "issue_credential",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Number of the site",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewCredential"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Issued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssuedCredential"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_name` or `invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`not_owner` or `forbidden_origin`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`, also if the user may not see the site",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`too_many_collectors`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`request_too_large`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "`unsupported_media_type`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`unavailable`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sites/{id}/collectors/{collector_id}": {
+      "delete": {
+        "summary": "Revoke the credential of a collector",
+        "description": "Its connection ends at once. Doing it twice is no error.",
+        "operationId": "revoke_credential",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Number of the site",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "collector_id",
+            "in": "path",
+            "description": "Number of the credential",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Revoked"
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`not_owner` or `forbidden_origin`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`, also if the user may not see the site, or the credential belongs to another one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`unavailable`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/sites/{id}/current": {
@@ -730,6 +1183,100 @@
           },
           "404": {
             "description": "`not_found`, also if the user may not see the site",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`unavailable`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sites/{id}/devices/{device_id}": {
+      "delete": {
+        "summary": "Release the device of a home",
+        "description": "For a device that has been replaced or has moved. The next one that a collector finds becomes that of\nthe home, and this one can become that of another home. The readings stay.\n\nRefused while a collector of the home is connected, because that would bind the same device again.\nDoing it twice is no error, and never concerns the device that has taken its place.",
+        "operationId": "release_device",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Number of the site",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "device_id",
+            "in": "path",
+            "description": "Number of the device",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Released"
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`not_owner` or `forbidden_origin`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`, also if the user may not see the site, or the device belongs to another one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`collector_connected`",
             "content": {
               "application/json": {
                 "schema": {
@@ -1230,6 +1777,87 @@
         }
       }
     },
+    "/api/v1/sites/{id}/settings": {
+      "get": {
+        "summary": "The settings of a home",
+        "description": "Only for its owner.",
+        "operationId": "get_settings",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Number of the site",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SiteSettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`not_owner`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`, also if the user may not see the site",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`unavailable`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/sites/{id}/summary": {
       "get": {
         "summary": "Totals and extremes of a period",
@@ -1402,6 +2030,54 @@
           "offline"
         ]
       },
+      "Credential": {
+        "type": "object",
+        "description": "The credential of a collector, without its secret.",
+        "required": [
+          "id",
+          "name",
+          "created_at",
+          "last_seen_at",
+          "connection",
+          "version",
+          "device"
+        ],
+        "properties": {
+          "connection": {
+            "$ref": "#/components/schemas/ConnectionState"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "device": {
+            "$ref": "#/components/schemas/DeviceState",
+            "description": "What the collector has last said about the device."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "last_seen_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When a collector last connected with it or had a reading stored. `null` if none ever has."
+          },
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Version of the collector."
+          }
+        }
+      },
       "Current": {
         "type": "object",
         "description": "The present state of a site.",
@@ -1439,6 +2115,39 @@
           },
           "site": {
             "$ref": "#/components/schemas/Site"
+          }
+        }
+      },
+      "Device": {
+        "type": "object",
+        "description": "The device of a home.",
+        "required": [
+          "id",
+          "product_code",
+          "serial_number",
+          "bound_at"
+        ],
+        "properties": {
+          "bound_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Since when it belongs to the home."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "product_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "serial_number": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -1663,6 +2372,13 @@
           "password_too_simple",
           "password_invalid_characters",
           "invalid_link",
+          "not_owner",
+          "invalid_name",
+          "invalid_timezone",
+          "name_taken",
+          "too_many_sites",
+          "too_many_collectors",
+          "collector_connected",
           "forbidden_origin",
           "not_found",
           "method_not_allowed",
@@ -1725,6 +2441,24 @@
             ],
             "format": "date",
             "description": "`null` if there is no data yet."
+          }
+        }
+      },
+      "IssuedCredential": {
+        "type": "object",
+        "description": "A new credential with its secret, which cannot be read again.",
+        "required": [
+          "id",
+          "token"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "token": {
+            "type": "string",
+            "format": "password"
           }
         }
       },
@@ -1838,6 +2572,42 @@
           "manual_charging",
           "other"
         ]
+      },
+      "NewCredential": {
+        "type": "object",
+        "description": "A credential to issue.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "To tell it from others. Without the space around it. One line, with something to see.",
+            "maxLength": 50,
+            "minLength": 1
+          }
+        }
+      },
+      "NewSite": {
+        "type": "object",
+        "description": "A home to add.",
+        "required": [
+          "name",
+          "timezone"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Without the space around it. One line, with something to see.",
+            "maxLength": 50,
+            "minLength": 1
+          },
+          "timezone": {
+            "type": "string",
+            "description": "IANA name of the time zone that decides where a day starts. Cannot be changed later.",
+            "example": "Asia/Tokyo"
+          }
+        }
       },
       "PasswordChange": {
         "type": "object",
@@ -2229,6 +2999,40 @@
           }
         }
       },
+      "RefusalReason": {
+        "type": "string",
+        "description": "Why a collector could not connect.",
+        "enum": [
+          "token_revoked",
+          "collector_too_old",
+          "collector_too_new",
+          "clock_skew"
+        ]
+      },
+      "RefusedConnection": {
+        "type": "object",
+        "required": [
+          "reason",
+          "at"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/RefusalReason"
+          }
+        }
+      },
+      "RefusedDevice": {
+        "type": "string",
+        "description": "Why a device does not become that of the home.",
+        "enum": [
+          "other_device",
+          "other_site"
+        ]
+      },
       "ResetLink": {
         "type": "object",
         "description": "What follows the `#` in a link for a new password.",
@@ -2315,6 +3119,82 @@
             "type": "string",
             "description": "IANA name of the time zone that decides where a day starts.",
             "example": "Asia/Tokyo"
+          }
+        }
+      },
+      "SiteName": {
+        "type": "object",
+        "description": "A new name for a home.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Without the space around it. One line, with something to see.",
+            "maxLength": 50,
+            "minLength": 1
+          }
+        }
+      },
+      "SiteSettings": {
+        "type": "object",
+        "description": "What the owner of a home can see besides its readings.",
+        "required": [
+          "site",
+          "credentials",
+          "device",
+          "refused_device",
+          "refused_connection",
+          "has_reading"
+        ],
+        "properties": {
+          "credentials": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Credential"
+            },
+            "description": "Those that have not been revoked, the oldest first."
+          },
+          "device": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Device",
+                "description": "`null` until a collector has found one, and after it has been released."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "has_reading": {
+            "type": "boolean",
+            "description": "Whether there is any reading of the home."
+          },
+          "refused_connection": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RefusedConnection",
+                "description": "The last connection that was refused, unless a collector has connected since. Not kept when the\nserver is restarted, but collectors try again."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "refused_device": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RefusedDevice",
+                "description": "Set if the last device that a collector found does not become that of the home."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "site": {
+            "$ref": "#/components/schemas/Site"
           }
         }
       },

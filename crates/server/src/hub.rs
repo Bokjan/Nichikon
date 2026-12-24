@@ -63,6 +63,18 @@ struct SiteState {
     newest: watch::Sender<Option<Arc<TimedReading>>>,
     /// Whatever else viewers are shown has changed.
     changes: watch::Sender<()>,
+    /// The last connection that was refused, unless one has been accepted since.
+    refusal: Option<(Refusal, Timestamp)>,
+}
+
+/// Why a collector could not connect, for the owner of its site.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Refusal {
+    TokenRevoked,
+    /// It speaks an older version of the protocol than the server.
+    CollectorTooOld,
+    CollectorTooNew,
+    ClockSkew,
 }
 
 impl Default for SiteState {
@@ -70,6 +82,7 @@ impl Default for SiteState {
         Self {
             newest: watch::Sender::new(None),
             changes: watch::Sender::new(()),
+            refusal: None,
         }
     }
 }
@@ -307,6 +320,17 @@ impl Hub {
         });
     }
 
+    /// Notes that a collector of the site was refused. Only in memory: it tries again before long.
+    pub(crate) fn refused(&self, site: SiteId, refusal: Refusal, now: Timestamp) {
+        let mut state = self.state();
+        state.sites.entry(site).or_default().refusal = Some((refusal, now));
+    }
+
+    /// Why and when a collector of the site was last refused, if none has been accepted since.
+    pub(crate) fn last_refusal(&self, site: SiteId) -> Option<(Refusal, Timestamp)> {
+        self.state().sites.get(&site)?.refusal
+    }
+
     /// Registers a connection. An older one of the same collector is told to end.
     pub(crate) fn connect(&self, collector: CollectorId, site: SiteId) -> Session {
         let mut state = self.state();
@@ -445,6 +469,7 @@ impl Session {
             connection.accepted = true;
             let site = connection.site;
             state.lost.remove(&self.collector);
+            state.sites.entry(site).or_default().refusal = None;
             state.changed(site);
         }
     }

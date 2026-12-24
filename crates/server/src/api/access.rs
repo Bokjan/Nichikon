@@ -36,7 +36,7 @@ impl FromRequestParts<AppState> for SiteAccess {
         let path = RawPathParams::from_request_parts(parts, app).await;
         let path = path.map_err(|_| ErrorCode::NotFound)?;
         let id = path.iter().find(|(name, _)| *name == "id");
-        let site = id.and_then(|(_, id)| parse_site(id));
+        let site = id.and_then(|(_, id)| parse_number(id)).map(SiteId);
         let site = site.ok_or(ErrorCode::NotFound)?;
         let role = accounts::role(&app.pool, user.id, site).await?;
         Ok(Self {
@@ -47,14 +47,34 @@ impl FromRequestParts<AppState> for SiteAccess {
     }
 }
 
-/// Only as the server itself writes it, so that each site has a single address.
-fn parse_site(text: &str) -> Option<SiteId> {
-    let id: i64 = text.parse().ok()?;
-    (id.to_string() == text).then_some(SiteId(id))
+/// The number of something in a path. Only as the server itself writes it, so that everything has a
+/// single address.
+pub fn parse_number(text: &str) -> Option<i64> {
+    let number: i64 = text.parse().ok()?;
+    (number.to_string() == text).then_some(number)
+}
+
+/// Like [`SiteAccess`], but only for owners of the site. For everything that changes a site or shows more
+/// than its readings.
+///
+/// Viewers get `not_owner`. They know that the site exists, so there is nothing to hide.
+pub struct OwnerAccess(pub SiteAccess);
+
+impl FromRequestParts<AppState> for OwnerAccess {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, app: &AppState) -> Result<Self, ApiError> {
+        let access = SiteAccess::from_request_parts(parts, app).await?;
+        match access.role {
+            Role::Owner => Ok(Self(access)),
+            Role::Viewer => Err(ErrorCode::NotOwner.into()),
+        }
+    }
 }
 
 /// Makes a change that takes access away from users, and then ends what they are watching and may
-/// not see any more. Everything that ends a session or a role goes through here.
+/// not see any more. Everything that ends a session or a role goes through here. Other changes do as well,
+/// with nobody whom they concern.
 ///
 /// `change` returns whom it concerns, once it is committed. It runs to its end even if the request is
 /// given up meanwhile, because the browser has closed the connection or it takes too long. Otherwise

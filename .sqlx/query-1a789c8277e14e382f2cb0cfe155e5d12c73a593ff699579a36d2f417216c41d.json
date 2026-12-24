@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT FROM devices d WHERE d.unique_id = s.refused_device\n                          AND d.released_at IS NULL AND d.site_id <> s.id) AS \"has_other_site!\",\n                  EXISTS (SELECT FROM devices d WHERE d.site_id = s.id\n                          AND d.released_at IS NULL) AS \"has_device!\"\n           FROM sites s WHERE s.id = $1 AND s.refused_device IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "has_other_site!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "has_device!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "1a789c8277e14e382f2cb0cfe155e5d12c73a593ff699579a36d2f417216c41d"
+}

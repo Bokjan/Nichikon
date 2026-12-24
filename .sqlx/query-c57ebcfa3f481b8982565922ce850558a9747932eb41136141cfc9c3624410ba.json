@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE collectors SET revoked_at = coalesce(revoked_at, now())\n         WHERE id = $1 AND site_id = coalesce($2, site_id)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c57ebcfa3f481b8982565922ce850558a9747932eb41136141cfc9c3624410ba"
+}

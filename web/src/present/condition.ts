@@ -56,11 +56,15 @@ export interface NoticeText {
   readonly title: string;
   /** What it means, or what can be done about it. */
   readonly advice: string;
+  /** Where the owner can do something about it: a screen of the home. */
+  readonly link?: { readonly label: string; readonly to: 'settings' | 'settings/setup' };
 }
 
 /** Whoever looks may not know what a collector is, but the owner has installed it. */
 export function noticeText(notice: Cause | Reason, role: Site['role']): NoticeText {
   const isOwner = role === 'owner';
+  const settings = isOwner && { link: { label: '設定を開く', to: 'settings' } as const };
+  const setup = isOwner && { link: { label: '手順を見る', to: 'settings/setup' } as const };
   switch (notice) {
     case 'server':
       return {
@@ -73,6 +77,7 @@ export function noticeText(notice: Cause | Reason, role: Site['role']): NoticeTe
         title: '家の収集機器（collector）と通信できません',
         advice:
           '家のインターネットと、収集機器の電源を確認してください。発電や蓄電池の故障とは限りません。',
+        ...settings,
       };
     case 'device':
       return {
@@ -85,6 +90,7 @@ export function noticeText(notice: Cause | Reason, role: Site['role']): NoticeTe
         advice: isOwner
           ? '機器を交換したときは、登録の変更が必要です。'
           : '機器を交換したときは、家の所有者による登録の変更が必要です。',
+        ...settings,
       };
     case 'old':
       return {
@@ -98,11 +104,13 @@ export function noticeText(notice: Cause | Reason, role: Site['role']): NoticeTe
         advice: isOwner
           ? '家の収集機器（collector）を動かすと、ここに発電や蓄電池の様子が表示されます。'
           : '家の所有者が収集機器を動かすと、ここに発電や蓄電池の様子が表示されます。',
+        ...setup,
       };
     case 'no_reading':
       return {
         title: '最初の測定値を待っています',
         advice: '収集機器とはつながっています。ふつうは 1 分ほどで表示されます。',
+        ...setup,
       };
   }
 }

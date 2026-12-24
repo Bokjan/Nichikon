@@ -1,5 +1,15 @@
 import { vi } from 'vitest';
-import type { EnergyItem, Extent, Periods, Power, Reading, Site, Summary } from '../api/client';
+import type {
+  Credential,
+  EnergyItem,
+  Extent,
+  Periods,
+  Power,
+  Reading,
+  Site,
+  SiteSettings,
+  Summary,
+} from '../api/client';
 import { addDays, addMonths } from '../format';
 import { STATE } from './eventSource';
 
@@ -108,6 +118,28 @@ export function summaryOf(energy: EnergyItem, change: Partial<Summary> = {}): Su
   };
 }
 
+export const credentialOf = (change: Partial<Credential> = {}): Credential => ({
+  id: 1,
+  name: 'Raspberry Pi',
+  created_at: '2026-12-01T00:00:00Z',
+  last_seen_at: null,
+  connection: 'offline',
+  version: null,
+  device: 'unknown',
+  ...change,
+});
+
+/** Of a home in which nothing has been installed. */
+export const settingsOf = (change: Partial<SiteSettings> = {}): SiteSettings => ({
+  site: HOME,
+  credentials: [],
+  device: null,
+  refused_device: null,
+  refused_connection: null,
+  has_reading: false,
+  ...change,
+});
+
 /** Stands in for the server at the level of `fetch`: with users, their homes and one cookie. */
 export class FakeServer {
   users: Record<string, { password: string; sites: Site[] }> = {
@@ -121,6 +153,10 @@ export class FakeServer {
   /** Links for a new password that still work: token and user. */
   readonly links = new Map<string, string>();
   reading: Reading | null = null;
+  /** What the owner of a home sees. The home itself is that of the list. */
+  settings: Partial<SiteSettings> = {};
+  /** What has been sent to change homes, in order. */
+  readonly changes: { name: string; body: unknown }[] = [];
   /** What was measured on each day. */
   power: Partial<Power> = {};
   energy: Partial<EnergyItem> = {};
@@ -178,6 +214,43 @@ export class FakeServer {
     this.others = 0;
   }
 
+  /** What only the owner of a home can do, and adding one. */
+  async #change(name: string, request: Request, sites: Site[]): Promise<Response | null> {
+    const [method, path = ''] = name.split(' ');
+    const [isSite, id, what, part] =
+      /^\/api\/v1\/sites(?:\/(\d+)(?:\/(settings|collectors|devices)(?:\/(\d+))?)?)?$/.exec(path) ??
+      [];
+    if (isSite === undefined || (method === 'GET' && what !== 'settings')) return null;
+    const body = method === 'POST' || method === 'PATCH' ? await request.json() : null;
+    if (method !== 'GET') this.changes.push({ name, body });
+    if (id === undefined) {
+      if (sites.some((site) => site.name === body.name)) return failure(409, 'name_taken');
+      const added: Site = { id: 10 + sites.length, ...body, role: 'owner' };
+      sites.push(added);
+      return json(added, 201);
+    }
+    const index = sites.findIndex((site) => String(site.id) === id);
+    const site = sites[index];
+    if (!site) return failure(404, 'not_found');
+    if (site.role !== 'owner') return failure(403, 'not_owner');
+    if (method === 'PATCH') {
+      sites[index] = { ...site, name: body.name };
+      return json(sites[index]);
+    }
+    if (method === 'GET') return json(settingsOf({ ...this.settings, site }));
+    const credentials = this.settings.credentials ?? [];
+    if (method === 'POST') {
+      const added = credentialOf({ id: 20 + credentials.length, name: body.name });
+      this.settings = { ...this.settings, credentials: [...credentials, added] };
+      return json({ id: added.id, token: `nck_made-up-${added.id}` }, 201);
+    }
+    this.settings =
+      what === 'devices'
+        ? { ...this.settings, device: null }
+        : { ...this.settings, credentials: credentials.filter((one) => String(one.id) !== part) };
+    return new Response(null, { status: 204 });
+  }
+
   /** The limits of the hours, days, months or years from one date to another. */
   *#spans(unit: string | null, date: string, to: string): Generator<[number, number]> {
     const next = (date: string) =>
@@ -228,6 +301,8 @@ export class FakeServer {
     const user = this.user === null ? undefined : this.users[this.user];
     if (!user) return failure(401, 'unauthenticated');
     if (name === 'GET /api/v1/account') return json({ username: this.user, is_admin: false });
+    const changed = await this.#change(name, request, user.sites);
+    if (changed) return changed;
     if (name === 'GET /api/v1/sites') return json({ sites: user.sites });
     if (name === 'POST /api/v1/account/password') {
       const { current_password, new_password } = await request.json();

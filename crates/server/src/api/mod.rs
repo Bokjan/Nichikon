@@ -5,7 +5,7 @@
 //! A handler with `#[utoipa::path]` is added to [`endpoints`], which both serves and describes it.
 //! Taking a [`CurrentUser`](session::CurrentUser) as an argument is what makes it refuse requests without a login.
 //! If it names a site, it takes a [`SiteAccess`](access::SiteAccess) instead, which also refuses
-//! users who may not see that site. A body is read as [`Json`](axum::Json), which refuses every other content type. Handlers without
+//! users who may not see that site, or an [`OwnerAccess`](access::OwnerAccess), which also refuses those who do not own it. A body is read as [`Json`](axum::Json), which refuses every other content type. Handlers without
 //! a body do not look at it.
 //!
 //! # What holds for all requests
@@ -33,6 +33,7 @@ mod periods;
 mod power;
 mod reset;
 mod session;
+mod settings;
 mod sites;
 mod streams;
 mod summary;
@@ -112,7 +113,12 @@ fn endpoints() -> OpenApiRouter<AppState> {
         .routes(routes!(account::end_other_sessions))
         .routes(routes!(reset::lookup_reset))
         .routes(routes!(reset::complete_reset))
-        .routes(routes!(sites::list_sites))
+        .routes(routes!(sites::list_sites, sites::create_site))
+        .routes(routes!(sites::rename_site))
+        .routes(routes!(settings::get_settings))
+        .routes(routes!(settings::issue_credential))
+        .routes(routes!(settings::revoke_credential))
+        .routes(routes!(settings::release_device))
         .routes(routes!(current::get_current))
         .routes(routes!(live::get_live))
         .routes(routes!(extent::get_extent))
@@ -217,6 +223,15 @@ mod tests {
             let field = document.pointer(&path).unwrap();
             assert_eq!(field["minLength"], accounts::MIN_PASSWORD_CHARS, "{name}");
             assert_eq!(field["maxLength"], accounts::MAX_PASSWORD_BYTES, "{name}");
+        }
+    }
+
+    #[test]
+    fn the_description_has_the_longest_name() {
+        let document: serde_json::Value = serde_json::from_str(&openapi().unwrap()).unwrap();
+        for name in ["NewSite", "SiteName", "NewCredential"] {
+            let path = format!("/components/schemas/{name}/properties/name/maxLength");
+            assert_eq!(document.pointer(&path).unwrap(), accounts::MAX_NAME_CHARS);
         }
     }
 

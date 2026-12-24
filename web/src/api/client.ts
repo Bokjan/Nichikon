@@ -11,6 +11,8 @@ export type LiveState = components['schemas']['LiveState'];
 export type Periods = components['schemas']['Periods'];
 export type Power = components['schemas']['Power'];
 export type Reading = components['schemas']['Reading'];
+export type SiteSettings = components['schemas']['SiteSettings'];
+export type Credential = components['schemas']['Credential'];
 export type Site = components['schemas']['Site'];
 export type Summary = components['schemas']['Summary'];
 

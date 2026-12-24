@@ -13,19 +13,24 @@ interface Props {
   onSelect?: () => void;
 }
 
-/** The homes to choose from. The screen stays the same, and in the history the day and the comparison as well. */
+/**
+ * The homes to choose from. The screen stays the same, and in the history the day and the comparison as
+ * well. The settings of a home that is shared cannot be seen, and the steps for a new home are only for that
+ * one.
+ */
 export function SiteLinks({ sites, onSelect }: Props) {
   const screen = useMatch('/sites/:id/*')?.params['*'];
   const { search } = useLocation();
+  const isSettings = screen?.split('/')[0] === 'settings';
+  const pathOf = (site: Site) => {
+    if (isSettings) return `/sites/${site.id}${site.role === 'owner' ? '/settings' : ''}`;
+    return `/sites/${site.id}${screen ? `/${screen}${search}` : ''}`;
+  };
   return (
     <ul className={styles.list}>
       {sites.map((site) => (
         <li key={site.id}>
-          <NavLink
-            to={`/sites/${site.id}${screen ? `/${screen}${search}` : ''}`}
-            className={styles.link ?? ''}
-            onClick={onSelect}
-          >
+          <NavLink to={pathOf(site)} className={styles.link ?? ''} onClick={onSelect}>
             <HouseIcon />
             <span className={styles.name}>
               {site.name} <SharedMark site={site} />

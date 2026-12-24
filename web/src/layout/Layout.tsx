@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Outlet, useLocation, useMatch, useOutletContext } from 'react-router';
 import { type Site, take } from '../api/client';
 import { messageFor } from '../api/messages';
+import { useVisible } from '../live/useVisible';
 import { ErrorBoundary } from '../pages/ErrorBoundary';
 import { Message, Waiting } from '../pages/Message';
 import { useSession } from '../session/context';
@@ -18,9 +19,12 @@ import { TopBar } from './TopBar';
 export function Layout() {
   const { api, signal, queries } = useSession();
   const { pathname } = useLocation();
+  const isVisible = useVisible();
   const query = useQuery({
     queryKey: ['sites'],
     queryFn: async () => (await take(api.GET('/api/v1/sites'))).sites,
+    // Homes are renamed, shared and added elsewhere, also by other people.
+    refetchInterval: isVisible ? 60_000 : false,
     // Goes on until it works. It pauses while the page is hidden.
     retry: () => !signal.aborted,
     retryDelay: (failures) => Math.min(1000 * 2 ** failures, 10_000),
