@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM password_resets WHERE user_id IN (\n             SELECT user_id FROM password_resets WHERE expires_at <= $1 FOR UPDATE SKIP LOCKED\n         )",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9077e8edc960a7815e5f9113355b368f3f161721802a4131015f3956c5e903fe"
+}

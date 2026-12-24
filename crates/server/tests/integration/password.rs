@@ -910,40 +910,50 @@ async fn links_that_are_used_in_each_others_browsers_do_not_block_each_other() {
     .await;
 }
 
+/// While one of them is about to be deleted, for example with a new password.
 #[tokio::test]
-async fn the_clean_up_does_not_wait_for_a_session_that_is_being_deleted() {
+async fn the_clean_up_waits_for_no_session_and_no_link() {
     with_server(
         |config| config.maintenance_interval = Duration::from_millis(100),
         async |server| {
-            let alice = server.user("alice").await;
-            let mut outside = server.outside().await;
-            sqlx::query(
-                "INSERT INTO sessions (token_hash, user_id, created_at, last_used_at)
-                 SELECT sha256(convert_to(n::text, 'UTF8')), $1, now(), now() - interval '91 days'
-                 FROM generate_series(1, 2) n",
-            )
-            .bind(alice.0)
-            .execute(&mut outside)
-            .await
-            .unwrap();
-            // Unless the clean-up was faster.
-            sqlx::raw_sql("BEGIN; SELECT FROM sessions WHERE token_hash = sha256('1') FOR UPDATE")
-                .execute(&mut outside)
-                .await
-                .unwrap();
-            let rest = async {
-                while server.count("sessions").await > 1 {
-                    sleep(Duration::from_millis(20)).await;
+            for name in ["alice", "bob"] {
+                server.user(name).await;
+            }
+            for (table, two_expired, lock_one) in [
+                (
+                    "sessions",
+                    "INSERT INTO sessions (token_hash, user_id, created_at, last_used_at)
+                     SELECT sha256(convert_to(username, 'UTF8')), id, now(), now() - interval '91 days'
+                     FROM users",
+                    "COMMIT; BEGIN; SELECT FROM sessions WHERE token_hash = sha256('bob') FOR UPDATE",
+                ),
+                (
+                    "password_resets",
+                    "INSERT INTO password_resets (token_hash, user_id, expires_at)
+                     SELECT sha256(convert_to(username, 'UTF8')), id, now() - interval '1 day'
+                     FROM users",
+                    "COMMIT; BEGIN; SELECT FROM password_resets WHERE token_hash = sha256('bob')
+                     FOR UPDATE",
+                ),
+            ] {
+                let mut outside = server.outside().await;
+                // Nobody else sees them before one is locked, unless the clean-up is faster.
+                sqlx::raw_sql("BEGIN").execute(&mut outside).await.unwrap();
+                for query in [two_expired, lock_one] {
+                    sqlx::raw_sql(query).execute(&mut outside).await.unwrap();
                 }
-            };
-            timeout(PATIENCE, rest).await.expect("the other one goes");
-            release(outside).await;
-            let all = async {
-                while server.count("sessions").await > 0 {
-                    sleep(Duration::from_millis(20)).await;
-                }
-            };
-            timeout(PATIENCE, all).await.expect("now this one as well");
+                let down_to = async |count| {
+                    let going = async {
+                        while server.count(table).await > count {
+                            sleep(Duration::from_millis(20)).await;
+                        }
+                    };
+                    timeout(PATIENCE, going).await.expect(table);
+                };
+                down_to(1).await;
+                release(outside).await;
+                down_to(0).await;
+            }
         },
     )
     .await;

@@ -240,6 +240,14 @@ mod tests {
     const INDEX: &str = include_str!("../tests/web/index.html");
     const SCRIPT: &str = "/assets/app-1a2b3c.js";
 
+    /// All that this answers with is a file.
+    #[test]
+    fn the_pages_have_no_routes_of_their_own() {
+        for has_worker in [true, false] {
+            assert!(crate::api::routes_of(&router(EXAMPLE, has_worker)).is_empty());
+        }
+    }
+
     struct Answer {
         status: u16,
         headers: HeaderMap,

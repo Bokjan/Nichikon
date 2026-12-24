@@ -195,6 +195,165 @@ fn every_endpoint_of_the_document_is_in_the_table() {
     }
 }
 
+/// Every field that somebody with whom a home is shared can get. Those inside of another one follow after its
+/// name. Whoever adds one decides here that it is meant for viewers: how many others there are, for example,
+/// is not.
+const FIELDS_OF_VIEWERS: &str = "
+POST /auth/login
+    is_admin password_set_at password_set_with_link username
+GET /account
+    is_admin password_set_at password_set_with_link username
+POST /account/password
+    withdrawn_invitations withdrawn_resets
+    account: is_admin password_set_at password_set_with_link username
+DELETE /account/sessions
+    ended
+POST /password-resets/lookup
+    username
+POST /password-resets/complete
+    withdrawn_invitations withdrawn_resets
+    account: is_admin password_set_at password_set_with_link username
+POST /invitations/lookup
+    already_member expires_at invited_by site_name
+POST /invitations/accept
+    site_id
+    account: is_admin password_set_at password_set_with_link username
+GET /sites
+    sites: id name role shared_by timezone
+POST /sites
+    id name role shared_by timezone
+GET /sites/{id}/current
+    collector: connection device last_seen_at
+    estimate: kind minutes
+    reading: age_s battery_power_w chargeable_wh discharge_capacity_wh dischargeable_wh fault
+    reading: grid_power_w house_power_w operating_state operation_mode output_restrained pv_power_w
+    reading: soc_percent ts
+    reading.schedule: charge_start charge_stop discharge_start discharge_stop
+    site: id name role shared_by timezone
+GET /sites/{id}/live
+    data event
+    data: age_s battery_power_w chargeable_wh discharge_capacity_wh dischargeable_wh fault grid_power_w
+    data: house_power_w operating_state operation_mode output_restrained pv_power_w soc_percent ts
+    data.collector: connection device last_seen_at
+    data.estimate: kind minutes
+    data.schedule: charge_start charge_stop discharge_start discharge_stop
+GET /sites/{id}/power
+    battery_power_w end grid_power_w house_power_max_w house_power_w pv_power_max_w pv_power_w
+    soc_percent start step_s
+GET /sites/{id}/energy
+    items: bought_wh charged_wh device_replaced discharge_capacity_wh discharged_wh end energy_until
+    items: fault_code faulty gap_from has_data house_wh implausible pv_wh resets restrained samples
+    items: soc_last sold_wh start
+GET /sites/{id}/summary
+    efficiency_percent empty_minutes energy_counted_later expected_samples is_partial no_efficiency
+    soc_max soc_min
+    energy: bought_wh charged_wh device_replaced discharge_capacity_wh discharged_wh end energy_until
+    energy: fault_code faulty gap_from has_data house_wh implausible pv_wh resets restrained samples
+    energy: soc_last sold_wh start
+    house_power_max: at power_w step_s
+    pv_power_max: at power_w step_s
+GET /sites/{id}/periods
+    truncated
+    periods: code end kind mode start
+GET /sites/{id}/extent
+    first_day last_day
+";
+
+/// The endpoints of [`FIELDS_OF_VIEWERS`], with their fields.
+fn fields_of_viewers() -> BTreeMap<String, BTreeSet<String>> {
+    let mut endpoints = BTreeMap::new();
+    let mut fields = &mut BTreeSet::new();
+    for line in FIELDS_OF_VIEWERS.trim().lines() {
+        if let Some(names) = line.strip_prefix("    ") {
+            let (outer, names) = names.split_once(": ").unwrap_or(("", names));
+            let names = names.split(' ').map(|name| format!("{outer}.{name}"));
+            fields.extend(names.map(|name| name.trim_start_matches('.').to_owned()));
+        } else {
+            fields = endpoints.entry(line.to_owned()).or_default();
+        }
+    }
+    endpoints
+}
+
+/// Adds the fields that a schema of the document describes, `name` being where it is used.
+fn add_described(document: &Value, schema: &Value, name: &str, fields: &mut BTreeSet<String>) {
+    let path = schema["$ref"].as_str().map(|path| &path[1..]);
+    let schema = path.map_or(schema, |path| document.pointer(path).unwrap());
+    let before = fields.len();
+    for kind in ["oneOf", "allOf", "anyOf"] {
+        for one in schema[kind].as_array().into_iter().flatten() {
+            add_described(document, one, name, fields);
+        }
+    }
+    if schema["items"].is_object() {
+        add_described(document, &schema["items"], name, fields);
+    }
+    for (inner, schema) in schema["properties"].as_object().into_iter().flatten() {
+        let inner = format!("{name}.{inner}");
+        add_described(document, schema, inner.trim_start_matches('.'), fields);
+    }
+    if fields.len() == before && !name.is_empty() && schema["type"] != "null" {
+        fields.insert(name.to_owned());
+    }
+}
+
+/// Adds the fields of an answer.
+fn add_fields(value: &Value, name: &str, fields: &mut BTreeSet<String>) {
+    match value {
+        Value::Object(inner) => {
+            for (inner, value) in inner {
+                let inner = format!("{name}.{inner}");
+                add_fields(value, inner.trim_start_matches('.'), fields);
+            }
+        }
+        Value::Array(items) => items.iter().for_each(|item| add_fields(item, name, fields)),
+        _ if name.is_empty() => {}
+        _ => {
+            fields.insert(name.to_owned());
+        }
+    }
+}
+
+/// Also those that are `null` in the other tests, or that depend on what has happened in a home.
+#[test]
+fn viewers_get_no_other_fields_according_to_the_document() {
+    let document: Value = serde_json::from_str(DOCUMENT).unwrap();
+    let mut described = BTreeMap::new();
+    for row in table().iter().filter(|row| !row.is_new) {
+        let method = row.method.to_lowercase();
+        let details = &document["paths"][format!("{API}{}", row.path)][method];
+        // Whoever has been invited is a viewer from then on.
+        if refusal(row.expected(Role::Viewer)).is_some() && row.path != "/invitations/accept" {
+            continue;
+        }
+        for (status, answer) in details["responses"].as_object().unwrap() {
+            for content in answer["content"].as_object().into_iter().flatten() {
+                if status.starts_with('2') {
+                    let fields = described
+                        .entry(format!("{} {}", row.method, row.path))
+                        .or_insert_with(BTreeSet::new);
+                    add_described(&document, &content.1["schema"], "", fields);
+                }
+            }
+        }
+    }
+    assert_eq!(described, fields_of_viewers());
+}
+
+/// So the document is right about them.
+fn assert_fields_are_known(row: &Row, answer: &Value) {
+    let endpoint = format!("{} {}", row.method, row.path);
+    let known = fields_of_viewers().remove(&endpoint).unwrap_or_default();
+    let mut fields = BTreeSet::new();
+    add_fields(answer, "", &mut fields);
+    for field in fields {
+        // Something that has fields can be `null`.
+        let inside = format!("{field}.");
+        let is_known = known.contains(&field) || known.iter().any(|name| name.starts_with(&inside));
+        assert!(is_known, "{endpoint} shows {field}");
+    }
+}
+
 /// Everybody of the example in 4.2 of the design. A and C have homes, B and D belong to their families.
 const PEOPLE: [&str; 9] = [
     "nobody", "expired", "ended", "alice", "bob", "carol", "dave", "admin", "erin",
@@ -210,6 +369,11 @@ struct Home {
     pv_wh: u32,
     fault_code: u16,
     first_day: Date,
+}
+
+/// How somebody is called. Occurs in no other word, so it is found wherever it is shown.
+fn name_of(person: &str) -> String {
+    format!("{person}-4711")
 }
 
 struct World<'a> {
@@ -236,7 +400,7 @@ impl<'a> World<'a> {
         let mut users = BTreeMap::new();
         for name in &PEOPLE[3..] {
             let is_admin = ["admin", "erin"].contains(name);
-            let user = create_user(&server.pool, name, PASSWORD, is_admin).await;
+            let user = create_user(&server.pool, &name_of(name), PASSWORD, is_admin).await;
             users.insert(*name, user.unwrap());
         }
         let guest = server.user("guest").await;
@@ -268,7 +432,7 @@ impl<'a> World<'a> {
     ) -> Home {
         let owner = ["alice", "carol"][index];
         let name = ["Home-A", "Home-C"][index];
-        let site = create_site(&server.pool, owner, name, "Asia/Tokyo").await;
+        let site = create_site(&server.pool, &name_of(owner), name, "Asia/Tokyo").await;
         let site = site.unwrap();
         let collector = create_collector(&server.pool, site, ["Box-A", "Box-C"][index]).await;
         let (collector, token) = collector.unwrap();
@@ -508,7 +672,8 @@ impl<'a> World<'a> {
                 Some(json!({"token": link().await, "username": name, "new_password": PASSWORD}))
             }
             (_, "/invitations/accept") => {
-                Some(json!({"token": link().await, "username": person, "new_password": null}))
+                let name = name_of(person);
+                Some(json!({"token": link().await, "username": name, "new_password": null}))
             }
             (_, "/sites") => {
                 let count = self
@@ -575,6 +740,18 @@ impl<'a> World<'a> {
             );
             answer.assert_error(status, code);
             assert_eq!(answer.header("set-cookie"), None, "{title}");
+            // Nor is it told what a number is of, or that it is none.
+            if let Some((start, _)) = row.path.rsplit_once('{')
+                && start != "/sites/"
+            {
+                let at = row.path[..start.len()].matches('/').count() + API.matches('/').count();
+                let mut parts: Vec<_> = path.split('/').collect();
+                parts[at] = "x";
+                let path = parts.join("/");
+                let answer = self.send(row.method, &path, cookie, body.clone()).await;
+                assert_eq!(answer.status, status, "{title}, with x");
+                answer.assert_error(status, code);
+            }
             // Whether the rest of the request makes sense is not told either. An invitation has to be read
             // before it is known who has to be logged in.
             if row.path.starts_with("/invitations") || status == 409 {
@@ -624,9 +801,15 @@ async fn everybody_gets_what_the_table_says() {
                         continue;
                     }
                     world.restore().await;
+                    let is_viewer = matches!(role, Role::Viewer | Role::AdminViewer);
                     if row.path.ends_with("/live") {
                         let mut events = world.server.watch(home.of.site, cookie).await;
-                        events.expect("state").await;
+                        for name in ["state", "reading"] {
+                            let event = json!({"event": name, "data": events.expect(name).await});
+                            if is_viewer {
+                                assert_fields_are_known(row, &event);
+                            }
+                        }
                         continue;
                     }
                     let (path, body) = world.fill(row, home, person).await;
@@ -634,6 +817,9 @@ async fn everybody_gets_what_the_table_says() {
                     let title = format!("{person}: {} {path}: {:?}", row.method, answer.body);
                     assert_eq!(answer.status.to_string(), expected, "{title}");
                     answer.assert_common_headers();
+                    if is_viewer && !row.path.starts_with("/admin") {
+                        assert_fields_are_known(row, &answer.body);
+                    }
                 }
             }
         }
@@ -782,7 +968,7 @@ async fn answers_contain_only_what_the_reader_may_know() {
             for (what, text) in [
                 ("serial", serial(device)),
                 ("other serial", serial(device + 2)),
-                ("model", format!("MODEL-{device}\"")),
+                ("model", format!("MODEL-{device}")),
                 ("collector", format!("Box-{letter}")),
                 ("note", note),
                 ("name", format!("Home-{letter}")),
@@ -803,7 +989,7 @@ async fn answers_contain_only_what_the_reader_may_know() {
             .await;
         secrets.push(link.unwrap().0.expose().to_owned());
         for name in world.users.keys() {
-            marks.push(((*name).to_owned(), format!("\"{name}\"")));
+            marks.push(((*name).to_owned(), name_of(name)));
         }
         let hashes = sqlx::query_scalar::<_, String>("SELECT password_hash FROM users");
         secrets.extend(hashes.fetch_all(&world.server.pool).await.unwrap());
@@ -1096,11 +1282,12 @@ async fn whatever_ends_the_access_ends_it_everywhere() {
         ended.push(("carol, reset", carols, Role::Nobody, cookie));
         kept.push(answer.cookie().0);
 
-        // There is no command for this yet, but each request looks it up.
+        // There is no command for this, but each request looks it up.
         let cookie = world.cookie("admin").await;
         let users = format!("{API}/admin/users");
         assert_eq!(world.get(&users, &cookie).await.status, 200);
-        sqlx::query("UPDATE users SET is_admin = false WHERE username = 'admin'")
+        sqlx::query("UPDATE users SET is_admin = false WHERE username = $1")
+            .bind(name_of("admin"))
             .execute(&server.pool)
             .await
             .unwrap();

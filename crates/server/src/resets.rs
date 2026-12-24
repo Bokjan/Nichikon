@@ -153,9 +153,14 @@ pub(crate) async fn withdraw(
 }
 
 /// Deletes the links that have expired. They are refused even before that.
+///
+/// One that somebody else is about to delete is left out. Waiting for it while holding others could block
+/// both for good.
 pub(crate) async fn delete_expired(pool: &PgPool, now: Timestamp) -> sqlx::Result<()> {
     sqlx::query!(
-        "DELETE FROM password_resets WHERE expires_at <= $1",
+        "DELETE FROM password_resets WHERE user_id IN (
+             SELECT user_id FROM password_resets WHERE expires_at <= $1 FOR UPDATE SKIP LOCKED
+         )",
         now.to_sqlx()
     )
     .execute(pool)

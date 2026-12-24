@@ -231,6 +231,9 @@ fn add_headers(response: &mut Response, renewed: Option<HeaderValue>) {
 pub(crate) fn routes_of(router: &Router) -> std::collections::BTreeMap<String, Vec<String>> {
     let text = format!("{router:?}");
     let (handlers, paths) = text.split_once("node: Node { paths: {").unwrap();
+    if paths.starts_with('}') {
+        return Default::default();
+    }
     // Parameters are in braces as well, but every path ends with a quotation mark.
     let (paths, _) = paths.split_once("\"}").unwrap();
     let methods_of = |id: &str| {
