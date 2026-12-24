@@ -39,6 +39,9 @@ export function powerOf(
     step_s: 60,
     pv_power_w: [],
     house_power_w: [],
+    // As the server does it if nothing is known of the time within a minute.
+    pv_power_max_w: change.pv_power_w ?? [],
+    house_power_max_w: change.house_power_w ?? [],
     grid_power_w: [],
     battery_power_w: [],
     soc_percent: [],

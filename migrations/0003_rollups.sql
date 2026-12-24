@@ -10,8 +10,11 @@
 --   soc_last     charge in the last of those readings that has one; NULL if none has. Days do not
 --                have this column: the last hour of the day that has a value tells the same.
 --   mode_last    operation mode in the last of those readings that has one, as for soc_last.
---   *_power_max  highest power in those readings. Hours have it only for what is generated and used,
---                and days not at all: the hour with the highest one tells when that was.
+--   *_power_avg, *_power_min, *_power_max
+--                average of the averages of those minutes, and the lowest and highest power within
+--                them. Of a minute without them, the momentary power counts. Hours have only the
+--                highest of what is generated and used, and days nothing: the hour with the highest
+--                one tells when that was.
 --   discharge_capacity_wh
 --                highest capacity of the battery in those readings; NULL if none has it.
 --                Not an amount that has flowed, so what follows does not apply to it.

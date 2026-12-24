@@ -1,13 +1,9 @@
-//! The live state, all in memory: who is watching which site, which collectors are connected, and
-//! whether a site is in live mode.
+//! The live state, all in memory: the newest reading of each site, and which collectors are connected.
 //!
-//! While a site has viewers, its collectors are asked to read more often. [`Hub::subscribe`]
-//! counts a viewer until the returned guard is dropped; the connections of the site's collectors
-//! see the change and send the commands.
-//!
-//! The hub also tells the viewers of a site when something else than a reading has changed there, and
-//! those of a user when that user may have lost access. It passes on neither what has changed nor
-//! who may see it: whoever is told looks for that in the database.
+//! The hub passes readings on to the viewers of a site as they arrive. It also tells them when
+//! something else than a reading has changed there, and those of a user when that user may have lost
+//! access. It passes on neither what has changed nor who may see it: whoever is told looks for that in
+//! the database.
 
 use std::{
     collections::HashMap,
@@ -67,11 +63,6 @@ struct SiteState {
     newest: watch::Sender<Option<Arc<TimedReading>>>,
     /// Whatever else viewers are shown has changed.
     changes: watch::Sender<()>,
-    viewers: usize,
-    /// Grows each time the last viewer leaves, so that a grace period which has been interrupted
-    /// by a new viewer can be told from the current one.
-    departures: u64,
-    live: watch::Sender<bool>,
 }
 
 impl Default for SiteState {
@@ -79,9 +70,6 @@ impl Default for SiteState {
         Self {
             newest: watch::Sender::new(None),
             changes: watch::Sender::new(()),
-            viewers: 0,
-            departures: 0,
-            live: watch::Sender::new(false),
         }
     }
 }
@@ -177,7 +165,7 @@ pub(crate) enum Disconnect {
 }
 
 impl Hub {
-    /// Creates a hub without viewers and collectors.
+    /// Creates a hub without readings and collectors.
     pub fn new(timing: LiveTiming) -> Self {
         Self {
             shared: Arc::new(Shared {
@@ -189,27 +177,16 @@ impl Hub {
         }
     }
 
-    /// Starts watching a site, which puts it into live mode.
+    /// Starts watching a site.
     ///
     /// The readings are those that arrive from now on. To miss nothing, subscribe first and then look
     /// for the present state, with [`newest`](Self::newest) and
-    /// [`db::latest`](crate::db::latest). The viewer counts as gone when the guard is dropped, so
-    /// keep it as long as the client is connected. Has to be called in a tokio runtime.
+    /// [`db::latest`](crate::db::latest).
     ///
     /// This does not check permissions; see [`accounts::role`](crate::accounts::role).
-    pub fn subscribe(&self, site: SiteId) -> (Readings, ViewerGuard) {
+    pub fn subscribe(&self, site: SiteId) -> Readings {
         let mut state = self.state();
-        let entry = state.sites.entry(site).or_default();
-        entry.viewers += 1;
-        entry
-            .live
-            .send_if_modified(|live| !std::mem::replace(live, true));
-        let readings = Readings(entry.newest.subscribe());
-        let guard = ViewerGuard {
-            hub: self.clone(),
-            site,
-        };
-        (readings, guard)
+        Readings(state.sites.entry(site).or_default().newest.subscribe())
     }
 
     /// The newest reading that has been published for a site since the server was started.
@@ -296,10 +273,11 @@ impl Hub {
         connections.any(|connection| connection.site == site && connection.accepted)
     }
 
-    /// Number of viewers of the site. Those who have left do not count, even in the grace period.
+    /// Number of [`Readings`] of the site that there are, which is that of its viewers.
     pub fn viewers(&self, site: SiteId) -> usize {
         let state = self.state();
-        state.sites.get(&site).map_or(0, |entry| entry.viewers)
+        let entry = state.sites.get(&site);
+        entry.map_or(0, |entry| entry.newest.receiver_count())
     }
 
     pub(crate) fn timing(&self) -> LiveTiming {
@@ -335,7 +313,6 @@ impl Hub {
         state.last_connection += 1;
         let number = state.last_connection;
         let (disconnect, disconnected) = oneshot::channel();
-        let live = state.sites.entry(site).or_default().live.subscribe();
         let connection = Connection {
             number,
             site,
@@ -354,7 +331,6 @@ impl Hub {
             collector,
             number,
             disconnected,
-            live,
         }
     }
 
@@ -368,32 +344,6 @@ impl Hub {
         if let Some(connection) = state.collectors.remove(&collector) {
             state.changed(connection.site);
             let _ = connection.disconnect.send(Disconnect::Revoked);
-        }
-    }
-
-    fn leave(&self, site: SiteId) {
-        let departure = {
-            let mut state = self.state();
-            let entry = state.sites.entry(site).or_default();
-            entry.viewers -= 1;
-            if entry.viewers > 0 {
-                return;
-            }
-            entry.departures += 1;
-            entry.departures
-        };
-        let hub = self.clone();
-        let end = async move {
-            tokio::time::sleep(hub.shared.timing.grace).await;
-            let mut state = hub.state();
-            let entry = state.sites.entry(site).or_default();
-            if entry.viewers == 0 && entry.departures == departure {
-                entry.live.send_replace(false);
-            }
-        };
-        // Without a runtime the program is ending, and live mode ends with it.
-        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
-            runtime.spawn(end);
         }
     }
 
@@ -475,20 +425,6 @@ impl AccessChanges {
     }
 }
 
-/// Counts as one viewer until it is dropped.
-#[derive(Debug)]
-#[must_use = "the viewer leaves when the guard is dropped"]
-pub struct ViewerGuard {
-    hub: Hub,
-    site: SiteId,
-}
-
-impl Drop for ViewerGuard {
-    fn drop(&mut self) {
-        self.hub.leave(self.site);
-    }
-}
-
 /// The registration of one connection, removed when dropped.
 #[derive(Debug)]
 pub(crate) struct Session {
@@ -497,8 +433,6 @@ pub(crate) struct Session {
     number: u64,
     /// Fires when the connection has to end.
     pub disconnected: oneshot::Receiver<Disconnect>,
-    /// Whether the site is in live mode.
-    pub live: watch::Receiver<bool>,
 }
 
 impl Session {
@@ -537,7 +471,7 @@ mod tests {
     use std::io::Write;
 
     use nichikon_protocol::MAX_RECONNECT_PAUSE;
-    use tokio::time::{advance, sleep, timeout};
+    use tokio::time::{advance, timeout};
     use tracing_subscriber::fmt::MakeWriter;
 
     use super::*;
@@ -547,10 +481,7 @@ mod tests {
     const COLLECTOR: CollectorId = CollectorId(1);
 
     fn hub() -> Hub {
-        Hub::new(LiveTiming {
-            grace: Duration::from_secs(15),
-            ..LiveTiming::default()
-        })
+        Hub::new(LiveTiming::default())
     }
 
     fn reading(second: i64) -> Reading {
@@ -572,50 +503,10 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn live_mode_ends_after_the_grace_period() {
-        let hub = hub();
-        let session = hub.connect(COLLECTOR, A);
-        assert!(!*session.live.borrow());
-
-        let (_, first) = hub.subscribe(A);
-        let (_, second) = hub.subscribe(A);
-        assert!(*session.live.borrow());
-        drop(first);
-        sleep(Duration::from_secs(20)).await;
-        assert!(*session.live.borrow(), "one viewer is left");
-
-        drop(second);
-        sleep(Duration::from_millis(14_900)).await;
-        assert!(*session.live.borrow());
-        sleep(Duration::from_millis(200)).await;
-        assert!(!*session.live.borrow());
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn returning_within_the_grace_period_restarts_it() {
-        let hub = hub();
-        let mut session = hub.connect(COLLECTOR, A);
-        drop(hub.subscribe(A));
-        session.live.mark_unchanged();
-
-        sleep(Duration::from_secs(10)).await;
-        drop(hub.subscribe(A));
-        sleep(Duration::from_secs(10)).await;
-        assert!(*session.live.borrow(), "the first grace period is void");
-        assert!(
-            !session.live.has_changed().unwrap(),
-            "and causes no command"
-        );
-        sleep(Duration::from_secs(6)).await;
-        assert!(!*session.live.borrow());
-    }
-
-    #[tokio::test(start_paused = true)]
     async fn sites_do_not_affect_each_other() {
         let hub = hub();
-        let session = hub.connect(COLLECTOR, B);
-        let (mut a, _guard) = hub.subscribe(A);
-        assert!(!*session.live.borrow());
+        let mut a = hub.subscribe(A);
+        assert_eq!((hub.viewers(A), hub.viewers(B)), (1, 0));
         hub.publish(B, clock(1), reading(1));
         assert_eq!(next(&mut a).await, None);
     }
@@ -623,7 +514,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_slow_viewer_gets_only_the_newest_reading() {
         let hub = hub();
-        let (mut slow, _guard) = hub.subscribe(A);
+        let mut slow = hub.subscribe(A);
         let clock = clock(0);
         advance(Duration::from_secs(100)).await;
         for second in 1..=100 {
@@ -636,7 +527,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn older_readings_are_not_shown_after_newer_ones() {
         let hub = hub();
-        let (mut readings, _guard) = hub.subscribe(A);
+        let mut readings = hub.subscribe(A);
         let clock = clock(10);
         advance(Duration::from_secs(1)).await;
         for (second, shown) in [(10, Some(10)), (5, None), (10, None), (11, Some(11))] {
@@ -822,7 +713,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_wrong_clock_hides_nothing() {
         let hub = hub();
-        let (mut readings, _guard) = hub.subscribe(A);
+        let mut readings = hub.subscribe(A);
         let mut shown = async || next(&mut readings).await;
         let fast = clock(1055);
         hub.publish(A, fast, reading(1055));

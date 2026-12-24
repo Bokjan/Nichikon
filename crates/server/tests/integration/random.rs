@@ -2,10 +2,10 @@
 //!
 //! Several sites in different time zones get random readings, with counters that are missing, wrong
 //! or reset, and with devices that are replaced. The readings arrive late, repeatedly and in any
-//! order, while rollups are calculated and months are dropped. In the end, every bucket of every
-//! tier has to be what [`expected`] says. That function shares no code with the server and follows
-//! the description of the tables in the migrations: it has all readings at once, so it needs no
-//! marks, no batches and no baselines.
+//! order, and the powers within their minutes later, twice or never, while rollups are calculated and
+//! months are dropped. In the end, every bucket of every tier has to be what [`expected`] says. That
+//! function shares no code with the server and follows the description of the tables in the
+//! migrations: it has all readings at once, so it needs no marks, no batches and no baselines.
 
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
@@ -25,7 +25,11 @@ use nichikon_protocol::{
         SOLAR_GENERATED, SOLAR_POWER, SOLAR_RESTRAINT,
     },
 };
-use nichikon_server::{Retention, ingest, partitions, rollup};
+use nichikon_server::{
+    Retention, ingest,
+    minutes::{self as powers_of_minutes, MinutePower, PowerRange},
+    partitions, rollup,
+};
 use sqlx::{AssertSqlSafe, PgPool, Row as _, postgres::PgRow};
 use tokio_util::sync::CancellationToken;
 
@@ -125,6 +129,43 @@ struct Reading {
     fault_codes: [Option<u16>; 3],
     dischargeable: Option<u32>,
     mode: Option<u8>,
+    within: Within,
+}
+
+/// The powers within the minute of a reading, if they have been stored.
+#[derive(Debug, Clone, Default)]
+struct Within {
+    readings: i32,
+    /// Average, minimum and maximum.
+    powers: [Option<[i32; 3]>; 4],
+}
+
+impl Within {
+    fn random(random: &mut Random) -> Self {
+        Self {
+            readings: 30 + random.below(3) as i32 * 10,
+            powers: [(); 4].map(|()| {
+                (!random.chance(15)).then(|| {
+                    let min = random.below(6_000) as i32 - 3_000;
+                    let avg = min + random.below(2_000) as i32;
+                    [avg, min, avg + random.below(4_000) as i32]
+                })
+            }),
+        }
+    }
+
+    fn power(&self) -> MinutePower {
+        let range =
+            |power: Option<[i32; 3]>| power.map(|[avg, min, max]| PowerRange { avg, min, max });
+        let [battery, pv, grid, house] = self.powers.map(range);
+        MinutePower {
+            readings: self.readings,
+            battery,
+            pv,
+            grid,
+            house,
+        }
+    }
 }
 
 impl Reading {
@@ -146,6 +187,7 @@ impl Reading {
             }),
             dischargeable: (!random.chance(10)).then(|| random.below(3) as u32 * 500),
             mode: (!random.chance(30)).then(|| random.below(5) as u8),
+            within: Within::default(),
         }
     }
 
@@ -240,6 +282,8 @@ struct Site {
     stored: BTreeMap<Timestamp, Reading>,
     /// What the collector has not delivered yet, and when it will.
     waiting: Vec<(Timestamp, Timestamp, Reading)>,
+    /// Powers within minutes that the server has not stored yet, and when it will.
+    within: Vec<(Timestamp, Timestamp, Within)>,
     /// The true state of the counters.
     totals: [u32; 7],
     /// A counter that the device does not give for some time.
@@ -282,6 +326,7 @@ impl Simulation {
                 zone: TimeZone::get(zone).unwrap(),
                 stored: BTreeMap::new(),
                 waiting: Vec::new(),
+                within: Vec::new(),
                 totals: [(); 7].map(|()| random.counter()),
                 silent: None,
                 device,
@@ -414,12 +459,37 @@ impl Simulation {
                 .into_iter()
                 .partition(|(due, ..)| *due <= now);
             site.waiting = waiting;
+            // Not for readings that are too old, which may have been dropped.
+            let is_recent = |ts: Timestamp| now.duration_since(ts) <= minutes(7 * 24 * 60);
+            let mut within = Vec::new();
+            for (due, ts, powers) in std::mem::take(&mut site.within) {
+                if due > now {
+                    site.within.push((due, ts, powers));
+                } else if is_recent(ts) {
+                    // The more complete ones stay.
+                    let known = &mut site.stored.get_mut(&ts).unwrap().within;
+                    if powers.readings > known.readings {
+                        known.clone_from(&powers);
+                    }
+                    within.push((site.storage.site, ts, powers.power()));
+                }
+            }
+            // These find no reading to which they belong, now or later.
+            let early = site.waiting.iter().take(2);
+            within.extend(
+                early.map(|(_, ts, _)| (site.storage.site, *ts, Within::random(random).power())),
+            );
+            let mut late = Vec::new();
             // The server refuses what is older than 7 days.
             let mut due: Vec<_> = due
                 .into_iter()
                 .filter(|(_, ts, _)| now.duration_since(*ts) <= minutes(7 * 24 * 60))
                 .map(|(_, ts, reading)| {
                     let raw = reading.raw();
+                    // Some have none, and some have them twice.
+                    while random.chance(40) {
+                        late.push((ts, Within::random(random)));
+                    }
                     site.stored.insert(ts, reading);
                     Sample { ts, raw }
                 })
@@ -437,7 +507,15 @@ impl Simulation {
                 reports.push(due.split_off(rest));
             }
             let (pool, storage) = (&self.pool, &site.storage);
+            for (ts, powers) in late {
+                let due = now + minutes(random.below(3) as i64 * random.below(200) as i64);
+                site.within.push((due, ts, powers));
+            }
             deliveries.push(async move {
+                // One statement cannot change the same row twice.
+                for within in within {
+                    powers_of_minutes::store(pool, &[within]).await.unwrap();
+                }
                 for report in reports {
                     let (site, collector) = (storage.site, storage.collector);
                     let ahead = SignedDuration::ZERO;
@@ -650,7 +728,7 @@ fn expected(
     table: &str,
 ) -> BTreeMap<Timestamp, Bucket> {
     let mut buckets: BTreeMap<Timestamp, Bucket> = BTreeMap::new();
-    let mut powers: BTreeMap<(Timestamp, usize), Vec<i32>> = BTreeMap::new();
+    let mut powers: BTreeMap<(Timestamp, usize), Vec<[i32; 3]>> = BTreeMap::new();
     for (ts, reading) in readings {
         let start = start_of(*ts);
         let bucket = buckets.entry(start).or_default();
@@ -675,21 +753,28 @@ fn expected(
         {
             bucket.mode_last = Some(i16::from(mode));
         }
-        if is_hour(table) {
-            let [_, pv, _, house] = reading.powers;
-            bucket.peaks = [bucket.peaks[0].max(pv), bucket.peaks[1].max(house)];
-        }
-        for (index, power) in reading.powers.iter().enumerate() {
-            powers.entry((start, index)).or_default().extend(power);
+        for (index, moment) in reading.powers.iter().enumerate() {
+            let within = reading.within.powers[index];
+            let Some(power) = within.or(moment.map(|watts| [watts; 3])) else {
+                continue;
+            };
+            powers.entry((start, index)).or_default().push(power);
+            // Of the solar panels and the house.
+            if is_hour(table) && index % 2 == 1 {
+                let peak = &mut bucket.peaks[index / 2];
+                *peak = (*peak).max(Some(power[2]));
+            }
         }
     }
     if is_quarter(table) {
         for ((start, index), values) in powers {
-            let sum: i32 = values.iter().sum();
+            let sum: i32 = values.iter().map(|[avg, ..]| avg).sum();
             let average = f64::from(sum) / values.len() as f64;
-            let range = values.iter().min().zip(values.iter().max());
-            buckets.get_mut(&start).unwrap().powers[index] =
-                range.map(|(min, max)| (thousandths(average), *min, *max));
+            let min = values.iter().map(|[_, min, _]| *min).min();
+            let max = values.iter().map(|[.., max]| *max).max();
+            buckets.get_mut(&start).unwrap().powers[index] = min
+                .zip(max)
+                .map(|(min, max)| (thousandths(average), min, max));
         }
     }
 

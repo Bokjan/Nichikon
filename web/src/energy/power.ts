@@ -22,12 +22,12 @@ export function timeAt(power: Power, index: number): number {
   return Date.parse(power.start) + index * power.step_s * 1000;
 }
 
-/** Whether the values are averages and not single readings. */
+/** Whether the steps are longer than a minute. The values then stand for all of their time. */
 export function isAveraged(power: Power): boolean {
   return power.step_s > 60;
 }
 
-/** The time of a step: 12:04, or 12:00～12:15 for an average. */
+/** The time of a step: 12:04 for a minute, or 12:00～12:15. */
 export function stepText(power: Power, index: number, timeZone: string, withDate = false): string {
   const start = timeAt(power, index);
   const [from, to] = [start, timeAt(power, index + 1)].map((time) => formatMinute(time, timeZone));
@@ -91,8 +91,8 @@ export function describePower(power: Power, timeOf: (index: number) => string): 
   const charges = power.soc_percent.filter((value) => value !== null);
   return [
     `${timeOf(first)} から ${timeOf(last)} までの推移。`,
-    highest('発電', power.pv_power_w),
-    highest('消費', power.house_power_w),
+    highest('発電', power.pv_power_max_w),
+    highest('消費', power.house_power_max_w),
     charges.length > 0 &&
       `残量は ${charges.reduce((a, b) => Math.min(a, b))} % から ${maximum(charges)} % の間。`,
     hasGap(power, first, last) && '測定が途切れた時間があります。',
@@ -108,7 +108,7 @@ function maximum(values: readonly (number | null)[]): number | null {
   );
 }
 
-/** Single readings are lost now and then, and nobody could see that in the curves. */
+/** Single minutes are lost now and then, and nobody could see that in the curves. */
 const SHORTEST_GAP_MS = 10 * MINUTE_MS;
 
 function hasGap(power: Power, first: number, last: number): boolean {

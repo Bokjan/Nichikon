@@ -645,6 +645,43 @@ async fn the_time_of_the_highest_power_is_as_exact_as_what_is_left() {
     .await;
 }
 
+/// It counts how high the power was within the minutes, not only at their start. In a minute without
+/// that, the reading at its start is all there is.
+#[tokio::test]
+async fn the_highest_power_can_be_between_two_full_minutes() {
+    with_home(
+        "2026-12-24T03:00:30Z",
+        "Asia/Tokyo",
+        async |server, storage, cookie, home| {
+            let values = |minute: i64| Values {
+                pv_power: if minute == 95 { 1500 } else { 1000 },
+                house_power: if minute == 40 { 2500 } else { 300 },
+                ..Values::default()
+            };
+            storage.store(&every_minute(0, 120, values)).await;
+            storage.roll_up().await;
+            let peaks = async || {
+                storage.roll_up().await;
+                let summary = ask(server, home.site, cookie, DAY).await;
+                ["pv_power_max", "house_power_max"].map(|name| summary[name].clone())
+            };
+            let peak = |power_w: i32, minute| {
+                let at = at(START) + minutes(minute);
+                json!({"power_w": power_w, "at": at.to_string(), "step_s": 60})
+            };
+            assert_eq!(peaks().await, [peak(1500, 95), peak(2500, 40)]);
+            let within = |minute| at(START) + minutes(minute);
+            let house = [None, None, None, Some([800, 290, 2400])];
+            storage.add_powers(within(30), house).await;
+            assert_eq!(peaks().await, [peak(1500, 95), peak(2500, 40)]);
+            let both = [None, Some([1000, 990, 1700]), None, Some([800, 290, 2600])];
+            storage.add_powers(within(50), both).await;
+            assert_eq!(peaks().await, [peak(1700, 50), peak(2600, 50)]);
+        },
+    )
+    .await;
+}
+
 /// Stores a reading every six hours. In each, 1,000 Wh are charged and 900 Wh discharged. A full
 /// battery has 1,000 Wh.
 async fn store_cycles(storage: &Storage, from: Timestamp, socs: &[u8], first: u32) {

@@ -4,9 +4,9 @@ use std::time::Duration;
 
 use hyper::header::HeaderValue;
 use jiff::Timestamp;
-use nichikon_protocol::{CollectorMessage, DeviceState, Live, SerialNumber, ServerMessage};
+use nichikon_protocol::{CollectorMessage, DeviceState, SerialNumber};
 use nichikon_server::{
-    ServerConfig, SiteId,
+    SiteId,
     accounts::{create_collector, revoke_collector},
 };
 use serde_json::{Value, json};
@@ -19,17 +19,12 @@ use tokio::{
 use crate::{
     browser::{ACCOUNT, LOGOUT, PASSWORD, login_request, post, site_path},
     common::{
-        Client, Log, PATIENCE, TestServer, Values, discharging, hello, live_report, minutes,
-        recent_minute, status, with_server,
+        Log, PATIENCE, TestServer, Values, discharging, hello, live_report, minutes, recent_minute,
+        status, with_server,
     },
 };
 
 const SHORT: Duration = Duration::from_millis(300);
-const GRACE: Duration = Duration::from_millis(600);
-
-fn short_grace(config: &mut ServerConfig) {
-    config.live.grace = GRACE;
-}
 
 /// A reading of this moment that can be recognised by its power.
 fn now_with(pv_power: u16) -> CollectorMessage {
@@ -38,18 +33,6 @@ fn now_with(pv_power: u16) -> CollectorMessage {
         ..Values::default()
     };
     live_report(vec![values.at(Timestamp::now())])
-}
-
-impl Client {
-    async fn wait_for_live(&mut self, on: bool) {
-        loop {
-            match self.receive().await {
-                ServerMessage::Live(Live::Start { .. }) if on => return,
-                ServerMessage::Live(Live::Stop) if !on => return,
-                _ => {}
-            }
-        }
-    }
 }
 
 async fn wait_for_viewers(server: &TestServer, site: SiteId, count: usize) {
@@ -64,59 +47,56 @@ async fn wait_for_viewers(server: &TestServer, site: SiteId, count: usize) {
 
 #[tokio::test]
 async fn a_viewer_gets_the_present_at_once_and_then_every_reading() {
-    with_server(short_grace, async |server| {
-        let (home, cookie) = server.home("alice", "Asia/Tokyo").await;
-        let mut client = server.connect_device(&home.token, 1).await;
-        client.send(&status(DeviceState::Found)).await;
-        let minute = recent_minute(0);
-        client.store(vec![Values::default().at(minute)]).await;
+    with_server(
+        |_| {},
+        async |server| {
+            let (home, cookie) = server.home("alice", "Asia/Tokyo").await;
+            let mut client = server.connect_device(&home.token, 1).await;
+            client.send(&status(DeviceState::Found)).await;
+            let minute = recent_minute(0);
+            client.store(vec![Values::default().at(minute)]).await;
 
-        let opened = Instant::now();
-        let mut events = server.watch(home.site, &cookie).await;
-        client.wait_for_live(true).await;
-        assert!(opened.elapsed() < Duration::from_secs(1));
-        for (name, value) in [
-            ("content-type", "text/event-stream"),
-            ("cache-control", "no-store"),
-            ("x-content-type-options", "nosniff"),
-            ("x-accel-buffering", "no"),
-            ("connection", "close"),
-        ] {
-            assert_eq!(
-                events.headers.get(name),
-                Some(&HeaderValue::from_static(value))
-            );
-        }
+            let mut events = server.watch(home.site, &cookie).await;
+            for (name, value) in [
+                ("content-type", "text/event-stream"),
+                ("cache-control", "no-store"),
+                ("x-content-type-options", "nosniff"),
+                ("x-accel-buffering", "no"),
+                ("connection", "close"),
+            ] {
+                assert_eq!(
+                    events.headers.get(name),
+                    Some(&HeaderValue::from_static(value))
+                );
+            }
 
-        let first = events.next_text().await.unwrap();
-        assert!(first.lines().any(|line| line == "retry: 1000"), "{first}");
-        assert!(first.lines().any(|line| line == "event: state"), "{first}");
-        let data = first.lines().find_map(|line| line.strip_prefix("data: "));
-        let state: Value = serde_json::from_str(data.unwrap()).unwrap();
-        assert_eq!(state["collector"]["connection"], json!("online"));
-        assert_eq!(state["collector"]["device"], json!("found"));
-        assert_eq!(state["estimate"], Value::Null);
-        let reading = events.expect("reading").await;
-        assert_eq!(reading["ts"], json!(minute.to_string()));
-        assert_eq!(reading["pv_power_w"], json!(1000));
-
-        for power in [2001, 2002, 2003] {
-            client.send(&now_with(power)).await;
+            let first = events.next_text().await.unwrap();
+            assert!(first.lines().any(|line| line == "retry: 1000"), "{first}");
+            assert!(first.lines().any(|line| line == "event: state"), "{first}");
+            let data = first.lines().find_map(|line| line.strip_prefix("data: "));
+            let state: Value = serde_json::from_str(data.unwrap()).unwrap();
+            assert_eq!(state["collector"]["connection"], json!("online"));
+            assert_eq!(state["collector"]["device"], json!("found"));
+            assert_eq!(state["estimate"], Value::Null);
             let reading = events.expect("reading").await;
-            assert_eq!(reading["pv_power_w"], json!(power));
-            assert_eq!(reading["age_s"], json!(0));
-        }
-        // Late, and older than what has been shown.
-        let late = Values::default().at(minute + minutes(-1));
-        client.store(vec![late]).await;
-        events.expect_nothing(SHORT).await;
+            assert_eq!(reading["ts"], json!(minute.to_string()));
+            assert_eq!(reading["pv_power_w"], json!(1000));
 
-        drop(events);
-        wait_for_viewers(server, home.site, 0).await;
-        let left = Instant::now();
-        client.wait_for_live(false).await;
-        assert!(left.elapsed() + Duration::from_millis(50) >= GRACE);
-    })
+            for power in [2001, 2002, 2003] {
+                client.send(&now_with(power)).await;
+                let reading = events.expect("reading").await;
+                assert_eq!(reading["pv_power_w"], json!(power));
+                assert_eq!(reading["age_s"], json!(0));
+            }
+            // Late, and older than what has been shown.
+            let late = Values::default().at(minute + minutes(-1));
+            client.store(vec![late]).await;
+            events.expect_nothing(SHORT).await;
+
+            drop(events);
+            wait_for_viewers(server, home.site, 0).await;
+        },
+    )
     .await;
 }
 
@@ -254,7 +234,6 @@ async fn a_stored_minute_changes_the_estimate() {
             client.store(samples).await;
             let mut events = server.watch(home.site, &cookie).await;
             assert_eq!(events.expect("state").await["estimate"], Value::Null);
-            client.wait_for_live(true).await;
 
             client.store(vec![discharging(recent_minute(0))]).await;
             let expected = json!({"kind": "empty", "minutes": 240});
@@ -275,47 +254,46 @@ async fn a_stored_minute_changes_the_estimate() {
 }
 
 #[tokio::test]
-async fn viewers_of_one_site_share_live_mode_and_see_nothing_of_others() {
-    with_server(short_grace, async |server| {
-        let (home, alice) = server.home("alice", "Asia/Tokyo").await;
-        let (other, bob) = server.home("bob", "Asia/Tokyo").await;
-        let mut client = server.connect_device(&home.token, 1).await;
-        let mut other_client = server.connect_device(&other.token, 2).await;
-        for client in [&mut client, &mut other_client] {
-            client.store(vec![]).await;
-        }
-        let mut first = server.watch(home.site, &alice).await;
-        let mut second = server.watch(home.site, &alice).await;
-        let mut foreign = server.watch(other.site, &bob).await;
-        assert_eq!(server.hub.viewers(home.site), 2);
-        for events in [&mut first, &mut second, &mut foreign] {
-            events.expect("state").await;
-        }
-        client.send(&now_with(2001)).await;
-        other_client.send(&now_with(3001)).await;
-        for (events, power) in [
-            (&mut first, 2001),
-            (&mut second, 2001),
-            (&mut foreign, 3001),
-        ] {
-            assert_eq!(events.expect("reading").await["pv_power_w"], json!(power));
-            events.expect_nothing(Duration::from_millis(100)).await;
-        }
+async fn viewers_see_the_same_and_nothing_of_other_sites() {
+    with_server(
+        |_| {},
+        async |server| {
+            let (home, alice) = server.home("alice", "Asia/Tokyo").await;
+            let (other, bob) = server.home("bob", "Asia/Tokyo").await;
+            let mut client = server.connect_device(&home.token, 1).await;
+            let mut other_client = server.connect_device(&other.token, 2).await;
+            for client in [&mut client, &mut other_client] {
+                client.store(vec![]).await;
+            }
+            let mut first = server.watch(home.site, &alice).await;
+            let mut second = server.watch(home.site, &alice).await;
+            let mut foreign = server.watch(other.site, &bob).await;
+            assert_eq!(server.hub.viewers(home.site), 2);
+            for events in [&mut first, &mut second, &mut foreign] {
+                events.expect("state").await;
+            }
+            client.send(&now_with(2001)).await;
+            other_client.send(&now_with(3001)).await;
+            for (events, power) in [
+                (&mut first, 2001),
+                (&mut second, 2001),
+                (&mut foreign, 3001),
+            ] {
+                assert_eq!(events.expect("reading").await["pv_power_w"], json!(power));
+                events.expect_nothing(Duration::from_millis(100)).await;
+            }
 
-        drop(first);
-        wait_for_viewers(server, home.site, 1).await;
-        client.wait_for_live(true).await;
-        assert_eq!(client.receive_within(GRACE * 2).await, None, "one is left");
-        client.send(&now_with(2002)).await;
-        assert_eq!(second.expect("reading").await["pv_power_w"], json!(2002));
-        drop(second);
-        client.wait_for_live(false).await;
-    })
+            drop(first);
+            wait_for_viewers(server, home.site, 1).await;
+            client.send(&now_with(2002)).await;
+            assert_eq!(second.expect("reading").await["pv_power_w"], json!(2002));
+        },
+    )
     .await;
 }
 
 #[tokio::test]
-async fn a_stream_ends_after_its_time_and_live_mode_goes_on() {
+async fn a_stream_ends_after_its_time_and_can_be_opened_again() {
     with_server(
         |config| {
             config.live.stream_limit = Duration::from_secs(1);
@@ -323,8 +301,6 @@ async fn a_stream_ends_after_its_time_and_live_mode_goes_on() {
         },
         async |server| {
             let (home, cookie) = server.home("alice", "Asia/Tokyo").await;
-            let mut client = server.connect_device(&home.token, 1).await;
-            client.store(vec![]).await;
             let mut events = None;
             for _ in 0..2 {
                 let opened = Instant::now();
@@ -337,8 +313,6 @@ async fn a_stream_ends_after_its_time_and_live_mode_goes_on() {
                 assert!((Duration::from_millis(900)..Duration::from_secs(3)).contains(&time));
                 assert_eq!(server.hub.viewers(home.site), 0);
             }
-            client.wait_for_live(true).await;
-            assert_eq!(client.receive_within(SHORT).await, None);
         },
     )
     .await;

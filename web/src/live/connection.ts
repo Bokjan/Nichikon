@@ -8,7 +8,7 @@ export const SILENCE_MS = 35_000;
 export const LOST_MS = 10_000;
 /**
  * The state comes first, and the reading that belongs to it a moment later. After this time, it is
- * clear that there is none. Between two readings there are 2 seconds.
+ * clear that there is none. Between two readings, there are at most 2 seconds.
  */
 export const SETTLE_MS = 2500;
 /** A connection that has lasted this long worked, so the next failure is a new one. */
@@ -73,8 +73,8 @@ export interface LiveOptions {
 /**
  * Keeps up the stream of a site (`/live`) while somebody is looking.
  *
- * While the stream is open, the device is read every 2 seconds. So it is closed as soon as the page
- * is hidden, and opened again when it returns.
+ * A reading comes every second, and nobody needs them while the page is hidden. So the stream is closed
+ * then, which saves the battery of a phone, and opened again when the page returns.
  *
  * `EventSource` could connect again by itself, but only after some of the failures, and always
  * after the same time. So each one is used for a single connection.

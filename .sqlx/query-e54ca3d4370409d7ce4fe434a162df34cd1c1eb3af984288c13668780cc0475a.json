@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT ts, soc_percent, battery_power_w, pv_power_w, grid_power_w, house_power_w,\n                pv_total_wh, bought_total_wh, sold_total_wh, charged_total_wh, discharged_total_wh,\n                pcs_in_total_wh, pcs_out_total_wh, discharge_capacity_wh, output_restraint, fault,\n                fault_code, dischargeable_wh, operation_mode\n         FROM samples_1m WHERE site_id = $1 AND ts >= $2 AND ts <= $3 ORDER BY ts",
+  "query": "SELECT ts, soc_percent,\n                coalesce(battery_power_avg, battery_power_w) AS battery_avg,\n                coalesce(battery_power_min, battery_power_w) AS battery_min,\n                coalesce(battery_power_max, battery_power_w) AS battery_max,\n                coalesce(pv_power_avg, pv_power_w) AS pv_avg,\n                coalesce(pv_power_min, pv_power_w) AS pv_min,\n                coalesce(pv_power_max, pv_power_w) AS pv_max,\n                coalesce(grid_power_avg, grid_power_w) AS grid_avg,\n                coalesce(grid_power_min, grid_power_w) AS grid_min,\n                coalesce(grid_power_max, grid_power_w) AS grid_max,\n                coalesce(house_power_avg, house_power_w) AS house_avg,\n                coalesce(house_power_min, house_power_w) AS house_min,\n                coalesce(house_power_max, house_power_w) AS house_max,\n                pv_total_wh, bought_total_wh, sold_total_wh, charged_total_wh, discharged_total_wh,\n                pcs_in_total_wh, pcs_out_total_wh, discharge_capacity_wh, output_restraint, fault,\n                fault_code, dischargeable_wh, operation_mode\n         FROM samples_1m WHERE site_id = $1 AND ts >= $2 AND ts <= $3 ORDER BY ts",
   "describe": {
     "columns": [
       {
@@ -27,50 +27,78 @@
       },
       {
         "ordinal": 2,
-        "name": "battery_power_w",
+        "name": "battery_avg",
         "type_info": "Int4",
-        "origin": {
-          "Table": {
-            "table": "samples_1m",
-            "name": "battery_power_w"
-          }
-        }
+        "origin": "Expression"
       },
       {
         "ordinal": 3,
-        "name": "pv_power_w",
+        "name": "battery_min",
         "type_info": "Int4",
-        "origin": {
-          "Table": {
-            "table": "samples_1m",
-            "name": "pv_power_w"
-          }
-        }
+        "origin": "Expression"
       },
       {
         "ordinal": 4,
-        "name": "grid_power_w",
+        "name": "battery_max",
         "type_info": "Int4",
-        "origin": {
-          "Table": {
-            "table": "samples_1m",
-            "name": "grid_power_w"
-          }
-        }
+        "origin": "Expression"
       },
       {
         "ordinal": 5,
-        "name": "house_power_w",
+        "name": "pv_avg",
         "type_info": "Int4",
-        "origin": {
-          "Table": {
-            "table": "samples_1m",
-            "name": "house_power_w"
-          }
-        }
+        "origin": "Expression"
       },
       {
         "ordinal": 6,
+        "name": "pv_min",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "pv_max",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "grid_avg",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "grid_min",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 10,
+        "name": "grid_max",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 11,
+        "name": "house_avg",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 12,
+        "name": "house_min",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 13,
+        "name": "house_max",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 14,
         "name": "pv_total_wh",
         "type_info": "Int4",
         "origin": {
@@ -81,7 +109,7 @@
         }
       },
       {
-        "ordinal": 7,
+        "ordinal": 15,
         "name": "bought_total_wh",
         "type_info": "Int4",
         "origin": {
@@ -92,7 +120,7 @@
         }
       },
       {
-        "ordinal": 8,
+        "ordinal": 16,
         "name": "sold_total_wh",
         "type_info": "Int4",
         "origin": {
@@ -103,7 +131,7 @@
         }
       },
       {
-        "ordinal": 9,
+        "ordinal": 17,
         "name": "charged_total_wh",
         "type_info": "Int4",
         "origin": {
@@ -114,7 +142,7 @@
         }
       },
       {
-        "ordinal": 10,
+        "ordinal": 18,
         "name": "discharged_total_wh",
         "type_info": "Int4",
         "origin": {
@@ -125,7 +153,7 @@
         }
       },
       {
-        "ordinal": 11,
+        "ordinal": 19,
         "name": "pcs_in_total_wh",
         "type_info": "Int4",
         "origin": {
@@ -136,7 +164,7 @@
         }
       },
       {
-        "ordinal": 12,
+        "ordinal": 20,
         "name": "pcs_out_total_wh",
         "type_info": "Int4",
         "origin": {
@@ -147,7 +175,7 @@
         }
       },
       {
-        "ordinal": 13,
+        "ordinal": 21,
         "name": "discharge_capacity_wh",
         "type_info": "Int4",
         "origin": {
@@ -158,7 +186,7 @@
         }
       },
       {
-        "ordinal": 14,
+        "ordinal": 22,
         "name": "output_restraint",
         "type_info": "Int2",
         "origin": {
@@ -169,7 +197,7 @@
         }
       },
       {
-        "ordinal": 15,
+        "ordinal": 23,
         "name": "fault",
         "type_info": "Bool",
         "origin": {
@@ -180,7 +208,7 @@
         }
       },
       {
-        "ordinal": 16,
+        "ordinal": 24,
         "name": "fault_code",
         "type_info": "Int4",
         "origin": {
@@ -191,7 +219,7 @@
         }
       },
       {
-        "ordinal": 17,
+        "ordinal": 25,
         "name": "dischargeable_wh",
         "type_info": "Int4",
         "origin": {
@@ -202,7 +230,7 @@
         }
       },
       {
-        "ordinal": 18,
+        "ordinal": 26,
         "name": "operation_mode",
         "type_info": "Int2",
         "origin": {
@@ -223,10 +251,18 @@
     "nullable": [
       false,
       true,
-      true,
-      true,
-      true,
-      true,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
       true,
       true,
       true,
@@ -242,5 +278,5 @@
       true
     ]
   },
-  "hash": "f739e1243714d21a3fd7ff612e4a328c8e591bfd18dca730c8d8c915f3fbfd4c"
+  "hash": "e54ca3d4370409d7ce4fe434a162df34cd1c1eb3af984288c13668780cc0475a"
 }

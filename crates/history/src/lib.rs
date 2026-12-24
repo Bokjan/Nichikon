@@ -27,7 +27,9 @@ use nichikon_server::{
     accounts::{list_collectors, list_sites, release_device},
     backfill,
     collector::device,
-    ingest, partitions, rollup,
+    ingest,
+    minutes::{self, MinutePower},
+    partitions, rollup,
 };
 use sqlx::PgPool;
 use tokio::task::JoinSet;
@@ -48,6 +50,9 @@ const REPORT: usize = 60;
 /// So many readings before and after a month are needed to calculate its energy: those of half an
 /// hour before, and those of a quarter of an hour after it.
 const CONTEXT: usize = 40;
+
+/// A reading, and the powers within its minute.
+type Minute = (Reading, MinutePower);
 
 /// What to make up.
 #[derive(Debug, Clone, Copy)]
@@ -124,8 +129,8 @@ pub async fn fill(pool: &PgPool, site: SiteId, options: &Options) -> anyhow::Res
             let last = last
                 .context("a device cannot be replaced before it was there")?
                 .clone();
-            let at = day.readings[replaced_at].ts;
-            store(pool, last.ts, site, collector, &[last]).await?;
+            let at = day.readings[replaced_at].0.ts;
+            store(pool, last.0.ts, site, collector, &[last]).await?;
             rollup::run_pending(pool).await?;
             release_device(pool, site).await?;
             bind(pool, at, site, &next_device()).await?;
@@ -178,7 +183,7 @@ struct Chunk {
     first: Date,
     next: Date,
     /// Also some from before and after these days.
-    readings: Vec<Reading>,
+    readings: Vec<Minute>,
 }
 
 /// Divides the readings into chunks, each of which overlaps with the ones beside it.
@@ -186,7 +191,7 @@ struct Chunk {
 struct Chunks {
     /// When the present one begins, and its readings.
     first: Option<Date>,
-    readings: Vec<Reading>,
+    readings: Vec<Minute>,
     /// The one before, which waits for the first readings after it.
     waiting: Option<Chunk>,
 }
@@ -206,7 +211,7 @@ impl Chunks {
         }
     }
 
-    fn add(&mut self, readings: &mut Vec<Reading>) {
+    fn add(&mut self, readings: &mut Vec<Minute>) {
         if let Some(waiting) = &mut self.waiting {
             let after = readings.iter().take(CONTEXT);
             waiting.readings.extend(after.cloned());
@@ -214,7 +219,7 @@ impl Chunks {
         self.readings.append(readings);
     }
 
-    fn last(&self) -> Option<&Reading> {
+    fn last(&self) -> Option<&Minute> {
         self.readings.last()
     }
 
@@ -225,18 +230,18 @@ impl Chunks {
     }
 }
 
-/// Stores readings as if a collector sent them.
+/// Stores readings as if a collector sent them, and the powers of those minutes that are over.
 async fn store(
     pool: &PgPool,
     now: Timestamp,
     site: SiteId,
     collector: CollectorId,
-    readings: &[Reading],
+    readings: &[Minute],
 ) -> anyhow::Result<()> {
     for report in readings.chunks(REPORT) {
         let samples: Vec<Sample> = report
             .iter()
-            .map(|reading| Sample {
+            .map(|(reading, _)| Sample {
                 ts: reading.ts,
                 raw: raw::encode(&reading.metrics),
             })
@@ -253,6 +258,10 @@ async fn store(
             "the server refuses a reading: {:?}",
             stored.refused
         );
+        let is_over = |ts: Timestamp| ts + SignedDuration::from_mins(1) <= now;
+        let finished = report.iter().filter(|(reading, _)| is_over(reading.ts));
+        let finished = finished.map(|(reading, power)| (site, reading.ts, *power));
+        minutes::store(pool, &finished.collect::<Vec<_>>()).await?;
     }
     Ok(())
 }

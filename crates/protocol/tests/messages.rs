@@ -208,7 +208,8 @@ fn live_wishes_are_limited() {
         }
         .effective()
     };
-    assert_eq!(effective(2, 60), Some((LIVE_INTERVAL, LIVE_TTL)));
+    assert_eq!(effective(1, 60), Some((LIVE_INTERVAL, LIVE_TTL)));
+    assert_eq!(effective(5, 60), Some((Duration::from_secs(5), LIVE_TTL)));
     assert_eq!(
         effective(0, 20),
         Some((MIN_INTERVAL, Duration::from_secs(20)))

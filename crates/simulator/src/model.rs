@@ -82,6 +82,8 @@ pub(crate) struct EnergyModel {
     pcs_out: u128,
     /// Energy that can still be discharged.
     stored: u128,
+    /// Watts that the house uses for a short time on top of `power`, and the microseconds left.
+    load: Option<(u16, u128)>,
 }
 
 impl EnergyModel {
@@ -103,7 +105,21 @@ impl EnergyModel {
             pcs_in: 9_900 * WH,
             pcs_out: 20_642 * WH,
             stored: SEED_DISCHARGEABLE_WH as u128 * WH,
+            load: None,
         }
+    }
+
+    /// The power flows of this moment. What is used for a short time comes from the grid.
+    pub(crate) fn present(&self) -> Power {
+        let load = self.load.map_or(0, |(watts, _)| watts);
+        Power {
+            house_w: self.power.house_w.saturating_add(load),
+            ..self.power
+        }
+    }
+
+    pub(crate) fn switch_on(&mut self, watts: u16, time: Duration) {
+        self.load = Some((watts, time.as_micros())).filter(|(_, left)| *left > 0);
     }
 
     pub(crate) fn counters(&self) -> Counters {
@@ -139,7 +155,8 @@ impl EnergyModel {
     pub(crate) fn advance(&mut self, time: Duration) {
         let mut left = time.as_micros();
         while left > 0 {
-            let step = left.min(self.battery_time());
+            let until_off = self.load.map_or(u128::MAX, |(_, left)| left);
+            let step = left.min(self.battery_time()).min(until_off);
             if step == 0 {
                 // Full or empty: the battery stops and the grid takes over.
                 self.power.battery_w = 0;
@@ -147,6 +164,8 @@ impl EnergyModel {
             }
             self.integrate(step);
             left -= step;
+            let load = self.load.map(|(watts, left)| (watts, left - step));
+            self.load = load.filter(|(_, left)| *left > 0);
         }
     }
 
@@ -168,11 +187,12 @@ impl EnergyModel {
             let energy = u128::from(watts.unsigned_abs()) * micros;
             if watts > 0 { (energy, 0) } else { (0, energy) }
         };
+        let present = self.present();
         let (charge, discharge) = split(self.power.battery_w.into());
-        let (sold, bought) = split(self.power.grid_w());
+        let (sold, bought) = split(present.grid_w());
         let (pcs_in, pcs_out) = split(self.power.pcs_w());
         self.generated += u128::from(self.power.pv_w) * micros;
-        self.consumed += u128::from(self.power.house_w) * micros;
+        self.consumed += u128::from(present.house_w) * micros;
         // As measured on the real device: the battery power is what is counted on the DC side when
         // charging and on the AC side when discharging. The other counter runs faster.
         self.charged += charge;
@@ -225,8 +245,8 @@ impl EnergyModel {
                 value
             }
             (BATTERY | SOLAR | PCS, 0xF5) => [
-                word(self.power.grid_w() as u32),
-                word(self.power.house_w.into()),
+                word(self.present().grid_w() as u32),
+                word(self.present().house_w.into()),
                 word(0),
                 word(0x7FFF_FFFF),
             ]
@@ -337,6 +357,33 @@ mod tests {
                 "{percent}"
             );
         }
+    }
+
+    #[test]
+    fn a_short_load_is_counted_and_ends_by_itself() {
+        let mut model = EnergyModel::new();
+        model.power.pv_w = 1_000;
+        let shown = |model: &EnergyModel| {
+            let value = model.value(PCS, Epc(0xF5)).unwrap();
+            [0, 4].map(|at| i32::from_be_bytes(value[at..at + 4].try_into().unwrap()))
+        };
+        assert_eq!(shown(&model), [967, 265]);
+        let before = model.counters();
+        model.switch_on(3_600, Duration::from_secs(40));
+        assert_eq!(shown(&model), [-2_633, 3_865]);
+        model.advance(Duration::from_secs(39));
+        assert_eq!(shown(&model), [-2_633, 3_865]);
+        model.advance(Duration::from_secs(1));
+        assert_eq!(shown(&model), [967, 265]);
+
+        // It does not matter where it ends within a step.
+        model.switch_on(3_600, Duration::from_secs(40));
+        model.advance(Duration::from_secs(3_600 - 40));
+        let after = model.counters();
+        assert_eq!(after.consumed_wh - before.consumed_wh, 265 + 2 * 40);
+        assert_balanced(&model, before);
+        model.switch_on(3_600, Duration::ZERO);
+        assert_eq!(shown(&model), [967, 265]);
     }
 
     #[test]

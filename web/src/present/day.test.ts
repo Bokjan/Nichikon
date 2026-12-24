@@ -72,6 +72,18 @@ describe('the curves in words', () => {
     );
   });
 
+  it('have the highest value within a minute, and not the highest average', () => {
+    const power = {
+      pv_power_w: [2000, 2100],
+      pv_power_max_w: [2900, 2200],
+      house_power_w: [900, 1100, 1000],
+      house_power_max_w: [900, 1500, 2600],
+    };
+    expect(describeDay(power)).toContain(
+      '発電は最大 2.90 kW（0:00）。消費は最大 2.60 kW（0:02）。',
+    );
+  });
+
   it('mention a gap, but not single readings that are missing', () => {
     const text = '測定が途切れた時間があります。';
     const withGap = (minutes: number) => describeDay({ pv_power_w: [1, ...none(minutes), 1] });

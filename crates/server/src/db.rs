@@ -111,8 +111,7 @@ pub struct Latest {
 
 /// Finds the newest stored reading of a site.
 ///
-/// Live readings are not stored, so while live mode is on this can be up to a minute old. The hub
-/// has the newer ones.
+/// Only one a minute is stored, so this can be up to a minute old. The hub has the newer ones.
 pub async fn latest(pool: &PgPool, site: SiteId) -> sqlx::Result<Option<Latest>> {
     let row = sqlx::query!("SELECT * FROM site_latest WHERE site_id = $1", site.0)
         .fetch_optional(pool)

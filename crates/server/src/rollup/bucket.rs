@@ -11,6 +11,7 @@ use jiff::{SignedDuration, Timestamp};
 use nichikon_decoder::{EnergyDelta, OUTLIER_WINDOW, energy_delta, is_outlier};
 
 use super::calendar::Span;
+use crate::minutes::PowerRange;
 
 /// Names of the counters in the database, in the order used by all arrays in this module.
 pub const COUNTERS: [&str; 7] = [
@@ -88,10 +89,10 @@ pub fn context(bucket: Span) -> (Timestamp, Timestamp) {
 pub struct Input {
     pub ts: Timestamp,
     pub soc: Option<i16>,
-    pub battery_power: Option<i32>,
-    pub pv_power: Option<i32>,
-    pub grid_power: Option<i32>,
-    pub house_power: Option<i32>,
+    pub battery_power: Option<PowerRange>,
+    pub pv_power: Option<PowerRange>,
+    pub grid_power: Option<PowerRange>,
+    pub house_power: Option<PowerRange>,
     pub is_restrained: bool,
     pub is_faulty: bool,
     /// Never 0.
@@ -103,7 +104,7 @@ pub struct Input {
     pub counters: PerCounter<u32>,
 }
 
-/// Average, minimum and maximum. All are `None` if there were no values.
+/// Average of the averages, and the true minimum and maximum. All are `None` if there were no values.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Range {
     pub avg: Option<f64>,
@@ -340,13 +341,13 @@ impl Summary {
     }
 }
 
-fn range(values: impl Iterator<Item = i32> + Clone) -> Range {
-    let count = values.clone().count();
-    let sum: i64 = values.clone().map(i64::from).sum();
+fn range(minutes: impl Iterator<Item = PowerRange> + Clone) -> Range {
+    let count = minutes.clone().count();
+    let sum: i64 = minutes.clone().map(|minute| i64::from(minute.avg)).sum();
     Range {
         avg: (count > 0).then(|| sum as f64 / count as f64),
-        min: values.clone().min(),
-        max: values.max(),
+        min: minutes.clone().map(|minute| minute.min).min(),
+        max: minutes.map(|minute| minute.max).max(),
     }
 }
 
@@ -640,25 +641,25 @@ mod tests {
 
     #[test]
     fn power_and_charge_ignore_missing_values() {
-        let reading = |at, power, soc| Input {
+        let reading = |at, power: Option<[i32; 3]>, soc| Input {
             ts: minute(at),
-            battery_power: power,
+            battery_power: power.map(|[avg, min, max]| PowerRange { avg, min, max }),
             soc,
             ..Input::default()
         };
         let readings = [
-            reading(0, Some(-300), Some(50)),
+            reading(0, Some([-300, -800, 40]), Some(50)),
             reading(1, None, Some(48)),
-            reading(2, Some(100), None),
-            reading(15, Some(9000), Some(99)),
+            reading(2, Some([100, -20, 2600]), None),
+            reading(15, Some([9000, -9000, 9000]), Some(99)),
         ];
         let summary = summarize(bucket(), &readings, &NOTHING_BEFORE, &[]).unwrap();
         assert_eq!(
             summary.battery_power,
             Range {
                 avg: Some(-100.0),
-                min: Some(-300),
-                max: Some(100)
+                min: Some(-800),
+                max: Some(2600)
             }
         );
         assert_eq!(summary.pv_power, Range::default());

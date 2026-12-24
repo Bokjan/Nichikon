@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT bucket_start, samples, pv_wh, house_wh, bought_wh, sold_wh, charged_wh,\n                    discharged_wh, soc_last, gap_from\n             FROM rollup_1h WHERE site_id = $1 AND bucket_start >= $2 AND bucket_start < $3\n             ORDER BY bucket_start",
+  "query": "SELECT bucket_start, samples, pv_wh, house_wh, bought_wh, sold_wh, charged_wh,\n                    discharged_wh, soc_last, gap_from, pv_power_max, house_power_max\n             FROM rollup_1h WHERE site_id = $1 AND bucket_start >= $2 AND bucket_start < $3\n             ORDER BY bucket_start",
   "describe": {
     "columns": [
       {
@@ -112,6 +112,28 @@
             "name": "gap_from"
           }
         }
+      },
+      {
+        "ordinal": 10,
+        "name": "pv_power_max",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "rollup_1h",
+            "name": "pv_power_max"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "house_power_max",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "rollup_1h",
+            "name": "house_power_max"
+          }
+        }
       }
     ],
     "parameters": {
@@ -131,8 +153,10 @@
       true,
       true,
       true,
+      true,
+      true,
       true
     ]
   },
-  "hash": "d5449a38487b4c444fb0dee02530783579d57f1aa6ab653676181cd70bb462e9"
+  "hash": "9d3d827635df37cc0126928260f780c7f4114dda596789f84b533b10f0614a14"
 }

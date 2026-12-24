@@ -54,7 +54,7 @@ pub struct Situation<'a> {
     /// The newest reading and its age.
     pub newest: &'a Metrics,
     pub age: Duration,
-    /// Power of the battery in the stored readings of the last [`PERIOD`].
+    /// Power of the battery in the minutes of the last [`PERIOD`].
     pub powers: &'a [i32],
 }
 

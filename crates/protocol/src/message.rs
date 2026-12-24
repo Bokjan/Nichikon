@@ -74,7 +74,7 @@ pub enum Delivery {
         /// Position among the stored reports of this connection, from 1.
         seq: u64,
     },
-    /// Shown to viewers, but never stored, acked or sent again.
+    /// Shown to viewers and counted for its minute, but never stored itself, acked or sent again.
     Live,
 }
 

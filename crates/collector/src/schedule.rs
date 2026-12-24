@@ -26,7 +26,7 @@ pub struct LiveMode {
 pub enum Purpose {
     /// To be stored under this full minute.
     Minute(Timestamp),
-    /// To be shown and forgotten.
+    /// To be sent at once and not kept.
     Live,
 }
 

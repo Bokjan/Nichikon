@@ -522,6 +522,43 @@ async fn every_metric_survives_storage() {
     .await;
 }
 
+/// All of them differ, so that no two columns can be mixed up unnoticed.
+#[tokio::test]
+async fn the_powers_within_a_minute_go_into_their_own_columns() {
+    with_database(async |pool| {
+        let storage = Storage::new(pool, "Asia/Tokyo").await;
+        let minute = at("2026-12-10T10:00:00Z");
+        for offset in 0..3 {
+            storage.store_counters(minute + minutes(offset), 1).await;
+        }
+        storage
+            .add_powers(
+                minute + minutes(1),
+                [
+                    Some([-2, -3, -1]),
+                    Some([12, 11, 13]),
+                    None,
+                    Some([32, 31, 33]),
+                ],
+            )
+            .await;
+        let columns = ["battery", "pv", "grid", "house"].map(|name| {
+            ["avg", "min", "max"].map(|what| format!("coalesce({name}_power_{what}, 0)"))
+        });
+        let query = format!(
+            "SELECT ARRAY[coalesce(power_readings, 0), {}] FROM samples_1m ORDER BY ts",
+            columns.concat().join(", ")
+        );
+        let rows: Vec<Vec<i32>> = sqlx::query_scalar(AssertSqlSafe(query))
+            .fetch_all(&storage.pool)
+            .await
+            .unwrap();
+        let added = [60, -2, -3, -1, 12, 11, 13, 0, 0, 0, 32, 31, 33];
+        assert_eq!(rows, [[0; 13], added, [0; 13]]);
+    })
+    .await;
+}
+
 /// What a collector reads is not limited to what this server knows.
 #[tokio::test]
 async fn everything_is_stored_but_what_identifies_the_device() {

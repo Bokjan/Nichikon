@@ -1,6 +1,14 @@
 -- Decoded readings, one per minute. Units are W, Wh and percent; the columns are the fields of
 -- `nichikon_decoder::Metrics`. States and modes are the codes that the device uses, and
 -- `mode_schedule` is the value as the device sends it: the mode, and four times as hour and minute.
+--
+-- The powers `*_power_w` are those of the one moment `ts`. The others are calculated by the server
+-- from the readings of every second, from `ts` up to, but not including, the next full minute, and
+-- added when that minute is over:
+--   *_power_avg, *_power_min, *_power_max
+--                    NULL if too little of the minute is known. Then the momentary power has to do,
+--                    so always read them as coalesce(..._avg, ..._w) and so on.
+--   power_readings   number of readings they come from; NULL if there are none of them.
 CREATE TABLE samples_1m (
     site_id                           bigint NOT NULL REFERENCES sites ON DELETE CASCADE,
     ts                                timestamptz NOT NULL,
@@ -30,6 +38,19 @@ CREATE TABLE samples_1m (
     operation_mode                    smallint,
     mode_schedule                     bytea CHECK (octet_length(mode_schedule) = 9),
     output_restraint                  smallint,
+    battery_power_avg                 integer,
+    battery_power_min                 integer,
+    battery_power_max                 integer,
+    pv_power_avg                      integer,
+    pv_power_min                      integer,
+    pv_power_max                      integer,
+    grid_power_avg                    integer,
+    grid_power_min                    integer,
+    grid_power_max                    integer,
+    house_power_avg                   integer,
+    house_power_min                   integer,
+    house_power_max                   integer,
+    power_readings                    integer,
     PRIMARY KEY (site_id, ts)
 ) PARTITION BY RANGE (ts);
 

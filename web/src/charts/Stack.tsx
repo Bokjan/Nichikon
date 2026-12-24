@@ -18,6 +18,8 @@ export interface Key {
 /** A value beside the selected time. */
 export interface Row extends Key {
   readonly value: string;
+  /** How high it was within the step, if that is worth mentioning. */
+  readonly most?: string | undefined;
 }
 
 /** One of several charts below each other. The same object as long as nothing changes in it. */
@@ -87,8 +89,7 @@ export function Stack(props: Props) {
     );
   }, [charts, settled, offset, stepMinutes, isSpan]);
   const scales = useHeld(fitting, zoom.isMoving);
-  const describe = (index: number) =>
-    [timeOf(index), ...rowsAt(index).map(({ name, value }) => `${name} ${value}`)].join('、');
+  const describe = (index: number) => [timeOf(index), ...rowsAt(index).map(inWords)].join('、');
   return (
     <Probe
       label="時刻ごとの値"
@@ -121,6 +122,10 @@ export function Stack(props: Props) {
       }
     </Probe>
   );
+}
+
+function inWords({ name, value, most }: Row): string {
+  return `${name} ${value}${most ? `（${most}）` : ''}`;
 }
 
 const NO_SCALE: Scale = { max: 1, interval: 1 };
@@ -210,12 +215,13 @@ function Readout({ time, rows }: { time: string; rows: readonly Row[] }) {
       <p className={styles.time}>{time}</p>
       <table className={styles.values}>
         <tbody>
-          {rows.map(({ place, name, value }) => (
+          {rows.map(({ place, name, value, most }) => (
             <tr key={name}>
               <td className={styles.key} data-place={place}>
                 {name}
               </td>
               <td className={styles.value}>{value}</td>
+              {most && <td className={styles.most}>{most}</td>}
             </tr>
           ))}
         </tbody>

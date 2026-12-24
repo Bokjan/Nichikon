@@ -27,6 +27,7 @@ use crate::{
     api::{self, Attempts, Cookies, Passwords, Streams},
     collector, db,
     hub::Hub,
+    minutes::{self, Finished, Minutes},
     partitions, rollup,
 };
 
@@ -54,6 +55,7 @@ impl ConnectionEnd {
 pub(crate) struct AppState {
     pub pool: PgPool,
     pub hub: Hub,
+    pub minutes: Arc<Minutes>,
     pub clock: Clock,
     pub limits: ConnectionLimits,
     pub cookies: Cookies,
@@ -91,6 +93,7 @@ impl Server {
         let app = AppState {
             pool,
             hub: Hub::new(config.live),
+            minutes: Arc::new(Minutes::new(config.live.interval)),
             clock: config.clock,
             limits: config.limits,
             cookies: Cookies {
@@ -138,6 +141,7 @@ impl Server {
             warn!("session cookies are also sent over plain HTTP, which is for development only");
         }
         let tasks = &app.tasks;
+        tasks.spawn(run_minutes(app.clone(), config.minutes_interval));
         tasks.spawn(run_rollups(
             app.clone(),
             jobs.clone(),
@@ -169,6 +173,8 @@ impl Server {
         // rolls it back, a collector sends again what was not acked, and a job runs again later.
         let finish = async {
             app.tasks.wait().await;
+            // No more readings can come. A minute that has only begun is mostly lost otherwise.
+            store_minutes(&app, app.minutes.remaining()).await;
             tokio::join!(app.pool.close(), jobs.close());
         };
         if timeout(config.shutdown_timeout, finish).await.is_err() {
@@ -239,6 +245,20 @@ async fn serve(
             }
         }
         () = given_up => debug!("a client did not take the end of its answer"),
+    }
+}
+
+async fn run_minutes(app: AppState, period: Duration) {
+    repeat(&app, period, || async {
+        store_minutes(&app, app.minutes.finished(app.clock.now())).await;
+    })
+    .await;
+}
+
+async fn store_minutes(app: &AppState, finished: Vec<Finished>) {
+    match minutes::store(&app.pool, &finished).await {
+        Ok(stored) => app.minutes.stored(&stored),
+        Err(error) => error!(%error, "cannot store the average power of the last minutes"),
     }
 }
 

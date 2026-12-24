@@ -1,10 +1,10 @@
 //! The stream of a site for one viewer, as Server-Sent Events.
 //!
-//! A task of its own feeds the stream and counts as the viewer. The answer only passes on what the
+//! A task of its own feeds the stream. The answer only passes on what the
 //! task has written, and nothing depends on it being read: hyper asks for more only while it can
 //! send, and if a phone has vanished without a word, that ends long before anybody notices. The
-//! task ends all the same when its time is up, and with it live mode. What is left of the
-//! connection is then closed by [`ConnectionEnd`].
+//! task ends all the same when its time is up. What is left of the connection is then closed by
+//! [`ConnectionEnd`].
 
 use std::{convert::Infallible, time::Duration};
 
@@ -33,12 +33,11 @@ use super::{
 };
 use crate::{
     SiteId, UserId,
-    hub::{AccessChanges, Hub, Readings, TimedReading, ViewerGuard},
+    hub::{AccessChanges, Hub, Readings, TimedReading},
     server::{AppState, ConnectionEnd},
 };
 
-/// Time after which the browser connects again when the stream has ended. Has to be well below the
-/// grace period of live mode.
+/// Time after which the browser connects again when the stream has ended.
 const RETRY: Duration = Duration::from_secs(1);
 
 /// An event of the stream. `event` is its name, and `data` is sent as JSON.
@@ -98,8 +97,9 @@ impl From<LiveEvent> for Event {
 
 /// Watch a site
 ///
-/// A stream of Server-Sent Events. While it is open, the device is read every 2 seconds instead of
-/// every minute, so keep it open only as long as somebody is looking.
+/// A stream of Server-Sent Events. The device is read every second, unless the server is told to do
+/// it less often, whether or not somebody is watching. Close the stream when nobody is looking: it
+/// takes some power of a phone.
 ///
 /// The schema describes one event: its name as `event` and its content, which is JSON, as `data`.
 ///
@@ -131,8 +131,7 @@ pub async fn get_live(
 ) -> Result<Response, ApiError> {
     let place = app.streams.place(access.user.id).await;
     let place = place.ok_or(ErrorCode::TooManyStreams)?;
-    // Before anything is looked up, so that no change gets lost in between. This also starts live
-    // mode as early as possible.
+    // Before anything is looked up, so that no change gets lost in between.
     let watched = Watched::new(&app.hub, access.site, access.user.id);
     // The session may have ended after it was checked and before this was listening.
     access.check(&app).await?;
@@ -172,18 +171,14 @@ struct Watched {
     readings: Readings,
     changes: watch::Receiver<()>,
     access: AccessChanges,
-    /// Counts as a viewer.
-    _viewer: ViewerGuard,
 }
 
 impl Watched {
     fn new(hub: &Hub, site: SiteId, user: UserId) -> Self {
-        let (readings, viewer) = hub.subscribe(site);
         Self {
-            readings,
+            readings: hub.subscribe(site),
             changes: hub.changes(site),
             access: hub.access_changes(user),
-            _viewer: viewer,
         }
     }
 }
@@ -258,7 +253,6 @@ impl Feed {
             readings,
             changes,
             access,
-            ..
         } = &mut watched;
         tokio::select! {
             Err(Gone) = self.write(&first, readings, changes, source) => {}
@@ -508,7 +502,7 @@ mod tests {
             received
         }
 
-        /// Whether the stream has ended and the viewer does not count any more.
+        /// Whether the stream has ended and nothing is kept for it any more.
         async fn has_ended(&self) -> bool {
             sleep(Duration::from_millis(1)).await;
             assert_eq!(self.feed.is_finished(), self.hub.viewers(SITE) == 0);

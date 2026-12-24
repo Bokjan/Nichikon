@@ -44,10 +44,10 @@ pub const MAX_TEXT_CHARS: usize = 256;
 /// Time between stored samples. They are aligned to the full minute.
 pub const NORMAL_INTERVAL: Duration = Duration::from_secs(60);
 
-/// Time between samples in live mode, unless the server asks for something else.
+/// Time between samples in live mode, unless the server is told to ask for something else.
 ///
 /// The power values of the real device change at least once a second.
-pub const LIVE_INTERVAL: Duration = Duration::from_secs(2);
+pub const LIVE_INTERVAL: Duration = Duration::from_secs(1);
 
 /// Shortest time between readings that the collector accepts, whatever the server asks for.
 ///
@@ -59,11 +59,8 @@ pub const MIN_INTERVAL: Duration = Duration::from_secs(1);
 /// falls back to the normal interval within this time if the server disappears.
 pub const LIVE_TTL: Duration = Duration::from_secs(60);
 
-/// How often the server renews live mode while someone is watching.
+/// How often the server renews live mode.
 pub const LIVE_RENEWAL: Duration = Duration::from_secs(30);
-
-/// How long the server waits after the last viewer has left before it stops live mode.
-pub const LIVE_GRACE: Duration = Duration::from_secs(15);
 
 /// Longest pause of a collector between two attempts to reach a server that does not answer.
 ///

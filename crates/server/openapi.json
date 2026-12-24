@@ -548,7 +548,7 @@
     "/api/v1/sites/{id}/live": {
       "get": {
         "summary": "Watch a site",
-        "description": "A stream of Server-Sent Events. While it is open, the device is read every 2 seconds instead of\nevery minute, so keep it open only as long as somebody is looking.\n\nThe schema describes one event: its name as `event` and its content, which is JSON, as `data`.\n\n* `state` comes first, and again whenever something in it changes other than `last_seen_at`.\n* `reading` follows if there is one, and then for each new one. It is never older than the one\n  before. If the client is slow, readings are left out.\n* `ping` comes every 15 seconds. If it stays away, the connection is dead.\n\nThe server ends the stream after 5 minutes, and at once if the session ends or the user may not\nsee the site any more. `EventSource` then connects again by itself after a second, but not if it\ngets an error for an answer. A user can have 20 streams open.",
+        "description": "A stream of Server-Sent Events. The device is read every second, unless the server is told to do\nit less often, whether or not somebody is watching. Close the stream when nobody is looking: it\ntakes some power of a phone.\n\nThe schema describes one event: its name as `event` and its content, which is JSON, as `data`.\n\n* `state` comes first, and again whenever something in it changes other than `last_seen_at`.\n* `reading` follows if there is one, and then for each new one. It is never older than the one\n  before. If the client is slow, readings are left out.\n* `ping` comes every 15 seconds. If it stays away, the connection is dead.\n\nThe server ends the stream after 5 minutes, and at once if the session ends or the user may not\nsee the site any more. `EventSource` then connects again by itself after a second, but not if it\ngets an error for an answer. A user can have 20 streams open.",
         "operationId": "get_live",
         "parameters": [
           {
@@ -732,7 +732,7 @@
     "/api/v1/sites/{id}/power": {
       "get": {
         "summary": "Power and charge over time",
-        "description": "For 1 to 31 days. Up to 2 days there is a value for each minute, and otherwise the average of\neach 15 minutes. Of days so long ago that these values have been deleted, there are coarser ones:\naverages of 15 minutes or of an hour. All values of an answer have the same step.\n\nAn average is there only once its time is over. That of an hour is `null` if more than about 3\nminutes of it are missing. The last minute can be `null` because its reading is still on the way.",
+        "description": "For 1 to 31 days. Up to 2 days there is the average of each minute, and otherwise of each 15\nminutes. Of days so long ago that these values have been deleted, there are coarser ones: averages\nof 15 minutes or of an hour. All values of an answer have the same step.\n\nAn average is there only once its time is over, except for minutes. Until about 10 seconds after\nthe end of a minute, and for good if most of its readings are missing, the power at its start takes\nthe place of the average and of the maximum. The last minute can be `null` because that reading is\nstill on the way. The average of an hour is `null` if more than about 3 minutes of it are missing.",
         "operationId": "get_power",
         "parameters": [
           {
@@ -1423,7 +1423,7 @@
       },
       "Peak": {
         "type": "object",
-        "description": "The highest power among the readings of every minute. What happened in between is not known.",
+        "description": "The highest power that was read, mostly every second. Of times for which there is only one reading a\nminute, what happened in between is not known.",
         "required": [
           "power_w",
           "at",
@@ -1535,7 +1535,9 @@
           "end",
           "step_s",
           "pv_power_w",
+          "pv_power_max_w",
           "house_power_w",
+          "house_power_max_w",
           "grid_power_w",
           "battery_power_w",
           "soc_percent"
@@ -1568,6 +1570,17 @@
             },
             "description": "Negative when buying, positive when selling."
           },
+          "house_power_max_w": {
+            "type": "array",
+            "items": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int32"
+            },
+            "description": "As for the solar panels."
+          },
           "house_power_w": {
             "type": "array",
             "items": {
@@ -1577,6 +1590,17 @@
               ],
               "format": "int32"
             }
+          },
+          "pv_power_max_w": {
+            "type": "array",
+            "items": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int32"
+            },
+            "description": "Highest power within the step, which can have lasted for a moment only."
           },
           "pv_power_w": {
             "type": "array",
@@ -1607,7 +1631,7 @@
           "step_s": {
             "type": "integer",
             "format": "int64",
-            "description": "Seconds from one value to the next: 60 for single readings, 900 or 3600 for averages."
+            "description": "Seconds from one value to the next: 60, 900 or 3600."
           }
         }
       },

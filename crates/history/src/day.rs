@@ -16,6 +16,14 @@ const LATITUDE_DEGREES: f64 = 36.0;
 /// Power of the solar panels with the sun straight above.
 const PANELS_W: f64 = 4_400.0;
 
+/// Something that is switched on for less than a minute, such as a kettle. It begins and ends within
+/// the same minute, and never at its start, so the reading of the full minute does not show it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShortLoad {
+    pub watts: i32,
+    pub seconds: i32,
+}
+
 /// Codes of faults. They mean nothing.
 const FAULT_CODES: [u16; 3] = [101, 205, 4_097];
 
@@ -38,6 +46,8 @@ pub struct Day {
     is_free: bool,
     /// Times at which something uses so many watts.
     appliances: Vec<(Minutes, f64)>,
+    /// With the minutes in which they are used.
+    short_loads: Vec<(i64, ShortLoad)>,
     pub restraint: Option<Minutes>,
     pub fault: Option<(Minutes, u16)>,
     /// When the battery is charged because somebody asked for it.
@@ -86,6 +96,7 @@ impl Day {
             declination: (-23.44_f64).to_radians() * (season + 0.17).cos(),
             is_free,
             appliances: appliances(&mut stream(1), is_free, temperature),
+            short_loads: short_loads(&mut stream(5), is_free),
             restraint: None,
             fault: None,
             manual_charging: None,
@@ -174,6 +185,11 @@ impl Day {
         (base * random.between(0.9, 1.1) + appliances) as i32
     }
 
+    pub fn short_load(&self, minute: i64) -> Option<ShortLoad> {
+        let mut loads = self.short_loads.iter();
+        loads.find(|(at, _)| *at == minute).map(|(_, load)| *load)
+    }
+
     /// Whether the reading of this minute gets lost, for no special reason.
     pub fn loses_reading(&mut self) -> bool {
         self.lost.chance(1.0 / 3_000.0)
@@ -213,6 +229,28 @@ fn appliances(random: &mut Random, is_free: bool, temperature: f64) -> Vec<(Minu
         add(0.3, at(9.5)..at(16.0), 20..60, 700.0..1_100.0);
     }
     appliances
+}
+
+/// Mostly in the morning and in the evening.
+fn short_loads(random: &mut Random, is_free: bool) -> Vec<(i64, ShortLoad)> {
+    let mut loads = Vec::new();
+    for (probability, from, to) in [
+        (0.9, 6, 9),
+        (0.5, 6, 9),
+        (if is_free { 0.8 } else { 0.2 }, 10, 17),
+        (0.9, 17, 23),
+        (0.6, 17, 23),
+    ] {
+        let minute = random.whole(from * 60, to * 60);
+        let load = ShortLoad {
+            watts: random.whole(900, 1_400) as i32,
+            seconds: random.whole(20, 56) as i32,
+        };
+        if random.chance(probability) {
+            loads.push((minute, load));
+        }
+    }
+    loads
 }
 
 #[cfg(test)]

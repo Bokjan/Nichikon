@@ -7,7 +7,8 @@
 //! * [`rollup`] calculates the 15-minute, hourly and daily summaries.
 //! * [`backfill`] stores a long past at once, for the made-up history of development.
 //! * [`partitions`] creates monthly partitions and drops expired ones.
-//! * [`hub`] keeps the live state in memory: viewers, collectors, and live mode.
+//! * [`hub`] keeps the live state in memory: the newest readings, and which collectors are connected.
+//! * [`minutes`] calculates average and extremes of the power within each minute.
 //! * [`accounts`] manages users, sites and collector tokens.
 //! * `api` is what browsers talk to: login, sessions and the data for the screens.
 //! * `web` serves the pages themselves, if the program has been built with the feature `web`.
@@ -25,6 +26,7 @@ mod config;
 pub mod db;
 pub mod hub;
 pub mod ingest;
+pub mod minutes;
 pub mod partitions;
 pub mod rollup;
 mod server;

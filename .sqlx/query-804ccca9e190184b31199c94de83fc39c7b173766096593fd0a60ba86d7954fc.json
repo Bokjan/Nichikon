@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT coalesce(battery_power_avg, battery_power_w) AS \"power!\" FROM samples_1m\n           WHERE site_id = $1 AND ts > $2\n             AND coalesce(battery_power_avg, battery_power_w) IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "power!",
+        "type_info": "Int4",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "804ccca9e190184b31199c94de83fc39c7b173766096593fd0a60ba86d7954fc"
+}

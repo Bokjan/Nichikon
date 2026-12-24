@@ -87,6 +87,14 @@
   text-align: right;
 }
 
+.values .most {
+  padding-left: 10px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  /* With very large letters, it would not fit beside the value. */
+  white-space: normal;
+}
+
 .empty {
   display: grid;
   place-items: center;

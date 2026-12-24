@@ -16,6 +16,7 @@ mod data;
 mod device;
 mod live;
 mod made_up;
+mod minutes;
 mod pages;
 mod periods;
 mod protocol;

@@ -27,10 +27,13 @@
 //!
 //! # Live reports
 //!
-//! A live report ([`Delivery::Live`]) has no `seq`. It is shown to viewers and then forgotten:
-//! never stored, acked, buffered or sent again. The reading taken on the full minute is sent once,
-//! as a stored report, also while live mode is on, so the server has to pass fresh stored samples
-//! on to viewers too.
+//! The server keeps live mode on for as long as a collector is connected, unless it is set to be
+//! content with one reading a minute. Without a server, live mode runs out by itself.
+//!
+//! A live report ([`Delivery::Live`]) has no `seq`. The server shows it to viewers and counts it for
+//! the average and the extremes of its minute. As such it is never stored, acked, buffered or sent
+//! again. The reading taken on the full minute is sent twice while live mode is on: at once as a
+//! live report, and as a stored one when everything else has been read.
 //!
 //! # Compatibility
 //!

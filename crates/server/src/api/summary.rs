@@ -66,7 +66,8 @@ pub struct Summary {
     efficiency_percent: Option<f64>,
 }
 
-/// The highest power among the readings of every minute. What happened in between is not known.
+/// The highest power that was read, mostly every second. Of times for which there is only one reading a
+/// minute, what happened in between is not known.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct Peak {
     power_w: i32,
@@ -220,7 +221,8 @@ async fn read_peak(
                   (SELECT min(s.ts) FROM samples_1m s
                    WHERE s.site_id = $1 AND s.ts >= highest.bucket_start
                      AND s.ts < highest.bucket_start + interval '1 hour'
-                     AND CASE $4 WHEN 'pv' THEN s.pv_power_w ELSE s.house_power_w END = power
+                     AND CASE $4 WHEN 'pv' THEN coalesce(s.pv_power_max, s.pv_power_w)
+                                 ELSE coalesce(s.house_power_max, s.house_power_w) END = power
                   ) AS minute
            FROM highest"#,
         site.0,

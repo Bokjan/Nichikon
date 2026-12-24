@@ -1,6 +1,7 @@
 //! Live mode.
 
 use crate::common::{World, check, values_of};
+use jiff::SignedDuration;
 use nichikon_protocol::{Live, REQUIRED_PROPERTIES, ServerMessage};
 use nichikon_simulator::{BATTERY, PCS, SOLAR};
 use std::sync::atomic::Ordering;
@@ -73,6 +74,95 @@ async fn live_mode_is_renewed_and_expires() {
                 assert_eq!(stored[object].get(epc), Some(value));
             }
         }
+        collector.stop().await;
+        vec![world.simulator]
+    })
+    .await;
+}
+
+/// Keeps live mode on until this many seconds after a full minute, as the server does.
+async fn renew_until(world: &World, minute: i64, seconds: i64) {
+    let end = world.clock.minute(minute) + SignedDuration::from_secs(seconds);
+    while world.clock.truth() < end {
+        world.server.send_live(1, 60);
+        let left = Duration::try_from(end.duration_since(world.clock.truth())).unwrap();
+        sleep(left.min(Duration::from_secs(30))).await;
+    }
+}
+
+/// As it is all the time.
+#[tokio::test(start_paused = true)]
+async fn a_reading_every_second_misses_nothing() {
+    check(async {
+        let world = World::new().await;
+        let collector = world.start();
+        world.clock.wait_until(1, 10).await;
+        let asked = world.simulator.get_count();
+        renew_until(&world, 11, 10).await;
+        assert_eq!(world.server.received(), world.minutes(1..=11));
+        let gaps = world.server.live_gaps();
+        // The one just before a full minute can be left out.
+        assert!(gaps.iter().all(|gap| (1.0..2.05).contains(gap)), "{gaps:?}");
+        assert!((585..=601).contains(&gaps.len()), "{}", gaps.len());
+        // What is not required is still read once a minute only: here in up to 20 requests.
+        let asked = world.simulator.get_count() - asked;
+        let required = 3 * (gaps.len() as u64 + 1);
+        assert!((required..required + 200).contains(&asked), "{asked}");
+        collector.stop().await;
+        vec![world.simulator]
+    })
+    .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_device_that_does_not_answer_is_not_asked_every_second() {
+    check(async {
+        let world = World::new().await;
+        let collector = world.start();
+        world.clock.wait_until(1, 10).await;
+        renew_until(&world, 1, 30).await;
+        let before = world.server.state().live.len();
+        assert!(before >= 20, "{before}");
+
+        world.simulator.set_online(false);
+        let asked = world.simulator.get_count();
+        renew_until(&world, 1, 59).await;
+        // One request for values and one for the identity, each of them twice.
+        assert_eq!(world.simulator.get_count() - asked, 4);
+        renew_until(&world, 11, 30).await;
+        // Twice a minute for its identity, and a few searches.
+        let asked = world.simulator.get_count() - asked;
+        assert!((20..=40).contains(&asked), "{asked}");
+        assert_eq!(world.server.state().live.len(), before);
+
+        // From the next full minute on, there is one every second again.
+        world.simulator.set_online(true);
+        renew_until(&world, 12, 30).await;
+        let readings = world.server.state().live.len() - before;
+        assert!((29..=31).contains(&readings), "{readings}");
+        assert_eq!(world.server.received(), world.minutes([1, 12]));
+        collector.stop().await;
+        vec![world.simulator]
+    })
+    .await;
+}
+
+/// The second attempt gets an answer, or the device at least says that it is there.
+#[tokio::test(start_paused = true)]
+async fn a_lost_packet_does_not_interrupt_the_readings() {
+    check(async {
+        let world = World::new().await;
+        let collector = world.start();
+        world.clock.wait_until(1, 10).await;
+        world.server.send_live(1, 60);
+        for lost in [1, 2, 3] {
+            sleep(Duration::from_secs(5)).await;
+            world.simulator.drop_next(lost);
+        }
+        sleep(Duration::from_secs(5)).await;
+        let gaps = world.server.live_gaps();
+        assert!(gaps.len() >= 18, "{}", gaps.len());
+        assert!(gaps.iter().all(|gap| *gap < 2.05), "{gaps:?}");
         collector.stop().await;
         vec![world.simulator]
     })

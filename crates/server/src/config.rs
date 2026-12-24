@@ -2,9 +2,7 @@ use std::{net::SocketAddr, time::Duration};
 
 use anyhow::ensure;
 use jiff::{SignedDuration, Timestamp};
-use nichikon_protocol::{
-    LIVE_GRACE, LIVE_INTERVAL, LIVE_RENEWAL, LIVE_TTL, MAX_BACKFILL, MAX_RECONNECT_PAUSE,
-};
+use nichikon_protocol::{LIVE_INTERVAL, LIVE_RENEWAL, LIVE_TTL, MAX_BACKFILL, MAX_RECONNECT_PAUSE};
 
 /// Everything that can be set when starting a [`Server`](crate::Server).
 ///
@@ -27,6 +25,8 @@ pub struct ServerConfig {
     pub insecure_cookies: bool,
     /// Source of the current time.
     pub clock: Clock,
+    /// Time between two looks for minutes that are over and whose average power can be stored.
+    pub minutes_interval: Duration,
     /// Time between two runs of the rollup job.
     pub rollup_interval: Duration,
     /// Time between two runs of the job that creates and drops partitions and deletes
@@ -52,6 +52,7 @@ impl ServerConfig {
             login: LoginLimits::default(),
             insecure_cookies: false,
             clock: Clock::default(),
+            minutes_interval: Duration::from_secs(5),
             rollup_interval: Duration::from_secs(10),
             maintenance_interval: Duration::from_secs(60 * 60),
             revocation_check_interval: Duration::from_secs(60),
@@ -149,16 +150,15 @@ impl Default for ConnectionLimits {
 /// Timing of live mode and of what viewers are told.
 #[derive(Debug, Clone, Copy)]
 pub struct LiveTiming {
-    /// Time between readings that the collector is asked for.
+    /// Time between readings that every collector is asked for, in whole seconds. With a minute or
+    /// more, there is only the reading of each full minute.
     pub interval: Duration,
     /// Time after which the collector stops by itself.
     pub ttl: Duration,
     /// Time between renewals.
     pub renewal: Duration,
-    /// Time between the last viewer leaving and the end of live mode.
-    pub grace: Duration,
-    /// Longest time for which one connection of a viewer is served. The browser then connects again,
-    /// well within `grace`. A viewer that has vanished without a word is noticed in this way.
+    /// Longest time for which one connection of a viewer is served. The browser then connects again.
+    /// What is kept for a viewer that has vanished without a word is released in this way.
     pub stream_limit: Duration,
     /// Time between signs of life for a viewer.
     pub stream_ping: Duration,
@@ -177,7 +177,6 @@ impl Default for LiveTiming {
             interval: LIVE_INTERVAL,
             ttl: LIVE_TTL,
             renewal: LIVE_RENEWAL,
-            grace: LIVE_GRACE,
             stream_limit: Duration::from_secs(5 * 60),
             stream_ping: Duration::from_secs(15),
             lost_grace: Duration::from_secs(10),

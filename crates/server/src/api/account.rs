@@ -171,6 +171,7 @@ mod tests {
                 .connect_lazy("postgres://nobody@127.0.0.1:1/none")
                 .unwrap(),
             hub: Hub::new(LiveTiming::default()),
+            minutes: Default::default(),
             clock: Clock::default(),
             limits: ConnectionLimits::default(),
             cookies: Cookies { insecure: false },

@@ -146,6 +146,17 @@ async fn check_events(pool: &PgPool, site: SiteId) {
             "SELECT count(*) FROM samples_raw WHERE site_id = $1",
             1_440..,
         ),
+        // Each minute has its average, and some a short load that the reading does not show.
+        (
+            "SELECT 1 - count(*) FROM samples_1m
+             WHERE site_id = $1 AND power_readings IS NULL AND ts <= '2026-12-10T02:59:00Z'",
+            1..,
+        ),
+        (
+            "SELECT count(*) FROM samples_1m
+             WHERE site_id = $1 AND house_power_max > house_power_w + 800",
+            20..,
+        ),
         (
             "SELECT max(fault_code_last)::bigint FROM rollup_1d WHERE site_id = $1",
             101..,

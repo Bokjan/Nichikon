@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO rollup_dirty (tier, site_id, bucket_start)\n         SELECT DISTINCT '15m', site_id, date_bin('15 minutes', ts, 'epoch')\n         FROM unnest($1::bigint[], $2::timestamptz[]) minute (site_id, ts)\n         ORDER BY 2, 3\n         ON CONFLICT (tier, site_id, bucket_start) DO UPDATE SET marked_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "TimestamptzArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "221e8a80ea43b28e09a95fd0f642174dc5421b4e036cdf9a22afcd00fa77100a"
+}

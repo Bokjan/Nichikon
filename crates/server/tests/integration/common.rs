@@ -12,7 +12,7 @@ use hyper_util::rt::TokioIo;
 use jiff::{SignedDuration, Timestamp};
 use jiff_sqlx::ToSqlx as _;
 use nichikon_protocol::{
-    Ack, COLLECTOR_PATH, CollectorMessage, Delivery, DeviceState, Hello, HexBytes,
+    Ack, COLLECTOR_PATH, CollectorMessage, Delivery, DeviceState, Hello, HexBytes, Live,
     PROTOCOL_VERSION, RawValues, Reject, Report, Sample, ServerMessage, Status,
     properties::{
         BATTERY, BATTERY_CHARGEABLE, BATTERY_CHARGED_AC, BATTERY_DISCHARGE_CAPACITY,
@@ -28,6 +28,7 @@ use nichikon_server::{
     db,
     hub::Hub,
     ingest::{self, Stored},
+    minutes::{MinutePower, PowerRange},
     partitions,
 };
 use sqlx::{AssertSqlSafe, Connection as _, FromRow, PgConnection, PgPool, postgres::PgRow};
@@ -148,29 +149,36 @@ pub async fn with_server(
     configure: impl FnOnce(&mut ServerConfig),
     test: impl AsyncFnOnce(&TestServer),
 ) {
-    with_database_url(async |url| {
-        let mut config = ServerConfig::new("127.0.0.1:0".parse().unwrap(), url);
-        config.rollup_interval = Duration::from_secs(3600);
-        configure(&mut config);
-        let server = Server::bind(config).await.unwrap();
-        let (stop, stopped) = oneshot::channel::<()>();
-        let test_server = TestServer {
-            addr: server.local_addr().unwrap(),
-            pool: server.pool(),
-            hub: server.hub(),
-        };
-        let running: JoinHandle<_> = tokio::spawn(server.run(async {
-            let _ = stopped.await;
-        }));
-        test(&test_server).await;
-        drop(stop);
-        timeout(PATIENCE, running)
-            .await
-            .expect("the server stops")
-            .unwrap()
-            .unwrap();
-    })
-    .await;
+    with_database_url(async |url| run_server(url, configure, test).await).await;
+}
+
+/// Runs a server for as long as the test takes, and stops it. There can be several, one after the
+/// other, on the same database.
+pub async fn run_server(
+    url: String,
+    configure: impl FnOnce(&mut ServerConfig),
+    test: impl AsyncFnOnce(&TestServer),
+) {
+    let mut config = ServerConfig::new("127.0.0.1:0".parse().unwrap(), url);
+    config.rollup_interval = Duration::from_secs(3600);
+    configure(&mut config);
+    let server = Server::bind(config).await.unwrap();
+    let (stop, stopped) = oneshot::channel::<()>();
+    let test_server = TestServer {
+        addr: server.local_addr().unwrap(),
+        pool: server.pool(),
+        hub: server.hub(),
+    };
+    let running: JoinHandle<_> = tokio::spawn(server.run(async {
+        let _ = stopped.await;
+    }));
+    test(&test_server).await;
+    drop(stop);
+    timeout(PATIENCE, running)
+        .await
+        .expect("the server stops")
+        .unwrap()
+        .unwrap();
 }
 
 pub struct TestServer {
@@ -341,18 +349,36 @@ impl Client {
         self.receive_within(PATIENCE).await.expect("a message")
     }
 
-    /// The next message, or `None` if there is none in the given time.
+    /// The next message other than those for live mode, or `None` if there is none in the given time.
     pub async fn receive_within(&mut self, time: Duration) -> Option<ServerMessage> {
         let message = async {
             loop {
-                match self.socket.next().await.expect("the connection is open") {
-                    Ok(Message::Text(text)) => return ServerMessage::from_json(&text).unwrap(),
-                    Ok(Message::Ping(_)) => {}
-                    other => panic!("expected a message, got {other:?}"),
+                match self.receive_any().await {
+                    ServerMessage::Live(_) => {}
+                    message => return message,
                 }
             }
         };
         timeout(time, message).await.ok()
+    }
+
+    /// The next command for live mode, which has to be the next message, or `None` if there is no
+    /// message in the given time.
+    pub async fn receive_live(&mut self, time: Duration) -> Option<Live> {
+        match timeout(time, self.receive_any()).await.ok()? {
+            ServerMessage::Live(live) => Some(live),
+            other => panic!("expected a command for live mode, got {other:?}"),
+        }
+    }
+
+    async fn receive_any(&mut self) -> ServerMessage {
+        loop {
+            match self.socket.next().await.expect("the connection is open") {
+                Ok(Message::Text(text)) => return ServerMessage::from_json(&text).unwrap(),
+                Ok(Message::Ping(_)) => {}
+                other => panic!("expected a message, got {other:?}"),
+            }
+        }
     }
 
     pub async fn receive_reject(&mut self) -> Reject {
@@ -362,14 +388,18 @@ impl Client {
         }
     }
 
-    /// Like [`closed`](Self::closed), but no message may come before the end.
+    /// Like [`closed`](Self::closed), but no message other than those for live mode may come before
+    /// the end.
     pub async fn receive_end(&mut self) -> (u16, String) {
+        let is_live =
+            |text: &str| matches!(ServerMessage::from_json(text), Ok(ServerMessage::Live(_)));
         let close = async {
             loop {
                 match self.socket.next().await {
                     Some(Ok(Message::Close(Some(frame)))) => {
                         return (frame.code.into(), frame.reason.to_string());
                     }
+                    Some(Ok(Message::Text(text))) if is_live(&text) => {}
                     Some(Ok(Message::Ping(_))) => {}
                     other => panic!("expected a close frame, got {other:?}"),
                 }
@@ -649,6 +679,24 @@ impl Storage {
         .unwrap();
         assert_eq!(stored.refused, None);
         stored
+    }
+
+    /// Adds the average, minimum and maximum of the battery, the solar panels, the grid and the house
+    /// to the stored reading of a minute, as from 60 readings. Without one, nothing is known of that
+    /// power.
+    pub async fn add_powers(&self, minute: Timestamp, powers: [Option<[i32; 3]>; 4]) {
+        let powers = powers.map(|power| power.map(|[avg, min, max]| PowerRange { avg, min, max }));
+        let [battery, pv, grid, house] = powers;
+        let power = MinutePower {
+            readings: 60,
+            battery,
+            pv,
+            grid,
+            house,
+        };
+        let finished = [(self.site, minute, power)];
+        let stored = nichikon_server::minutes::store(&self.pool, &finished).await;
+        assert_eq!(stored.unwrap(), finished);
     }
 
     /// Stores one sample with all counters at the same value.

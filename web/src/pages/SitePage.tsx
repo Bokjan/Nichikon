@@ -120,7 +120,7 @@ interface StatusProps {
 function Status({ site, live, lastReading, isHidden }: StatusProps) {
   const { reading, state, status } = live;
   const isRecent = !useIsOlder(reading, RECENT_S, status !== 'paused') && reading !== null;
-  // New values come every 2 seconds, unless something between here and the device is broken.
+  // New values come every second, unless something between here and the device is broken.
   const { connection, device } = state?.collector ?? {};
   if (isHidden) return null;
   return (

@@ -517,6 +517,36 @@ describe('the totals and curves of today', () => {
     );
   });
 
+  it('tell how high the power was within a minute', async () => {
+    server.power = {
+      ...server.power,
+      pv_power_max_w: [0, 1590, null, 0],
+      house_power_max_w: [600, 1900, null, 2150],
+    };
+    await openConnected();
+    // The lines show the averages.
+    expect(drawn[0]?.series[1]?.values).toEqual([0.5, 0.4, null, 2.1]);
+    expect(section('今日の推移')).toContain('消費は最大 2.15 kW（0:03）。');
+    const slider = screen.getByRole('slider', { name: '時刻ごとの値' });
+    fireEvent.keyDown(slider, { key: 'Home' });
+    expect(slider.getAttribute('aria-valuetext')).toBe(
+      '0:00、発電 0.00 kW、消費 0.50 kW、残量 40 %',
+    );
+    expect(document.querySelectorAll('table td')).toHaveLength(6);
+    // Less than four hours are visible then, and the keys go from minute to minute.
+    for (let i = 0; i < 3; i++) fireEvent.keyDown(slider, { key: '+' });
+    fireEvent.keyDown(slider, { key: 'ArrowRight' });
+    expect(slider.getAttribute('aria-valuetext')).toBe(
+      '0:01、発電 1.50 kW、消費 0.40 kW（最大 1.90 kW）、残量 41 %',
+    );
+    const cells = [...document.querySelectorAll('table td')].map((cell) => cell.textContent);
+    expect(cells).toEqual([
+      ...['発電', '1.50 kW'],
+      ...['消費', '0.40 kW', '最大 1.90 kW'],
+      ...['残量', '41 %'],
+    ]);
+  });
+
   it('have dots on the lines at the selected time', async () => {
     server.power = {
       pv_power_w: [2000, ...new Array(719).fill(0), 1500],

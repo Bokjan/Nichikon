@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { powerOf } from '../test/server';
 import { rowsAt } from './curves';
 import { firstMeasured, lastMeasured, stepText } from './power';
@@ -32,6 +32,46 @@ it('has the values at a moment, and does not make up those that are missing', ()
   // The name says the direction, and there is none if nothing flows.
   expect(textAt(0, true).slice(2, 4)).toEqual(['買電 1.20 kW', '充電 0.80 kW']);
   expect(textAt(1, true).slice(2, 4)).toEqual(['系統 0.00 kW', '蓄電池 －']);
+});
+
+describe('the highest power within a minute', () => {
+  const rowsOf = (average: number, most: number | null, step_s = 60) => {
+    const change = { house_power_w: [average], house_power_max_w: [most], step_s };
+    const [, house] = rowsAt(powerOf(TODAY, change), 0);
+    return [house?.value, house?.most];
+  };
+
+  it('is given beside the average if it is clearly higher', () => {
+    // A kettle for 40 seconds.
+    expect(rowsOf(1100, 1500)).toEqual(['1.10 kW', '最大 1.50 kW']);
+    expect(rowsOf(300, 500)[1]).toBe('最大 0.50 kW');
+    expect(rowsOf(300, 499)[1]).toBeUndefined();
+    // With much power, more goes up and down by itself.
+    expect(rowsOf(4000, 4399)[1]).toBeUndefined();
+    expect(rowsOf(4000, 4400)[1]).toBe('最大 4.40 kW');
+    // Less than nothing is shown as nothing.
+    expect(rowsOf(-10, 195)).toEqual(['0.00 kW', undefined]);
+  });
+
+  it('is not given for longer averages, or if it is not known', () => {
+    expect(rowsOf(1100, 1500, 900)[1]).toBeUndefined();
+    expect(rowsOf(1100, null)[1]).toBeUndefined();
+    const power = powerOf(TODAY, { house_power_w: [null], house_power_max_w: [1500] });
+    expect(rowsAt(power, 0)[1]).toMatchObject({ value: '－', most: undefined });
+  });
+
+  it('is given for what is generated and used only', () => {
+    const power = powerOf(TODAY, {
+      pv_power_w: [1000],
+      pv_power_max_w: [3000],
+      house_power_w: [1000],
+      house_power_max_w: [2000],
+      grid_power_w: [0],
+      battery_power_w: [0],
+    });
+    const most = rowsAt(power, 0, true).map((row) => row.most);
+    expect(most).toEqual(['最大 3.00 kW', '最大 2.00 kW', undefined, undefined, undefined]);
+  });
 });
 
 it('says of an average from when to when it is, and the day if there are several', () => {

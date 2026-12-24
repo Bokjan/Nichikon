@@ -148,8 +148,9 @@ export interface paths {
         };
         /**
          * Watch a site
-         * @description A stream of Server-Sent Events. While it is open, the device is read every 2 seconds instead of
-         *     every minute, so keep it open only as long as somebody is looking.
+         * @description A stream of Server-Sent Events. The device is read every second, unless the server is told to do
+         *     it less often, whether or not somebody is watching. Close the stream when nobody is looking: it
+         *     takes some power of a phone.
          *
          *     The schema describes one event: its name as `event` and its content, which is JSON, as `data`.
          *
@@ -205,12 +206,14 @@ export interface paths {
         };
         /**
          * Power and charge over time
-         * @description For 1 to 31 days. Up to 2 days there is a value for each minute, and otherwise the average of
-         *     each 15 minutes. Of days so long ago that these values have been deleted, there are coarser ones:
-         *     averages of 15 minutes or of an hour. All values of an answer have the same step.
+         * @description For 1 to 31 days. Up to 2 days there is the average of each minute, and otherwise of each 15
+         *     minutes. Of days so long ago that these values have been deleted, there are coarser ones: averages
+         *     of 15 minutes or of an hour. All values of an answer have the same step.
          *
-         *     An average is there only once its time is over. That of an hour is `null` if more than about 3
-         *     minutes of it are missing. The last minute can be `null` because its reading is still on the way.
+         *     An average is there only once its time is over, except for minutes. Until about 10 seconds after
+         *     the end of a minute, and for good if most of its readings are missing, the power at its start takes
+         *     the place of the average and of the maximum. The last minute can be `null` because that reading is
+         *     still on the way. The average of an hour is `null` if more than about 3 minutes of it are missing.
          */
         get: operations["get_power"];
         put?: never;
@@ -467,7 +470,10 @@ export interface components {
          * @enum {string}
          */
         Mode: "green" | "selling" | "manual_charging" | "other";
-        /** @description The highest power among the readings of every minute. What happened in between is not known. */
+        /**
+         * @description The highest power that was read, mostly every second. Of times for which there is only one reading a
+         *     minute, what happened in between is not known.
+         */
         Peak: {
             /**
              * Format: date-time
@@ -532,7 +538,11 @@ export interface components {
             end: string;
             /** @description Negative when buying, positive when selling. */
             grid_power_w: (number | null)[];
+            /** @description As for the solar panels. */
+            house_power_max_w: (number | null)[];
             house_power_w: (number | null)[];
+            /** @description Highest power within the step, which can have lasted for a moment only. */
+            pv_power_max_w: (number | null)[];
             pv_power_w: (number | null)[];
             /** @description If a step has several readings, the charge at its last one. */
             soc_percent: (number | null)[];
@@ -543,7 +553,7 @@ export interface components {
             start: string;
             /**
              * Format: int64
-             * @description Seconds from one value to the next: 60 for single readings, 900 or 3600 for averages.
+             * @description Seconds from one value to the next: 60, 900 or 3600.
              */
             step_s: number;
         };

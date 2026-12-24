@@ -105,7 +105,7 @@ mod tests {
             let mut home = Home::new(1, TimeZone::UTC, events);
             let day = home.day(Date::constant(2026, 5, 2), Timestamp::MAX);
             assert!(day.readings.len() > 1_000);
-            for reading in day.readings {
+            for (reading, _) in day.readings {
                 let decoded = decode(&encode(&reading.metrics));
                 assert_eq!(decoded.metrics, reading.metrics);
                 assert_eq!(decoded.problems, []);

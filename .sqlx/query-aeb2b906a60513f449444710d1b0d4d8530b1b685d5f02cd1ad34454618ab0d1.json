@@ -1,0 +1,84 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT ts, soc_percent,\n                    coalesce(pv_power_avg, pv_power_w) AS pv,\n                    coalesce(pv_power_max, pv_power_w) AS pv_max,\n                    coalesce(house_power_avg, house_power_w) AS house,\n                    coalesce(house_power_max, house_power_w) AS house_max,\n                    coalesce(grid_power_avg, grid_power_w) AS grid,\n                    coalesce(battery_power_avg, battery_power_w) AS battery\n             FROM samples_1m WHERE site_id = $1 AND ts >= $2 AND ts < $3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "ts",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "samples_1m",
+            "name": "ts"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "soc_percent",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "samples_1m",
+            "name": "soc_percent"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "pv",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "pv_max",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "house",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "house_max",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "grid",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "battery",
+        "type_info": "Int4",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "aeb2b906a60513f449444710d1b0d4d8530b1b685d5f02cd1ad34454618ab0d1"
+}

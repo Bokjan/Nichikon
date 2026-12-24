@@ -2,7 +2,10 @@
 
 use hyper::Request;
 use jiff::{SignedDuration, Timestamp};
-use nichikon_protocol::{DeviceState, Sample};
+use nichikon_protocol::{
+    DeviceState, Sample,
+    properties::{BATTERY, BATTERY_POWER},
+};
 use nichikon_server::{
     Clock, Retention, SiteId,
     accounts::{create_site, create_user, revoke_collector},
@@ -398,11 +401,15 @@ const POWERS: [&str; 5] = [
     "soc_percent",
 ];
 
+const MAXIMA: [&str; 2] = ["pv_power_max_w", "house_power_max_w"];
+
 /// Length of all the arrays, which has to be the same.
 fn length(power: &Value) -> usize {
-    let lengths = POWERS.map(|name| power[name].as_array().unwrap().len());
-    assert_eq!(lengths, [lengths[0]; 5]);
-    lengths[0]
+    let length = |name: &str| power[name].as_array().unwrap().len();
+    for name in POWERS.into_iter().chain(MAXIMA) {
+        assert_eq!(length(name), length(POWERS[0]), "{name}");
+    }
+    length(POWERS[0])
 }
 
 #[tokio::test]
@@ -471,6 +478,138 @@ async fn up_to_two_days_have_every_minute_up_to_the_present() {
             .await;
             assert_eq!(length(&future), 0);
             assert_eq!(future["end"], json!("2026-12-25T15:00:00Z"));
+        },
+    )
+    .await;
+}
+
+/// The highest power is given for each tier. Where nothing is known of the time within a minute, the
+/// reading at its start takes the place of the average and of the maximum, for each power by itself.
+#[tokio::test]
+async fn the_power_of_a_minute_is_its_average() {
+    with_home(
+        "2026-12-24T03:00:30Z",
+        "Asia/Tokyo",
+        async |server, storage, cookie, home| {
+            let start = at("2026-12-23T15:00:00Z");
+            let sample = |minute: i64| {
+                let values = Values {
+                    pv_power: 1000,
+                    house_power: 300,
+                    grid_power: 700,
+                    battery_power: 0,
+                    ..Values::counters(1000 + 10 * minute as u32)
+                };
+                values.at(start + minutes(minute))
+            };
+            let samples: Vec<_> = (0..=60).map(sample).collect();
+            storage.store(&samples).await;
+            let powers = |minute| match minute {
+                1 => [
+                    Some([-100, -500, 20]),
+                    Some([1010, 900, 1200]),
+                    Some([-90, -400, 750]),
+                    Some([1200, 300, 1600]),
+                ],
+                _ => [None, None, None, Some([310, 280, 350])],
+            };
+            for minute in [1, 2] {
+                let at = start + minutes(minute);
+                storage.add_powers(at, powers(minute)).await;
+            }
+            storage.roll_up().await;
+
+            let question = "power?from=2026-12-24&to=2026-12-25";
+            let answer = ask(server, home.site, cookie, question).await;
+            assert_eq!(answer["step_s"], json!(60));
+            length(&answer);
+            let shown = |answer: &Value, name: &str, count: usize| {
+                let values: Vec<_> = numbers(&answer[name]).into_iter().take(count).collect();
+                values.into_iter().map(Option::unwrap).collect::<Vec<_>>()
+            };
+            for (name, expected) in [
+                ("pv_power_w", [1000, 1010, 1000, 1000]),
+                ("pv_power_max_w", [1000, 1200, 1000, 1000]),
+                ("house_power_w", [300, 1200, 310, 300]),
+                ("house_power_max_w", [300, 1600, 350, 300]),
+                ("grid_power_w", [700, -90, 700, 700]),
+                ("battery_power_w", [0, -100, 0, 0]),
+            ] {
+                assert_eq!(shown(&answer, name, 4), expected, "{name}");
+            }
+
+            let question = "power?from=2026-12-22&to=2026-12-25";
+            let answer = ask(server, home.site, cookie, question).await;
+            assert_eq!(answer["step_s"], json!(900));
+            length(&answer);
+            let quarter = |name: &str| answer[name][2 * 96].clone();
+            // (12 × 300 + 1200 + 310 + 300) / 15, and so on.
+            assert_eq!(quarter("house_power_w"), json!(361));
+            assert_eq!(quarter("house_power_max_w"), json!(1600));
+            assert_eq!(quarter("pv_power_w"), json!(1001));
+            assert_eq!(quarter("pv_power_max_w"), json!(1200));
+            assert_eq!(quarter("grid_power_w"), json!(647));
+            assert_eq!(quarter("battery_power_w"), json!(-7));
+
+            sqlx::raw_sql("DELETE FROM samples_1m; DELETE FROM rollup_15m")
+                .execute(&server.pool)
+                .await
+                .unwrap();
+            partitions::drop_expired(
+                &server.pool,
+                at("2027-06-01T00:00:00Z"),
+                Retention {
+                    samples_1m_days: 8,
+                    samples_raw_days: 8,
+                    rollup_15m_days: 8,
+                },
+            )
+            .await
+            .unwrap();
+            let question = "power?from=2026-12-24&to=2026-12-25";
+            let answer = ask(server, home.site, cookie, question).await;
+            assert_eq!(answer["step_s"], json!(3600));
+            // From the energy of the counters, whatever the averages were.
+            assert_eq!(answer["house_power_w"][0], json!(0));
+            assert_eq!(answer["pv_power_w"][0], json!(600));
+            assert_eq!(answer["house_power_max_w"][0], json!(1600));
+            assert_eq!(answer["pv_power_max_w"][0], json!(1200));
+        },
+    )
+    .await;
+}
+
+/// The battery was idle at the start of each minute, and discharging the rest of the time.
+#[tokio::test]
+async fn an_estimate_goes_by_the_averages() {
+    with_server(
+        |_| {},
+        async |server| {
+            let (home, cookie) = server.home("alice", "Asia/Tokyo").await;
+            let mut client = server.connect_device(&home.token, 1).await;
+            let idle = |minute| {
+                let mut sample = discharging(minute);
+                let raw = Values::default().at(minute).raw;
+                let battery = raw[&BATTERY.instance(1)].clone();
+                let power = battery[&BATTERY_POWER].clone();
+                let own = sample.raw.get_mut(&BATTERY.instance(1)).unwrap();
+                own.insert(BATTERY_POWER, power);
+                sample
+            };
+            let minute = recent_minute(0);
+            let readings = (-12..=0).map(|at| idle(minute + minutes(at)));
+            client.store(readings.collect()).await;
+            // 4 kWh at 200 W.
+            let estimate =
+                async || ask(server, home.site, &cookie, "current").await["estimate"].clone();
+            assert_eq!(estimate().await, json!({"kind": "empty", "minutes": 1200}));
+            let storage = Storage::of(server, &home);
+            for at in -12..0 {
+                let powers = [Some([-1000, -1300, -200]), None, None, None];
+                storage.add_powers(minute + minutes(at), powers).await;
+            }
+            // 12 × 1000 W and 200 W are 938 W on average.
+            assert_eq!(estimate().await, json!({"kind": "empty", "minutes": 270}));
         },
     )
     .await;

@@ -3,6 +3,7 @@
 use std::io::BufRead;
 use std::net::SocketAddrV4;
 use std::sync::Arc;
+use std::time::Duration;
 
 use clap::Parser;
 use nichikon_echonet::{Epc, UniqueId};
@@ -11,6 +12,7 @@ use nichikon_simulator::{Power, Simulator, SimulatorConfig};
 const COMMANDS: &str = "\
 Commands on standard input:
   pv <W> | battery <W> | house <W>   change a power flow (battery: + charges, - discharges)
+  load <W> <seconds>                 let the house use more for a short time, like a kettle
   soc <percent>                      set the battery level
   set <object> <property> <hex>      fix a property, for example: set 027D01 E4 64
   refuse <object> <property>         refuse to read a property
@@ -115,6 +117,9 @@ fn execute(simulator: &Simulator, line: &str) -> Result<String, String> {
         ["pv", watts] => power.pv_w = number(watts)?,
         ["battery", watts] => power.battery_w = number(watts)?,
         ["house", watts] => power.house_w = number(watts)?,
+        ["load", watts, seconds] => {
+            simulator.switch_on(number(watts)?, Duration::from_secs(number(seconds)?));
+        }
         ["soc", percent] => simulator.set_charge_percent(number(percent)?),
         ["set", eoj, epc, value] => {
             let value = hex::decode(value).map_err(|error| error.to_string())?;
@@ -149,7 +154,7 @@ fn execute(simulator: &Simulator, line: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nichikon_simulator::BATTERY;
+    use nichikon_simulator::{BATTERY, PCS};
 
     #[test]
     fn arguments_are_consistent() {
@@ -166,6 +171,11 @@ mod tests {
         execute(&simulator, "pv 3000").unwrap();
         execute(&simulator, "battery 1000").unwrap();
         assert_eq!(simulator.power().grid_w(), 3000 - 1000 - 265);
+        let flow = || simulator.property(PCS, Epc(0xF5)).unwrap()[4..8].to_vec();
+        execute(&simulator, "load 1200 40").unwrap();
+        assert_eq!(flow(), 1465_u32.to_be_bytes());
+        simulator.advance(Duration::from_secs(40));
+        assert_eq!(flow(), 265_u32.to_be_bytes());
         execute(&simulator, "set 027D01 E4 64").unwrap();
         assert_eq!(simulator.property(BATTERY, Epc(0xE4)), Some(vec![100]));
         execute(&simulator, "refuse 027D01 E4").unwrap();
@@ -181,6 +191,7 @@ mod tests {
             "set 027D01 E4",
             "set 027D01 E4 6",
             "pv -1",
+            "load 1200",
             "uid",
             "nonsense",
         ] {

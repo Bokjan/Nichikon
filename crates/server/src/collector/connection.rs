@@ -87,13 +87,12 @@ impl Connection {
         }
         session.accept();
 
-        let mut live = *session.live.borrow_and_update();
-        if live {
-            self.send_live(true).await?;
-        }
-        let mut renewal = interval(self.app.hub.timing().renewal);
+        // The stored readings are enough for one a minute.
+        let timing = self.app.hub.timing();
+        let is_live = timing.interval < NORMAL_INTERVAL;
+        // The first tick comes at once.
+        let mut renewal = interval(timing.renewal);
         renewal.set_missed_tick_behavior(MissedTickBehavior::Delay);
-        renewal.reset();
         let mut ping = interval(limits.ping_interval);
         ping.set_missed_tick_behavior(MissedTickBehavior::Delay);
         let mut last_heard = Instant::now();
@@ -102,12 +101,7 @@ impl Connection {
                 biased;
                 reason = &mut session.disconnected => return Err(disconnected(reason.ok())),
                 () = shutdown.cancelled() => return Err(SHUTTING_DOWN),
-                Ok(()) = session.live.changed() => {
-                    live = *session.live.borrow_and_update();
-                    self.send_live(live).await?;
-                    renewal.reset();
-                }
-                _ = renewal.tick(), if live => self.send_live(true).await?,
+                _ = renewal.tick(), if is_live => self.start_live().await?,
                 _ = ping.tick() => {
                     if last_heard.elapsed() > limits.idle_timeout {
                         return Err(End::Closed(close_code::POLICY, "no sign of life"));
@@ -323,12 +317,16 @@ impl Connection {
 
     fn live_report(&self, samples: &[Sample]) {
         let now = self.app.clock.now();
+        let ahead = self.clock.ahead_of(now);
         for sample in samples {
             if self.device_bound && is_fresh(sample.ts, now) {
                 let reading = Reading {
                     ts: sample.ts,
                     metrics: decode(&sample.raw).metrics,
                 };
+                // The same time as that by which the hub knows which one is the newest.
+                let taken_at = (sample.ts - ahead).min(now);
+                self.app.minutes.add(self.site, taken_at, &reading.metrics);
                 self.app.hub.publish(self.site, self.clock, reading);
             } else {
                 debug!(site = self.site.0, "ignored a live sample");
@@ -407,15 +405,12 @@ impl Connection {
         self.send_reject(Some(seq), code, detail).await
     }
 
-    async fn send_live(&mut self, on: bool) -> Result<(), End> {
+    /// Starts live mode or renews it. It is never stopped: without a renewal it ends by itself.
+    async fn start_live(&mut self) -> Result<(), End> {
         let timing = self.app.hub.timing();
-        let command = if on {
-            Live::Start {
-                interval_secs: timing.interval.as_secs() as u32,
-                ttl_secs: timing.ttl.as_secs() as u32,
-            }
-        } else {
-            Live::Stop
+        let command = Live::Start {
+            interval_secs: timing.interval.as_secs() as u32,
+            ttl_secs: timing.ttl.as_secs() as u32,
         };
         self.send_message(&ServerMessage::Live(command)).await
     }

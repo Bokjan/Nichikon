@@ -75,6 +75,32 @@ async fn reads_several_properties_at_once() {
     assert!(device.rejected().is_empty());
 }
 
+/// The device says itself what the house uses, together with the power of the grid. So however a load
+/// is switched between two answers, the one that has them is right.
+#[tokio::test]
+async fn a_load_that_is_switched_during_a_reading_gives_no_false_power_of_the_house() {
+    const FLOW: Epc = Epc(0xF5);
+    let device = device(b"DEVICE-A-0001").await;
+    let client = client(fast(0)).await;
+    let read = async |object, epc| {
+        let reply = client.get(device.addr(), object, &[epc]).await;
+        reply.unwrap().unwrap().get(epc).unwrap().to_vec()
+    };
+    for watts in [0, 1200, 60_000] {
+        let battery = read(BATTERY, Epc(0xD3)).await;
+        let solar = read(SOLAR, Epc(0xE0)).await;
+        device.switch_on(watts, Duration::from_secs(40));
+        let flow = read(PCS, FLOW).await;
+        let int = |bytes: &[u8]| i32::from_be_bytes(bytes.try_into().unwrap());
+        let (grid, house) = (int(&flow[..4]), int(&flow[4..8]));
+        assert_eq!(house, 265 + i32::from(watts));
+        assert_eq!(int(&battery), -232);
+        assert_eq!(solar, [0, 0]);
+        assert_eq!(house, 232 - grid);
+        device.advance(Duration::from_secs(40));
+    }
+}
+
 #[tokio::test]
 async fn large_answers_are_complete() {
     let device = device(b"DEVICE-A-0001").await;

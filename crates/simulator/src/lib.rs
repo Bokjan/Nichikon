@@ -171,7 +171,7 @@ impl Simulator {
         self.state().property(eoj, epc)
     }
 
-    /// Present power flows.
+    /// Power flows as they were set, without what is used for a short time.
     pub fn power(&self) -> Power {
         self.state().model.power
     }
@@ -179,6 +179,12 @@ impl Simulator {
     /// Changes the power flows. A battery that becomes full or empty sets its power to zero.
     pub fn set_power(&self, power: Power) {
         self.state().model.power = power;
+    }
+
+    /// Lets the house use this much more for some time, such as 1200 W for the 40 seconds that a kettle
+    /// takes. Another one takes its place. The power comes from the grid.
+    pub fn switch_on(&self, watts: u16, time: Duration) {
+        self.state().model.switch_on(watts, time);
     }
 
     /// Present cumulative energy.

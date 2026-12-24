@@ -9,6 +9,9 @@
 //! before the readings are looked at. A sample that is stored meanwhile is either seen, or its
 //! transaction waits for this one and then marks the bucket again.
 //!
+//! The power of a minute is the average of its readings of every second, with their minimum and maximum,
+//! and if these are missing, the power at its start; see [`minutes`](crate::minutes).
+//!
 //! A bucket has the power, the charge, the capacity and the states of the readings from its start
 //! up to, but not including, its end. Energy is different: what is counted between two
 //! readings has flowed before the second one, so the reading exactly at the end of a bucket still
@@ -27,7 +30,11 @@ use sqlx::{PgConnection, PgPool};
 
 use bucket::{COUNTERS, DeviceChange, Input, SERIES, Summary, context, is_in_series, summarize};
 
-use crate::{Reading, SiteId, db::column};
+use crate::{
+    Reading, SiteId,
+    db::column,
+    minutes::{MinutePower, PowerRange},
+};
 
 /// Buckets calculated in one transaction. Collectors that send samples for one of these buckets
 /// have to wait for it, so it must not take long.
@@ -115,7 +122,7 @@ async fn run_batch(pool: &PgPool, tier: Tier) -> sqlx::Result<usize> {
 pub(crate) async fn calculate_days(
     connection: &mut PgConnection,
     site: SiteId,
-    readings: &[Reading],
+    readings: &[(Reading, MinutePower)],
     first: Date,
     next: Date,
 ) -> sqlx::Result<calendar::Span> {
@@ -123,7 +130,7 @@ pub(crate) async fn calculate_days(
     let zones = time_zones(connection, &[site.0]).await?;
     let zone = zones.get(&site).unwrap_or(&utc);
     let changes = device_changes(connection, site).await?;
-    let inputs: Vec<Input> = readings.iter().map(Input::from).collect();
+    let inputs: Vec<Input> = readings.iter().map(input).collect();
     let start_of = |date| calendar::start_of_day(date, zone).expect("within range");
     let days = calendar::Span {
         start: start_of(first),
@@ -158,36 +165,38 @@ pub(crate) async fn calculate_days(
     Ok(days)
 }
 
-impl From<&Reading> for Input {
-    fn from(reading: &Reading) -> Self {
-        let m = &reading.metrics;
-        // As in the database, where the type has room for all of them.
-        let energy = |value: Option<u32>| value.map(u32::cast_signed);
-        Self {
-            ts: reading.ts,
-            soc: m.soc_percent.map(i16::from),
-            battery_power: m.battery_power_w,
-            pv_power: m.pv_power_w,
-            grid_power: m.grid_power_w,
-            house_power: m.house_power_w,
-            is_restrained: m
-                .output_restraint
-                .is_some_and(OutputRestraint::is_restrained),
-            is_faulty: m.fault == Some(true),
-            fault_code: m.fault_code.map(i32::from),
-            is_empty: m.dischargeable_wh == Some(0),
-            mode: m.operation_mode.map(column::from_mode),
-            discharge_capacity: energy(m.discharge_capacity_wh),
-            counters: [
-                m.pv_total_wh,
-                m.bought_total_wh,
-                m.sold_total_wh,
-                m.charged_total_wh,
-                m.discharged_total_wh,
-                m.pcs_in_total_wh,
-                m.pcs_out_total_wh,
-            ],
-        }
+/// What is read from the database otherwise.
+fn input((reading, power): &(Reading, MinutePower)) -> Input {
+    let m = &reading.metrics;
+    // As in the database, where the type has room for all of them.
+    let energy = |value: Option<u32>| value.map(u32::cast_signed);
+    let or_moment = |range: Option<PowerRange>, watts: Option<i32>| {
+        range.or_else(|| watts.map(PowerRange::of_moment))
+    };
+    Input {
+        ts: reading.ts,
+        soc: m.soc_percent.map(i16::from),
+        battery_power: or_moment(power.battery, m.battery_power_w),
+        pv_power: or_moment(power.pv, m.pv_power_w),
+        grid_power: or_moment(power.grid, m.grid_power_w),
+        house_power: or_moment(power.house, m.house_power_w),
+        is_restrained: m
+            .output_restraint
+            .is_some_and(OutputRestraint::is_restrained),
+        is_faulty: m.fault == Some(true),
+        fault_code: m.fault_code.map(i32::from),
+        is_empty: m.dischargeable_wh == Some(0),
+        mode: m.operation_mode.map(column::from_mode),
+        discharge_capacity: energy(m.discharge_capacity_wh),
+        counters: [
+            m.pv_total_wh,
+            m.bought_total_wh,
+            m.sold_total_wh,
+            m.charged_total_wh,
+            m.discharged_total_wh,
+            m.pcs_in_total_wh,
+            m.pcs_out_total_wh,
+        ],
     }
 }
 
@@ -231,7 +240,19 @@ async fn calculate_quarter(
     let span = calendar::quarter(start);
     let (from, to) = context(span);
     let readings: Vec<Input> = sqlx::query!(
-        "SELECT ts, soc_percent, battery_power_w, pv_power_w, grid_power_w, house_power_w,
+        "SELECT ts, soc_percent,
+                coalesce(battery_power_avg, battery_power_w) AS battery_avg,
+                coalesce(battery_power_min, battery_power_w) AS battery_min,
+                coalesce(battery_power_max, battery_power_w) AS battery_max,
+                coalesce(pv_power_avg, pv_power_w) AS pv_avg,
+                coalesce(pv_power_min, pv_power_w) AS pv_min,
+                coalesce(pv_power_max, pv_power_w) AS pv_max,
+                coalesce(grid_power_avg, grid_power_w) AS grid_avg,
+                coalesce(grid_power_min, grid_power_w) AS grid_min,
+                coalesce(grid_power_max, grid_power_w) AS grid_max,
+                coalesce(house_power_avg, house_power_w) AS house_avg,
+                coalesce(house_power_min, house_power_w) AS house_min,
+                coalesce(house_power_max, house_power_w) AS house_max,
                 pv_total_wh, bought_total_wh, sold_total_wh, charged_total_wh, discharged_total_wh,
                 pcs_in_total_wh, pcs_out_total_wh, discharge_capacity_wh, output_restraint, fault,
                 fault_code, dischargeable_wh, operation_mode
@@ -243,10 +264,10 @@ async fn calculate_quarter(
     .map(|row| Input {
         ts: row.ts.to_jiff(),
         soc: row.soc_percent,
-        battery_power: row.battery_power_w,
-        pv_power: row.pv_power_w,
-        grid_power: row.grid_power_w,
-        house_power: row.house_power_w,
+        battery_power: power(row.battery_avg, row.battery_min, row.battery_max),
+        pv_power: power(row.pv_avg, row.pv_min, row.pv_max),
+        grid_power: power(row.grid_avg, row.grid_min, row.grid_max),
+        house_power: power(row.house_avg, row.house_min, row.house_max),
         is_restrained: row
             .output_restraint
             .and_then(column::to_restraint)
@@ -292,6 +313,15 @@ async fn device_changes(
     })
     .fetch_all(connection)
     .await
+}
+
+/// All are there or none.
+fn power(avg: Option<i32>, min: Option<i32>, max: Option<i32>) -> Option<PowerRange> {
+    Some(PowerRange {
+        avg: avg?,
+        min: min?,
+        max: max?,
+    })
 }
 
 /// Counters are never negative; PostgreSQL just has no unsigned type.

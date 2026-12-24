@@ -325,7 +325,8 @@ async fn newest(app: &AppState, site: SiteId) -> sqlx::Result<Option<Arc<TimedRe
     })
 }
 
-/// Power of the battery in the stored readings of the last 15 minutes.
+/// Power of the battery in each of the last 15 minutes: its average, or if that is not known, the
+/// one that was stored.
 async fn recent_powers(
     pool: &PgPool,
     site: SiteId,
@@ -340,8 +341,9 @@ async fn recent_powers(
         return Ok(Vec::new());
     };
     sqlx::query_scalar!(
-        r#"SELECT battery_power_w AS "power!" FROM samples_1m
-           WHERE site_id = $1 AND ts > $2 AND battery_power_w IS NOT NULL"#,
+        r#"SELECT coalesce(battery_power_avg, battery_power_w) AS "power!" FROM samples_1m
+           WHERE site_id = $1 AND ts > $2
+             AND coalesce(battery_power_avg, battery_power_w) IS NOT NULL"#,
         site.0,
         since.to_sqlx()
     )

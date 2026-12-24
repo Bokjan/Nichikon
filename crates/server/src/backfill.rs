@@ -9,19 +9,23 @@
 use jiff::civil::Date;
 use sqlx::PgPool;
 
-use crate::{Reading, SiteId, db, rollup};
+use crate::{
+    Reading, SiteId, db,
+    minutes::{self, Finished, MinutePower},
+    rollup,
+};
 
 /// Calculates the rollups of the days from `first` up to, but not including, `next`, and stores the
 /// readings of these days if `keep` is set. Nothing is marked in `rollup_dirty`.
 ///
-/// `readings` are in order of time and all have all counters. They go beyond the days, as far as
-/// energy needs it: at least from the last one that is half an hour older than the start until a
-/// quarter of an hour after the end. The partitions have to exist, and a device that has been
-/// replaced has to be known.
+/// `readings` come with the powers within their minutes. They are in order of time and all have all
+/// counters. They go beyond the days, as far as energy needs it: at least from the last one that is
+/// half an hour older than the start until a quarter of an hour after the end. The partitions have to
+/// exist, and a device that has been replaced has to be known.
 pub async fn store_days(
     pool: &PgPool,
     site: SiteId,
-    readings: &[Reading],
+    readings: &[(Reading, MinutePower)],
     first: Date,
     next: Date,
     keep: bool,
@@ -29,10 +33,14 @@ pub async fn store_days(
     let mut tx = pool.begin().await?;
     let days = rollup::calculate_days(&mut tx, site, readings, first, next).await?;
     if keep {
-        let is_within = |reading: &&Reading| days.start <= reading.ts && reading.ts < days.end;
-        for reading in readings.iter().filter(is_within) {
+        let is_within = |ts| days.start <= ts && ts < days.end;
+        let kept = readings.iter().filter(|(reading, _)| is_within(reading.ts));
+        let mut powers: Vec<Finished> = Vec::new();
+        for (reading, power) in kept {
             db::insert_reading(&mut tx, site, reading).await?;
+            powers.push((site, reading.ts, *power));
         }
+        minutes::add(&mut tx, &powers).await?;
     }
     tx.commit().await
 }

@@ -3,10 +3,12 @@
 use std::{
     io::{BufRead as _, IsTerminal as _},
     net::SocketAddr,
+    time::Duration,
 };
 
 use anyhow::{Context as _, ensure};
 use clap::{Args, Parser, Subcommand};
+use nichikon_protocol::LIVE_INTERVAL;
 use nichikon_server::{
     CollectorId, Retention, Server, ServerConfig, SiteId, accounts,
     accounts::{list_collectors, list_sites, list_users},
@@ -39,6 +41,16 @@ struct ServeArgs {
     /// Address and port to listen on.
     #[arg(long, env = "LISTEN_ADDR", default_value = "127.0.0.1:8080")]
     listen: SocketAddr,
+
+    /// Seconds between two readings of a device, from 1 to 60, for all homes. With 60, there is only
+    /// the reading of each full minute, and no average, minimum and maximum within the minute.
+    #[arg(
+        long,
+        env = "READING_INTERVAL_SECS",
+        default_value_t = LIVE_INTERVAL.as_secs(),
+        value_parser = clap::value_parser!(u64).range(1..=60),
+    )]
+    reading_interval_secs: u64,
 
     /// Days to keep one-minute readings.
     #[arg(long, env = "RETENTION_1M_DAYS", default_value_t = Retention::default().samples_1m_days)]
@@ -155,6 +167,7 @@ async fn serve(database_url: String, args: ServeArgs) -> anyhow::Result<()> {
         samples_raw_days: args.retention_raw_days,
         rollup_15m_days: args.retention_15m_days,
     };
+    config.live.interval = Duration::from_secs(args.reading_interval_secs);
     config.insecure_cookies = args.insecure_cookies;
     // Installed first, so that a signal during a long migration is not lost.
     let mut interrupt = signal(SignalKind::interrupt())?;
@@ -273,6 +286,30 @@ mod tests {
             assert_eq!(parse_switch(off), Ok(false), "{off}");
         }
         assert!(parse_switch("maybe").is_err());
+    }
+
+    #[test]
+    fn the_device_is_read_every_second_unless_told_otherwise() {
+        let interval = |arguments: &[&str]| {
+            let program = ["nichikon-server"].iter().chain(arguments);
+            let cli = Cli::try_parse_from(program).ok()?;
+            Some(cli.serve.reading_interval_secs)
+        };
+        assert_eq!(interval(&[]), Some(1));
+        for (text, expected) in [
+            ("1", Some(1)),
+            ("5", Some(5)),
+            ("60", Some(60)),
+            ("0", None),
+            ("61", None),
+            ("0.5", None),
+        ] {
+            assert_eq!(
+                interval(&["--reading-interval-secs", text]),
+                expected,
+                "{text}"
+            );
+        }
     }
 
     #[test]

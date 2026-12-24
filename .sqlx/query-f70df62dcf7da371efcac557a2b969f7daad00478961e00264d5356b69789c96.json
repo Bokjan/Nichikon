@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT bucket_start, pv_power_avg, house_power_avg, grid_power_avg,\n                    battery_power_avg, soc_last\n             FROM rollup_15m WHERE site_id = $1 AND bucket_start >= $2 AND bucket_start < $3",
+  "query": "SELECT bucket_start, pv_power_avg, pv_power_max, house_power_avg, house_power_max,\n                    grid_power_avg, battery_power_avg, soc_last\n             FROM rollup_15m WHERE site_id = $1 AND bucket_start >= $2 AND bucket_start < $3",
   "describe": {
     "columns": [
       {
@@ -27,6 +27,17 @@
       },
       {
         "ordinal": 2,
+        "name": "pv_power_max",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "rollup_15m",
+            "name": "pv_power_max"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
         "name": "house_power_avg",
         "type_info": "Float8",
         "origin": {
@@ -37,7 +48,18 @@
         }
       },
       {
-        "ordinal": 3,
+        "ordinal": 4,
+        "name": "house_power_max",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "rollup_15m",
+            "name": "house_power_max"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
         "name": "grid_power_avg",
         "type_info": "Float8",
         "origin": {
@@ -48,7 +70,7 @@
         }
       },
       {
-        "ordinal": 4,
+        "ordinal": 6,
         "name": "battery_power_avg",
         "type_info": "Float8",
         "origin": {
@@ -59,7 +81,7 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 7,
         "name": "soc_last",
         "type_info": "Int2",
         "origin": {
@@ -83,8 +105,10 @@
       true,
       true,
       true,
+      true,
+      true,
       true
     ]
   },
-  "hash": "a42481ffaf7f0696c2a340fb718ecb3b7fbc90e2f88281d87c4c1ce408a920e5"
+  "hash": "f70df62dcf7da371efcac557a2b969f7daad00478961e00264d5356b69789c96"
 }
