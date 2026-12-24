@@ -1,5 +1,5 @@
 import type { LiveState, Reading } from '../api/client';
-import { isFlowing } from '../format';
+import { isFlowing, withUnit } from '../format';
 
 /** Where power flows on the line between the house and something else. */
 export type Direction = 'to_house' | 'from_house' | 'none';
@@ -126,10 +126,12 @@ export function estimateText(
 function durationText(minutes: number): string {
   const hours = Math.floor(minutes / 60);
   const rest = minutes % 60;
-  if (hours === 0) return `${rest} 分`;
+  if (hours === 0) return withUnit(rest, '分');
   // The server rounds to half an hour from one hour on.
-  if (rest === 30) return `${hours} 時間半`;
-  return rest === 0 ? `${hours} 時間` : `${hours} 時間 ${rest} 分`;
+  if (rest === 30) return withUnit(hours, '時間半');
+  return rest === 0
+    ? withUnit(hours, '時間')
+    : `${withUnit(hours, '時間')} ${withUnit(rest, '分')}`;
 }
 
 /** How much of the battery is filled in the picture, from 0 to 1. */

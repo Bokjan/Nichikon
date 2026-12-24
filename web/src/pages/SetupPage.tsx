@@ -3,6 +3,7 @@ import { type ReactNode, useState } from 'react';
 import { Link, Navigate } from 'react-router';
 import { type SiteSettings, take } from '../api/client';
 import { messageFor } from '../api/messages';
+import { withUnit } from '../format';
 import { CheckIcon } from '../layout/icons';
 import { Notice } from '../present/Notice';
 import { useSession } from '../session/context';
@@ -39,8 +40,7 @@ const NOW: Record<Step, string> = {
   credential: '',
   connection: 'collector がつながるのを待っています。つながると、自動で次に進みます。',
   device: 'collector がつながりました。蓄電システムを探しています。',
-  reading:
-    '蓄電システムが見つかりました。最初の測定値を待っています。ふつうは 1 分以内に届きます。',
+  reading: `蓄電システムが見つかりました。最初の測定値を待っています。ふつうは ${withUnit(1, '分')}以内に届きます。`,
 };
 
 function Steps({ settings }: { settings: SiteSettings }) {

@@ -8,7 +8,7 @@ import {
   TOLERANCE_MS,
   timeAt,
 } from '../energy/power';
-import { addDays, dateIn, formatMinute, formatMoment } from '../format';
+import { addDays, dateIn, formatMinute, formatMoment, withUnit } from '../format';
 
 /**
  * What one has to know to read the totals right. Mostly nothing. The curves of the same day tell
@@ -27,11 +27,13 @@ export function notesOn(energy: EnergyItem, power: Power | null, timeZone: strin
     const from = Date.parse(energy.gap_from);
     if (start - from > TOLERANCE_MS) {
       const text = pastText(from, start, timeZone);
-      notes.push(`測定が途切れていたため、${text} から今日の最初の測定までの分をすべて含みます。`);
+      notes.push(
+        `測定が途切れていたため、${withUnit(text, 'から')}今日の最初の測定までの分をすべて含みます。`,
+      );
     }
   } else if (first !== null && first - start > TOLERANCE_MS) {
     notes.push(
-      `今日は ${formatMinute(first, timeZone)} に測定を始めたため、それより前の分は含みません。`,
+      `今日は ${withUnit(formatMinute(first, timeZone), 'に')}測定を始めたため、それより前の分は含みません。`,
     );
   }
   return [...notes, ...doubtsOf(energy).map((doubt) => DOUBTS[doubt])];

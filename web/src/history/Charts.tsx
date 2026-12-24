@@ -29,7 +29,7 @@ import {
   timeAt,
 } from '../energy/power';
 import type { Part } from '../energy/update';
-import { addDays, dateIn, formatDay, partsOf } from '../format';
+import { addDays, dateIn, formatDay, partsOf, withUnit } from '../format';
 import { useAddress } from './address';
 import styles from './Charts.module.css';
 import { nameOf, paleName, yearText } from './compare';
@@ -92,7 +92,7 @@ export const Course = memo(function Course(props: CourseProps) {
       {...{ period, asOf, site, hasFailed, height }}
       remark={
         drawn && isAveraged(drawn)
-          ? `${drawn.step_s < 3600 ? `${drawn.step_s / 60} 分` : `${drawn.step_s / 3600} 時間`}ごとの平均`
+          ? `${drawn.step_s < 3600 ? withUnit(drawn.step_s / 60, '分') : withUnit(drawn.step_s / 3600, '時間')}ごとの平均`
           : null
       }
       bar={

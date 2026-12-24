@@ -1,6 +1,6 @@
 import type { EnergyItem } from '../api/client';
 import { limitsOf } from '../energy/power';
-import { formatDay, formatMonth, partsOf } from '../format';
+import { formatDay, formatMonth, partsOf, tight } from '../format';
 import { hasEnergy, type Mark, marksOf } from './notes';
 import {
   BEHIND,
@@ -63,9 +63,12 @@ export const NAMES: Record<
   Dated,
   { short: (date: string) => string; full: (date: string) => string }
 > = {
-  day: { short: (date) => `${partsOf(date).day}日`, full: formatDay },
-  month: { short: (date) => `${partsOf(date).month}月`, full: formatMonth },
-  year: { short: (date) => `${partsOf(date).year}年`, full: (date) => `${partsOf(date).year}年` },
+  day: { short: (date) => tight(partsOf(date).day, '日'), full: formatDay },
+  month: { short: (date) => tight(partsOf(date).month, '月'), full: formatMonth },
+  year: {
+    short: (date) => tight(partsOf(date).year, '年'),
+    full: (date) => tight(partsOf(date).year, '年'),
+  },
 };
 
 /** 「3日、5日～8日」 of the rows for which something is true, up to `most` of them. Empty if there are none. */

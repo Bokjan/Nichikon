@@ -1,3 +1,4 @@
+import { withUnit } from '../format';
 import type { ErrorCode } from './errors';
 
 /*
@@ -21,7 +22,7 @@ const KINDS: readonly (readonly [name: string, pattern: RegExp])[] = [
 ];
 
 /** For the user, before anything is typed. */
-export const PASSWORD_RULE = `${SHORTEST_PASSWORD} 文字以上で、大文字・小文字・数字・記号のうち ${FEWEST_KINDS} 種類以上を使ってください。`;
+export const PASSWORD_RULE = `${withUnit(SHORTEST_PASSWORD, '文字')}以上で、大文字・小文字・数字・記号のうち ${withUnit(FEWEST_KINDS, '種類')}以上を使ってください。`;
 
 /**
  * For the generators of browsers. More than is needed, since they only know what is required and not a
@@ -51,8 +52,9 @@ export function explainPassword(code: ErrorCode, password: string): string | nul
   if (code === 'password_too_simple') {
     const missing = missingKinds(password);
     const count = FEWEST_KINDS - (KINDS.length - missing.length);
-    const kinds = count === 1 ? missing.join('か') : `${missing.join('・')}のうち ${count} 種類`;
-    return `あと ${count} 種類必要です。${kinds}を加えてください。`;
+    const kinds =
+      count === 1 ? missing.join('か') : `${missing.join('・')}のうち ${withUnit(count, '種類')}`;
+    return `あと ${withUnit(count, '種類')}必要です。${kinds}を加えてください。`;
   }
   return null;
 }

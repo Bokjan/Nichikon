@@ -1,3 +1,4 @@
+import { withUnit } from '../format';
 import { ApiError, type ClientErrorCode, type ErrorCode } from './errors';
 import { PASSWORD_RULE, SHORTEST_PASSWORD } from './passwordRule';
 
@@ -7,16 +8,16 @@ const MESSAGES: Record<ErrorCode | ClientErrorCode, string> = {
   unauthenticated: 'もう一度ログインしてください。',
   invalid_credentials: 'ユーザー名またはパスワードが違います。',
   wrong_password: '現在のパスワードが違います。',
-  password_too_short: `パスワードは ${SHORTEST_PASSWORD} 文字以上にしてください。`,
+  password_too_short: `パスワードは ${withUnit(SHORTEST_PASSWORD, '文字')}以上にしてください。`,
   password_too_long: 'パスワードが長すぎます。短くしてください。',
   password_too_simple: PASSWORD_RULE,
   password_invalid_characters: '使えない文字が含まれています（半角の英数字と記号だけが使えます）。',
   not_owner: 'この操作は、家の所有者だけができます。',
-  invalid_name: '名前は、改行のない 1～50 文字で入力してください。',
+  invalid_name: `名前は、改行のない ${withUnit('1～50', '文字')}で入力してください。`,
   invalid_timezone: 'このタイムゾーンは使えません。別のものを選んでください。',
   name_taken: '同じ名前の家を、すでに持っています。別の名前にしてください。',
-  too_many_sites: '持てる家は 10 軒までです。',
-  too_many_collectors: '認証情報は 1 軒に 10 件までです。使っていないものを失効させてください。',
+  too_many_sites: `持てる家は ${withUnit(10, '軒')}までです。`,
+  too_many_collectors: `認証情報は ${withUnit(1, '軒')}に ${withUnit(10, '件')}までです。使っていないものを失効させてください。`,
   collector_connected: 'collector がつながっているため、機器を外せません。先に止めてください。',
   invalid_link: 'このリンクは使えません。',
   forbidden_origin: 'このアドレスからは操作できません。いつものアドレスで開き直してください。',
@@ -51,5 +52,7 @@ export function messageFor(error: unknown): string {
 
 /** Rounded up, so that nobody tries too early. */
 function waitText(seconds: number): string {
-  return seconds < 60 ? `${Math.max(seconds, 1)} 秒` : `${Math.ceil(seconds / 60)} 分`;
+  return seconds < 60
+    ? withUnit(Math.max(seconds, 1), '秒')
+    : withUnit(Math.ceil(seconds / 60), '分');
 }

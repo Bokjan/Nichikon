@@ -1,4 +1,5 @@
 import type { SiteSettings } from '../api/client';
+import { withUnit } from '../format';
 
 /** What is still missing before a home shows its first reading, in the order in which it is done. */
 export const STEPS = ['credential', 'connection', 'device', 'reading'] as const;
@@ -70,13 +71,11 @@ export const PROBLEMS: Record<Problem, ProblemText> = {
   },
   clock_skew: {
     title: 'collector を動かしているコンピューターの時計がずれています',
-    advice:
-      'サーバーとの差が 1 分を超えています。時刻を自動で合わせる設定にしてください。直ると、自動でつながります。',
+    advice: `サーバーとの差が ${withUnit(1, '分')}を超えています。時刻を自動で合わせる設定にしてください。直ると、自動でつながります。`,
   },
   device_not_found: {
     title: '蓄電システムが見つかりません',
-    advice:
-      '蓄電システムの電源と、collector と同じ家のネットワークにつながっていることを確認してください。collector を動かしているコンピューターのファイアウォールは、UDP 3610 番の受信を許可してください。自動で探し続けますが、間隔はだんだん長くなります（最長 1 時間）。すぐに探すには、collector を起動し直してください。',
+    advice: `蓄電システムの電源と、collector と同じ家のネットワークにつながっていることを確認してください。collector を動かしているコンピューターのファイアウォールは、UDP ${withUnit(3610, '番')}の受信を許可してください。自動で探し続けますが、間隔はだんだん長くなります（最長 ${withUnit(1, '時間')}）。すぐに探すには、collector を起動し直してください。`,
   },
   different_device: {
     title: '前に使っていたものとは別の蓄電システムが見つかりました',

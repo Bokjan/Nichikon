@@ -1,6 +1,6 @@
 import { Fragment, memo, useMemo } from 'react';
 import type { EnergyItem, Site } from '../api/client';
-import { formatFullDay } from '../format';
+import { formatFullDay, tight, withUnit } from '../format';
 import styles from './Comparison.module.css';
 import {
   COMPARES,
@@ -77,13 +77,15 @@ interface BodyProps {
   site: Site;
 }
 
+const LEAP_DAY = `${tight(2, '月')}${tight(29, '日')}`;
+
 function Body({ data, comparison, period, firstDay, site }: BodyProps) {
   const { other, isBefore, compare } = comparison;
   const result = useMemo(
     () => resultOf(data, comparison, firstDay, site.timezone),
     [data, comparison, firstDay, site.timezone],
   );
-  if (other === null) return <Note>前年に2月29日はありません。</Note>;
+  if (other === null) return <Note>前年に{LEAP_DAY}はありません。</Note>;
   if (isBefore) {
     return (
       <Note>
@@ -97,7 +99,9 @@ function Body({ data, comparison, period, firstDay, site }: BodyProps) {
     <>
       <p className={styles.about}>
         相手：{otherTitle(other, period, compare)}
-        {compare === 'year' && period.kind === 'week' && '（曜日をそろえた 52 週前）'}
+        {compare === 'year' &&
+          period.kind === 'week' &&
+          `（曜日をそろえた ${withUnit(52, '週前')}）`}
         {part !== null && (
           <>
             、まだ途中のため <span className={styles.part}>{part}</span>
@@ -142,7 +146,7 @@ function resultOf(
   const early = (what: string) => ({
     ...{ compared: null, part: null, problem: `最初の ${what}が終わると、比べられます。` },
   });
-  if (other === null || common === null) return early('1 日');
+  if (other === null || common === null) return early(withUnit(1, '日'));
   const isFirst = ({ from, to }: Days) => firstDay !== null && from <= firstDay && firstDay < to;
   const [mine, theirs] = [days?.here ?? data.items, days?.there ?? items];
 
@@ -161,7 +165,7 @@ function resultOf(
   if (common.by === 'hours') {
     if (mine.value === null || mine.time === null || !theirs?.value) return without(null);
     const same = sameHours(mine.value, theirs.value, mine.time, timeZone);
-    if (!same) return early('1 時間');
+    if (!same) return early(withUnit(1, '時間'));
     const sides = {
       here: sideOf(same.here, isFirst(period)),
       there: sideOf(same.there, isFirst(other)),

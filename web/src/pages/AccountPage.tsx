@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react';
 import { Link } from 'react-router';
 import { take } from '../api/client';
 import { messageFor } from '../api/messages';
+import { withUnit } from '../format';
 import { useHasNewPassword, useSession, useStore } from '../session/context';
 import styles from './AccountPage.module.css';
 import { Heading } from './Heading';
@@ -95,5 +96,5 @@ function OtherDevices() {
 function resultText(ended: number): string {
   return ended === 0
     ? '他にログインしている端末はありませんでした。'
-    : `他の端末のログインを ${ended} 件終了しました。`;
+    : `他の端末のログインを ${withUnit(ended, '件')}終了しました。`;
 }

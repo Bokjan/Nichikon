@@ -1,3 +1,4 @@
+import { withUnit } from '../format';
 import { includesGap } from './notes';
 import { isMissing, NAMES, type Row } from './rows';
 
@@ -74,7 +75,7 @@ export function gapNotes(rows: readonly Row[], unit: Unit, self: string, it: str
     const isCounted = gaps.every((gap) => gap.isCounted);
     return [
       {
-        text: `測定が途切れた期間が ${gaps.length} 回あります。${isCounted ? `その間の分は、次に測定できた${it}に入っています。` : ''}`,
+        text: `測定が途切れた期間が ${withUnit(gaps.length, '回')}あります。${isCounted ? `その間の分は、次に測定できた${it}に入っています。` : ''}`,
         hasMissing: gaps.some(({ hasMissing }) => hasMissing),
       },
     ];

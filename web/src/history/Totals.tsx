@@ -5,6 +5,7 @@ import { AMOUNTS } from '../energy/columns';
 import type { Doubt } from '../energy/doubts';
 import { limitsOf } from '../energy/power';
 import { selfConsumption, selfSufficiency } from '../energy/shares';
+import { withUnit } from '../format';
 import { hasEnergy, notesOn, shortMomentText } from './notes';
 import { KINDS } from './period';
 import { namesOf, rowsOf } from './rows';
@@ -46,14 +47,14 @@ export const Totals = memo(function Totals({ data, firstDay, site }: Props) {
   /** Up to when they are, if there was more to come. */
   const until = () => {
     if (!energy?.energy_until || time === null || limitsOf(energy).end <= time) return null;
-    return `${text(Date.parse(energy.energy_until))} まで`;
+    return withUnit(text(Date.parse(energy.energy_until)), 'まで');
   };
   return (
     <Amounts
       id="totals"
       // Also beside charts that show only a part of it.
       title={`${KINDS[period.kind].self}の合計`}
-      time={asOf === null ? until() : `${text(asOf)} 時点`}
+      time={asOf === null ? until() : withUnit(text(asOf), '時点')}
       badge={summary?.is_partial && hasEnergy(summary.energy) ? '一部欠測' : null}
       shares={[
         { name: '自給率', value: energy ? selfSufficiency(energy) : null },

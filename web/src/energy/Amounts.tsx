@@ -1,5 +1,5 @@
 import type { Key } from '../charts/parts';
-import { formatEnergy, formatPercent } from '../format';
+import { formatEnergy, formatPercent, withUnit } from '../format';
 import styles from './Amounts.module.css';
 
 export interface Amount extends Key {
@@ -47,11 +47,7 @@ export function Amounts(props: Props) {
           <div className={styles.shares}>
             {shares.map(({ name, value }) => (
               <p key={name} className={styles.share}>
-                {name}{' '}
-                <span className={styles.number}>
-                  {formatPercent(value)}
-                  {value !== null && ' %'}
-                </span>
+                {name} <span className={styles.number}>{withUnit(formatPercent(value), '%')}</span>
               </p>
             ))}
           </div>

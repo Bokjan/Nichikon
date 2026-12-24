@@ -2,7 +2,7 @@ import type { EnergyItem, Periods } from '../api/client';
 import type { Lane, LaneItem, Mark } from '../charts/markTypes';
 import { limitsOf, TOLERANCE_MS } from '../energy/power';
 import { modeName, modeText } from '../energy/streams';
-import { dateIn, formatMinute } from '../format';
+import { dateIn, formatMinute, withUnit } from '../format';
 import { momentText, shortMomentText } from './notes';
 import type { Period } from './period';
 import { namesOf, type Row } from './rows';
@@ -173,8 +173,8 @@ export function wordsOf(events: Events, { item }: Row, period: Period, timeZone:
     period.kind === 'month' ? formatMinute(time, timeZone) : momentText(time, timeZone, period);
   return [
     ...(changes.length > MOST_CHANGES
-      ? [`モードの切り替え：${changes.length} 回`]
-      : changes.map(({ start, mode }) => `${when(start)} から${modeText(mode)}`)),
+      ? [`モードの切り替え：${withUnit(changes.length, '回')}`]
+      : changes.map(({ start, mode }) => `${withUnit(when(start), 'から')}${modeText(mode)}`)),
     ...(isRestrained(item) ? [`出力抑制：${durationText(restrainedIn([item]))}`] : []),
     ...(isFaulty(item)
       ? [`異常：${durationText(faultyIn([item]))}${codeText(...codesIn(events, [item]))}`]
@@ -185,7 +185,7 @@ export function wordsOf(events: Events, { item }: Row, period: Period, timeZone:
 /** 「1 時間 35 分」 */
 export function durationText(minutes: number): string {
   const [hours, rest] = [Math.floor(minutes / 60), Math.round(minutes % 60)];
-  return [hours > 0 && `${hours} 時間`, (rest > 0 || hours === 0) && `${rest} 分`]
+  return [hours > 0 && withUnit(hours, '時間'), (rest > 0 || hours === 0) && withUnit(rest, '分')]
     .filter(Boolean)
     .join(' ');
 }
@@ -219,7 +219,7 @@ export function notesOnTime(
     const first = times.slice(0, MOST_TIMES).join('、');
     return times.length === 0
       ? []
-      : [`${name}：${first}${others > 0 ? `、ほか ${others} 件` : ''}`];
+      : [`${name}：${first}${others > 0 ? `、ほか ${withUnit(others, '件')}` : ''}`];
   };
   return [
     ...list(

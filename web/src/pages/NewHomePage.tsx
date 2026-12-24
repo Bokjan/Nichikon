@@ -52,7 +52,7 @@ export function NewHomePage() {
             ))}
           </select>
           <span id="zone-hint" className={form.hint}>
-            1 日の区切りを決めます。家を追加した後は変更できません。
+            1&nbsp;日の区切りを決めます。家を追加した後は変更できません。
           </span>
         </label>
       </NameForm>

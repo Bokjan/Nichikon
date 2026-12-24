@@ -1,6 +1,6 @@
 import type { Power } from '../api/client';
 import type { Span } from '../charts/span';
-import { dateIn, formatDay, formatMinute, formatPower, partsOf } from '../format';
+import { dateIn, formatDay, formatMinute, formatPower, partsOf, tight, withUnit } from '../format';
 
 const MINUTE_MS = 60_000;
 
@@ -46,7 +46,7 @@ export function spanText(span: Span, start: number, timeZone: string, withDays =
   ];
   const day = (time: number) => {
     const { day, weekdayName } = partsOf(dateIn(time, timeZone));
-    return `${day}日（${weekdayName}）`;
+    return `${tight(day, '日')}（${weekdayName}）`;
   };
   // A day ends at 24:00, and not at 0:00 of the next one.
   const isMidnight = dateIn(to, timeZone) !== dateIn(to - 1, timeZone);
@@ -58,7 +58,8 @@ export function spanText(span: Span, start: number, timeZone: string, withDays =
 
 /** The longest text that {@link spanText} can give. */
 export function longestSpanText(withDays = false): string {
-  return withDays ? '28日（月） 00:00～28日（月） 00:00' : '00:00～00:00';
+  const moment = `${withDays ? `${tight(28, '日')}（月） ` : ''}00:00`;
+  return `${moment}～${moment}`;
 }
 
 /** Index of the first step at which anything that is drawn was measured. */
@@ -86,15 +87,16 @@ export function describePower(power: Power, timeOf: (index: number) => string): 
   const highest = (name: string, values: readonly (number | null)[]) => {
     const most = maximum(values);
     if (most === null) return '';
-    return `${name}は最大 ${formatPower(most)} kW（${timeOf(values.indexOf(most))}）。`;
+    return `${name}は最大 ${withUnit(formatPower(most), 'kW')}（${timeOf(values.indexOf(most))}）。`;
   };
+  const inPercent = (charge: number) => withUnit(charge, '%');
   const charges = power.soc_percent.filter((value) => value !== null);
   return [
-    `${timeOf(first)} から ${timeOf(last)} までの推移。`,
+    `${withUnit(timeOf(first), 'から')} ${withUnit(timeOf(last), 'まで')}の推移。`,
     highest('発電', power.pv_power_max_w),
     highest('消費', power.house_power_max_w),
     charges.length > 0 &&
-      `残量は ${charges.reduce((a, b) => Math.min(a, b))} % から ${maximum(charges)} % の間。`,
+      `残量は ${withUnit(inPercent(Math.min(...charges)), 'から')} ${withUnit(inPercent(Math.max(...charges)), 'の間')}。`,
     hasGap(power, first, last) && '測定が途切れた時間があります。',
   ]
     .filter(Boolean)

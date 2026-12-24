@@ -1,4 +1,5 @@
 import type { Site } from '../api/client';
+import { withUnit } from '../format';
 import type { LiveSnapshot } from '../live/connection';
 
 /** From this age on, a reading says nothing about the present. One comes at least every minute. */
@@ -109,7 +110,7 @@ export function noticeText(notice: Cause | Reason, role: Site['role']): NoticeTe
     case 'no_reading':
       return {
         title: '最初の測定値を待っています',
-        advice: '収集機器とはつながっています。ふつうは 1 分ほどで表示されます。',
+        advice: `収集機器とはつながっています。ふつうは ${withUnit(1, '分')}ほどで表示されます。`,
         ...setup,
       };
   }

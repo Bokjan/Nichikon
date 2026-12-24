@@ -1,7 +1,7 @@
 import type { EnergyItem, Power, Summary } from '../api/client';
 import { DOUBTS, type Doubt, doubtsOf, SHORT_DOUBTS } from '../energy/doubts';
 import { firstMeasured, isAveraged, limitsOf, TOLERANCE_MS, timeAt } from '../energy/power';
-import { dateIn, formatDay, formatFullDay, formatMinute, partsOf } from '../format';
+import { dateIn, formatDay, formatFullDay, formatMinute, partsOf, withUnit } from '../format';
 import { KINDS, type Period } from './period';
 
 const MINUTE_MS = 60_000;
@@ -66,7 +66,7 @@ export function notesOn(summary: Summary, context: Context): string[] {
     if (start - from > TOLERANCE_MS) {
       const text = momentText(from, timeZone, period);
       notes.push(
-        `測定が途切れていたため、${text} から${self}の最初の測定までの分をすべて含みます。`,
+        `測定が途切れていたため、${withUnit(text, 'から')}${self}の最初の測定までの分をすべて含みます。`,
       );
     }
   } else {
@@ -77,7 +77,7 @@ export function notesOn(summary: Summary, context: Context): string[] {
 
   if (lacksEnd(energy, asked)) {
     const text = momentText(Date.parse(energy.energy_until ?? ''), timeZone, period);
-    notes.push(`測定が途切れたため、${text} より後の分は含みません。`);
+    notes.push(`測定が途切れたため、${withUnit(text, 'より後')}の分は含みません。`);
   }
   const doubts = doubtsOf(energy);
   for (const doubt of doubts) {
@@ -105,7 +105,7 @@ function beginning({ energy, expected_samples }: Summary, context: Context): str
     if (!power || index === null) return null;
     const first = timeAt(power, index);
     if (first - start <= TOLERANCE_MS) return null;
-    return `${shortMomentText(first, timeZone, period)} ${isAveraged(power) ? 'ごろ' : ''}`;
+    return withUnit(shortMomentText(first, timeZone, period), isAveraged(power) ? 'ごろ' : '');
   }
   if (period.kind === 'all' || firstDay === null) return null;
   // Readings are expected from the first one of the home on.

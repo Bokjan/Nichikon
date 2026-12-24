@@ -69,8 +69,8 @@ function Settings({ settings }: { settings: SiteSettings }) {
       <section className={styles.section} aria-labelledby="credentials">
         <h2 id="credentials">collector の認証情報</h2>
         <p>
-          collector は、家の中で値を読んで送るプログラムです。認証情報は、collector ごとに 1
-          つ使います。
+          collector は、家の中で値を読んで送るプログラムです。認証情報は、collector
+          ごとに一つ使います。
         </p>
         {credentials.length === 0 ? (
           <p>有効な認証情報はありません。</p>
@@ -153,7 +153,7 @@ function Name({ site, onDone }: { site: Site; onDone: (text: string) => void }) 
         save={save}
       />
       <p className={styles.muted}>
-        タイムゾーン：{site.timezone}（1 日の区切りに使っているため、変更できません）
+        タイムゾーン：{site.timezone}（1&nbsp;日の区切りに使っているため、変更できません）
       </p>
     </section>
   );

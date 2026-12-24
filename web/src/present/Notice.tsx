@@ -1,4 +1,5 @@
 import { Link } from 'react-router';
+import { withUnit } from '../format';
 import { InfoIcon, WarningIcon } from '../layout/icons';
 import type { NoticeText } from './condition';
 import styles from './Notice.module.css';
@@ -29,7 +30,7 @@ export function Notice({ kind, text, lastReading, asOf }: Props) {
             <>
               <p className={styles.title}>
                 {text.title}
-                {asOf && <span aria-hidden="true">（{asOf} 時点）</span>}
+                {asOf && <span aria-hidden="true">（{withUnit(asOf, '時点')}）</span>}
               </p>
               <p>{text.advice}</p>
             </>

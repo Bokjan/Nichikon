@@ -35,7 +35,7 @@ export function Frame(props: Props) {
         </h2>
         {remark !== null && <p className={styles.remark}>{remark}</p>}
         {asOf !== null && (
-          <p className={styles.remark}>{shortMomentText(asOf, site.timezone, period)} 時点</p>
+          <p className={styles.remark}>{shortMomentText(asOf, site.timezone, period)}&nbsp;時点</p>
         )}
         {bar}
       </div>

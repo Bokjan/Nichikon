@@ -2,7 +2,7 @@ import { memo } from 'react';
 import type { Power, Site } from '../api/client';
 import { Amounts } from '../energy/Amounts';
 import { selfSufficiency } from '../energy/shares';
-import { formatMinute } from '../format';
+import { formatMinute, withUnit } from '../format';
 import { notesOn } from './day';
 import type { Today } from './useToday';
 
@@ -22,7 +22,7 @@ export const Totals = memo(function Totals({ energy: part, power, site, isStale 
     <Amounts
       id="totals"
       title="今日の合計"
-      time={asOf === null ? null : `${formatMinute(asOf, site.timezone)} 時点`}
+      time={asOf === null ? null : withUnit(formatMinute(asOf, site.timezone), '時点')}
       shares={[{ name: '自給率', value: energy && selfSufficiency(energy) }]}
       amounts={[
         { place: 'solar', name: '発電', value: energy?.pv_wh ?? null },

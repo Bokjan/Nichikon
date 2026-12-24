@@ -1,7 +1,7 @@
 import { type FormEvent, type ReactNode, useState } from 'react';
 import { useNavigate } from 'react-router';
 import type { Site } from '../api/client';
-import { partsOf } from '../format';
+import { partsOf, tight } from '../format';
 import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon } from '../layout/icons';
 import { Sheet } from '../layout/Sheet';
 import { STAY } from '../pages/Heading';
@@ -228,7 +228,7 @@ function MonthFields({ month: chosen, setMonth, hasMonths, limits }: MonthFields
         >
           {years.reverse().map((year) => (
             <option key={year} value={year}>
-              {year}年
+              {tight(year, '年')}
             </option>
           ))}
         </select>
@@ -243,7 +243,7 @@ function MonthFields({ month: chosen, setMonth, hasMonths, limits }: MonthFields
           >
             {monthsOf(year).map((month) => (
               <option key={month} value={month}>
-                {month}月
+                {tight(month, '月')}
               </option>
             ))}
           </select>

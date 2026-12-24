@@ -61,10 +61,10 @@ export function RunCollector({ siteId, token }: Props) {
             のソフトが動いています。それを止めてください。
           </li>
           <li>
-            「cannot connect to the server」とあれば、そのコンピューターから {origin}{' '}
-            を開けるか確かめてください。
+            「cannot connect to the server」とあれば、そのコンピューターから {origin}
+            &nbsp;を開けるか確かめてください。
           </li>
-          <li>データは、ホームフォルダーの {dataDir(siteId)} に保存されます。</li>
+          <li>データは、ホームフォルダーの {dataDir(siteId)}&nbsp;に保存されます。</li>
         </ul>
       </details>
     </div>

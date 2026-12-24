@@ -1,3 +1,5 @@
+import { JOINER, SPACE } from './noBreak';
+
 /** Stands for a value that is not known. */
 export const NONE = '－';
 
@@ -32,9 +34,17 @@ export function formatPercent(percent: number | null): string {
   return percent === null ? NONE : String(Math.round(percent));
 }
 
-/** A number with its unit, for text that is read as a whole. */
-export function withUnit(number: string, unit: string): string {
-  return number === NONE ? NONE : `${number} ${unit}`;
+/**
+ * A number, a time or a date with what belongs to it: 「1 分」, 「12:04 から」. The space keeps both on one
+ * line. In the text of a component, `&nbsp;` does the same.
+ */
+export function withUnit(number: string | number, unit: string): string {
+  return number === NONE ? NONE : `${number}${SPACE}${unit}`;
+}
+
+/** The same without a space: 「12月」. Safari would also end a line between those two. */
+export function tight(number: number, unit: string): string {
+  return `${number}${JOINER}${unit}`;
 }
 
 /**
@@ -138,23 +148,24 @@ export function partsOf(date: string) {
 /** 12月24日（木） */
 export function formatDay(date: string): string {
   const { month, day, weekdayName } = partsOf(date);
-  return `${month}月${day}日（${weekdayName}）`;
+  return `${tight(month, '月')}${tight(day, '日')}（${weekdayName}）`;
 }
 
 /** 2026年12月24日（木） */
 export function formatFullDay(date: string): string {
-  return `${partsOf(date).year}年${formatDay(date)}`;
+  return `${tight(partsOf(date).year, '年')}${formatDay(date)}`;
 }
 
 /** 2026年12月 */
 export function formatMonth(date: string): string {
   const { year, month } = partsOf(date);
-  return `${year}年${month}月`;
+  return `${tight(year, '年')}${tight(month, '月')}`;
 }
 
 /** 12:04, or with the date if that is not today: 12月23日 21:04 */
 export function formatMoment(time: number | string, timeZone: string, now: number): string {
-  if (dateIn(time, timeZone) === dateIn(now, timeZone)) return formatMinute(time, timeZone);
-  const day = formatIn(timeZone, { month: 'long', day: 'numeric' })(time).replace(' UTC', '');
-  return `${day} ${formatMinute(time, timeZone)}`;
+  const date = dateIn(time, timeZone);
+  if (date === dateIn(now, timeZone)) return formatMinute(time, timeZone);
+  const { month, day } = partsOf(date);
+  return `${tight(month, '月')}${tight(day, '日')} ${formatMinute(time, timeZone)}`;
 }

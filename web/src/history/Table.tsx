@@ -4,7 +4,15 @@ import type { EnergyItem, Power, Site } from '../api/client';
 import { AMOUNTS } from '../energy/columns';
 import { limitsOf, timeAt } from '../energy/power';
 import type { Part } from '../energy/update';
-import { formatEnergy, formatMinute, formatPercent, knowsZone, partsOf } from '../format';
+import {
+  formatEnergy,
+  formatMinute,
+  formatPercent,
+  knowsZone,
+  partsOf,
+  tight,
+  withUnit,
+} from '../format';
 import { useAddress } from './address';
 import { MARKS, type Mark, shortMomentText } from './notes';
 import { KINDS, type Limits, type Period } from './period';
@@ -13,10 +21,10 @@ import styles from './Table.module.css';
 import type { PeriodData } from './usePeriod';
 
 const HEADINGS = {
-  hour: { title: '1 時間ごとの電力量', name: '時刻' },
-  day: { title: '1 日ごとの電力量', name: '日' },
-  month: { title: '1 か月ごとの電力量', name: '月' },
-  year: { title: '1 年ごとの電力量', name: '年' },
+  hour: { title: `${withUnit(1, '時間')}ごとの電力量`, name: '時刻' },
+  day: { title: `${withUnit(1, '日')}ごとの電力量`, name: '日' },
+  month: { title: `${withUnit(1, 'か月')}ごとの電力量`, name: '月' },
+  year: { title: `${withUnit(1, '年')}ごとの電力量`, name: '年' },
 };
 
 interface SectionProps {
@@ -36,7 +44,7 @@ export const Rows = memo(function Rows({ data, site, limits }: SectionProps) {
           {HEADINGS[KINDS[period.kind].unit].title}
         </h2>
         {asOf !== null && (
-          <p className={styles.remark}>{shortMomentText(asOf, site.timezone, period)} 時点</p>
+          <p className={styles.remark}>{shortMomentText(asOf, site.timezone, period)}&nbsp;時点</p>
         )}
       </div>
       {value && time !== null ? (
@@ -87,7 +95,8 @@ function Table({ items, asked, power, period, site, limits }: Props) {
     <>
       <p id="units" className={styles.units}>
         単位は kWh{power && '、残量は %'}。
-        {power && `残量は、${isByHour ? 'その 1 時間' : 'その日'}の最後の測定の値です。`}
+        {power &&
+          `残量は、${isByHour ? `その ${withUnit(1, '時間')}` : 'その日'}の最後の測定の値です。`}
       </p>
       {/* Fits into 320 px, but not with text that is much larger. Then it can be scrolled with the keyboard. */}
       <section
@@ -157,7 +166,7 @@ function Table({ items, asked, power, period, site, limits }: Props) {
       </section>
       {used.map((mark, index) => (
         <p key={mark} className={styles.note}>
-          ＊{index + 1} {MARKS[mark]}
+          ＊{index + 1}&nbsp;{MARKS[mark]}
         </p>
       ))}
     </>
@@ -227,7 +236,7 @@ export function hourNames(items: readonly EnergyItem[], timeZone: string): strin
   if (!knowsZone(timeZone)) return times;
   return times.map((time, index) => {
     // Where the clocks change by half an hour, one also begins in the middle of an hour.
-    const name = time.endsWith(':00') ? `${Number.parseInt(time, 10)}時` : time;
-    return times.indexOf(time) < index ? `${name}（2 回目）` : name;
+    const name = time.endsWith(':00') ? tight(Number.parseInt(time, 10), '時') : time;
+    return times.indexOf(time) < index ? `${name}（${withUnit(2, '回目')}）` : name;
   });
 }

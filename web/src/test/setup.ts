@@ -3,6 +3,10 @@ import { afterEach, beforeEach, vi } from 'vitest';
 import { FakeEventSource } from './eventSource';
 import { setVisibility } from './page';
 
+// The tests are about the words, so they are written with ordinary spaces and dates. That the real ones keep
+// lines together is tested in noBreak.test.ts, and that they are used in text.test.ts.
+vi.mock('../noBreak', () => ({ SPACE: ' ', JOINER: '' }));
+
 beforeEach(() => {
   FakeEventSource.all = [];
   vi.stubGlobal('EventSource', FakeEventSource);

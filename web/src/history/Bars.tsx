@@ -15,7 +15,7 @@ import {
 } from '../charts/parts';
 import { AMOUNTS } from '../energy/columns';
 import type { Part } from '../energy/update';
-import { formatEnergy, NONE, partsOf, withUnit } from '../format';
+import { formatEnergy, NONE, partsOf, tight, withUnit } from '../format';
 import { useAddress } from './address';
 import styles from './Bars.module.css';
 import { nameOf, paleName, yearText } from './compare';
@@ -37,9 +37,15 @@ const COMPARED_HEIGHTS = [8.5, 8.5, 8.5, 8.5] as const;
 
 /** What differs between days, months and years. */
 const UNITS = {
-  day: { each: '1 日', all: '1 日分', it: '日', page: 7, left: PLOT.left },
-  month: { each: '1 か月', all: '1 か月分', it: '月', page: 3, left: WIDE_LEFT },
-  year: { each: '1 年', all: '1 年分', it: '年', page: 5, left: WIDE_LEFT },
+  day: { each: withUnit(1, '日'), all: withUnit(1, '日分'), it: '日', page: 7, left: PLOT.left },
+  month: {
+    each: withUnit(1, 'か月'),
+    all: withUnit(1, 'か月分'),
+    it: '月',
+    page: 3,
+    left: WIDE_LEFT,
+  },
+  year: { each: withUnit(1, '年'), all: withUnit(1, '年分'), it: '年', page: 5, left: WIDE_LEFT },
 } as const;
 
 interface SectionProps {
@@ -263,7 +269,7 @@ function Bars(props: Props) {
 }
 
 /** 「31日」 */
-const dayNumber = (date = '') => `${partsOf(date).day}日`;
+const dayNumber = (date = '') => tight(partsOf(date).day, '日');
 
 type Values = readonly (number | null)[];
 
@@ -405,12 +411,12 @@ function summaryOf(rows: readonly Row[], unit: keyof typeof UNITS): string {
     if (!first) return '';
     const most = others.reduce((a, b) => ((of(b.item) ?? 0) > (of(a.item) ?? 0) ? b : a), first);
     if (isNothing(of(most.item))) return '';
-    return `${what}は最大 ${formatEnergy(of(most.item))} kWh（${name(most)}）。`;
+    return `${what}は最大 ${withUnit(formatEnergy(of(most.item)), 'kWh')}（${name(most)}）。`;
   });
   const missing = namesOf(rows, unit, isMissing);
   const summed = namesOf(rows, unit, ({ item }) => includesGap(item));
   return [
-    `${name(shown[0])} から ${name(shown.at(-1))} までの、${each}ごとの電力量。`,
+    `${withUnit(name(shown[0]), 'から')} ${withUnit(name(shown.at(-1)), 'まで')}の、${each}ごとの電力量。`,
     ...highest,
     summed && `最大には、途切れた間の分を含む${it}（${summed}）を入れていません。`,
     missing && `測定値がない${it}があります（${missing}）。`,

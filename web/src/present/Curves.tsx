@@ -44,7 +44,9 @@ export const Curves = memo(function Curves({ power: part, site, now }: Props) {
         <h2 id="curves" className={styles.title}>
           今日の推移
         </h2>
-        {asOf !== null && <p className={styles.asOf}>{formatMinute(asOf, site.timezone)} 時点</p>}
+        {asOf !== null && (
+          <p className={styles.asOf}>{formatMinute(asOf, site.timezone)}&nbsp;時点</p>
+        )}
         <ZoomBar
           zoom={zoom}
           spanText={(span) => (power ? spanText(span, limitsOf(power).start, site.timezone) : '')}

@@ -1,4 +1,4 @@
-import { dateIn, zonedFormat } from '../format';
+import { dateIn, tight, zonedFormat } from '../format';
 import { lengthOf, type Span } from './span';
 
 export interface Tick {
@@ -46,14 +46,14 @@ function timeTicks(
     ) as [number, number];
     if ((hour * 60 + minute) % everyMinutes !== 0) continue;
     const isWhole = everyMinutes % 60 === 0;
-    const label = isWhole ? `${hour}時` : `${hour}:${String(minute).padStart(2, '0')}`;
+    const label = isWhole ? tight(hour, '時') : `${hour}:${String(minute).padStart(2, '0')}`;
     // Where the clocks go back, an hour comes twice. Among steps of several hours, once is enough.
     const isAgain = everyMinutes > 60 && label === last?.label && at - last.at <= 2 * 60;
     if (isAgain) continue;
     last = { at, label };
     if (at >= view.from) ticks.push(last);
   }
-  const midnight = { at: length, label: everyMinutes % 60 === 0 ? '24時' : '24:00' };
+  const midnight = { at: length, label: everyMinutes % 60 === 0 ? tight(24, '時') : '24:00' };
   return view.to < length ? ticks : [...ticks, midnight];
 }
 
