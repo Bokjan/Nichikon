@@ -168,6 +168,18 @@ describe.each(roles)('%s', (role) => {
     if (role !== 'nobody' && !path.includes('/settings')) expect(server.refused).toEqual([]);
   });
 
+  // A viewer is not told either that the sharing has ended, because it has not.
+  it.each([
+    '/sites/99',
+    '/sites/01',
+    '/sites/01/history',
+    '/sites/01/settings',
+    '/sites/x/settings',
+  ])('finds no home at %s', async (path) => {
+    openApp(path);
+    await heading(role === 'nobody' ? LOGIN : NO_SITE);
+  });
+
   it('sees only screens in the menu that are for that role, and nothing on them is refused', async () => {
     const { go } = openApp('/');
     await waitFor(() => screen.getByRole('heading', { level: 1 }));

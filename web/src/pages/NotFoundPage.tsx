@@ -1,5 +1,6 @@
 import { useParams } from 'react-router';
 import { person } from '../format';
+import { findSite } from '../layout/sites';
 import { useSession } from '../session/context';
 import { Message } from './Message';
 
@@ -19,7 +20,8 @@ export function NotFoundPage() {
  */
 export function SiteNotFoundPage() {
   const { id } = useParams();
-  const seen = useSession().seenSites.get(Number(id));
+  // Not at an address that never was that of the home, such as `/sites/01`.
+  const seen = findSite([...useSession().seenSites.values()], id);
   if (seen?.role === 'viewer') {
     return (
       <Message

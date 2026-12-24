@@ -60,16 +60,16 @@ it('asks the server itself, and not a memory on the way', async () => {
   const asked = vi.fn(async () => new Response(null));
   answer = asked;
   await fail();
-  expect(asked.mock.calls).toEqual([['/', { method: 'HEAD', cache: 'no-store' }]]);
+  expect(asked.mock.calls).toEqual([['/', { cache: 'no-store' }]]);
 });
 
 it('reloads for an update once in ten minutes', async () => {
-  expect(await update()).toBe(true);
+  expect(await update()).toBe('done');
   vi.advanceTimersByTime(9 * 60_000);
-  expect(await update()).toBe(false);
+  expect(await update()).toBe('useless');
   expect(reload).toHaveBeenCalledTimes(1);
   vi.advanceTimersByTime(60_000);
-  expect(await update()).toBe(true);
+  expect(await update()).toBe('done');
   expect(reload).toHaveBeenCalledTimes(2);
 });
 
@@ -78,10 +78,10 @@ it.each([
   ['there is only a proxy', async () => new Response(null, { status: 404 })],
 ])('does not reload for an update while %s, and may try again', async (_, happen) => {
   answer = happen;
-  expect(await update()).toBe(true);
+  expect(await update()).toBe('no page');
   expect(reload).not.toHaveBeenCalled();
   answer = async () => new Response(null);
-  expect(await update()).toBe(true);
+  expect(await update()).toBe('done');
   expect(reload).toHaveBeenCalledTimes(1);
 });
 
@@ -89,7 +89,7 @@ it('does not wait for a server that is too slow', async () => {
   answer = () => new Promise(() => {});
   const result = update();
   await vi.advanceTimersByTimeAsync(3000);
-  expect(await result).toBe(true);
+  expect(await result).toBe('no page');
   expect(reload).not.toHaveBeenCalled();
 });
 
@@ -99,13 +99,19 @@ it('does not reload for an update if the user has begun something meanwhile', as
   const result = update();
   isWanted = false;
   arrive(new Response(null));
-  expect(await result).toBe(true);
+  expect(await result).toBe('not now');
   expect(reload).not.toHaveBeenCalled();
   // That does not count as an attempt.
   isWanted = true;
   answer = async () => new Response(null);
   await update();
   expect(reload).toHaveBeenCalledTimes(1);
+});
+
+it('asks for the page as the browser does, because some proxies refuse anything else', async () => {
+  answer = async (_, { method = 'GET' }) =>
+    new Response(null, { status: method === 'GET' ? 200 : 405 });
+  expect(await update()).toBe('done');
 });
 
 it('is not kept from it by a time in the future', async () => {
@@ -123,7 +129,7 @@ it.each(['getItem', 'setItem'] as const)(
       throw new Error('forbidden');
     });
     await fail();
-    expect(await update()).toBe(false);
+    expect(await update()).toBe('useless');
     expect(reload).not.toHaveBeenCalled();
   },
 );

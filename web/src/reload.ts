@@ -23,10 +23,16 @@ export function reloadForMissingParts(reload = reloadPage): () => void {
 }
 
 /**
- * Loads the page again because there is a newer one, unless `isWanted` says at the last moment that it is not
- * the time. Returns `false` if that has just been done, and `true` if it is done or may be tried again.
+ * What has become of it. `useless`: it has just been done, or nobody could know afterwards that it has.
+ * `no page`: the server does not give one, so nothing has been done. `not now`: `isWanted` has said so.
  */
-export function reloadForUpdate(isWanted: () => boolean, reload = reloadPage): Promise<boolean> {
+export type Outcome = 'done' | 'useless' | 'no page' | 'not now';
+
+/**
+ * Loads the page again because there is a newer one, unless `isWanted` says at the last moment that it is not
+ * the time.
+ */
+export function reloadForUpdate(isWanted: () => boolean, reload = reloadPage): Promise<Outcome> {
   return reloadOnce(UPDATE_PAUSE_MS, isWanted, reload);
 }
 
@@ -36,18 +42,24 @@ export function reloadForUpdate(isWanted: () => boolean, reload = reloadPage): P
  * Nor does it happen while the server cannot be reached, which does not count. Without a service worker,
  * nothing at all would be left of the page.
  */
-async function reloadOnce(pause: number, isWanted: () => boolean, reload: Reload) {
-  if (hasReloaded(pause)) return false;
-  if (!(await isServerThere()) || !isWanted()) return true;
-  if (!remember()) return false;
+async function reloadOnce(
+  pause: number,
+  isWanted: () => boolean,
+  reload: Reload,
+): Promise<Outcome> {
+  if (hasReloaded(pause)) return 'useless';
+  if (!(await isPageThere())) return 'no page';
+  if (!isWanted()) return 'not now';
+  if (!remember()) return 'useless';
   reload();
-  return true;
+  return 'done';
 }
 
-async function isServerThere(): Promise<boolean> {
+/** Asks in the same way as the browser will. There are proxies that refuse `HEAD`. */
+async function isPageThere(): Promise<boolean> {
   const late = new Promise<false>((resolve) => setTimeout(resolve, PATIENCE_MS, false));
   try {
-    const answer = fetch('/', { method: 'HEAD', cache: 'no-store' }).then(({ ok }) => ok);
+    const answer = fetch('/', { cache: 'no-store' }).then(({ ok }) => ok);
     return await Promise.race([answer, late]);
   } catch {
     return false;

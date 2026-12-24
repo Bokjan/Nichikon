@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router';
 import { reloadForUpdate } from '../reload';
 import styles from './UpdateNotice.module.css';
-import { useNewVersion } from './version';
+import { countAnswers, useNewVersion } from './version';
 
 /** Always shows what is present, so nothing is lost when the page is loaded again. May hang on a wall for weeks. */
 const PRESENT = /^\/sites\/\d+$/;
@@ -29,6 +29,11 @@ const TOUCHES = [
 ];
 /** After the server could not be reached. */
 const RETRY_MS = 10_000;
+/**
+ * So often the server may answer other questions but give no page, before the user is told. Something between them
+ * is wrong then, and waiting does not help. During an outage there are no answers, and nothing to tell.
+ */
+const MOST_FAILURES = 3;
 
 /**
  * How much of the height the notice may take at the bottom. With large text on a small screen it would leave
@@ -45,10 +50,13 @@ const GAP = 40;
 export function UpdateNotice() {
   const version = useNewVersion();
   const { pathname } = useLocation();
+  /** Not by the clock, which can be put back. */
   const lastTouch = useRef(0);
   /** The screen that was shown when the update was noticed. */
   const noticedOn = useRef<string | null>(null);
-  /** It has just been tried, and the same page has come again. */
+  /** Failures between which the server has answered, and its answers up to the last failure. */
+  const failures = useRef({ count: 0, answers: 0 });
+  /** It has just been tried and the same page has come again, or there is no page to be had. */
   const [hasFailed, setFailed] = useState(false);
   /** Of which version the user does not want to hear any more. */
   const [closed, setClosed] = useState<string | null>(null);
@@ -58,7 +66,7 @@ export function UpdateNotice() {
 
   useEffect(() => {
     const touch = () => {
-      lastTouch.current = Date.now();
+      lastTouch.current = performance.now();
     };
     touch();
     for (const name of TOUCHES) window.addEventListener(name, touch, { passive: true });
@@ -70,6 +78,7 @@ export function UpdateNotice() {
   useEffect(() => {
     if (!isOutdated) {
       noticedOn.current = null;
+      failures.current.count = 0;
       setFailed(false);
       return;
     }
@@ -79,12 +88,18 @@ export function UpdateNotice() {
     let isTrying = false;
     let lastTry = Number.NEGATIVE_INFINITY;
     const update = async (isWanted: () => boolean) => {
-      if (isTrying || Date.now() - lastTry < RETRY_MS) return;
+      if (isTrying || performance.now() - lastTry < RETRY_MS) return;
       isTrying = true;
-      const isPossible = await reloadForUpdate(() => isHere && isWanted());
+      const outcome = await reloadForUpdate(() => isHere && isWanted());
       isTrying = false;
-      lastTry = Date.now();
-      if (isHere) setFailed(!isPossible);
+      lastTry = performance.now();
+      if (!isHere) return;
+      const last = failures.current;
+      const answers = countAnswers();
+      if (outcome !== 'no page') last.count = 0;
+      else if (answers !== last.answers) last.count++;
+      last.answers = answers;
+      setFailed(outcome === 'useless' || last.count >= MOST_FAILURES);
     };
     // The user has just changed the screen, and expects something new anyway.
     if (noticedOn.current !== pathname) {
@@ -92,7 +107,8 @@ export function UpdateNotice() {
       void update(() => true);
     }
     const isUnused = () =>
-      document.querySelector('dialog[open]') === null && Date.now() - lastTouch.current > QUIET_MS;
+      document.querySelector('dialog[open]') === null &&
+      performance.now() - lastTouch.current > QUIET_MS;
     const timer = setInterval(() => {
       if (isPresent && isUnused()) void update(isUnused);
     }, 1000);

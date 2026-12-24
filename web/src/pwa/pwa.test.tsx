@@ -16,7 +16,7 @@ import { hearVersion } from './version';
 
 let server: FakeServer;
 /** Asked for before the page is loaded again. */
-const PAGE = 'HEAD /';
+const PAGE = 'GET /';
 /** jsdom cannot load a page again, and does not let its function be replaced. */
 const reload = vi.hoisted(() => vi.fn());
 vi.mock('../reload', async (original) => {
@@ -142,7 +142,12 @@ describe('after an update of the server', () => {
       return Promise.reject(new TypeError('no network'));
     });
     tell('two');
-    await pass(5.9 * 60_000);
+    await pass(5.1 * 60_000);
+    for (let count = 0; count < 4; count++) {
+      // A proxy says so in place of the server.
+      act(() => hearVersion(new Response(null, { status: 502 })));
+      await pass(12_000);
+    }
     expect(reload).not.toHaveBeenCalled();
     expect(notice()).toBeNull();
     // Not every second.
@@ -150,6 +155,86 @@ describe('after an update of the server', () => {
     expect(asked).toBeLessThanOrEqual(6);
     server.overrides.set(PAGE, () => new Response(null));
     await pass(12_000);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('tells the user if the server answers, but gives no page', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    openApp('/sites/1');
+    await heading('自宅');
+    server.overrides.set(PAGE, () => new Response(null, { status: 502 }));
+    tell('two');
+    await pass(5.1 * 60_000);
+    const before = server.count(PAGE);
+    expect(before).toBeGreaterThan(0);
+    tell('two');
+    await pass(11_000);
+    // However often it fails: without an answer, it can be an outage.
+    tell('two');
+    expect(notice()).toBeNull();
+    await pass(11_000);
+    expect(notice()).not.toBeNull();
+    // It goes on trying, also if the user has closed it.
+    fireEvent.click(screen.getByRole('button', { name: '閉じる' }));
+    server.overrides.set(PAGE, () => new Response(null));
+    await pass(5.1 * 60_000);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('counts from the beginning once there has been a page', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    openApp('/sites/1');
+    await heading('自宅');
+    const fail = () => new Response(null, { status: 502 });
+    server.overrides.set(PAGE, fail);
+    tell('two');
+    while (server.count(PAGE) === 0) await pass(1000);
+    tell('two');
+    await pass(9000);
+    const answer = later();
+    server.overrides.set(PAGE, answer.wait);
+    while (server.count(PAGE) < 3) await pass(1000);
+    // Only the user has kept it from being loaded.
+    fireEvent.pointerDown(window);
+    await act(async () => answer.answer(new Response(null)));
+    server.overrides.set(PAGE, fail);
+    tell('two');
+    while (server.count(PAGE) < 4) await pass(1000);
+    await pass(1000);
+    expect(notice()).toBeNull();
+  });
+
+  it('is not disturbed by a clock that is put back', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    openApp('/sites/1');
+    await heading('自宅');
+    fireEvent.keyDown(window, { key: 'a' });
+    server.overrides.set(PAGE, () => Promise.reject(new TypeError('no network')));
+    tell('two');
+    vi.setSystemTime(Date.now() - 86_400_000);
+    await pass(5.1 * 60_000);
+    const before = server.count(PAGE);
+    expect(before).toBeGreaterThan(0);
+    vi.setSystemTime(Date.now() - 86_400_000);
+    server.overrides.set(PAGE, () => new Response(null));
+    await pass(12_000);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits again if something is touched during the check', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    openApp('/sites/1');
+    await heading('自宅');
+    const answer = later();
+    server.overrides.set(PAGE, answer.wait);
+    tell('two');
+    while (server.count(PAGE) === 0) await pass(1000);
+    fireEvent.pointerDown(window);
+    await act(async () => answer.answer(new Response(null)));
+    server.overrides.set(PAGE, () => new Response(null));
+    await pass(4.9 * 60_000);
+    expect(reload).not.toHaveBeenCalled();
+    await pass(0.2 * 60_000);
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
