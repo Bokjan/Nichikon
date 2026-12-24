@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import ui from '../ui/ui.module.css';
 import type { Span } from './span';
 import type { Zoom } from './useZoom';
 import styles from './ZoomBar.module.css';
@@ -33,7 +34,7 @@ export function ZoomBar({ zoom, spanText, longest, isOn }: Props) {
   const news = settled ? `${spanText(settled)}を拡大` : hasChanged ? '全体を表示' : '';
   return (
     <div className={styles.bar}>
-      <p className={styles.said} role="status">
+      <p className={ui.hidden} role="status">
         {useLater(news, zoom.isMoving ? null : ANNOUNCE_MS)}
       </p>
       <p className={styles.hint} data-hidden={isZoomed || !isOn || undefined}>

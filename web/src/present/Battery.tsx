@@ -1,0 +1,55 @@
+import { memo } from 'react';
+import type { LiveState, Reading } from '../api/client';
+import { batteryText, estimateText, fillOf, storedEnergy } from '../energy/streams';
+import { formatPercent, withUnit } from '../format';
+import ui from '../ui/ui.module.css';
+import styles from './Battery.module.css';
+
+interface Props {
+  /** `null` before the first one. */
+  reading: Reading | null;
+  estimate: LiveState['estimate'];
+  /** Without the estimate and full colours, because the values are not those of the present. */
+  isStale: boolean;
+}
+
+/** How much is in the battery, what it is doing, and for how long it will. */
+export const Battery = memo(function Battery({ reading, estimate, isStale }: Props) {
+  const percent = reading?.soc_percent ?? null;
+  const stored = reading && storedEnergy(reading);
+  return (
+    <section
+      aria-labelledby="battery"
+      className={`${ui.card} ${styles.battery}`}
+      data-stale={isStale || undefined}
+    >
+      <div className={ui.head}>
+        <h2 id="battery" className={ui.title}>
+          蓄電池
+        </h2>
+        <p className={styles.state}>{reading && batteryText(reading)}</p>
+        <p className={styles.estimate}>{reading && !isStale && estimateText(estimate, reading)}</p>
+      </div>
+      <p className={styles.charge}>
+        <span className={styles.what}>残量 </span>
+        <span className={styles.percent}>
+          {formatPercent(percent)}
+          {percent !== null && <span className={styles.unit}> %</span>}
+        </span>
+        {stored && (
+          <span className={styles.stored}>
+            <span aria-hidden="true">
+              {stored.left} / {withUnit(stored.full, 'kWh')}
+            </span>
+            <span className={ui.hidden}>
+              、{withUnit(stored.full, 'kWh のうち')} {withUnit(stored.left, 'kWh')}
+            </span>
+          </span>
+        )}
+      </p>
+      <div className={styles.level} aria-hidden="true">
+        <div className={styles.fill} style={{ transform: `scaleX(${fillOf(percent)})` }} />
+      </div>
+    </section>
+  );
+});

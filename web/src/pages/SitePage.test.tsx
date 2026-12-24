@@ -84,6 +84,7 @@ const settle = () => pass(SETTLE_MS);
 const section = (name: string) =>
   screen.getByRole('region', { name }).textContent?.replace(/\s+/g, ' ') ?? '';
 const flow = () => section('電力の流れ');
+const battery = () => section('蓄電池');
 const totals = () => section('今日の合計');
 /** What screen readers are told, without what is empty. */
 const notices = () =>
@@ -96,8 +97,13 @@ const kindOf = (title: RegExp) =>
   /warning|fault|info/.exec(
     screen.getByText(title).closest('[role=status]')?.parentElement?.parentElement?.className ?? '',
   )?.[0];
-const isDimmed = () =>
-  screen.getByRole('region', { name: '電力の流れ' }).querySelector('[data-stale]') !== null;
+/** The flow and the battery, which must not differ in that. */
+const isDimmed = () => {
+  const flow = screen.getByRole('region', { name: '電力の流れ' }).querySelector('[data-stale]');
+  const battery = screen.getByRole('region', { name: '蓄電池' }).hasAttribute('data-stale');
+  expect(battery).toBe(flow !== null);
+  return battery;
+};
 const moving = () =>
   [...document.querySelectorAll('[data-moving]')].map((line) => line.getAttribute('data-arrow'));
 
@@ -117,13 +123,15 @@ describe('the flow', () => {
     for (const part of [
       '太陽光 3.21 kW',
       '買電 0.50 kW',
-      '家庭 1.23 kW',
+      '消費 1.23 kW',
       '充電 2.48 kW',
-      '残量 56 %6.0 / 13.0 kWh、13.0 kWh のうち 6.0 kWh充電中約 2 時間で満充電',
       'グリーンモード充電 1:00～1:01放電 1:02～0:50',
     ]) {
       expect(text).toContain(part);
     }
+    expect(battery()).toBe(
+      '蓄電池充電中約 2 時間で満充電残量 56 %6.0 / 13.0 kWh、13.0 kWh のうち 6.0 kWh',
+    );
     expect(text).not.toContain('出力抑制中');
     // The sun and the grid towards the house, and from there to the battery.
     expect(moving()).toEqual(['down', 'right', 'down']);
@@ -164,9 +172,11 @@ describe('the flow', () => {
       output_restrained: null,
       fault: null,
     });
-    for (const name of ['太陽光', '系統', '家庭', '蓄電池', '残量']) {
+    for (const name of ['太陽光', '系統', '消費', '蓄電池']) {
       expect(flow()).toContain(`${name} －`);
     }
+    expect(flow()).not.toContain('kW');
+    expect(battery()).toMatch(/^蓄電池残量 －/);
     expect(flow()).not.toContain('モード');
     expect(document.querySelectorAll('[data-unknown]')).toHaveLength(3);
     expect(notices()).toEqual([]);
@@ -190,23 +200,23 @@ describe('the flow', () => {
       { dischargeable_wh: 0, discharge_capacity_wh: 0 },
     ]) {
       sendReading({ soc_percent: 60, ...change });
-      expect(flow()).toContain('残量 60 %充電中');
+      expect(battery()).toBe('蓄電池充電中残量 60 %');
     }
   });
 
   it('fills the battery as far as it is charged', async () => {
     await open();
-    const level = () => document.querySelector<HTMLElement>('[style*="scaleY"]')?.style.transform;
+    const level = () => document.querySelector<HTMLElement>('[style*="scaleX"]')?.style.transform;
     sendReading({ soc_percent: 56 });
-    expect(level()).toBe('scaleY(0.56)');
+    expect(level()).toBe('scaleX(0.56)');
     sendReading({ soc_percent: 100 });
-    expect(level()).toBe('scaleY(1)');
+    expect(level()).toBe('scaleX(1)');
   });
 
   it('shows no less than nothing for the house', async () => {
     await open();
     sendReading({ house_power_w: -30 });
-    expect(flow()).toContain('家庭 0.00 kW');
+    expect(flow()).toContain('消費 0.00 kW');
     expect(document.querySelector('[data-place="house"]')?.hasAttribute('data-idle')).toBe(true);
   });
 
@@ -229,7 +239,8 @@ describe('values that are not those of the present', () => {
     expect(kindOf(new RegExp(title.replace(/[()（）]/g, '.')))).toBe('warning');
     expect(isDimmed()).toBe(true);
     expect(moving()).toEqual([]);
-    expect(flow()).not.toContain('満充電');
+    expect(battery()).toContain('残量 56 %');
+    expect(battery()).not.toContain('満充電');
     // The values themselves are still there, and their time.
     expect(flow()).toContain('太陽光 3.21 kW');
     expect(screen.getByText('最後の測定：11:59')).toBeDefined();
@@ -238,7 +249,7 @@ describe('values that are not those of the present', () => {
   };
 
   it.each([
-    [{ connection: 'offline' }, '測定用コンピューターと通信できません'],
+    [{ connection: 'offline' }, 'コレクターと通信できません'],
     [{ device: 'not_found' }, '蓄電システムが応答しません'],
     [{ device: 'other_device_found' }, '別の蓄電システムが見つかりました'],
   ] as const)('say why: %o', async (change, title) => {
@@ -256,7 +267,7 @@ describe('values that are not those of the present', () => {
     sendCollector({ connection: 'offline' });
     act(() => FakeEventSource.last.break());
     await pass(9000);
-    expect(notices()[0]).toContain('測定用コンピューター');
+    expect(notices()[0]).toContain('コレクター');
     await pass(2000);
     expectStale('サーバーに接続できません');
   });
@@ -365,7 +376,7 @@ describe('values that are not those of the present', () => {
 });
 
 describe('while the collector is expected back', () => {
-  const WAITING = '測定用コンピューターの接続待ち';
+  const WAITING = 'コレクターの接続待ち';
   const waiting = () => screen.queryByText(WAITING);
 
   it('says so instead of 「リアルタイム」, without a band or an announcement', async () => {
@@ -403,7 +414,7 @@ describe('while the collector is expected back', () => {
     expect(moving()).toEqual([]);
     expect(screen.getByText('最終更新 12月23日 21:04')).toBeDefined();
     sendCollector({ connection: 'offline' });
-    expect(notices()[0]).toContain('測定用コンピューターと通信できません');
+    expect(notices()[0]).toContain('コレクターと通信できません');
     expect(waiting()).toBeNull();
   });
 
@@ -458,7 +469,7 @@ describe('a fault', () => {
     await open();
     sendReading({ fault: true });
     sendCollector({ connection: 'offline' });
-    expect(notices().map((text) => text?.slice(0, 5))).toEqual(['測定用コン', '機器に異常']);
+    expect(notices().map((text) => text?.slice(0, 5))).toEqual(['コレクター', '機器に異常']);
     // Nobody knows whether it is still there.
     expect(notices()[1]).toContain('機器に異常がありました（11:59 時点）');
     expect(kindOf(/機器に異常/)).toBe('fault');
@@ -481,7 +492,7 @@ describe('before the first reading', () => {
     await open();
     sendCollector({ connection: 'offline', last_seen_at: null });
     expect(notices()[0]).toContain(
-      'まだ測定を始めていません測定用コンピューターで collector を動かすと',
+      'まだ測定を始めていませんコレクター（住まいの中で蓄電システムの値を読み取るプログラム）を動かすと',
     );
     expect(kindOf(/まだ測定/)).toBe('info');
     expect(screen.queryByRole('region')).toBeNull();
@@ -571,7 +582,15 @@ describe('the totals and curves of today', () => {
     ]);
   });
 
-  it('have dots on the lines at the selected time', async () => {
+  it.each([
+    [false, 11],
+    [true, 14],
+  ])('have dots on the lines at the selected time (wide: %s)', async (isWide, height) => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: isWide && query.includes('min-width'),
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
     server.power = {
       pv_power_w: [2000, ...new Array(719).fill(0), 1500],
       house_power_w: [...new Array(720).fill(0), null],
@@ -582,11 +601,11 @@ describe('the totals and curves of today', () => {
     const dots = [...document.querySelectorAll<HTMLElement>('[style*="background"]')].map(
       ({ style }) => [style.background, style.left, style.top],
     );
-    // Noon, in the middle between margins of 2.125 and 1 rem. The plots are 11 and 5.25 rem high, below 0.5 rem.
+    // Noon, in the middle between margins of 2.125 and 1 rem. The second plot is 5.25 rem high. Both are below 0.5 rem.
     const noon = 'calc(50% + 0.5625rem)';
     expect(dots).toEqual([
       // Of at most 2 kW.
-      ['var(--solar)', noon, `${0.5 + 11 * (1 - 1.5 / 2)}rem`],
+      ['var(--solar)', noon, `${0.5 + height * (1 - 1.5 / 2)}rem`],
       ['var(--battery)', noon, `${0.5 + 5.25 * 0.75}rem`],
     ]);
   });

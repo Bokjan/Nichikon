@@ -1,5 +1,9 @@
 import type { Key } from '../charts/parts';
 import { formatEnergy, formatPercent, withUnit } from '../format';
+import { PLACE_ICONS } from '../layout/icons';
+import { Badge } from '../ui/Badge';
+import { Notes } from '../ui/Notes';
+import ui from '../ui/ui.module.css';
 import styles from './Amounts.module.css';
 
 export interface Amount extends Key {
@@ -39,18 +43,18 @@ export function Amounts(props: Props) {
   return (
     <section
       aria-labelledby={id}
-      className={isEmpty ? styles.hidden : styles.totals}
+      className={isEmpty ? ui.hidden : styles.totals}
       data-stale={isStale || undefined}
     >
-      <div className={styles.head}>
-        <h2 id={id} className={styles.title}>
+      <div className={ui.head}>
+        <h2 id={id} className={ui.title}>
           {title}
           {notes.length > 0 && <span aria-hidden="true">＊</span>}
         </h2>
-        {time !== null && <p className={styles.asOf}>{time}</p>}
-        {badge && <p className={styles.badge}>{badge}</p>}
+        {time !== null && <p className={ui.remark}>{time}</p>}
+        {badge && <Badge>{badge}</Badge>}
         {!isElsewhere && (
-          <div className={styles.shares}>
+          <div className={styles.shares} data-count={shares.length}>
             {shares.map(({ name, value }) => (
               <p key={name} className={styles.share}>
                 {name} <span className={styles.number}>{withUnit(formatPercent(value), '%')}</span>
@@ -61,24 +65,34 @@ export function Amounts(props: Props) {
       </div>
       {!isElsewhere && (
         <dl className={styles.tiles} data-count={amounts.length} data-long={isLong || undefined}>
-          {amounts.map(({ place, name, value }) => (
-            <div key={name} className={styles.tile} data-place={place}>
-              <dt>{name}</dt>
-              <dd>
-                <span className={styles.number}>{formatEnergy(value)}</span>
-                {value !== null && <span className={styles.unit}> kWh</span>}
-              </dd>
-            </div>
-          ))}
+          {amounts.map(({ place, name, value }) => {
+            const Icon = PLACE_ICONS[place];
+            return (
+              <div key={name} className={styles.tile} data-place={place}>
+                <dt>
+                  <Icon />
+                  {name}
+                </dt>
+                <dd>
+                  <span className={styles.number}>{formatEnergy(value)}</span>
+                  {value !== null && <span className={styles.unit}> kWh</span>}
+                </dd>
+              </div>
+            );
+          })}
         </dl>
       )}
-      {failure !== null && <p className={styles.note}>{failure}</p>}
-      {notes.map((note) => (
-        <p key={note} className={styles.note}>
-          <span aria-hidden="true">＊</span>
-          {note}
-        </p>
-      ))}
+      {failure !== null && <p className={`${ui.remark} ${styles.failure}`}>{failure}</p>}
+      <Notes
+        notes={notes}
+        sign="＊"
+        summary={
+          <>
+            実際の量と異なることがあります
+            <span className={styles.count}>（理由 {withUnit(notes.length, '件')}）</span>
+          </>
+        }
+      />
     </section>
   );
 }

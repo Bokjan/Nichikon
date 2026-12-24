@@ -1,27 +1,24 @@
-import { type CSSProperties, memo, type ReactNode } from 'react';
-import type { LiveState, Reading } from '../api/client';
+import { type CSSProperties, memo } from 'react';
+import type { Reading } from '../api/client';
 import {
   batteryStream,
-  batteryText,
-  estimateText,
-  fillOf,
   gridStream,
   modeText,
   periodText,
   type Stream,
   solarStream,
-  storedEnergy,
   thickness,
 } from '../energy/streams';
-import { formatPercent, formatPower, isFlowing, usedPower, withUnit } from '../format';
-import { BatteryIcon, GridIcon, HouseIcon, SunIcon } from '../layout/icons';
+import { formatPower, isFlowing, usedPower } from '../format';
+import { PLACE_ICONS } from '../layout/icons';
+import { Badge } from '../ui/Badge';
+import ui from '../ui/ui.module.css';
 import styles from './Flow.module.css';
 
 interface Props {
   /** `null` before the first one. Then everything is in its place, but without values. */
   reading: Reading | null;
-  estimate: LiveState['estimate'];
-  /** Without movement, estimate and full colours, because the values are not those of the present. */
+  /** Without movement and full colours, because the values are not those of the present. */
   isStale: boolean;
 }
 
@@ -32,60 +29,31 @@ interface Props {
  * Each number is one that the device has measured. How much of the solar power goes into the battery,
  * for example, is not known, and so the lines all end at the house.
  */
-export const Flow = memo(function Flow({ reading, estimate, isStale }: Props) {
-  const { pv_power_w, grid_power_w, house_power_w, battery_power_w, soc_percent } =
-    reading ?? NOTHING;
+export const Flow = memo(function Flow({ reading, isStale }: Props) {
+  const { pv_power_w, grid_power_w, house_power_w, battery_power_w } = reading ?? NOTHING;
   const solar = solarStream(pv_power_w);
   const grid = gridStream(grid_power_w);
   const battery = batteryStream(battery_power_w);
   const used = usedPower(house_power_w);
-  const stored = reading && storedEnergy(reading);
   return (
-    <div className={styles.flow} data-stale={isStale || undefined}>
+    <div className={styles.whole} data-stale={isStale || undefined}>
       <Mode reading={reading} />
-      <Node place="solar" icon={<SunIcon />} stream={solar} watts={pv_power_w} />
-      <p className={styles.restraint}>
-        {reading?.output_restrained && <span className={styles.mark}>出力抑制中</span>}
-      </p>
-      <Line place="solar" stream={solar} watts={pv_power_w} isMoving={!isStale} />
-      <Node place="grid" icon={<GridIcon />} stream={grid} watts={grid_power_w} />
-      <Line place="grid" stream={grid} watts={grid_power_w} isMoving={!isStale} />
-      <Node
-        place="house"
-        icon={<HouseIcon />}
-        // Not a line of its own, but what comes out of the others.
-        stream={{ label: '家庭', direction: isFlowing(used) ? 'to_house' : 'none' }}
-        watts={used}
-      />
-      <Line place="battery" stream={battery} watts={battery_power_w} isMoving={!isStale} />
-      <Node place="battery" icon={<BatteryIcon />} stream={battery} watts={battery_power_w}>
-        <span className={styles.level} aria-hidden="true">
-          <span className={styles.fill} style={{ transform: `scaleY(${fillOf(soc_percent)})` }} />
-        </span>
-      </Node>
-      <div className={styles.charge}>
-        <p className={styles.percent}>
-          <span className={styles.what}>残量 </span>
-          {formatPercent(soc_percent)}
-          {soc_percent !== null && <span className={styles.unit}> %</span>}
-          {/* Its place is kept without it, so that nothing moves when it comes or goes. */}
-          <span className={styles.stored}>
-            {stored && (
-              <>
-                <span aria-hidden="true">
-                  {stored.left} / {withUnit(stored.full, 'kWh')}
-                </span>
-                <span className={styles.hidden}>
-                  、{withUnit(stored.full, 'kWh のうち')} {withUnit(stored.left, 'kWh')}
-                </span>
-              </>
-            )}
-          </span>
+      <div className={styles.flow}>
+        <Node place="solar" stream={solar} watts={pv_power_w} />
+        <p className={styles.restraint}>
+          {reading?.output_restrained && <Badge>出力抑制中</Badge>}
         </p>
-        {reading && <p className={styles.state}>{batteryText(reading)}</p>}
-        {!isStale && (
-          <p className={styles.estimate}>{reading && estimateText(estimate, reading)}</p>
-        )}
+        <Line place="solar" stream={solar} watts={pv_power_w} isMoving={!isStale} />
+        <Node place="grid" stream={grid} watts={grid_power_w} />
+        <Line place="grid" stream={grid} watts={grid_power_w} isMoving={!isStale} />
+        <Node
+          place="house"
+          // Not a line of its own, but what comes out of the others.
+          stream={{ label: '消費', direction: isFlowing(used) ? 'to_house' : 'none' }}
+          watts={used}
+        />
+        <Line place="battery" stream={battery} watts={battery_power_w} isMoving={!isStale} />
+        <Node place="battery" stream={battery} watts={battery_power_w} />
       </div>
     </div>
   );
@@ -96,31 +64,23 @@ const NOTHING = {
   grid_power_w: null,
   house_power_w: null,
   battery_power_w: null,
-  soc_percent: null,
 };
 
-type Place = 'solar' | 'grid' | 'house' | 'battery';
-
 interface NodeProps {
-  place: Place;
-  icon: ReactNode;
+  place: keyof typeof PLACE_ICONS;
   stream: Stream;
   watts: number | null;
-  children?: ReactNode;
 }
 
-function Node({ place, icon, stream: { label, direction }, watts, children }: NodeProps) {
+function Node({ place, stream: { label, direction }, watts }: NodeProps) {
+  const Icon = PLACE_ICONS[place];
   return (
     <p className={styles.node} data-place={place} data-idle={direction === 'none' || undefined}>
-      {children}
-      <span className={styles.name}>
-        {icon}
-        {label}
-      </span>{' '}
-      <span className={styles.power}>
-        <span className={styles.number}>{formatPower(watts)}</span>
-        {watts !== null && <span className={styles.unit}> kW</span>}
-      </span>
+      <Icon />
+      <span className={styles.name}>{label}</span>{' '}
+      <span className={styles.number}>{formatPower(watts)}</span>
+      {/* Its line stays without it, so that nothing moves. */}
+      <span className={styles.unit}>{watts !== null && ' kW'}</span>
     </p>
   );
 }
@@ -168,19 +128,15 @@ function Mode({ reading }: { reading: Reading | null }) {
     <div className={styles.mode}>
       {mode && (
         <p className={styles.modeName}>
-          <span className={styles.hidden}>運転モード </span>
+          <span className={ui.hidden}>運転モード </span>
           {mode}
         </p>
       )}
       {schedule && (
-        <>
-          <p>
-            充電 <span>{periodText(schedule.charge_start, schedule.charge_stop)}</span>
-          </p>
-          <p>
-            放電 <span>{periodText(schedule.discharge_start, schedule.discharge_stop)}</span>
-          </p>
-        </>
+        <div className={styles.schedule}>
+          <p>充電 {periodText(schedule.charge_start, schedule.charge_stop)}</p>
+          <p>放電 {periodText(schedule.discharge_start, schedule.discharge_stop)}</p>
+        </div>
       )}
     </div>
   );

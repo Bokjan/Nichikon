@@ -16,6 +16,7 @@ import {
 import { AMOUNTS } from '../energy/columns';
 import type { Part } from '../energy/update';
 import { formatEnergy, NONE, partsOf, tight, withUnit } from '../format';
+import ui from '../ui/ui.module.css';
 import { useAddress } from './address';
 import styles from './Bars.module.css';
 import { nameOf, paleName, yearText } from './compare';
@@ -200,7 +201,7 @@ function Bars(props: Props) {
   const last = others ? Math.max(Math.min(others.length, count), rows.length) - 1 : rows.length - 1;
   return (
     <>
-      <p className={styles.hidden}>
+      <p className={ui.hidden}>
         {summaryOf(rows, unit)}
         {label !== null && `${label}の値も並べて表示しています。`}
       </p>

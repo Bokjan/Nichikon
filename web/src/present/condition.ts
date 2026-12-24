@@ -62,7 +62,7 @@ export interface NoticeText {
   readonly link?: { readonly label: string; readonly to: 'settings' | 'settings/setup' };
 }
 
-/** Whoever looks may not know what a collector is, but the owner has installed it. */
+/** The name of our module is the same for everybody. It is explained where the owner meets it for the first time. */
 export function noticeText(notice: Cause | Reason, role: Site['role']): NoticeText {
   const isOwner = role === 'owner';
   const settings = isOwner && { link: { label: '設定を開く', to: 'settings' } as const };
@@ -75,10 +75,10 @@ export function noticeText(notice: Cause | Reason, role: Site['role']): NoticeTe
       };
     case 'collector':
       return {
-        title: '測定用コンピューターと通信できません',
-        advice: `設置場所のインターネット接続と、測定用コンピューターの電源を確認してください。発電や蓄電池の故障とは限りません。${
+        title: 'コレクターと通信できません',
+        advice: `設置場所のインターネット接続と、コレクターを動かしているコンピューターの電源を確認してください。発電や蓄電池の故障とは限りません。${
           isOwner
-            ? 'コンピューターを再起動した後は、collector をもう一度動かす必要があります。手順は設定にあります。'
+            ? 'コンピューターを再起動した後は、コレクターをもう一度動かす必要があります。手順は設定にあります。'
             : ''
         }`,
         ...settings,
@@ -108,20 +108,20 @@ export function noticeText(notice: Cause | Reason, role: Site['role']): NoticeTe
       return {
         title: '新しい測定値が届いていません',
         advice:
-          'しばらく待っても変わらない場合は、測定用コンピューターと蓄電システムの電源を確認してください。',
+          'しばらく待っても変わらない場合は、コレクターを動かしているコンピューターと、蓄電システムの電源を確認してください。',
       };
     case 'no_collector':
       return {
         title: 'まだ測定を始めていません',
         advice: isOwner
-          ? '測定用コンピューターで collector を動かすと、ここに発電や蓄電池の様子が表示されます。'
+          ? 'コレクター（住まいの中で蓄電システムの値を読み取るプログラム）を動かすと、ここに発電や蓄電池の様子が表示されます。'
           : '所有者が準備を終えると、ここに発電や蓄電池の様子が表示されます。',
         ...setup,
       };
     case 'no_reading':
       return {
         title: '最初の測定値を待っています',
-        advice: `測定用コンピューターとはつながっています。ふつうは ${withUnit(1, '分')}ほどで表示されます。`,
+        advice: `コレクターとはつながっています。ふつうは ${withUnit(1, '分')}ほどで表示されます。`,
         ...setup,
       };
   }

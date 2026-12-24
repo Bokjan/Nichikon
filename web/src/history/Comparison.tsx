@@ -1,6 +1,10 @@
-import { Fragment, memo, useMemo } from 'react';
+import { memo, useMemo } from 'react';
 import type { EnergyItem, Site } from '../api/client';
 import { formatFullDay, tight, withUnit } from '../format';
+import { PLACE_ICONS } from '../layout/icons';
+import { Notes } from '../ui/Notes';
+import { Select } from '../ui/Select';
+import ui from '../ui/ui.module.css';
 import styles from './Comparison.module.css';
 import {
   COMPARES,
@@ -17,54 +21,46 @@ import {
   sameHours,
   sideOf,
 } from './compare';
-import { type Days, KINDS, type Period, titleOf } from './period';
+import { type Days, KINDS, type Kind, type Period, titleOf } from './period';
 import type { ComparisonData, PeriodData } from './usePeriod';
+
+interface ChoiceProps {
+  kind: Kind;
+  /** What the address says. */
+  chosen: Compare | null;
+  choose: (compare: Compare | null) => void;
+}
+
+/** The choice of another period to compare with. None for all of the time. */
+export function CompareSelect({ kind, chosen, choose }: ChoiceProps) {
+  const choices = COMPARES[kind];
+  if (choices.length === 0) return null;
+  return (
+    <Select
+      name="比較"
+      options={[{ value: '', name: 'なし' }, ...choices]}
+      value={offered(kind, chosen)?.value ?? ''}
+      onChoose={(name) => choose(choices.find(({ value }) => value === name)?.value ?? null)}
+    />
+  );
+}
 
 interface Props {
   data: PeriodData;
-  /** What the address says. The buttons go on from here. */
-  chosen: Compare | null;
-  choose: (compare: Compare | null) => void;
   /** The first day of the home with data, `null` as long as that is not known. */
   firstDay: string | null;
   site: Site;
 }
 
-/** The choice of another period to compare with, and what differs. Nothing for all of the time. */
-export const Comparison = memo(function Comparison(props: Props) {
-  const { data, chosen, choose, firstDay, site } = props;
-  const { kind } = data.period;
-  const choices = COMPARES[kind];
-  if (choices.length === 0) return null;
-  const current = offered(kind, chosen)?.value ?? null;
+/** What differs from the other period, if there is one. */
+export const Comparison = memo(function Comparison({ data, firstDay, site }: Props) {
+  if (!data.comparison) return null;
   return (
     <section aria-labelledby="comparison" className={styles.section}>
-      <div className={styles.head}>
-        <h2 id="comparison" className={styles.title}>
-          比較
-        </h2>
-        <fieldset className={styles.choices}>
-          <legend className={styles.hidden}>比較の対象</legend>
-          {[{ value: null, name: 'なし' }, ...choices].map(({ value, name }) => (
-            <button
-              key={name}
-              type="button"
-              aria-pressed={value === current}
-              onClick={() => value !== current && choose(value)}
-            >
-              {name.split(/(?=同じ)/).map((part) => (
-                <Fragment key={part}>
-                  {part}
-                  <wbr />
-                </Fragment>
-              ))}
-            </button>
-          ))}
-        </fieldset>
-      </div>
-      {data.comparison && (
-        <Body {...{ data, firstDay, site }} comparison={data.comparison} period={data.period} />
-      )}
+      <h2 id="comparison" className={ui.title}>
+        比較
+      </h2>
+      <Body {...{ data, firstDay, site }} comparison={data.comparison} period={data.period} />
     </section>
   );
 });
@@ -112,9 +108,10 @@ function Body({ data, comparison, period, firstDay, site }: BodyProps) {
       {compared && (
         <>
           <Differences {...{ period, other, compare, compared }} />
-          {compared.notes.map((note) => (
-            <Note key={note}>{note}</Note>
-          ))}
+          <Notes
+            notes={compared.notes}
+            summary={<>比較するときの注意（{withUnit(compared.notes.length, '件')}）</>}
+          />
         </>
       )}
     </>
@@ -229,23 +226,27 @@ function Differences({ period, other, compare, compared }: DifferencesProps) {
         </tr>
       </thead>
       <tbody>
-        {compared.rows.map((row) => (
-          <tr key={row.name}>
-            <th scope="row" data-place={row.place ?? undefined}>
-              {row.name}
-              {row.place === null && <span className={styles.unit}> %</span>}
-            </th>
-            <td>{row.here}</td>
-            <td>{row.there}</td>
-            <td>
-              <span className={styles.hidden}>{row.words}</span>
-              <span aria-hidden="true" className={styles.difference}>
-                {row.difference}
-              </span>
-              {row.percent !== null && <span className={styles.percent}> {row.percent}</span>}
-            </td>
-          </tr>
-        ))}
+        {compared.rows.map((row) => {
+          const Icon = row.place && PLACE_ICONS[row.place];
+          return (
+            <tr key={row.name}>
+              <th scope="row" data-place={row.place ?? undefined}>
+                {Icon && <Icon />}
+                {row.name}
+                {row.place === null && <span className={styles.unit}> %</span>}
+              </th>
+              <td>{row.here}</td>
+              <td>{row.there}</td>
+              <td>
+                <span className={ui.hidden}>{row.words}</span>
+                <span aria-hidden="true" className={styles.difference}>
+                  {row.difference}
+                </span>
+                {row.percent !== null && <span className={styles.percent}> {row.percent}</span>}
+              </td>
+            </tr>
+          );
+        })}
       </tbody>
     </table>
   );

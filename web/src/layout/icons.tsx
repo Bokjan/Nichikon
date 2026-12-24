@@ -136,3 +136,11 @@ export const InfoIcon = () => (
     <path d="M12 11v5m0-8v.01" />
   </Icon>
 );
+
+/** The four things between which power flows, each with its icon everywhere. */
+export const PLACE_ICONS = {
+  solar: SunIcon,
+  grid: GridIcon,
+  house: HouseIcon,
+  battery: BatteryIcon,
+} as const;

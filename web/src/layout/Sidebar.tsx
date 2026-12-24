@@ -18,7 +18,10 @@ export function Sidebar({ sites, site }: Props) {
   const { account } = useSession();
   return (
     <div className={styles.sidebar}>
-      <p className={styles.brand}>Nichikon</p>
+      <p className={styles.brand}>
+        <img src="/icon.svg" alt="" width="28" height="28" />
+        Nichikon
+      </p>
       {sites.length > 1 && (
         <nav aria-labelledby="sidebar-sites">
           <h2 id="sidebar-sites" className={styles.title}>

@@ -2,6 +2,8 @@ import type { ReactNode } from 'react';
 import type { Site } from '../../api/client';
 import { NoCharts } from '../../charts/parts';
 import { NONE } from '../../format';
+import { Badge } from '../../ui/Badge';
+import ui from '../../ui/ui.module.css';
 import { shortMomentText } from '../notes';
 import type { Period } from '../period';
 import styles from './Details.module.css';
@@ -9,7 +11,7 @@ import styles from './Details.module.css';
 /** 「12:04 時点」 if something is old. */
 export function Late({ asOf, site, period }: { asOf: number | null; site: Site; period: Period }) {
   if (asOf === null) return null;
-  return <p className={styles.remark}>{shortMomentText(asOf, site.timezone, period)}&nbsp;時点</p>;
+  return <p className={ui.remark}>{shortMomentText(asOf, site.timezone, period)}&nbsp;時点</p>;
 }
 
 /** In place of what is not there, and as high, so that nothing moves when it comes. */
@@ -45,7 +47,7 @@ export function Partial({ isPartial }: { isPartial: boolean }) {
   return (
     isPartial && (
       <p className={styles.note}>
-        <span className={styles.badge}>一部欠測</span> 測定が途切れていた間のことは分かりません。
+        <Badge>一部欠測</Badge> 測定が途切れていた間のことは分かりません。
       </p>
     )
   );

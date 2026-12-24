@@ -5,6 +5,8 @@ import { type ColumnLabel, HeatMap } from '../../charts/HeatMap';
 import { NoCharts } from '../../charts/parts';
 import { type Shaded, useShades } from '../../charts/shades';
 import { addDays, partsOf, tight, withUnit } from '../../format';
+import { Segments } from '../../ui/Segments';
+import ui from '../../ui/ui.module.css';
 import { useAddress } from '../address';
 import { lengthInDays } from '../compare';
 import { KINDS, type Period } from '../period';
@@ -26,6 +28,8 @@ const SHOWN = [
   of: Parameters<typeof heatOf>[1];
 }[];
 
+const OPTIONS = SHOWN.map(({ place: value, name }) => ({ value, name }));
+
 /** Of the cells, of the labels below them and of the legend, in rem. */
 const HEIGHT = 15 + 1.5 + 2.75;
 
@@ -45,20 +49,13 @@ export function Hours({ period, hours, site, shown, choose }: Props) {
   return (
     <>
       <div className={styles.bar}>
-        <fieldset className={styles.choices}>
-          <legend className={styles.hidden}>色で示す電力量</legend>
-          {SHOWN.map(({ place, name }) => (
-            <button
-              key={place}
-              type="button"
-              className={styles.choice}
-              aria-pressed={place === shown}
-              onClick={() => choose(place)}
-            >
-              {name}
-            </button>
-          ))}
-        </fieldset>
+        <Segments
+          className={styles.choices}
+          legend="色で示す電力量"
+          options={OPTIONS}
+          value={shown}
+          onChoose={choose}
+        />
         <Late {...{ asOf, site, period }} />
         {/* The slider says the same with its keys. */}
         <p className={styles.hint} aria-hidden="true">
@@ -110,7 +107,7 @@ function Cells({ period, places, isOver, site, shown }: CellsProps) {
   const addressAt = (cell: number) => addressOf({ kind: 'day', date: dateAt(cell) });
   return (
     <>
-      <p className={styles.hidden}>
+      <p className={ui.hidden}>
         {KINDS[period.kind].self}の{name}を、日と時刻ごとに色の濃さで表しています。
       </p>
       {text !== '' && <p className={styles.text}>{text}</p>}
@@ -206,7 +203,7 @@ function Legend({ shown, size, hasUnknown }: { shown: Shaded; size: number; hasU
   const text = (step: number) => ((size * step) / 1000).toFixed(digits);
   return (
     <div className={styles.legend}>
-      <p className={styles.hidden}>
+      <p className={ui.hidden}>
         色は {withUnit(STEPS, '段階')}で、{withUnit(text(1), 'kWh')}ごとに濃くなります。最も濃い色は{' '}
         {withUnit(text(STEPS - 1), 'kWh')}以上です。
       </p>

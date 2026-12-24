@@ -12,8 +12,8 @@
   /* Its content is not wider than 1200 px. Longer lines would only be harder to follow. */
   max-width: calc(75rem + 64px + var(--safe-right));
   margin: 0 auto;
-  padding: 12px calc(var(--gap) + var(--safe-right)) calc(var(--gap) + var(--safe-bottom))
-    calc(var(--gap) + var(--safe-left));
+  padding: 4px calc(var(--gutter) + var(--safe-right)) calc(16px + var(--safe-bottom))
+    calc(var(--gutter) + var(--safe-left));
 }
 
 /* Only visible while it has the focus. */

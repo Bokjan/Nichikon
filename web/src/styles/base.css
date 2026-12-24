@@ -5,7 +5,7 @@
 }
 
 html {
-  background: var(--background);
+  background: var(--canvas);
   color: var(--text);
   font-family: var(--font);
   line-height: 1.6;

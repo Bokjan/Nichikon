@@ -1,5 +1,8 @@
 import { memo, type ReactNode, useRef } from 'react';
 import type { Site } from '../../api/client';
+import { ChevronDownIcon } from '../../layout/icons';
+import { useWide } from '../../layout/useWide';
+import ui from '../../ui/ui.module.css';
 import { KINDS, type Limits } from '../period';
 import { hasOther, type PeriodData, useHours } from '../usePeriod';
 import { AverageDay } from './AverageDay';
@@ -8,7 +11,7 @@ import styles from './Details.module.css';
 import { Flows } from './Flows';
 import { Hours } from './Hours';
 import { Peaks } from './Peaks';
-import { useSeen, useWide } from './screen';
+import { useSeen } from './screen';
 import type { DetailName, DetailsState } from './state';
 import { useDayHours } from './useDayHours';
 
@@ -60,14 +63,14 @@ export default memo(function Details({ data, site, limits, state, change, canFet
   );
   return (
     <section aria-labelledby="details" className={styles.section}>
-      <div className={styles.head}>
-        <h2 id="details" className={styles.title}>
+      <div className={ui.head}>
+        <h2 id="details" className={ui.title}>
           詳しく
         </h2>
-        {hasOther(data) && <p className={styles.remark}>{KINDS[period.kind].self}だけの値です。</p>}
+        {hasOther(data) && <p className={ui.remark}>{KINDS[period.kind].self}だけの値です。</p>}
       </div>
       <div
-        className={styles.items}
+        className={isWide ? styles.items : `${ui.card} ${ui.group} ${styles.items}`}
         ref={place}
         data-wide={isWide || undefined}
         data-few={!hasHours || undefined}
@@ -85,11 +88,11 @@ export default memo(function Details({ data, site, limits, state, change, canFet
         {item('flows', () => (
           <Flows summary={data.summary} />
         ))}
-        {item('battery', () => (
-          <Battery {...{ data, limits, site }} />
-        ))}
         {item('peaks', () => (
           <Peaks {...{ data, site }} />
+        ))}
+        {item('battery', () => (
+          <Battery {...{ data, limits, site }} />
         ))}
       </div>
       {period.kind === 'all' && (
@@ -119,15 +122,21 @@ interface ItemProps {
 function Item({ name, title, isOpen, toggle, children }: ItemProps) {
   return (
     <section
-      className={styles.item}
+      className={toggle ? styles.item : `${ui.card} ${styles.item}`}
       data-name={name}
       data-open={isOpen || undefined}
       aria-labelledby={`detail-${name}`}
     >
       <h3 id={`detail-${name}`} className={styles.name}>
         {toggle ? (
-          <button type="button" className={styles.toggle} aria-expanded={isOpen} onClick={toggle}>
+          <button
+            type="button"
+            className={`${ui.row} ${styles.toggle}`}
+            aria-expanded={isOpen}
+            onClick={toggle}
+          >
             {title}
+            <ChevronDownIcon />
           </button>
         ) : (
           title

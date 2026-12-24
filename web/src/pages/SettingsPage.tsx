@@ -91,11 +91,9 @@ function Settings({ settings, updatedAt }: SettingsProps) {
       <Device settings={settings} now={now} onDone={finish} />
       <Sharing site={site} now={now} />
       <section className={styles.section} aria-labelledby="credentials">
-        <h2 id="credentials">collector の認証情報</h2>
+        <h2 id="credentials">コレクターの認証情報</h2>
         <p>
-          collector
-          は、蓄電システムの値を読み取って、このサーバーに送るプログラムです。認証情報は、collector
-          ごとに一つ必要です。
+          コレクターは、住まいの中で蓄電システムの値を読み取って、このサーバーに送るプログラムです。認証情報は、コレクターごとに一つ必要です。
         </p>
         {credentials.length === 0 ? (
           <p>有効な認証情報はありません。</p>
@@ -116,13 +114,13 @@ function Settings({ settings, updatedAt }: SettingsProps) {
           site={site}
           onIssued={async (issued) => {
             await keep(issued);
-            sayIssued('認証情報を発行しました。次の手順で collector を動かしてください。');
+            sayIssued('認証情報を発行しました。次の手順でコレクターを動かしてください。');
             refresh();
           }}
         />
         {token === null && (
           <details className={styles.help}>
-            <summary>collector を動かす手順</summary>
+            <summary>コレクターを動かす手順</summary>
             <RunCollector siteId={site.id} token={null} />
           </details>
         )}
@@ -209,7 +207,7 @@ function Device({ settings, now, onDone }: DeviceProps) {
           {state === MISSING && (
             <p className={styles.muted}>
               機器を交換した場合は、新しい機器が見つかると、ここで切り替えられます。見つかるまで最長{' '}
-              {withUnit(1, '時間')}ほどかかります。すぐに探すには、collector を再起動してください。
+              {withUnit(1, '時間')}ほどかかります。すぐに探すには、コレクターを再起動してください。
             </p>
           )}
           <div>
@@ -220,17 +218,16 @@ function Device({ settings, now, onDone }: DeviceProps) {
         <p>
           まだ登録されていません。
           {had_device
-            ? 'collector が機器を見つけたら、確認して登録してください。'
-            : 'collector が最初に見つけた機器が自動で登録されます。'}
+            ? 'コレクターが機器を見つけたら、確認して登録してください。'
+            : 'コレクターが最初に見つけた機器が自動で登録されます。'}
         </p>
       )}
       <OtherDevice settings={settings} onDone={onDone} />
       {deviceProblem(settings) === 'several_devices' && <SeveralDevices />}
       {isChanging && (
         <p className={styles.muted}>
-          数分たっても切り替わらない場合は、collector
-          を止めて、データフォルダー（手順どおりなら、ホームフォルダーの {dataDir(site.id)}）にある
-          device.json を削除してから、再起動してください。
+          数分たっても切り替わらない場合は、コレクターを止めて、データフォルダー（手順どおりなら、ホームフォルダーの{' '}
+          {dataDir(site.id)}）にある device.json を削除してから、再起動してください。
         </p>
       )}
     </section>
@@ -243,7 +240,7 @@ const CHANGING = '新しい機器への切り替え待ち';
 /** The collector that is connected knows best. Without one, nobody knows. */
 function deviceState({ credentials, other_device }: SiteSettings): string {
   const online = credentials.filter(({ connection }) => connection === 'online');
-  if (online.length === 0) return '不明（collector が未接続）';
+  if (online.length === 0) return '不明（コレクターが未接続）';
   if (online.some(({ device }) => device === 'found')) return '通信中';
   if (online.some(({ device }) => device === 'other_device_found')) {
     // What it has found is that of the home by now, but it still waits for the former one.
@@ -306,8 +303,8 @@ function CredentialItem({ credential, site, now, onDone }: CredentialProps) {
       >
         <p>
           {connection === 'online'
-            ? 'この認証情報を使っている collector はすぐに切断され、測定値が届かなくなります。'
-            : 'この認証情報を使う collector は接続できなくなります。'}
+            ? 'この認証情報を使っているコレクターはすぐに切断され、測定値が届かなくなります。'
+            : 'この認証情報を使うコレクターは接続できなくなります。'}
           元には戻せません。もう一度つなぐには、新しい認証情報が必要です。これまでの測定値は残ります。
         </p>
       </Confirm>
@@ -337,7 +334,7 @@ function IssueForm({
     <NameForm
       key={count}
       label="新しい認証情報の名前"
-      hint="例：Raspberry Pi。どの collector で使うものか、見分けるための名前です。"
+      hint="例：Raspberry Pi。どのコレクターで使うものか、見分けるための名前です。"
       labels={['認証情報を発行', '発行しています…']}
       doubt="一覧に新しい認証情報が増えていても、その内容は表示できません。失効させてから、発行し直してください。"
       save={save}

@@ -56,6 +56,8 @@ it('refuses what it cannot draw', () => {
   if (!icon) throw new Error('missing');
   expect(() => draw(svg.replace('</svg>', '<circle r="3" /></svg>'), icon)).toThrow('circle');
   expect(() => draw(svg.replace('#1d2b3a', 'red'), icon)).toThrow('red');
+  expect(() => draw(svg.replace('Z"', 'c1 2 3 4 5 6Z"'), icon)).toThrow('unknown path');
+  expect(() => draw(svg.replace('fill="none"', 'fill="#ffffff"'), icon)).toThrow('a line');
 });
 
 it('names the icons in the manifest as they are', () => {

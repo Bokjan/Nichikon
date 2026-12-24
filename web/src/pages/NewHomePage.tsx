@@ -45,7 +45,7 @@ export function NewHomePage() {
     <div className={styles.page}>
       <Heading title="住まいを追加" className={styles.title} />
       <p>
-        追加すると、あなたが所有者になります。続けて、測定値を送るプログラム（collector）を動かす手順を案内します。
+        追加すると、あなたが所有者になります。続けて、コレクター（住まいの中で蓄電システムの値を読み取るプログラム）を動かす手順を案内します。
       </p>
       <NameForm
         label="住まいの名前"

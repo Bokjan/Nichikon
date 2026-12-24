@@ -3,7 +3,8 @@
   gap: 2px;
 }
 
-.link {
+.link,
+.home {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -18,16 +19,26 @@
   text-decoration: none;
 }
 
-.link > svg {
+:is(.link, .home) > svg {
   flex: none;
 }
 
-.link:hover,
-.link[aria-current] {
-  background: var(--surface-active);
+:is(.link, .home):hover {
+  background: var(--surface);
 }
 
+/* Where one is. */
 .link[aria-current] {
+  background: var(--surface-active);
+  font-weight: 600;
+}
+
+/* Which one all of the rest is about, which is something else: it is ticked, and not filled. */
+.home:not([aria-current]) {
+  color: var(--text-muted);
+}
+
+.home[aria-current] {
   font-weight: 600;
 }
 
@@ -38,34 +49,22 @@
 .owner {
   display: block;
   color: var(--text-muted);
-  font-size: 0.8125rem;
+  font-size: var(--type-small);
   overflow-wrap: anywhere;
 }
 
 .small {
   color: var(--text-muted);
-  font-size: 0.8125rem;
+  font-size: var(--type-small);
 }
 
-/* The background alone would be too faint a sign. */
 .check {
   display: none;
   margin-left: auto;
 }
 
-.link[aria-current] .check {
+.home[aria-current] .check {
   display: flex;
-}
-
-.shared {
-  flex: none;
-  white-space: nowrap;
-  padding: 1px 8px;
-  border: 1px solid var(--border-control);
-  border-radius: 999px;
-  color: var(--text-muted);
-  font-size: 0.75rem;
-  font-weight: 400;
 }
 
 .tabs {
@@ -79,20 +78,38 @@
   display: grid;
   justify-items: center;
   align-content: center;
-  min-height: 48px;
+  gap: 1px;
+  min-height: 50px;
   border-radius: var(--radius);
   color: var(--text-muted);
-  font-size: 0.75rem;
+  font-size: var(--type-tiny);
   line-height: 1.3;
   text-decoration: none;
 }
 
-.tab:hover {
-  background: var(--surface-active);
+.tab > svg {
+  box-sizing: content-box;
+  padding: 3px 18px;
+  border-radius: 999px;
+}
+
+.tab:hover > svg {
+  background: var(--surface);
 }
 
 .tab[aria-current] {
-  background: var(--surface-active);
   color: var(--text);
   font-weight: 600;
+}
+
+.tab[aria-current] > svg {
+  background: var(--surface-active);
+}
+
+/* Colours of a background are taken away there. */
+@media (forced-colors: active) {
+  :is(.link, .tab)[aria-current] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
 }

@@ -117,8 +117,7 @@ function ResetLink({ token }: { token: string }) {
             最初の画面へ
           </Link>
           <p>
-            前のパスワードをほかの人に知られたおそれがある場合は、「アカウント」から、共有している相手と
-            collector の認証情報も確認してください。
+            前のパスワードをほかの人に知られたおそれがある場合は、「アカウント」から、共有している相手とコレクターの認証情報も確認してください。
           </p>
           <Link to="/account" replace className={styles.leave}>
             「アカウント」を開く

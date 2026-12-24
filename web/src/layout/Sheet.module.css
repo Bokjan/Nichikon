@@ -31,7 +31,7 @@
   overscroll-behavior: contain;
   border: 0;
   border-radius: 16px 16px 0 0;
-  background: var(--background);
+  background: var(--card);
   color: var(--text);
 }
 
@@ -62,7 +62,7 @@
 
 .title {
   padding: 0 12px;
-  font-size: 1rem;
+  font-size: var(--type-body);
 }
 
 /* It has the focus only so that reading begins there. */
@@ -72,13 +72,13 @@
 
 .close {
   min-height: var(--target);
-  border: 1px solid var(--border-control);
+  border: 1px solid transparent;
   border-radius: var(--radius);
-  background: none;
+  background: var(--surface-active);
 }
 
 .close:hover {
-  background: var(--surface-active);
+  background: var(--track);
 }
 
 @keyframes rise {

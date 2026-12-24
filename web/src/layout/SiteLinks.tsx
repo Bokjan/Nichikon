@@ -1,11 +1,12 @@
 import { NavLink, useLocation, useMatch } from 'react-router';
 import type { Site } from '../api/client';
+import { Badge } from '../ui/Badge';
 import { CheckIcon, HouseIcon } from './icons';
 import styles from './Links.module.css';
 
 /** 「共有」 marks a site that belongs to somebody else. */
 export function SharedMark({ site }: { site: Site }) {
-  return site.role === 'viewer' ? <span className={styles.shared}>共有</span> : null;
+  return site.role === 'viewer' ? <Badge>共有</Badge> : null;
 }
 
 interface Props {
@@ -33,7 +34,7 @@ export function SiteLinks({ sites, onSelect }: Props) {
     <ul className={styles.list}>
       {sites.map((site) => (
         <li key={site.id}>
-          <NavLink to={pathOf(site)} className={styles.link ?? ''} onClick={onSelect}>
+          <NavLink to={pathOf(site)} className={styles.home ?? ''} onClick={onSelect}>
             <HouseIcon />
             <span className={styles.name}>
               {site.name} <SharedMark site={site} />

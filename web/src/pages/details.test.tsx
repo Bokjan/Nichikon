@@ -6,6 +6,7 @@ import type { EnergyItem } from '../api/client';
 import type { HeatCanvasProps } from '../charts/HeatCanvas';
 import type { Bars } from '../charts/option';
 import { SessionStore } from '../session/store';
+import { compareWith } from '../test/page';
 import { FakeServer, failure, later } from '../test/server';
 
 // jsdom has no canvas. What a chart gets is all that is looked at here.
@@ -148,7 +149,7 @@ const PEAKS = '最大電力';
 describe('on a phone', () => {
   it('everything is folded, and nothing more is fetched before it is opened', async () => {
     await open(MONTH);
-    expect(folded()).toEqual([HEAT, AVERAGE, FLOWS, BATTERY, PEAKS]);
+    expect(folded()).toEqual([HEAT, AVERAGE, FLOWS, PEAKS, BATTERY]);
     expect(asked()).toBe(0);
     await press(FLOWS);
     expect(text(item(FLOWS))).toContain('家で使った分 75 %（自家消費率） 0.7 kWh');
@@ -160,7 +161,7 @@ describe('on a phone', () => {
       'energy 2026-11-01 2026-12-01 hour',
     ]);
     await press(HEAT);
-    expect(folded()).toEqual([HEAT, BATTERY, PEAKS]);
+    expect(folded()).toEqual([HEAT, PEAKS, BATTERY]);
   });
 
   it('what is open and chosen stays so on the way to other periods', async () => {
@@ -208,7 +209,7 @@ describe('on a wide screen', () => {
     await open(`/sites/1/history/${path}`);
     expect(asked()).toBe(path.startsWith('day') ? 1 : 0);
     expect(within(details()).getAllByRole('heading', { level: 3 }).map(text)).toEqual([
-      ...[FLOWS, BATTERY, PEAKS],
+      ...[FLOWS, PEAKS, BATTERY],
     ]);
     expect(within(details()).queryAllByText(/月か年を選ぶと表示されます/)).toHaveLength(hints);
   });
@@ -233,7 +234,8 @@ describe('on a wide screen', () => {
   it('says that the details are only of this period if it is compared', async () => {
     await open(MONTH);
     expect(text(details())).not.toContain('だけの値です');
-    await press('前月');
+    act(() => compareWith('前月'));
+    await pass(0);
     expect(text(details())).toContain('この月だけの値です。');
     expect(asked()).toBe(1);
   });
@@ -805,7 +807,8 @@ it('puts the comparison at the top if there is nothing else to say', async () =>
   await open(MONTH);
   const isHidden = () => screen.getByRole('region', { name: 'この月の合計' }).className;
   const before = isHidden();
-  await press('前月');
+  act(() => compareWith('前月'));
+  await pass(0);
   expect(isHidden()).not.toBe(before);
   // With a note about it, it stays.
   server.energy = { ...KNOWN, samples: 43_200, resets: 1 };

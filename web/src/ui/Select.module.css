@@ -1,0 +1,63 @@
+/* The name lies on top of the list, so that all of it opens the list. */
+.select {
+  display: inline-grid;
+  align-items: center;
+  min-width: 0;
+  font-size: var(--type-medium);
+}
+
+.select > * {
+  grid-area: 1 / 1;
+}
+
+.name {
+  z-index: 1;
+  padding-left: 14px;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+.select select {
+  min-width: 0;
+  max-width: 100%;
+  min-height: var(--target);
+  /* Two letters are before it, and the arrow is behind it. */
+  padding: 0 32px 0 calc(2em + 24px);
+  /* Lower than what a finger can use. */
+  border: 2px solid transparent;
+  border-radius: calc(var(--radius) + 2px);
+  appearance: none;
+  background: var(--card);
+  background-clip: padding-box;
+  color: var(--text);
+  text-overflow: ellipsis;
+}
+
+.select select[data-set] {
+  font-weight: 600;
+}
+
+.select select:hover {
+  background-color: var(--surface-active);
+}
+
+.select svg {
+  z-index: 1;
+  justify-self: end;
+  width: 16px;
+  margin-right: 12px;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+/* The options are drawn by the system, but with these colours. */
+.select option {
+  background: var(--card);
+  font-weight: 400;
+}
+
+@media (forced-colors: active) {
+  .select select {
+    border-color: ButtonBorder;
+  }
+}

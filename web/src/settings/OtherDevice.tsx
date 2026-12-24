@@ -55,7 +55,7 @@ export function OtherDevice({ settings, onDone }: Props) {
   const texts = device ? CHANGE : ADD;
   return (
     <div className={styles.other}>
-      <h3>collector が見つけた機器</h3>
+      <h3>コレクターが見つけた機器</h3>
       {facts}
       {other.registration === 'possible' && (
         <div>
@@ -74,8 +74,7 @@ export function OtherDevice({ settings, onDone }: Props) {
             {facts}
             {other.serial_number === null ? (
               <p>
-                製造番号を読み取れませんでした。型番だけでは、よその同じ型の機器と区別できません。確認するには、ご自分の機器をネットワークから外して、collector
-                を再起動してください。数分たってもここに表示されていれば、よその機器です。
+                製造番号を読み取れませんでした。型番だけでは、よその同じ型の機器と区別できません。確認するには、ご自分の機器をネットワークから外して、コレクターを再起動してください。数分たってもここに表示されていれば、よその機器です。
               </p>
             ) : (
               <p>
@@ -83,40 +82,37 @@ export function OtherDevice({ settings, onDone }: Props) {
               </p>
             )}
             <p>
-              複数見つかった場合も、ここに表示されるのは一台だけです。ご自分の機器でなければ、登録せずに
-              collector を Ctrl-C で止め、環境変数 DEVICE_IP にご自分の機器の IP
+              複数見つかった場合も、ここに表示されるのは一台だけです。ご自分の機器でなければ、登録せずにコレクターを
+              Ctrl-C で止め、環境変数 DEVICE_IP にご自分の機器の IP
               アドレスを設定してから、再起動してください。
             </p>
             <ul>
               <li>これまでの測定値はすべて残り、履歴もそのまま続きます。</li>
               <li>登録するまでの、測定できなかった間の電力量は、履歴に入りません。</li>
               {device && <li>元の機器は登録から外れ、別の住まいに登録できるようになります。</li>}
-              <li>変わるのは、collector が読み取る機器だけです。機器の設定は変わりません。</li>
+              <li>変わるのは、コレクターが読み取る機器だけです。機器の設定は変わりません。</li>
             </ul>
           </Confirm>
         </div>
       )}
       {other.registration === 'possible' && other.was_registered && !device && (
         <p className={styles.muted}>
-          ご自分の機器をつないでいるのに見つからない場合は、collector
-          が古い可能性があります。collector
-          を止めて、新しいバージョンに更新するか、データフォルダー（手順どおりなら、ホームフォルダーの{' '}
+          ご自分の機器をつないでいるのに見つからない場合は、コレクターが古い可能性があります。コレクターを止めて、新しいバージョンに更新するか、データフォルダー（手順どおりなら、ホームフォルダーの{' '}
           {dataDir(site.id)}）にある device.json を削除してから、再起動してください。
         </p>
       )}
       {other.registration === 'by_hand' && (
         <>
           <p>
-            機器を交換した場合は、collector
-            を新しいバージョンに更新して再起動すると、ここで切り替えられます。更新しない場合は、次の手順で進めてください。
+            機器を交換した場合は、コレクターを新しいバージョンに更新して再起動すると、ここで切り替えられます。更新しない場合は、次の手順で進めてください。
           </p>
           <ol>
-            <li>collector を止める</li>
+            <li>コレクターを止める</li>
             <li>
-              collector のデータフォルダー（手順どおりなら、ホームフォルダーの {dataDir(site.id)}
+              コレクターのデータフォルダー（手順どおりなら、ホームフォルダーの {dataDir(site.id)}
               ）にある device.json を削除する
             </li>
-            <li>新しい機器がネットワークにつながった状態で、collector を起動する</li>
+            <li>新しい機器がネットワークにつながった状態で、コレクターを起動する</li>
             <li>ここに「{texts.labels[0]}」が表示されたら押す</li>
           </ol>
         </>

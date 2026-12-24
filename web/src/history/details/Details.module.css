@@ -2,92 +2,36 @@
   container-type: inline-size;
 }
 
-.hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-.head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0 12px;
-  margin-bottom: 8px;
-}
-
-.title {
-  margin: 0;
-  font-size: 1rem;
-  font-weight: 600;
-}
-
-.remark,
 .note {
   color: var(--text-muted);
-  font-size: 0.8125rem;
+  font-size: var(--type-small);
 }
 
 .note {
   margin-top: 8px;
 }
 
-.items {
-  border: 1px solid var(--border);
-  border-radius: 14px;
-}
-
-.item + .item {
-  border-top: 1px solid var(--border);
-}
-
 .name {
   margin: 0;
-  font-size: 1rem;
+  font-size: var(--type-body);
   font-weight: 600;
 }
 
 .toggle {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  width: 100%;
-  min-height: 48px;
-  padding: 8px 16px;
-  border: 0;
-  border-radius: 13px;
-  background: none;
   font-weight: 600;
-  text-align: start;
 }
 
-.toggle:hover {
-  background: var(--surface-active);
-}
-
-/* Points down, and up if it is open. */
-.toggle::after {
+.toggle > svg {
   flex: none;
-  width: 8px;
-  height: 8px;
-  margin: -4px 4px 0 0;
-  border: solid var(--text-muted);
-  border-width: 0 2px 2px 0;
-  content: "";
-  transform: rotate(45deg);
+  color: var(--text-muted);
 }
 
-.item[data-open] .toggle::after {
-  margin-top: 4px;
-  transform: rotate(225deg);
+.item[data-open] .toggle > svg {
+  transform: rotate(180deg);
 }
 
 .content {
-  padding: 4px 16px 16px;
+  padding: 4px var(--pad) 16px;
 }
 
 @media print {
@@ -108,23 +52,24 @@
 .items[data-wide] {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
-  border: 0;
-}
-
-.items[data-wide] .item {
-  padding: 16px;
-  border: 1px solid var(--border);
-  border-radius: 14px;
+  gap: var(--gap);
 }
 
 .items[data-wide] [data-name="hours"] {
   grid-column: 1 / -1;
 }
 
-/* Beside the two others, if there are only three. */
-.items[data-wide][data-few] [data-name="battery"] {
+/* Of the others, two short ones are together as high as a long one. */
+.items[data-wide]:not([data-few]) [data-name="average"] {
   grid-row: span 2;
+}
+
+.items[data-wide][data-few] [data-name="battery"] {
+  grid-area: 1 / 2 / 3 / 3;
+}
+
+.items[data-wide]:not([data-few]) [data-name="battery"] {
+  grid-column: 1 / -1;
 }
 
 .items[data-wide] .content {
@@ -140,48 +85,15 @@
 }
 
 .choices {
-  display: flex;
   flex: 1 1 auto;
-  min-width: 0;
   max-width: 20rem;
-  margin: 0;
-  padding: 2px;
-  border: 1px solid var(--border-control);
-  border-radius: var(--radius);
-}
-
-.choice {
-  flex: 1 1 0;
-  min-height: calc(var(--target) - 6px);
-  padding: 0 6px;
-  border: 0;
-  border-radius: 7px;
-  background: none;
-  white-space: nowrap;
-}
-
-.choice:not([aria-pressed="true"]):hover {
-  background: var(--surface-active);
-}
-
-.choice[aria-pressed="true"] {
-  background: var(--button);
-  color: var(--button-text);
-  font-weight: 600;
-}
-
-@media (forced-colors: active) {
-  .choice[aria-pressed="true"] {
-    outline: 2px solid Highlight;
-    outline-offset: -2px;
-  }
 }
 
 .hint {
   display: none;
   margin-left: auto;
   color: var(--text-muted);
-  font-size: 0.8125rem;
+  font-size: var(--type-small);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -192,7 +104,7 @@
 
 .text {
   margin-bottom: 8px;
-  font-size: 0.875rem;
+  font-size: var(--type-medium);
 }
 
 /* Beside the cell that is read. */
@@ -282,7 +194,7 @@
 .unknown {
   margin-top: 4px;
   color: var(--text-muted);
-  font-size: 0.8125rem;
+  font-size: var(--type-small);
 }
 
 /* The same as in the cells. */
@@ -330,7 +242,7 @@
 
 .whole {
   margin: 0;
-  font-size: 0.875rem;
+  font-size: var(--type-medium);
   font-weight: 400;
 }
 
@@ -372,7 +284,7 @@
   gap: 0 24px;
   margin: 0;
   padding: 0;
-  font-size: 0.875rem;
+  font-size: var(--type-medium);
   list-style: none;
 }
 
@@ -411,7 +323,7 @@
 .about {
   display: block;
   color: var(--text-muted);
-  font-size: 0.8125rem;
+  font-size: var(--type-small);
   white-space: normal;
 }
 
@@ -432,7 +344,7 @@
 }
 
 .fact dt {
-  font-size: 0.875rem;
+  font-size: var(--type-medium);
 }
 
 /* So that the value and what is about it are places of their own. */
@@ -448,6 +360,17 @@
   display: inline-block;
   padding: 6px 0;
   color: var(--text);
+}
+
+/* As wide as two of the other cards. */
+.items[data-wide]:not([data-few]) [data-name="battery"] .facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 32px;
+}
+
+.items[data-wide]:not([data-few]) [data-name="battery"] .fact:nth-child(2) {
+  border-top: 0;
 }
 
 /* On most phones, there is no room for sentences beside the names. */

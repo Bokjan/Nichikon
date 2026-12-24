@@ -6,63 +6,37 @@
 }
 
 .title {
-  font-size: 1.5rem;
+  font-size: var(--type-title);
   line-height: 1.4;
-}
-
-.hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-.totals {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 16px;
 }
 
 .content {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 16px;
+  gap: var(--gap);
 }
 
+.controls {
+  display: contents;
+}
+
+.controls[data-none] {
+  visibility: hidden;
+}
+
+/* At the right also without anything to compare with. */
 .views {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  min-width: 0;
-  margin: 0;
-  padding: 2px;
-  border: 1px solid var(--border-control);
-  border-radius: var(--radius);
+  flex: none;
+  margin-left: auto;
 }
 
 .views button {
-  min-height: calc(var(--target) - 6px);
-  border: 0;
-  border-radius: 7px;
-  background: none;
+  min-width: 3.25rem;
 }
 
-.views button:not([aria-pressed="true"]):hover {
-  background: var(--surface-active);
-}
-
-.views button[aria-pressed="true"] {
-  background: var(--button);
-  color: var(--button-text);
-  font-weight: 600;
-}
-
-@media (forced-colors: active) {
-  .views button[aria-pressed="true"] {
-    outline: 2px solid Highlight;
-    outline-offset: -2px;
-  }
+/* All of its columns fit on the smallest phone with this. */
+.table {
+  padding-inline: min(var(--pad), 2.5vw);
 }
 
 /* On a phone, the top bar already shows the name and whether the home is shared. */
@@ -90,13 +64,5 @@
 
   .views {
     display: none;
-  }
-
-  .totals,
-  .charts,
-  .table {
-    padding: 16px;
-    border: 1px solid var(--border);
-    border-radius: 14px;
   }
 }

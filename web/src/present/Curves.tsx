@@ -16,15 +16,15 @@ import {
   timeAt,
 } from '../energy/power';
 import { formatMinute } from '../format';
+import { useWide } from '../layout/useWide';
 import { ErrorBoundary } from '../pages/ErrorBoundary';
-import styles from './Curves.module.css';
+import ui from '../ui/ui.module.css';
 import { describeCurves } from './day';
 import type { Today } from './useToday';
 
-/** Heights of the charts in rem, with their hours. */
-const POWER_HEIGHT = 12;
+/** Heights of the charts in rem. On a wide screen, there is more room than on the way down a phone. */
+const POWER_HEIGHT = { narrow: 12, wide: 15 };
 const CHARGE_HEIGHT = 7.25;
-const HEIGHT = stackHeight([POWER_HEIGHT, CHARGE_HEIGHT]);
 
 interface Props {
   power: Today['power'];
@@ -38,14 +38,17 @@ export const Curves = memo(function Curves({ power: part, site, now }: Props) {
   const { value: power, asOf, hasFailed } = part;
   // Ends with the day.
   const zoom = useZoom(power?.start ?? '');
+  const powerHeight = useWide() ? POWER_HEIGHT.wide : POWER_HEIGHT.narrow;
+  /** With the hours below them. */
+  const height = stackHeight([powerHeight, CHARGE_HEIGHT]);
   return (
     <section aria-labelledby="curves">
-      <div className={styles.titles}>
-        <h2 id="curves" className={styles.title}>
+      <div className={ui.head}>
+        <h2 id="curves" className={ui.title}>
           今日の推移
         </h2>
         {asOf !== null && (
-          <p className={styles.asOf}>{formatMinute(asOf, site.timezone)}&nbsp;時点</p>
+          <p className={ui.remark}>{formatMinute(asOf, site.timezone)}&nbsp;時点</p>
         )}
         <ZoomBar
           zoom={zoom}
@@ -56,15 +59,22 @@ export const Curves = memo(function Curves({ power: part, site, now }: Props) {
       </div>
       <ErrorBoundary
         fallback={
-          <NoCharts text="グラフを表示できません。画面を再読み込みしてください。" height={HEIGHT} />
+          <NoCharts text="グラフを表示できません。画面を再読み込みしてください。" height={height} />
         }
       >
         {power ? (
-          <Charts power={power} zoom={zoom} timeZone={site.timezone} now={now} />
+          <Charts
+            powerHeight={powerHeight}
+            height={height}
+            power={power}
+            zoom={zoom}
+            timeZone={site.timezone}
+            now={now}
+          />
         ) : (
           <NoCharts
             text={hasFailed ? '今日の推移を取得できません。自動でもう一度試します。' : ''}
-            height={HEIGHT}
+            height={height}
           />
         )}
       </ErrorBoundary>
@@ -75,13 +85,16 @@ export const Curves = memo(function Curves({ power: part, site, now }: Props) {
 const MINUTE_MS = 60_000;
 
 interface ChartsProps {
+  powerHeight: number;
+  /** Of both. */
+  height: number;
   power: Power;
   zoom: Zoom;
   timeZone: string;
   now: number;
 }
 
-function Charts({ power, zoom, timeZone, now }: ChartsProps) {
+function Charts({ powerHeight, height, power, zoom, timeZone, now }: ChartsProps) {
   const { start, end } = limitsOf(power);
   const length = (end - start) / MINUTE_MS;
   // Only something new may draw the charts again, and not the finger that slides over them.
@@ -99,7 +112,7 @@ function Charts({ power, zoom, timeZone, now }: ChartsProps) {
           { place: 'house', name: '消費' },
         ],
         unit: 'kW',
-        height: POWER_HEIGHT,
+        height: powerHeight,
         series: [
           { color: '--solar', values: inKw(pv_power_w), isArea: true, meaning: meaning.power },
           { color: '--house', values: inKw(house_power_w), meaning: meaning.power },
@@ -118,15 +131,15 @@ function Charts({ power, zoom, timeZone, now }: ChartsProps) {
         scaleOf: () => PERCENT_SCALE,
       },
     ];
-  }, [power]);
+  }, [power, powerHeight]);
   const summary = useMemo(() => describeCurves(power, timeZone), [power, timeZone]);
 
   const first = firstMeasured(power);
   const last = lastMeasured(power);
-  if (first === null || last === null) return <NoCharts text={summary} height={HEIGHT} />;
+  if (first === null || last === null) return <NoCharts text={summary} height={height} />;
   return (
     <>
-      <p className={styles.hidden}>{summary}</p>
+      <p className={ui.hidden}>{summary}</p>
       <Stack
         {...{ charts, zoom, ticks, length }}
         first={(timeAt(power, first) - start) / MINUTE_MS}

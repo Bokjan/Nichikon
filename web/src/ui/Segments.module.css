@@ -1,0 +1,57 @@
+.segments {
+  display: flex;
+  min-width: 0;
+  margin: 0;
+  padding: 3px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: var(--track);
+  background-clip: padding-box;
+}
+
+.segments button {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: var(--target);
+  min-height: 34px;
+  padding: 0 min(12px, 1.6vw);
+  border: 0;
+  border-radius: var(--radius-small);
+  background: none;
+  color: var(--text-muted);
+  font-size: var(--type-medium);
+  white-space: nowrap;
+}
+
+/* Large enough for a finger, although it does not look like it. */
+.segments button::after {
+  position: absolute;
+  inset: -5px 0;
+  content: "";
+}
+
+.segments button:hover {
+  color: var(--text);
+}
+
+/* Not only the area tells it: that alone would be too faint a sign. */
+.segments button[aria-pressed="true"] {
+  background: var(--thumb);
+  box-shadow: var(--shadow-thumb);
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* Colours of a background are taken away there, and with them the sign of what is chosen. */
+@media (forced-colors: active) {
+  .segments button[aria-pressed="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
+@media (min-width: 60em) {
+  .segments button {
+    min-width: 3.5rem;
+  }
+}

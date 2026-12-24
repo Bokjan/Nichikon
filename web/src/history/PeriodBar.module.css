@@ -7,15 +7,6 @@
   margin-bottom: 12px;
 }
 
-.hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
 /* Below the other two on a phone. There, the arrows are at the edges of the screen. */
 .steps {
   display: flex;
@@ -30,7 +21,7 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
-  font-size: 1.0625rem;
+  font-size: var(--type-large);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   line-height: 1.35;
@@ -57,38 +48,6 @@
   }
 }
 
-.step {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: var(--target);
-  height: var(--target);
-  border: 1px solid var(--border-control);
-  border-radius: var(--radius);
-  background: none;
-}
-
-.present {
-  min-height: var(--target);
-  padding: 0 12px;
-  border: 1px solid var(--border-control);
-  border-radius: var(--radius);
-  background: none;
-}
-
-.step:hover,
-.present:hover {
-  background: var(--surface-active);
-}
-
-:is(.step, .present)[aria-disabled="true"] {
-  border-color: var(--border);
-  background: none;
-  color: var(--text-muted);
-  opacity: 0.6;
-  cursor: default;
-}
-
 .present[data-none] {
   visibility: hidden;
 }
@@ -112,7 +71,7 @@
   display: grid;
   flex: 1 1 12rem;
   gap: 4px;
-  font-size: 0.875rem;
+  font-size: var(--type-medium);
 }
 
 .form :is(input, select) {
@@ -121,9 +80,9 @@
   padding: 8px 12px;
   border: 1px solid var(--border-control);
   border-radius: var(--radius);
-  background: var(--background);
+  background: var(--card);
   /* Phones enlarge the page if this is smaller. */
-  font-size: 1rem;
+  font-size: var(--type-body);
 }
 
 .form button {
@@ -136,42 +95,23 @@
 }
 
 .kinds {
-  display: flex;
   /* The five of them share the room beside the other button, also on the smallest phone. */
   flex: 1 1 auto;
+}
+
+/* The comparison, and on a phone what to look at. */
+.controls {
+  display: flex;
+  flex: 1 1 100%;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
   min-width: 0;
-  margin: 0;
-  padding: 2px;
-  border: 1px solid var(--border-control);
-  border-radius: var(--radius);
 }
 
-.kinds button {
-  flex: 1 1 auto;
-  min-height: calc(var(--target) - 6px);
-  padding: 0 4px;
-  white-space: nowrap;
-  border: 0;
-  border-radius: 7px;
-  background: none;
-}
-
-.kinds button:not([aria-pressed="true"]):hover {
-  background: var(--surface-active);
-}
-
-.kinds button[aria-pressed="true"] {
-  background: var(--button);
-  color: var(--button-text);
-  font-weight: 600;
-}
-
-/* Colours of a background are taken away there, and with them the sign of what is chosen. */
-@media (forced-colors: active) {
-  .kinds button[aria-pressed="true"] {
-    outline: 2px solid Highlight;
-    outline-offset: -2px;
-  }
+.controls:empty {
+  display: none;
 }
 
 @media (min-width: 60em) {
@@ -184,13 +124,9 @@
     flex: none;
   }
 
-  .kinds button {
-    min-width: 3.5rem;
-    padding: 0 12px;
-  }
-
-  .present {
-    padding: 0 16px;
+  .controls {
+    flex: 0 1 auto;
+    margin-left: auto;
   }
 
   .steps {

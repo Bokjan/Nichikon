@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import type { Site } from '../api/client';
 import { NoCharts } from '../charts/parts';
 import { ErrorBoundary } from '../pages/ErrorBoundary';
+import ui from '../ui/ui.module.css';
 import styles from './Frame.module.css';
 import { shortMomentText } from './notes';
 import type { Period } from './period';
@@ -29,13 +30,13 @@ export function Frame(props: Props) {
   const { period, site, remark, asOf, bar, height, hasFailed, isPicture, children } = props;
   return (
     <section aria-labelledby="course">
-      <div className={styles.titles}>
-        <h2 id="course" className={styles.title}>
+      <div className={ui.head}>
+        <h2 id="course" className={ui.title}>
           推移
         </h2>
-        {remark !== null && <p className={styles.remark}>{remark}</p>}
+        {remark !== null && <p className={ui.remark}>{remark}</p>}
         {asOf !== null && (
-          <p className={styles.remark}>{shortMomentText(asOf, site.timezone, period)}&nbsp;時点</p>
+          <p className={ui.remark}>{shortMomentText(asOf, site.timezone, period)}&nbsp;時点</p>
         )}
         {bar}
       </div>

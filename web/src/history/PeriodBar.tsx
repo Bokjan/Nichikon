@@ -5,6 +5,8 @@ import { partsOf, tight } from '../format';
 import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon } from '../layout/icons';
 import { Sheet } from '../layout/Sheet';
 import { STAY } from '../pages/Heading';
+import { Segments } from '../ui/Segments';
+import ui from '../ui/ui.module.css';
 import { useAddress } from './address';
 import styles from './PeriodBar.module.css';
 import {
@@ -30,10 +32,17 @@ interface Props {
   /** The period of what is on the screen, which is still the one before for a moment. */
   shown: Period;
   limits: Limits;
+  /** What else can be chosen, about how it is shown. */
+  children?: ReactNode;
 }
 
+const KIND_OPTIONS = (Object.keys(KINDS) as Kind[]).map((value) => ({
+  value,
+  name: KINDS[value].name,
+}));
+
 /** Which period is shown, and the ways to another one. */
-export function PeriodBar({ site, choice, period, shown, limits }: Props) {
+export function PeriodBar({ site, choice, period, shown, limits, children }: Props) {
   const navigate = useNavigate();
   // The focus stays here, so that one can go on.
   const addressOf = useAddress(site);
@@ -47,23 +56,17 @@ export function PeriodBar({ site, choice, period, shown, limits }: Props) {
   const title = titleOf(shown, limits.first);
   return (
     <div className={styles.bar}>
-      <fieldset className={styles.kinds}>
-        <legend className={styles.hidden}>期間の種類</legend>
-        {(Object.keys(KINDS) as Kind[]).map((kind) => (
-          <button
-            key={kind}
-            type="button"
-            aria-pressed={kind === period.kind}
-            onClick={() => kind !== period.kind && go({ kind, date: choice.date })}
-          >
-            {KINDS[kind].name}
-          </button>
-        ))}
-      </fieldset>
+      <Segments
+        className={styles.kinds}
+        legend="期間の種類"
+        options={KIND_OPTIONS}
+        value={period.kind}
+        onChoose={(kind) => go({ kind, date: choice.date })}
+      />
       {/* All of the time leads nowhere else. The room stays, so that the other buttons do not move. */}
       <button
         type="button"
-        className={styles.present}
+        className={`${ui.button} ${styles.present}`}
         data-none={!moves || undefined}
         aria-disabled={isPresent}
         onClick={() => !isPresent && go({ kind: period.kind, date: null })}
@@ -108,8 +111,9 @@ export function PeriodBar({ site, choice, period, shown, limits }: Props) {
           </p>
         )}
       </div>
+      <div className={styles.controls}>{children}</div>
       {/* The buttons keep the focus, and so say nothing about what has changed. */}
-      <p role="status" className={styles.hidden}>
+      <p role="status" className={ui.hidden}>
         {title}
       </p>
     </div>
@@ -127,7 +131,8 @@ function StepButton({ label, run, children }: StepProps) {
   return (
     <button
       type="button"
-      className={styles.step}
+      className={ui.button}
+      data-bare
       aria-label={label}
       aria-disabled={run === null}
       onClick={() => run?.()}

@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { lazy, type ReactNode, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router';
 import type { Site } from '../api/client';
 import { messageFor } from '../api/messages';
@@ -7,7 +7,7 @@ import { useHomeDate } from '../energy/today';
 import { Absence, isAbsent } from '../history/Absence';
 import { BarCourse } from '../history/Bars';
 import { Course } from '../history/Charts';
-import { Comparison } from '../history/Comparison';
+import { CompareSelect, Comparison } from '../history/Comparison';
 import { type Compare, compareSearch, readCompare } from '../history/compare';
 import { NO_DETAILS } from '../history/details/state';
 import { PeriodBar } from '../history/PeriodBar';
@@ -23,6 +23,8 @@ import { useMinute } from '../live/useMinute';
 import { useVisible } from '../live/useVisible';
 import { Notice } from '../present/Notice';
 import { useSession } from '../session/context';
+import { Segments } from '../ui/Segments';
+import ui from '../ui/ui.module.css';
 import { ErrorBoundary } from './ErrorBoundary';
 import { Heading, STAY } from './Heading';
 import styles from './HistoryPage.module.css';
@@ -74,6 +76,11 @@ interface ScreenProps {
 /** What a phone shows. A wide screen has room for both. */
 type View = 'charts' | 'table';
 
+const VIEWS = [
+  { value: 'charts', name: 'グラフ' },
+  { value: 'table', name: '表' },
+] as const;
+
 function Screen({ site, choice, today, minute, isVisible }: ScreenProps) {
   const queries = useQueryClient();
   const [view, setView] = useState<View>('charts');
@@ -99,6 +106,7 @@ function Screen({ site, choice, today, minute, isVisible }: ScreenProps) {
     else void queries.invalidateQueries({ queryKey: ['sites'] });
   }, [isMissing, site, queries]);
   if (isMissing) return <SiteNotFoundPage />;
+  const hasNothing = isAbsent(shown, extent, today);
 
   return (
     <>
@@ -111,7 +119,19 @@ function Screen({ site, choice, today, minute, isVisible }: ScreenProps) {
         </Heading>
         <SharedMark site={site} />
       </div>
-      <PeriodBar {...{ site, choice, period, limits }} shown={shown.period} />
+      <PeriodBar {...{ site, choice, period, limits }} shown={shown.period}>
+        {/* Without anything to show, only the room for it is there, so that the page stays where it is. */}
+        <div className={styles.controls} data-none={hasNothing || undefined}>
+          <CompareSelect kind={period.kind} chosen={compare} choose={chooseCompare} />
+          <Segments
+            className={styles.views}
+            legend="グラフと表の切り替え"
+            options={VIEWS}
+            value={view}
+            onChoose={setView}
+          />
+        </div>
+      </PeriodBar>
       <Notice
         kind="warning"
         text={
@@ -123,29 +143,15 @@ function Screen({ site, choice, today, minute, isVisible }: ScreenProps) {
               }
         }
       />
-      {isAbsent(shown, extent, today) ? (
+      {hasNothing ? (
         <Absence data={shown} {...{ extent, today, site }} />
       ) : (
         <div className={styles.content} data-view={view}>
-          <div className={styles.totals}>
+          <div className={ui.card}>
             <Totals data={shown} {...{ firstDay, site }} />
-            <Comparison
-              data={shown}
-              chosen={compare}
-              choose={chooseCompare}
-              {...{ firstDay, site }}
-            />
+            <Comparison data={shown} {...{ firstDay, site }} />
           </div>
-          <fieldset className={styles.views}>
-            <legend className={styles.hidden}>グラフと表の切り替え</legend>
-            <ViewButton view="charts" current={view} choose={setView}>
-              グラフ
-            </ViewButton>
-            <ViewButton view="table" current={view} choose={setView}>
-              表
-            </ViewButton>
-          </fieldset>
-          <div className={styles.charts}>
+          <div className={`${ui.card} ${styles.charts}`}>
             {KINDS[shown.period.kind].hasPower ? (
               <Course
                 {...{ picture, site, today }}
@@ -157,7 +163,7 @@ function Screen({ site, choice, today, minute, isVisible }: ScreenProps) {
               <BarCourse {...{ picture, site, limits }} data={shown} />
             )}
           </div>
-          <div className={styles.table}>
+          <div className={`${ui.card} ${styles.table}`}>
             <Rows data={shown} {...{ site, limits }} />
           </div>
           <ErrorBoundary
@@ -180,27 +186,12 @@ function Screen({ site, choice, today, minute, isVisible }: ScreenProps) {
   );
 }
 
-/** Writes the comparison into the address of the same period. The focus stays on the button. */
+/** Writes the comparison into the address of the same period. The focus stays on the list. */
 function useChooseCompare(site: Site, choice: Choice) {
   const navigate = useNavigate();
   return useCallback(
     (compare: Compare | null) =>
       void navigate(addressOf(site.id, choice) + compareSearch(compare), { state: STAY }),
     [navigate, site.id, choice],
-  );
-}
-
-interface ViewButtonProps {
-  view: View;
-  current: View;
-  choose: (view: View) => void;
-  children: ReactNode;
-}
-
-function ViewButton({ view, current, choose, children }: ViewButtonProps) {
-  return (
-    <button type="button" aria-pressed={view === current} onClick={() => choose(view)}>
-      {children}
-    </button>
   );
 }

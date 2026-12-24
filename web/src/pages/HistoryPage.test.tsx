@@ -9,7 +9,7 @@ import { HOLD_MS } from '../history/useShown';
 import { SessionStore } from '../session/store';
 import { mark, pushWheel, release, turnWheel, zoomTo } from '../test/drag';
 import { FakeEventSource } from '../test/eventSource';
-import { setVisibility } from '../test/page';
+import { compareList, compareWith, setVisibility } from '../test/page';
 import {
   energyOf,
   FakeServer,
@@ -270,7 +270,12 @@ describe('moving', () => {
       '',
       '2026年12月20日（日）',
       '',
+      ...['グラフ', '表'],
     ]);
+    // Between them, although it is no button.
+    const [last, view] = [button('次の日'), button('グラフ')];
+    expect(last.compareDocumentPosition(compareList())).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(view.compareDocumentPosition(compareList())).toBe(Node.DOCUMENT_POSITION_PRECEDING);
   });
 
   it('keeps the same room for every title of a kind, so that the arrows stay', async () => {
@@ -615,7 +620,8 @@ describe('longer periods', () => {
     const bar = button('日').parentElement?.parentElement as HTMLElement;
     // One keeps the room, and is hidden by the style sheet.
     const others = within(bar).getAllByRole('button').slice(5);
-    expect(others.map((other) => other.hasAttribute('data-none'))).toEqual([true]);
+    expect(others.map(text)).toEqual(['今日', 'グラフ', '表']);
+    expect(others.map((other) => other.hasAttribute('data-none'))).toEqual([true, false, false]);
     expect(bar.textContent).toContain('2021年12月25日（土）～今日');
   });
 
@@ -922,19 +928,19 @@ describe('longer periods', () => {
       implausible: start.startsWith('2026-02-20') ? 1 : 0,
     });
     await open(month);
-    expect(totals()).toContain('＊5日、12日に機器を交換したため、前の機器の');
+    expect(totals()).toContain('5日、12日に機器を交換したため、前の機器の');
     expect(remarks()).toEqual([]);
     expect(course()).not.toContain('機器を交換したため');
     cleanup();
     server.energy = { ...KNOWN, implausible: 9 };
     server.items = (start) => ({ implausible: Number(start.slice(8, 10)) % 5 === 0 ? 1 : 0 });
     await open(month);
-    expect(totals()).toContain('＊6日、11日、16日などに正しく読み取れなかった値があるため、');
+    expect(totals()).toContain('6日、11日、16日などに正しく読み取れなかった値があるため、');
     cleanup();
     // Without the rows, it is still true.
     server.overrides.set('GET /api/v1/sites/1/energy', () => failure(500, 'internal'));
     await open(month);
-    expect(totals()).toContain('＊正しく読み取れなかった値があるため、');
+    expect(totals()).toContain('正しく読み取れなかった値があるため、');
   });
 
   it('say of which amount nothing is known if that is only one', async () => {
@@ -1655,6 +1661,12 @@ describe('a period without data', () => {
 
 describe('comparing', () => {
   const comparison = () => section('比較');
+  const chosen = () => compareList().selectedOptions[0]?.textContent;
+  const names = () => [...compareList().options].map(text);
+  const choose = async (name: string) => {
+    act(() => compareWith(name));
+    await pass(0);
+  };
   const difference = (name: string) =>
     [...screen.getByRole('table', { name: '' }).querySelectorAll('tr')]
       .map((row) => [...row.children].map(text))
@@ -1687,17 +1699,18 @@ describe('comparing', () => {
   it('is off until it is chosen, and then in the address', async () => {
     await open('/sites/1/history/month/2026-11-10');
     expect(server.periods).toHaveLength(3);
-    expect(button('なし').getAttribute('aria-pressed')).toBe('true');
-    expect(comparison()).toBe('比較比較の対象なし前月前年の同じ月');
-    await press('前年の同じ月');
+    expect(chosen()).toBe('なし');
+    expect(names()).toEqual(['なし', '前月', '前年の同じ月']);
+    expect(screen.queryByRole('region', { name: '比較' })).toBeNull();
+    await choose('前年の同じ月');
     expect(address()).toBe('/sites/1/history/month/2026-11-10?compare=year');
-    expect(document.activeElement).toBe(button('前年の同じ月'));
+    expect(document.activeElement).toBe(compareList());
     expect(server.periods.slice(3)).toEqual(['energy 2025-11-01 2025-12-01 day']);
     expect(comparison()).toContain('対象：2025年11月');
     expect(difference('発電')).toEqual(['370.2', '740.4', '370.2 kWh少ない−370.2 −50 %']);
-    await press('なし');
+    await choose('なし');
     expect(address()).toBe('/sites/1/history/month/2026-11-10');
-    expect(comparison()).not.toContain('対象：');
+    expect(screen.queryByRole('region', { name: '比較' })).toBeNull();
   });
 
   it('stays on the way to other periods, kinds and homes, and back', async () => {
@@ -1716,12 +1729,13 @@ describe('comparing', () => {
     }
     await press('全期間');
     expect(screen.queryByRole('region', { name: '比較' })).toBeNull();
+    expect(screen.queryByRole('combobox', { name: '比較' })).toBeNull();
     await press('日');
     expect(address()).toBe('/sites/1/history/day/2026-10-10?compare=year');
     act(() => navigate(-4));
     await pass(0);
     expect(address()).toBe('/sites/1/history/month/2026-11-10?compare=year');
-    expect(button('前年の同じ月').getAttribute('aria-pressed')).toBe('true');
+    expect(chosen()).toBe('前年の同じ月');
     for (const name of [/11月5日/, /11月30日/]) {
       const links = screen.getAllByRole('link', { name });
       expect(links[0]?.getAttribute('href')).toMatch(
@@ -1732,11 +1746,11 @@ describe('comparing', () => {
 
   it('is with the year before for a year, however it was chosen', async () => {
     await open('/sites/1/history/year/2025-11-10?compare=previous');
-    expect(button('前年').getAttribute('aria-pressed')).toBe('true');
+    expect(chosen()).toBe('前年');
     expect(comparison()).toContain('対象：2024年');
     // Going on to a month, it is again what was chosen.
     await press('月');
-    expect(button('前月').getAttribute('aria-pressed')).toBe('true');
+    expect(chosen()).toBe('前月');
   });
 
   it('is up to yesterday for a period that is not over, and says so', async () => {
@@ -1803,7 +1817,7 @@ describe('comparing', () => {
     expect(comparison()).toMatch(/kWh.*発電370\.2.*自給率 %/);
     // Once for all, and not in each row.
     expect(comparison().match(/kWh/g)).toHaveLength(1 + 6);
-    await press('なし');
+    await choose('なし');
     expect(totals()).toMatch(/自給率.*発電/);
   });
 
@@ -1868,15 +1882,25 @@ describe('comparing', () => {
     expect(value()).toMatch(/、前週：12月2日（水） 19:00～19:15$/);
   });
 
+  it('cannot be chosen where there is nothing to show, but keeps its place', async () => {
+    const isGone = () => compareList().closest('[data-none]') !== null;
+    await open('/sites/1/history/day/2026-12-20');
+    expect(isGone()).toBe(false);
+    cleanup();
+    await open('/sites/1/history/day/2027-01-05');
+    expect(screen.getByText('この日はまだ来ていません')).toBeDefined();
+    expect(isGone()).toBe(true);
+  });
+
   it('stays while nobody is looking', async () => {
     await open('/sites/1/history/month?compare=previous');
     act(() => setVisibility('hidden'));
     const { length } = server.periods;
     // Not even for something else that is chosen meanwhile.
-    act(() => button('前年の同じ月').click());
+    act(() => compareWith('前年の同じ月'));
     await pass(MINUTE);
     expect(server.periods).toHaveLength(length);
-    act(() => button('前月').click());
+    act(() => compareWith('前月'));
     await pass(0);
     expect(difference('発電')?.[1]).toBe('283.8');
     expect(bars.at(-1)?.series).toHaveLength(4);
@@ -2047,7 +2071,7 @@ describe('comparing', () => {
     await open('/sites/1/history/month/2026-11-10');
     const { answer, wait } = later();
     server.overrides.set('GET /api/v1/sites/1/energy', wait);
-    await press('前月');
+    await choose('前月');
     expect(rows()).toHaveLength(31);
     // What is known of it is there, and the rest has its place.
     expect(difference('発電')).toEqual(['12.3', '－', '差は表示できません－']);

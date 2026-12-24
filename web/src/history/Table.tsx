@@ -13,6 +13,7 @@ import {
   tight,
   withUnit,
 } from '../format';
+import ui from '../ui/ui.module.css';
 import { useAddress } from './address';
 import { MARKS, type Mark, shortMomentText } from './notes';
 import { KINDS, type Limits, type Period } from './period';
@@ -39,12 +40,12 @@ export const Rows = memo(function Rows({ data, site, limits }: SectionProps) {
   const { value, time, asOf } = items;
   return (
     <section aria-labelledby="rows">
-      <div className={styles.titles}>
-        <h2 id="rows" className={styles.title}>
+      <div className={ui.head}>
+        <h2 id="rows" className={ui.title}>
           {HEADINGS[KINDS[period.kind].unit].title}
         </h2>
         {asOf !== null && (
-          <p className={styles.remark}>{shortMomentText(asOf, site.timezone, period)}&nbsp;時点</p>
+          <p className={ui.remark}>{shortMomentText(asOf, site.timezone, period)}&nbsp;時点</p>
         )}
       </div>
       {value && time !== null ? (

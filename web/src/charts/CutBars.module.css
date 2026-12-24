@@ -2,7 +2,7 @@
 .break {
   position: absolute;
   height: 3px;
-  background: var(--background);
+  background: var(--card);
   transform: skewY(-12deg);
 }
 

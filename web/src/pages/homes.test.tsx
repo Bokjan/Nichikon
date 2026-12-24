@@ -257,8 +257,8 @@ describe('the steps of the installation', () => {
     const { user, path } = await open();
     expect(current()).toContain('認証情報を発行する');
     await user.click(button('認証情報を発行'));
-    await waitFor(() => expect(current()).toContain('collector を動かす'));
-    expect(server.changes).toEqual([{ name: ISSUE, body: { name: 'collector' } }]);
+    await waitFor(() => expect(current()).toContain('コレクターを動かす'));
+    expect(server.changes).toEqual([{ name: ISSUE, body: { name: 'コレクター' } }]);
     expect(text()).toContain('nck_made-up-20');
     expect(text()).toContain("--server-url 'https://battery.example'");
     expect(text()).not.toContain('--allow-insecure-server');
@@ -302,7 +302,7 @@ describe('the steps of the installation', () => {
     const used = credentialOf({ id: 8, last_seen_at: '2026-12-01T00:00:00Z' });
     set({ credentials: [credentialOf({ id: 7 }), used] });
     const { user } = await open();
-    expect(current()).toContain('collector を動かす');
+    expect(current()).toContain('コレクターを動かす');
     expect(text()).toContain('保存しておいた');
     expect(text()).not.toContain('nck_');
     await user.click(button('認証情報を発行し直す'));
@@ -468,7 +468,7 @@ describe('the steps of the installation', () => {
       [{ refused_connection: { reason: 'token_revoked', at: '' } }, /失効した認証情報/],
       [
         { refused_connection: { reason: 'collector_too_old', at: '' } },
-        /collector のバージョンが古すぎます/,
+        /コレクターのバージョンが古すぎます/,
       ],
       [
         { refused_connection: { reason: 'collector_too_new', at: '' } },
@@ -620,7 +620,7 @@ describe('the settings', () => {
     await pass(5000);
     expect(text()).toContain('製造番号不明');
     expect(text()).toContain('未使用');
-    expect(text()).toContain('不明（collector が未接続）');
+    expect(text()).toContain('不明（コレクターが未接続）');
     expect(main().getByRole('link', { name: '準備の手順を続ける' }).getAttribute('href')).toBe(
       '/sites/1/settings/setup',
     );
@@ -698,7 +698,7 @@ describe('the settings', () => {
 
   it('always have the steps that start a collector', async () => {
     const { user } = await open();
-    await user.click(main().getByText('collector を動かす手順'));
+    await user.click(main().getByText('コレクターを動かす手順'));
     expect(text()).toContain("--server-url 'https://battery.example'");
     expect(text()).toContain('保存しておいた');
     expect(text()).toContain('もう一度コマンドを実行してください');
@@ -826,7 +826,7 @@ describe('the settings', () => {
 
   it.each([
     ['by_hand', /手順は、見つかった機器の情報の下に/, /device\.json を削除する/],
-    ['device_in_use', /別の collector が読み取っています/, /MADE-UP-0002/],
+    ['device_in_use', /別のコレクターが読み取っています/, /MADE-UP-0002/],
     ['other_site', /別の住まいに登録されています/, /MADE-UP-0002/],
   ] as const)(
     'explain a device that cannot be taken at once: %s',
@@ -865,7 +865,7 @@ describe('the settings', () => {
     expect(text()).toContain(
       '見つかると、ここで切り替えられます。見つかるまで最長 1 時間ほどかかります。',
     );
-    expect(text()).toContain('collector を再起動してください');
+    expect(text()).toContain('コレクターを再起動してください');
   });
 
   it('say what happens with the next device', async () => {

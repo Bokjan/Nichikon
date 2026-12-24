@@ -30,6 +30,7 @@ import {
 } from '../energy/power';
 import type { Part } from '../energy/update';
 import { addDays, dateIn, formatDay, partsOf, withUnit } from '../format';
+import ui from '../ui/ui.module.css';
 import { useAddress } from './address';
 import styles from './Charts.module.css';
 import { nameOf, paleName, yearText } from './compare';
@@ -235,7 +236,7 @@ function Charts(props: Props) {
   }
   return (
     <>
-      <p className={styles.hidden}>{summary}</p>
+      <p className={ui.hidden}>{summary}</p>
       <Stack
         {...{ charts, zoom, ticks, length, marks, lanes, offset }}
         first={Math.min(...measured)}

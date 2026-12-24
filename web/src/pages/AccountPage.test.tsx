@@ -119,7 +119,7 @@ describe('the password', () => {
     expect(section().textContent).toMatch(/管理者が作った再設定リンクを使用/);
     expect(section().textContent).toMatch(/ほかの人がこのアカウントに入った可能性/);
     expect(section().textContent).toMatch(
-      /共有している相手と collector の認証情報に、心当たりのないもの/,
+      /共有している相手とコレクターの認証情報に、心当たりのないもの/,
     );
     // Only the own home. That of somebody else is not for the user to look after.
     const links = within(section()).getAllByRole('link');

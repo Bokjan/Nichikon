@@ -4,7 +4,7 @@
  * Each of the four colours stands for one thing on every screen, and for nothing else. They are for
  * lines and areas: as text, they would not have enough contrast. So buttons and links are neutral.
  *
- * Against the background and the surface, each has a contrast of at least 3:1. Any two of them can
+ * Against the card and the surface, each has a contrast of at least 3:1. Any two of them can
  * be told apart, also with the common forms of colour blindness: at least 12 in OKLab x 100, where 8
  * is enough, and 18 for everybody else, where 15 is enough.
  */
@@ -24,35 +24,60 @@
   --grid-shades: #e7f1fe #bcd9fe #88bcfe #4f9dfc #087bea #005eb8 #004182;
   --house-shades: #f0eefd #d6cffb #baacfa #9f86f5 #8360e2 #6840c0 #492292;
 
-  --background: #ffffff;
-  --surface: #f4f5f6;
-  --surface-active: #e6e8ea;
-  --text: #1b1d1f;
-  --text-muted: #5a6067;
+  /* The page, the cards on it, and what is set off within a card. */
+  --canvas: #eff1f4;
+  --card: #ffffff;
+  --surface: #f3f5f7;
+  --surface-active: #e5e8ec;
+  /* A control with several choices, and the one that is chosen. */
+  --track: #e1e5ea;
+  --thumb: #ffffff;
+  --text: #1b1f24;
+  --text-muted: #59616b;
   --text-error: #b3261e;
-  --border: #d5d8db;
-  /* Of what can be used, such as an input. Needs more contrast than a mere line. */
-  --border-control: #80868c;
-  /* Behind hatching, among the shades below: as light as something between two of them. */
+  /* A mere line between two things. */
+  --border: #dfe3e8;
+  /* Of what can be used, such as an input. Needs more contrast than that. */
+  --border-control: #7f8791;
+  /* Behind hatching, among the shades above: as light as something between two of them. */
   --unknown: #c5c8ca;
+  /* How much of its colour is in the area of something. The rest is the card. */
+  --tint: 13%;
   /* Bands. Pale, and never without an icon and words, since yellow and red are close to orange. */
   --warning-surface: #fff6d6;
   --warning-border: #d3b13c;
   --fault-surface: #fdeceb;
   --fault-border: #d0564e;
-  --button: #1b1d1f;
+  --button: #22303f;
   --button-text: #ffffff;
-  --backdrop: rgb(0 0 0 / 45%);
+  --backdrop: rgb(16 24 32 / 45%);
+  --shadow-card: 0 1px 2px rgb(16 24 40 / 7%);
+  --shadow-thumb: 0 1px 3px rgb(16 24 40 / 18%);
+  --shadow-float: 0 4px 16px rgb(16 24 40 / 16%);
 
   /* The fonts for Japanese of macOS and iOS, Windows, Android and Linux. Nothing is downloaded. */
   --font:
     system-ui, -apple-system, "Hiragino Sans", "Yu Gothic UI", "Meiryo", "Noto Sans JP",
     "Noto Sans CJK JP", sans-serif;
 
+  /* All the sizes of text there are, but for the few numbers that are meant to be seen from afar. */
+  --type-tiny: 0.75rem;
+  --type-small: 0.8125rem;
+  --type-medium: 0.875rem;
+  --type-body: 1rem;
+  --type-large: 1.125rem;
+  --type-title: 1.5rem;
+
   /* Large enough for a finger. */
   --target: 44px;
+  /* Of a card, of what is in it, and of what is in that. */
+  --radius-card: 14px;
   --radius: 10px;
-  --gap: 16px;
+  --radius-small: 7px;
+  /* Beside the cards, between them, and within them. */
+  --gutter: 12px;
+  --gap: 12px;
+  --pad: 16px;
 
   /* What the screen of a phone covers: its notch, its corners and the bar at the bottom. */
   --safe-top: env(safe-area-inset-top, 0px);
@@ -72,21 +97,43 @@
     --grid-shades: #1d2936 #19406e #0d59a5 #1274d4 #3992f5 #78b5fe #b8d7fe;
     --house-shades: #272536 #40366b #5a47a1 #765dcf #917af0 #b0a2fe #d3cdff;
 
-    --background: #191919;
-    --surface: #242526;
-    --surface-active: #333537;
-    --text: #f0f1f2;
-    --text-muted: #a9afb5;
+    /* Not the light one turned around: what is nearer is lighter here as well. */
+    --canvas: #101214;
+    --card: #1c1f22;
+    --surface: #25292c;
+    --surface-active: #353a40;
+    --track: #2a2e33;
+    --thumb: #4b525a;
+    --text: #eef0f2;
+    --text-muted: #a7aeb6;
     --text-error: #ffb4ab;
-    --border: #3a3d40;
-    --border-control: #868c92;
+    --border: #33383d;
+    --border-control: #848c95;
     --unknown: #4b4d4f;
+    --tint: 20%;
     --warning-surface: #37301a;
     --warning-border: #83702c;
     --fault-surface: #45211f;
     --fault-border: #a9514a;
-    --button: #f0f1f2;
-    --button-text: #191919;
+    --button: #e7ebef;
+    --button-text: #15191d;
     --backdrop: rgb(0 0 0 / 65%);
+    --shadow-card: none;
+    --shadow-thumb: none;
+    --shadow-float: 0 4px 16px rgb(0 0 0 / 50%);
+  }
+}
+
+/* The smallest phones, and large text on others. */
+@media (max-width: 22.5em) {
+  :root {
+    --gutter: 8px;
+    --pad: 12px;
+  }
+}
+
+@media (min-width: 60em) {
+  :root {
+    --gap: 16px;
   }
 }

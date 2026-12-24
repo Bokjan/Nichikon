@@ -9,6 +9,8 @@ import { tidyAddress } from './session/returnTo';
 import { SessionStore } from './session/store';
 import './styles/tokens.css';
 import './styles/base.css';
+// Before the style sheets of the screens, which say more about the same things.
+import './ui/ui.module.css';
 
 reloadForMissingParts();
 watchInstall();

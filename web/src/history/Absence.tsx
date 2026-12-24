@@ -2,6 +2,7 @@ import { Link } from 'react-router';
 import type { Extent, Site } from '../api/client';
 import { firstMeasured } from '../energy/power';
 import { formatFullDay } from '../format';
+import ui from '../ui/ui.module.css';
 import styles from './Absence.module.css';
 import { useAddress } from './address';
 import { KINDS } from './period';
@@ -68,7 +69,7 @@ export function Absence({ data: { period, summary }, extent, today, site }: Prop
 
 function Text({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div className={styles.absence}>
+    <div className={`${ui.card} ${styles.absence}`}>
       <p className={styles.title}>{title}</p>
       <p>{children}</p>
     </div>

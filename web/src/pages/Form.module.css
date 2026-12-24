@@ -41,7 +41,7 @@
   padding: 8px 12px;
   border: 1px solid var(--border-control);
   border-radius: var(--radius);
-  background: var(--background);
+  background: var(--card);
   /* With less than 16 px, iOS would zoom in. */
   font-size: 1rem;
   font-weight: 400;

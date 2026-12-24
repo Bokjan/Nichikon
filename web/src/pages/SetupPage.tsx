@@ -35,7 +35,7 @@ export function SetupPage() {
 
 const TITLES: Record<Step, string> = {
   credential: '認証情報を発行する',
-  connection: 'collector を動かす',
+  connection: 'コレクターを動かす',
   device: '蓄電システムを見つける',
   reading: '最初の測定値を受け取る',
 };
@@ -43,8 +43,8 @@ const TITLES: Record<Step, string> = {
 /** Read out whenever it changes. */
 const NOW: Record<Step, string> = {
   credential: '',
-  connection: 'collector の接続を待っています。つながると自動で次に進みます。',
-  device: 'collector がつながりました。蓄電システムを探しています。',
+  connection: 'コレクターの接続を待っています。つながると自動で次に進みます。',
+  device: 'コレクターがつながりました。蓄電システムを探しています。',
   reading: `蓄電システムが見つかりました。最初の測定値を待っています。ふつうは ${withUnit(1, '分')}以内に届きます。`,
 };
 
@@ -75,7 +75,7 @@ function Steps({ settings, updatedAt }: StepsProps) {
     issue
       .run(async () => {
         const path = { id: site.id };
-        const body = { name: 'collector' };
+        const body = { name: 'コレクター' };
         const issued = await take(
           api.POST('/api/v1/sites/{id}/collectors', { params: { path }, body }),
         );
@@ -100,8 +100,7 @@ function Steps({ settings, updatedAt }: StepsProps) {
     credential: (
       <>
         <p>
-          collector
-          は、蓄電システムの値を読み取って、このサーバーに送るプログラムです。動かすには認証情報が必要です。この認証情報でできるのは、この住まいの測定値を送ることだけです。
+          コレクターは、住まいの中で蓄電システムの値を読み取って、このサーバーに送るプログラムです。動かすには認証情報が必要です。この認証情報でできるのは、この住まいの測定値を送ることだけです。
         </p>
         <button
           type="button"
@@ -217,8 +216,7 @@ function Steps({ settings, updatedAt }: StepsProps) {
         })}
       </ol>
       <p className={styles.muted}>
-        この画面は閉じても大丈夫です。続きは「設定」からいつでも開けます。collector
-        を動かしているウィンドウ（ターミナル）は、開いたままにしてください。
+        この画面は閉じても大丈夫です。続きは「設定」からいつでも開けます。コレクターを動かしているウィンドウ（ターミナル）は、開いたままにしてください。
       </p>
     </div>
   );

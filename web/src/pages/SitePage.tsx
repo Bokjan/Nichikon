@@ -9,6 +9,7 @@ import { findSite, rememberSite } from '../layout/sites';
 import type { LiveSnapshot } from '../live/connection';
 import { useIsOlder, useLive } from '../live/useLive';
 import { useMinute } from '../live/useMinute';
+import { Battery } from '../present/Battery';
 import { Curves } from '../present/Curves';
 import { judge, noticeText, OLD_S } from '../present/condition';
 import { Flow } from '../present/Flow';
@@ -16,6 +17,7 @@ import { Notice } from '../present/Notice';
 import { Totals } from '../present/Totals';
 import { useToday } from '../present/useToday';
 import { useSession } from '../session/context';
+import ui from '../ui/ui.module.css';
 import { Heading } from './Heading';
 import { SiteNotFoundPage } from './NotFoundPage';
 import styles from './SitePage.module.css';
@@ -90,16 +92,19 @@ function Screen({ site, live }: { site: Site; live: LiveSnapshot }) {
       />
       {notice !== 'no_collector' && (
         <div className={styles.content}>
-          <section aria-labelledby="flow" className={styles.flow}>
-            <h2 id="flow" className={styles.flowTitle}>
+          <section aria-labelledby="flow" className={`${ui.card} ${styles.flow}`}>
+            <h2 id="flow" className={`${ui.title} ${styles.flowTitle}`}>
               電力の流れ
             </h2>
-            <Flow reading={reading} estimate={live.state?.estimate ?? null} isStale={isStale} />
+            <Flow reading={reading} isStale={isStale} />
           </section>
-          <div className={styles.totals}>
+          <div className={styles.battery}>
+            <Battery reading={reading} estimate={live.state?.estimate ?? null} isStale={isStale} />
+          </div>
+          <div className={`${ui.card} ${styles.totals}`}>
             <Totals energy={today.energy} power={today.power.value} site={site} isStale={isStale} />
           </div>
-          <div className={styles.curves}>
+          <div className={`${ui.card} ${styles.curves}`}>
             <Curves power={today.power} site={site} now={minute} />
           </div>
         </div>
@@ -132,7 +137,7 @@ function Status({ site, live, lastReading, isHidden }: StatusProps) {
       {status === 'connecting' && <span className={styles.connecting}>接続しています…</span>}
       {/* Without the server, nobody knows. */}
       {status === 'connected' && connection === 'connecting' && (
-        <span className={styles.connecting}>測定用コンピューターの接続待ち</span>
+        <span className={styles.connecting}>コレクターの接続待ち</span>
       )}
       {reading && (
         <span>最終更新 {lastReading ?? formatTime(reading.value.ts, site.timezone)}</span>

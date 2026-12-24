@@ -1,0 +1,140 @@
+/*
+ * What looks the same on every screen. The style sheets of the screens only say where it goes.
+ */
+
+/* Lies on the canvas. Nothing in it needs an outline to be told apart. */
+.card {
+  min-width: 0;
+  padding: var(--pad);
+  /* Where the system chooses the colours, this is all that is left of the area. */
+  border: 1px solid transparent;
+  border-radius: var(--radius-card);
+  background: var(--card);
+  background-clip: padding-box;
+  box-shadow: var(--shadow-card);
+}
+
+/* The heading of a card, and what is beside it. */
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 12px;
+  margin-bottom: 8px;
+}
+
+.title {
+  margin: 0;
+  font-size: var(--type-body);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* Beside a heading, or below what it is about. */
+.remark {
+  color: var(--text-muted);
+  font-size: var(--type-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.badge {
+  flex: none;
+  align-self: center;
+  padding: 2px 8px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--surface-active);
+  color: var(--text);
+  font-size: var(--type-tiny);
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+/* The small one, for what is done often. Its area is larger than it looks. */
+.button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 40px;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: var(--card);
+  background-clip: padding-box;
+  box-shadow: var(--shadow-card);
+  color: var(--text);
+  font-size: var(--type-medium);
+  white-space: nowrap;
+}
+
+.button::after {
+  position: absolute;
+  inset: -3px;
+  content: "";
+}
+
+.button:hover {
+  background: var(--surface-active);
+}
+
+/* An icon alone. */
+.button[data-bare] {
+  padding: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.button[data-bare]:hover {
+  background: var(--surface-active);
+}
+
+.button[aria-disabled="true"] {
+  background: none;
+  box-shadow: none;
+  /* Not `opacity`, which would also take away from the sign of the focus. */
+  color: color-mix(in srgb, var(--text-muted) 60%, transparent);
+  cursor: default;
+}
+
+/* Several rows in a card of their own, each of which leads to something or opens. */
+.group {
+  padding: 0;
+}
+
+.group > * + * {
+  border-top: 1px solid var(--border);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 52px;
+  padding: 8px var(--pad);
+  border: 0;
+  border-radius: var(--radius-card);
+  background: none;
+  color: var(--text);
+  text-align: start;
+  text-decoration: none;
+}
+
+.row:hover {
+  background: var(--surface);
+}
+
+/* Only for screen readers. */
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

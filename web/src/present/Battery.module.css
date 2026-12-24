@@ -1,0 +1,73 @@
+.battery {
+  container-type: inline-size;
+  font-variant-numeric: tabular-nums;
+}
+
+.state {
+  font-size: var(--type-medium);
+}
+
+/* At the other end, where it can come and go without moving anything. */
+.estimate {
+  margin-left: auto;
+  color: var(--text-muted);
+  font-size: var(--type-medium);
+}
+
+.charge {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+}
+
+.what {
+  color: var(--text-muted);
+  font-size: var(--type-small);
+}
+
+.percent {
+  font-size: 2.25rem;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.unit {
+  font-size: var(--type-body);
+  font-weight: 400;
+}
+
+.stored {
+  margin-left: auto;
+  font-size: var(--type-medium);
+  white-space: nowrap;
+}
+
+.level {
+  height: 12px;
+  margin-top: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--track);
+  /* Without the colours, nothing would be left of it. */
+  forced-color-adjust: none;
+}
+
+.fill {
+  height: 100%;
+  background: var(--battery);
+  transform-origin: left;
+}
+
+.battery[data-stale] {
+  color: var(--text-muted);
+}
+
+.battery[data-stale] .percent {
+  font-weight: 400;
+}
+
+.battery[data-stale] .fill {
+  background: var(--border-control);
+}
