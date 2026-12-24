@@ -28,10 +28,10 @@ describe('the scale of bars with the energy of a gap', () => {
     expect(most([10, 200])).toBe(200);
   });
 
-  it('looks again after one has made it higher', () => {
-    // 45 needs 60, and then 80 is not too high any more.
-    expect(most([28, -45, -80])).toBe(80);
-    expect(most([28, -45, -95])).toBe(60);
+  it('is measured by the others alone, and not by one that fits', () => {
+    // Up to 30 of 20 fit. With them, the next one would do so as well, and then the last one.
+    expect(most([19, -29, -44, -70])).toBe(30);
+    expect(most([28, -45, -80])).toBe(60);
   });
 
   it('is made for them if there is nothing else that is over', () => {

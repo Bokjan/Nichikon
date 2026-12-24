@@ -1,6 +1,6 @@
-import type { Periods } from '../api/client';
+import type { EnergyItem, Periods } from '../api/client';
 import type { Lane, LaneItem, Mark } from '../charts/markTypes';
-import { limitsOf } from '../energy/power';
+import { limitsOf, TOLERANCE_MS } from '../energy/power';
 import { modeName, modeText } from '../energy/streams';
 import { dateIn, formatMinute } from '../format';
 import { momentText, shortMomentText } from './notes';
@@ -26,9 +26,11 @@ export interface Events {
    * is shown where another one was found.
    */
   readonly modes: readonly (Time & { readonly mode: Event['mode'] })[];
+  /** When they were fetched. What lasted until then goes on. */
+  readonly asked: number;
 }
 
-export function eventsOf({ periods }: Pick<Periods, 'periods'>): Events {
+export function eventsOf({ periods }: Pick<Periods, 'periods'>, asked: number): Events {
   const of = (kind: Event['kind']) =>
     periods
       .filter((event) => event.kind === kind)
@@ -39,10 +41,10 @@ export function eventsOf({ periods }: Pick<Periods, 'periods'>): Events {
     if (last) last.end = last.mode === mode ? end : start;
     if (last?.mode !== mode) modes.push({ start, end, mode });
   }
-  return { missing: of('missing'), restraint: of('restraint'), faults: of('fault'), modes };
+  return { missing: of('missing'), restraint: of('restraint'), faults: of('fault'), modes, asked };
 }
 
-export const NO_EVENTS: Events = { missing: [], restraint: [], faults: [], modes: [] };
+export const NO_EVENTS: Events = { missing: [], restraint: [], faults: [], modes: [], asked: 0 };
 
 /** Green is how it is nearly always. Only something else is marked. */
 const unusual = ({ modes }: Events) => modes.filter(({ mode }) => mode !== 'green');
@@ -100,17 +102,17 @@ export function onBarAxis(events: Events, rows: readonly Row[]): Lane[] {
     const { start, end } = limitsOf(row.item);
     return index + Math.max((time - start) / (end - start), 0);
   };
-  const blocks = (look: 'low' | 'high', of: (row: Row) => number): LaneItem[] =>
-    rows.flatMap((row, index) =>
-      of(row) > 0 ? [{ look, from: index + EDGE, to: index + 1 - EDGE }] : [],
+  const blocks = (look: 'low' | 'high', isMeant: (item: EnergyItem) => boolean): LaneItem[] =>
+    rows.flatMap(({ item }, index) =>
+      isMeant(item) ? [{ look, from: index + EDGE, to: index + 1 - EDGE }] : [],
     );
   return lanesOf(
     unusual(events).map(({ start, end, mode }) => ({
       ...{ look: 'part', text: modeName(mode) },
       ...{ from: placeOf(start), to: placeOf(end) },
     })),
-    blocks('low', ({ item }) => item.restrained),
-    blocks('high', ({ item }) => item.faulty),
+    blocks('low', isRestrained),
+    blocks('high', isFaulty),
   );
 }
 
@@ -132,7 +134,31 @@ export function wordsAt(events: Events, time: Time): string[] {
 }
 
 /** The meaning of the numbers is not public. */
-const codeText = (code: number | null) => (code === null ? '' : `（コード ${code}）`);
+const codeText = (...codes: (number | null)[]) => {
+  const known = codes.filter((code) => code !== null);
+  return known.length === 0 ? '' : `（コード ${known.join('、')}）`;
+};
+
+/**
+ * When the output was restrained and when there was a fault, in minutes. Everything that says how long takes it
+ * from here: a period also has the minutes without a reading in between.
+ */
+const restrainedIn = (items: readonly EnergyItem[]) =>
+  items.reduce((sum, { restrained }) => sum + restrained, 0);
+const faultyIn = (items: readonly EnergyItem[]) =>
+  items.reduce((sum, { faulty }) => sum + faulty, 0);
+
+/** The codes of all faults within some items. These themselves have only the last one. */
+function codesIn({ faults }: Events, items: readonly EnergyItem[]): (number | null)[] {
+  const codes = items.filter(isFaulty).flatMap((item) => {
+    const within = faults.filter((fault) => isWithin(fault, limitsOf(item)));
+    return within.length > 0 ? within.map(({ code }) => code) : [item.fault_code];
+  });
+  return [...new Set(codes)];
+}
+
+const isRestrained = (item: EnergyItem) => restrainedIn([item]) > 0;
+const isFaulty = (item: EnergyItem) => faultyIn([item]) > 0;
 
 /** So many changes of the mode are said one by one. */
 const MOST_CHANGES = 3;
@@ -140,7 +166,6 @@ const MOST_CHANGES = 3;
 /** What was different from usual within a bar, in words. `period` is that of all bars. */
 export function wordsOf(events: Events, { item }: Row, period: Period, timeZone: string): string[] {
   const { start, end } = limitsOf(item);
-  const { restrained, faulty, fault_code } = item;
   const changes = events.modes
     .slice(1)
     .filter((change) => start <= change.start && change.start < end);
@@ -150,8 +175,10 @@ export function wordsOf(events: Events, { item }: Row, period: Period, timeZone:
     ...(changes.length > MOST_CHANGES
       ? [`モードの切り替え：${changes.length} 回`]
       : changes.map(({ start, mode }) => `${when(start)} から${modeText(mode)}`)),
-    ...(restrained > 0 ? [`出力抑制：${durationText(restrained)}`] : []),
-    ...(faulty > 0 ? [`異常：${durationText(faulty)}${codeText(fault_code)}`] : []),
+    ...(isRestrained(item) ? [`出力抑制：${durationText(restrainedIn([item]))}`] : []),
+    ...(isFaulty(item)
+      ? [`異常：${durationText(faultyIn([item]))}${codeText(...codesIn(events, [item]))}`]
+      : []),
   ];
 }
 
@@ -166,17 +193,27 @@ export function durationText(minutes: number): string {
 /** So many times are said one by one. */
 const MOST_TIMES = 3;
 
-/** What the marks below and behind the curves are about, for everybody to read. */
-export function notesOnTime(events: Events, period: Period, timeZone: string): string[] {
-  const { restraint, faults } = events;
+/**
+ * What the marks below and behind the curves are about, for everybody to read. `items` are the hours or days of
+ * the period, if they are there.
+ */
+export function notesOnTime(
+  events: Events,
+  items: readonly EnergyItem[],
+  period: Period,
+  timeZone: string,
+): string[] {
+  const { faults, asked } = events;
+  const isPresent = dateIn(asked, timeZone) < period.to;
   const text = ({ start, end }: Time) => {
     const [first, last, next] = [start, end - 1, end].map((time) => dateIn(time, timeZone));
     const from = shortMomentText(start, timeZone, period);
+    if (isPresent && asked - end <= TOLERANCE_MS) return `${from}～（継続中）`;
     if (first !== last) return `${from}～${shortMomentText(end, timeZone, period)}`;
     // Midnight is of the next day.
     return `${from}～${next === last ? formatMinute(end, timeZone) : '24:00'}`;
   };
-  const minutes = restraint.reduce((sum, { start, end }) => sum + (end - start) / MINUTE_MS, 0);
+  const restrained = restrainedIn(items);
   const list = (name: string, times: readonly string[]) => {
     const others = times.length - MOST_TIMES;
     const first = times.slice(0, MOST_TIMES).join('、');
@@ -193,7 +230,7 @@ export function notesOnTime(events: Events, period: Period, timeZone: string): s
       '異常',
       faults.map((one) => `${text(one)}${codeText(one.code)}`),
     ),
-    ...(restraint.length > 0 ? [`出力抑制：合計 ${durationText(minutes)}`] : []),
+    ...(restrained > 0 ? [`出力抑制：合計 ${durationText(restrained)}`] : []),
   ];
 }
 
@@ -214,20 +251,12 @@ export function notesOnBars(
     const isMeant = ({ item }: Row) => times.some((time) => isWithin(time, limitsOf(item)));
     return `${name}（${namesOf(rows, unit, isMeant)}）`;
   });
-  const faulty = rows.filter(({ item }) => item.faulty > 0);
-  const codes = [...new Set(faulty.map(({ item }) => item.fault_code))].filter(
-    (code) => code !== null,
-  );
-  const restrained = namesOf(rows, unit, ({ item }) => item.restrained > 0);
+  const items = rows.map(({ item }) => item);
+  const restrained = namesOf(rows, unit, ({ item }) => isRestrained(item));
+  const faulty = namesOf(rows, unit, ({ item }) => isFaulty(item));
   return [
     ...(modes.length > 0 ? [`${UNUSUAL}：${modes.join('、')}`] : []),
-    ...(faulty.length > 0
-      ? [
-          `異常：${namesOf(rows, unit, ({ item }) => item.faulty > 0)}${
-            codes.length > 0 ? `（コード ${codes.join('、')}）` : ''
-          }`,
-        ]
-      : []),
+    ...(faulty ? [`異常：${faulty}${codeText(...codesIn(events, items))}`] : []),
     ...(restrained ? [`出力抑制：${restrained}`] : []),
   ];
 }

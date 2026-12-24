@@ -68,10 +68,14 @@
 
 .about {
   margin-top: 8px;
+  font-size: 0.875rem;
   font-variant-numeric: tabular-nums;
 }
 
-.part,
+.part {
+  display: inline-block;
+}
+
 .note {
   margin-top: 4px;
   color: var(--text-muted);
@@ -102,7 +106,7 @@
   font-weight: 400;
 }
 
-.table th:first-child {
+.table :is(th, td):first-child {
   padding-left: 0;
   font-weight: 400;
   text-align: left;

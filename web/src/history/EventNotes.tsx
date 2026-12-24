@@ -22,12 +22,8 @@ export function lackingIn(
     ...(events?.hasFailed
       ? ['モード、出力抑制、異常、欠測の印を取得できません。自動でもう一度試します。']
       : []),
-    ...(otherName !== undefined && other !== null && other.value === null
-      ? [
-          other.hasFailed
-            ? `${otherName}の値を取得できません。自動でもう一度試します。`
-            : `${otherName}の値を読み込んでいます…`,
-        ]
+    ...(otherName !== undefined && other?.hasFailed
+      ? [`${otherName}の値を取得できません。自動でもう一度試します。`]
       : []),
   ];
 }

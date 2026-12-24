@@ -30,21 +30,19 @@ export function fitting(
     ),
   );
   if (!hasUsual) return scaleOf(lists.map(({ values }) => values));
-  let kept = lists.map(({ values, isSummed }) =>
-    values.map((value, index) => (isSummed[index] ? null : value)),
+  const usual = scaleOf(
+    lists.map(({ values, isSummed }) =>
+      values.map((value, index) => (isSummed[index] ? null : value)),
+    ),
   );
-  for (;;) {
-    const scale = scaleOf(kept);
-    // One that fits after all can make room for the next one.
-    const next = lists.map(({ values, side }, list) => {
-      const limit = (side === 'down' ? -(scale.min ?? 0) : scale.max) * CLEARLY;
+  // Only by that of the usual ones: if one that fits could make room for the next one, the last would be far
+  // too high.
+  return scaleOf(
+    lists.map(({ values, isSummed, side }) => {
+      const limit = (side === 'down' ? -(usual.min ?? 0) : usual.max) * CLEARLY;
       return values.map((value, index) =>
-        value !== null && value / 1000 <= limit ? value : (kept[list]?.[index] ?? null),
+        value !== null && isSummed[index] && value / 1000 > limit ? null : value,
       );
-    });
-    const count = (some: readonly (readonly (number | null)[])[]) =>
-      some.flat().filter((value) => value !== null).length;
-    if (count(next) === count(kept)) return scale;
-    kept = next;
-  }
+    }),
+  );
 }

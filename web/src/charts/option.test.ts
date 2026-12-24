@@ -255,7 +255,9 @@ describe('bars', () => {
     expect(pale?.stack).not.toBe(up?.stack);
     expect([up?.xAxisIndex, pale?.xAxisIndex, pale?.z]).toEqual([undefined, 1, 1]);
     expect(pale?.barMaxWidth).toBe(2 * (up?.barMaxWidth ?? 0));
-    expect(pale?.itemStyle).toMatchObject({ color: '--grid', opacity: 0.3 });
+    expect(pale?.itemStyle).toMatchObject({
+      ...{ color: '--grid4d', borderColor: '--grid', borderWidth: 1 },
+    });
     expect(option({ series: [{ color: '--grid', values: [1] }] }).xAxis).toHaveLength(1);
   });
 

@@ -29,6 +29,19 @@ describe('what is visible', () => {
     expect(visibleOf([mark('change', 5), mark('change', 6)], DAY)).toHaveLength(2);
   });
 
+  it('is in the order of the axis, whatever theirs is', () => {
+    // A fault in the morning, after the restraint at noon in the list.
+    const [noon, morning] = [mark('tint', 600, 660), mark('tint', 300, 420)];
+    expect(visibleOf([noon, morning], DAY)).toEqual([morning, noon]);
+    expect(visibleOf([noon, mark('tint', 590, 610)], DAY)).toEqual([mark('tint', 590, 660)]);
+  });
+
+  it('joins what is closer than a 300th of it', () => {
+    const [first, ...others] = [mark('tint', 0, 10), mark('tint', 14, 20), mark('tint', 24.8, 30)];
+    // 4.8 minutes of a day.
+    expect(visibleOf([first as Mark, ...others], DAY)).toEqual([mark('tint', 0, 20), others[1]]);
+  });
+
   it('stays as long as the longer one of two that overlap', () => {
     expect(visibleOf([mark('tint', 0, 500), mark('tint', 100, 200)], DAY)).toEqual([
       mark('tint', 0, 500),

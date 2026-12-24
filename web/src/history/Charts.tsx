@@ -1,6 +1,6 @@
 import { memo, useMemo, useState } from 'react';
 import { Link } from 'react-router';
-import type { Periods, Power, Site } from '../api/client';
+import type { EnergyItem, Periods, Power, Site } from '../api/client';
 import {
   dayStarts,
   PERCENT_SCALE,
@@ -37,7 +37,7 @@ import { EventNotes, lackingIn } from './EventNotes';
 import { eventsOf, NO_EVENTS, notesOnTime, onTimeAxis, wordsAt } from './events';
 import { Frame } from './Frame';
 import { type Days, KINDS, type Period } from './period';
-import { type ComparisonData, isCompared, type PeriodData, usePartOfWeek } from './usePeriod';
+import { type ComparisonData, hasOther, type PeriodData, usePartOfWeek } from './usePeriod';
 
 const MINUTE_MS = 60_000;
 
@@ -66,7 +66,7 @@ export const Course = memo(function Course(props: CourseProps) {
   const { value: power, hasFailed } = all;
   const curves = power ?? (hasFailed ? null : (picture?.power?.value ?? null));
   const isWeek = period.kind === 'week';
-  const height = stackHeight(isCompared(data) ? COMPARED_HEIGHTS : HEIGHTS);
+  const height = stackHeight(hasOther(data) ? COMPARED_HEIGHTS : HEIGHTS);
 
   const zoom = useZoom(`${period.kind} ${period.from}`);
   const starts = useMemo(
@@ -114,6 +114,7 @@ export const Course = memo(function Course(props: CourseProps) {
           // Until its own are there, those that belong to the picture.
           events={(power === null ? picture : data)?.events ?? null}
           comparison={(power === null ? picture : data)?.comparison ?? null}
+          items={(power === null ? picture : data)?.items.value ?? null}
           {...{ height, zoom, starts, period, site, now, today }}
         />
       )}
@@ -168,6 +169,8 @@ interface Props {
   starts: readonly number[];
   events: Part<Periods> | null;
   comparison: ComparisonData | null;
+  /** Of all of the period, by hour or by day. */
+  items: readonly EnergyItem[] | null;
   height: number;
   period: Period;
   site: Site;
@@ -193,7 +196,11 @@ function Charts(props: Props) {
     [drawn, offset, values, label],
   );
   const marked = props.events?.value ?? null;
-  const events = useMemo(() => (marked ? eventsOf(marked) : NO_EVENTS), [marked]);
+  const markedAt = props.events?.time ?? 0;
+  const events = useMemo(
+    () => (marked ? eventsOf(marked, markedAt) : NO_EVENTS),
+    [marked, markedAt],
+  );
   const otherName = other && compare ? nameOf(period.kind, compare) : undefined;
   const { marks, lanes } = useMemo(() => onTimeAxis(events, start), [events, start]);
   /** The step of the other period at the same place on the axis, which can be longer or shorter. */
@@ -262,7 +269,7 @@ function Charts(props: Props) {
       />
       {isWeek && <DaysBelow {...{ starts, view, period, site, today }} />}
       <EventNotes
-        notes={notesOnTime(events, period, timeZone)}
+        notes={notesOnTime(events, props.items ?? [], period, timeZone)}
         hasMissing={events.missing.length > 0}
         truncated={marked?.truncated ?? []}
         lacking={lackingIn(props.events, comparison?.power ?? null, otherName)}

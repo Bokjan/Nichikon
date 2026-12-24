@@ -142,6 +142,6 @@
 }
 
 .key[data-pale][data-bar]::before {
-  background: var(--color);
-  opacity: 0.3;
+  border: 1px solid var(--color);
+  background: color-mix(in srgb, var(--color) 30%, transparent);
 }

@@ -194,7 +194,8 @@
   }
 
   .steps {
-    flex: none;
+    /* With large text, there is not enough room for the longest title in one line. */
+    flex: 0 1 auto;
     gap: 4px;
   }
 

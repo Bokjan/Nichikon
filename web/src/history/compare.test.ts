@@ -1,21 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import type { EnergyItem } from '../api/client';
-import { NONE } from '../format';
-import { energyOf, summaryOf } from '../test/server';
+import { addDays, NONE } from '../format';
+import { energyOf } from '../test/server';
 import {
   type Compare,
   columnNames,
-  commonDays,
+  commonOf,
   compareSearch,
   compareSides,
   offered,
   otherOf,
+  otherTitle,
   paleName,
   partText,
   readCompare,
   sameHours,
   sideOf,
-  sideOfHours,
   yearText,
 } from './compare';
 import { type Kind, periodOf } from './period';
@@ -77,8 +77,8 @@ describe('the same part of both', () => {
   const common = (kind: Kind, date: string, today: string, compare: Compare = 'previous') => {
     const period = periodOf(kind, date);
     const other = otherOf(period, compare);
-    const parts = other && commonDays(period, other, today);
-    if (!parts) return null;
+    const parts = other && commonOf(period, other, today);
+    if (parts?.by !== 'days') return parts?.by ?? null;
     const { here, there, isWhole } = parts;
     return `${here.from} ${here.to} / ${there.from} ${there.to}${isWhole ? ' whole' : ''}`;
   };
@@ -87,6 +87,12 @@ describe('the same part of both', () => {
     expect(common('month', '2026-11-05', '2026-12-01')).toBe(
       '2026-11-01 2026-12-01 / 2026-10-01 2026-11-01 whole',
     );
+  });
+
+  it('is of hours for the present day, and of all of it for others', () => {
+    expect(common('day', '2026-12-24', '2026-12-24')).toBe('hours');
+    expect(common('day', '2026-12-23', '2026-12-24')).toContain('whole');
+    expect(common('day', '2026-12-25', '2026-12-24')).toBeNull();
   });
 
   it('ends with yesterday', () => {
@@ -132,8 +138,8 @@ describe('the same part of both', () => {
     const text = (kind: Kind, today: string) => {
       const period = periodOf(kind, today);
       const other = otherOf(period, 'year');
-      const parts = other && commonDays(period, other, today);
-      return parts && partText(kind, parts);
+      const parts = other && commonOf(period, other, today);
+      return parts?.by === 'days' ? partText(kind, parts.here) : null;
     };
     expect(text('month', '2026-12-24')).toBe('1日～23日');
     expect(text('month', '2026-12-02')).toBe('1日');
@@ -176,11 +182,11 @@ describe('the same hours', () => {
       const same = sameHours(
         ...[hoursOf('2026-12-24', count), hoursOf('2026-12-23'), at(time), TOKYO],
       );
-      return same && [same.here.length, same.there.length, same.until];
+      return same && [same.here.length, same.there.length, same.text];
     };
-    expect(hours('14:35')).toEqual([14, 14, '14時']);
-    expect(hours('14:01')).toEqual([13, 13, '13時']);
-    expect(hours('14:02')).toEqual([14, 14, '14時']);
+    expect(hours('14:35')).toEqual([14, 14, '0時～14時']);
+    expect(hours('14:01')).toEqual([13, 13, '0時～13時']);
+    expect(hours('14:02')).toEqual([14, 14, '0時～14時']);
     expect(hours('01:01')).toBeNull();
     expect(hours('00:30')).toBeNull();
   });
@@ -201,50 +207,168 @@ describe('the same hours', () => {
       Date.parse('2026-03-29T04:10:00Z'),
       'Europe/Berlin',
     );
-    expect([same?.here.length, same?.there.length, same?.until]).toEqual([5, 6, '6時']);
+    expect([same?.here.length, same?.there.length, same?.text]).toEqual([5, 6, '0時～6時']);
   });
 
-  it('are added up', () => {
-    const side = sideOfHours(hoursOf('2026-12-24', 14));
-    expect(side?.energy).toMatchObject({ pv_wh: 14_000, bought_wh: 21_000, samples: 840 });
-    expect([side?.late, side?.missing]).toEqual([0, 0]);
-    // Those before the day are known.
-    expect(side?.energy.gap_from).toBeNull();
-    expect(sideOfHours([])).toBeNull();
-  });
-
-  it('are not nothing where nothing is known', () => {
-    const side = sideOfHours(hoursOf('2026-12-24', 2, () => ({ sold_wh: null })));
-    expect([side?.energy.sold_wh, side?.energy.pv_wh]).toEqual([null, 2000]);
-  });
-
-  it('say how long the home had no readings at the start', () => {
-    const none = Object.fromEntries(Object.keys(KNOWN).map((key) => [key, null]));
-    const side = sideOfHours(
-      hoursOf('2026-12-24', 10, (hour) => {
-        if (hour < 3) return { ...none, has_data: false, samples: 0, gap_from: null };
-        return hour === 3 ? { gap_from: null, samples: 45 } : {};
-      }),
+  it('are only counted where the time at the home is not known', () => {
+    const same = sameHours(
+      ...[hoursOf('2026-12-24', 15), hoursOf('2026-12-23'), at('14:35'), 'Mars/Base'],
     );
-    expect((side?.late ?? 0) / HOUR).toBe(3.25);
+    expect([same?.here.length, same?.there.length, same?.text]).toEqual([
+      ...[14, 14, '初めの 14 時間'],
+    ]);
   });
 
-  it('keep a gap that began before the day', () => {
-    const gap = '2026-12-23T10:00:00.000Z';
-    const side = sideOfHours(hoursOf('2026-12-24', 5, (hour) => (hour ? {} : { gap_from: gap })));
-    expect(side?.energy.gap_from).toBe(gap);
+  it('are up to 24 at the end of the day', () => {
+    const same = sameHours(
+      ...[hoursOf('2026-12-24'), hoursOf('2026-12-23'), at('00:02') + DAY, TOKYO],
+    );
+    expect(same?.text).toBe('0時～24時');
   });
 });
 
 const DAY = 24 * HOUR;
-/** The totals of some days, of which nothing is missing. */
-const side = (from: string, to: string, change: Partial<EnergyItem> = {}, expected?: number) => {
-  const { start, end } = energyOf(from, {}, 9, to);
-  const samples = (Date.parse(end) - Date.parse(start)) / 60_000;
-  const energy = { ...KNOWN, samples, gap_from: start, energy_until: end, ...change };
-  return sideOf(
-    summaryOf(energyOf(from, energy, 9, to), { expected_samples: expected ?? samples }),
-  );
+const MINUTE = 60_000;
+const NONE_KNOWN = {
+  ...Object.fromEntries(Object.keys(KNOWN).map((key) => [key, null])),
+  ...{ has_data: false, samples: 0, gap_from: null, energy_until: null },
+};
+
+describe('some hours as one', () => {
+  const at = (hour: number, minute = 0) =>
+    new Date(Date.parse('2026-12-24T00:00:00+09:00') + hour * HOUR + minute * MINUTE).toISOString();
+  const sideWith = (
+    count: number,
+    change: (hour: number) => Partial<EnergyItem>,
+    isFirst = false,
+  ) => {
+    const side = sideOf(hoursOf('2026-12-24', count, change), isFirst);
+    if (!side) throw new Error('no hours');
+    return side;
+  };
+  /** In hours. */
+  const times = ({ before, late, cut, lost, untraced }: ReturnType<typeof sideWith>) =>
+    Object.fromEntries(
+      Object.entries({ before, late, cut, lost, untraced }).flatMap(([name, time]) =>
+        time === 0 ? [] : [[name, time / HOUR]],
+      ),
+    );
+
+  it('are added up, with nothing missing', () => {
+    const side = sideWith(14, () => ({}));
+    expect(side.energy).toMatchObject({ pv_wh: 14_000, bought_wh: 21_000, samples: 840 });
+    expect([times(side), side.partial, side.energy.gap_from]).toEqual([{}, [], null]);
+    expect(sideOf([], false)).toBeNull();
+  });
+
+  it('are not nothing where nothing is known', () => {
+    const { energy } = sideWith(2, () => ({ sold_wh: null }));
+    expect([energy.sold_wh, energy.pv_wh]).toEqual([null, 2000]);
+  });
+
+  it('have what is special in any of them', () => {
+    const { energy } = sideWith(3, (hour) =>
+      hour === 1 ? { device_replaced: true, resets: 2, implausible: 3 } : {},
+    );
+    expect(energy).toMatchObject({ device_replaced: true, resets: 2, implausible: 3 });
+  });
+
+  it('begin with the first record only if that is among them', () => {
+    const begin = (hour: number) => {
+      if (hour < 3) return NONE_KNOWN;
+      return hour === 3 ? { gap_from: null, samples: 45 } : {};
+    };
+    expect(times(sideWith(10, begin, true))).toEqual({ late: 3.25 });
+    // Such as after a gap within the first hour. The energy before it is known.
+    expect(times(sideWith(10, begin))).toEqual({});
+  });
+
+  it('end with the last hour of which something is known', () => {
+    const side = sideWith(5, (hour) => {
+      if (hour > 2) return NONE_KNOWN;
+      return hour === 2 ? { energy_until: at(2, 30) } : {};
+    });
+    expect(side.energy.energy_until).toBe(at(2, 30));
+    expect(times(side)).toEqual({ cut: 2.5 });
+  });
+
+  it('keep a gap that began before them, and not one between them', () => {
+    const before = sideWith(5, (hour) => (hour ? {} : { gap_from: at(-14) }));
+    expect([before.energy.gap_from, times(before)]).toEqual([at(-14), { before: 14 }]);
+    const between = sideWith(5, (hour) => {
+      if (hour === 1 || hour === 2) return NONE_KNOWN;
+      return hour === 3 ? { gap_from: at(0, 50), samples: 20 } : {};
+    });
+    expect(times(between)).toEqual({});
+  });
+
+  it('say what was lost with a device, and only what was missing there', () => {
+    const change = (hour: number): Partial<EnergyItem> => {
+      if (hour === 4 || hour === 5) return NONE_KNOWN;
+      if (hour === 3) return { energy_until: at(3, 15), samples: 15 };
+      if (hour === 6) return { device_replaced: true, gap_from: null, samples: 45 };
+      // Something else, long after it.
+      return hour === 9 ? { samples: 0 } : {};
+    };
+    expect(times(sideWith(12, change))).toEqual({ lost: 3 });
+  });
+
+  it('say where counters cannot be followed over a gap, and only for that gap', () => {
+    const change = (hour: number): Partial<EnergyItem> => {
+      if (hour === 3 || hour === 4) return NONE_KNOWN;
+      if (hour === 5) return { gap_from: at(2, 45), samples: 30, resets: 1 };
+      return hour === 9 ? { samples: 0 } : {};
+    };
+    expect(times(sideWith(12, change))).toEqual({ untraced: 2.75 });
+    expect(times(sideWith(12, (hour) => ({ ...change(hour), resets: 0 })))).toEqual({});
+    const unreliable = sideWith(12, (hour) => ({
+      ...change(hour),
+      ...{ resets: 0, implausible: hour === 5 ? 1 : 0 },
+    }));
+    expect(times(unreliable)).toEqual({ untraced: 2.75 });
+    // Without a gap, nearly nothing is missing.
+    expect(times(sideWith(12, (hour) => (hour === 5 ? { resets: 1 } : {})))).toEqual({});
+  });
+
+  it('say which amounts are not known for a part of the time', () => {
+    const partial = (change: (hour: number) => Partial<EnergyItem>) => sideWith(12, change).partial;
+    const isGap = (hour: number) => hour >= 4 && hour < 8;
+    expect(partial((hour) => (hour > 6 ? { sold_wh: null } : {}))).toEqual(['売電']);
+    expect(partial((hour) => (isGap(hour) ? { sold_wh: null, bought_wh: null } : {}))).toEqual([
+      ...['買電', '売電'],
+    ]);
+    // It is all counted after a gap of this counter.
+    const counted = (hour: number) => {
+      if (isGap(hour)) return { sold_wh: null };
+      return hour === 8 ? { gap_from: at(3, 59) } : {};
+    };
+    expect(partial(counted)).toEqual([]);
+    // A gap that is only the last part of that time does not have the rest.
+    expect(partial((hour) => (hour === 8 ? { gap_from: at(7) } : counted(hour)))).toEqual(['売電']);
+    // Where nothing is known, that is a gap of all of them.
+    expect(partial((hour) => (hour > 6 ? NONE_KNOWN : {}))).toEqual([]);
+  });
+});
+
+/** Some days, of which nothing is missing unless it is said. */
+const daysOf = (
+  from: string,
+  to: string,
+  change: (date: string) => Partial<EnergyItem> = () => ({}),
+) => {
+  const items: EnergyItem[] = [];
+  for (let date = from; date < to; date = addDays(date, 1)) {
+    const { start, end } = energyOf(date);
+    const all = { ...KNOWN, samples: 1440, gap_from: start, energy_until: end };
+    items.push(energyOf(date, { ...all, ...change(date) }));
+  }
+  return items;
+};
+/** The same as one, with this energy in all of it. */
+const side = (from: string, to: string, energy: Partial<EnergyItem> = {}) => {
+  const one = sideOf(daysOf(from, to), false);
+  if (!one) throw new Error('no days');
+  return { ...one, energy: { ...one.energy, ...KNOWN, ...energy } };
 };
 const NAMES = { here: 'この月', there: '前月' };
 const NOVEMBER = ['2026-11-01', '2026-12-01'] as const;
@@ -253,7 +377,10 @@ const SEPTEMBER = ['2026-09-01', '2026-10-01'] as const;
 
 describe('what differs', () => {
   const row = (here: Partial<EnergyItem>, there: Partial<EnergyItem>, name = '発電') => {
-    const { rows } = compareSides(side(...NOVEMBER, here), side(...SEPTEMBER, there), NAMES);
+    const { rows } = compareSides(
+      { here: side(...NOVEMBER, here), there: side(...SEPTEMBER, there) },
+      NAMES,
+    );
     const { difference, percent, words } = rows.find((row) => row.name === name) ?? {};
     return [difference, percent, words];
   };
@@ -269,6 +396,10 @@ describe('what differs', () => {
     // 1.04 and 0.96 would differ by 0.1, but both are written as 1.0.
     expect(row({ pv_wh: 1040 }, { pv_wh: 960 })[0]).toBe('±0.0');
     expect(row({ pv_wh: 1060 }, { pv_wh: 1040 })[0]).toBe('+0.1');
+    // Nor is there a percentage of what is the same.
+    expect(row({ pv_wh: 1040 }, { pv_wh: 1000 })).toEqual(['±0.0', null, '同じ']);
+    // And 0 % would sound as if it were.
+    expect(row({ pv_wh: 100_200 }, { pv_wh: 100_000 }).slice(0, 2)).toEqual(['+0.2', null]);
   });
 
   it('has no percentage of nearly nothing, and none that is too high to mean anything', () => {
@@ -292,24 +423,44 @@ describe('what differs', () => {
     expect(row(here, there, '自給率')).toEqual(['+20 pt', null, '20 ポイント高い']);
     expect(row(there, here, '自給率')).toEqual(['−20 pt', null, '20 ポイント低い']);
     expect(row({ pv_wh: 0 }, {}, '自家消費率')[0]).toBe(NONE);
+    // 69.6 and 65.4 are shown as 70 and 65.
+    expect(
+      row({ house_wh: 1000, bought_wh: 304 }, { house_wh: 1000, bought_wh: 346 }, '自給率')[0],
+    ).toBe('+5 pt');
+  });
+
+  it('is not known as long as one of them is not there, which leaves the other one', () => {
+    const { rows, notes } = compareSides({ here: side(...NOVEMBER), there: null }, NAMES);
+    expect([rows.length, notes]).toEqual([8, []]);
+    expect(rows[0]).toMatchObject({ here: '1.0', there: NONE, difference: NONE });
   });
 });
 
 describe('what cannot be compared', () => {
-  const compared = (here: ReturnType<typeof side>, there: ReturnType<typeof side>) => {
-    const { rows, notes } = compareSides(here, there, NAMES);
-    return { notes, differences: new Set(rows.map(({ difference }) => difference)) };
+  type Change = (date: string) => Partial<EnergyItem>;
+  const compared = (change: Change, isFirst = false, changeHere: Change = () => ({})) => {
+    const { rows, notes } = compareSides(
+      {
+        here: sideOf(daysOf(...NOVEMBER, changeHere), false),
+        there: sideOf(daysOf(...SEPTEMBER, change), isFirst),
+      },
+      NAMES,
+    );
+    const known = rows.filter(({ difference }) => difference !== NONE).map(({ name }) => name);
+    return { notes, known: known.length, rows };
   };
-  const whole = side(...SEPTEMBER);
+  const on =
+    (day: string, there: Partial<EnergyItem>, others: Change = () => ({})): Change =>
+    (date) =>
+      date === `2026-09-${day}` ? there : others(date);
 
   it('says nothing if nothing is missing', () => {
-    expect(compared(side(...NOVEMBER), whole).notes).toEqual([]);
+    expect(compared(() => ({}))).toMatchObject({ notes: [], known: 8 });
   });
 
   it('is said of different lengths, without a percentage', () => {
     const { rows, notes } = compareSides(
-      side(...OCTOBER, { pv_wh: 2000 }),
-      side(...NOVEMBER),
+      { here: side(...OCTOBER, { pv_wh: 2000 }), there: side(...NOVEMBER) },
       NAMES,
     );
     expect(notes).toEqual(['長さが違います（31日と30日）。差にはその分も含みます。']);
@@ -318,64 +469,116 @@ describe('what cannot be compared', () => {
 
   it('does not mind the day that a leap year has more', () => {
     const { rows, notes } = compareSides(
-      side('2024-01-01', '2025-01-01', { pv_wh: 2000 }),
-      side('2023-01-01', '2024-01-01'),
+      {
+        here: side('2024-01-01', '2025-01-01', { pv_wh: 2000 }),
+        there: side('2023-01-01', '2024-01-01'),
+      },
       NAMES,
     );
     expect([notes.length, rows[0]?.percent]).toEqual([0, '+100 %']);
   });
 
-  it.each([
-    [
-      'no value',
-      { ...Object.fromEntries(Object.keys(KNOWN).map((key) => [key, null])), has_data: false },
-      undefined,
-      '前月の測定値はありません。',
-    ],
+  const from =
+    (day: string): Change =>
+    (date) =>
+      date < `2026-09-${day}` ? NONE_KNOWN : {};
+  const until =
+    (day: string): Change =>
+    (date) =>
+      date > `2026-09-${day}` ? NONE_KNOWN : {};
+  it.each<[string, Change, string, boolean?]>([
+    ['no value', () => NONE_KNOWN, '前月の測定値はありません。'],
     [
       'the energy of a gap before it',
-      { gap_from: '2026-08-30T00:00:00Z' },
-      undefined,
+      on('01', { gap_from: '2026-08-30T00:00:00Z' }),
       '前月の値には、前から測定が途切れていた間の分も入っています。',
     ],
-    ['a later beginning', { gap_from: null }, 40_000, '前月は、途中から測定を始めました。'],
-    [
-      'no end',
-      { energy_until: '2026-09-29T00:00:00Z' },
-      undefined,
-      '前月は、終わりの測定が途切れています。',
-    ],
+    ['a later beginning', from('03'), '前月は、途中から測定を始めました。', true],
+    ['no end', until('28'), '前月は、終わりの測定が途切れています。'],
     [
       'a gap until another device came',
-      { device_replaced: true, samples: 40_000 },
-      43_200,
+      on('09', { device_replaced: true, gap_from: null }, (date) =>
+        '2026-09-06' < date && date < '2026-09-09' ? NONE_KNOWN : {},
+      ),
       '前月は、機器の交換で測定が途切れた間の分を含みません。',
     ],
-  ])('has no difference: %s', (_, change, expected, text) => {
-    const { notes, differences } = compared(
-      side(...NOVEMBER),
-      side(...SEPTEMBER, change as Partial<EnergyItem>, expected),
+    [
+      'a counter that began again in a gap',
+      on('09', { gap_from: '2026-09-04T00:00:00Z', resets: 1 }, (date) =>
+        '2026-09-04' < date && date < '2026-09-09' ? NONE_KNOWN : {},
+      ),
+      '前月は、測定が途切れている間の積算値が正しくないため、実際より少ないことがあります。',
+    ],
+  ])('has no difference, and one sentence why: %s', (_, change, text, isFirst) => {
+    expect(compared(change, isFirst)).toMatchObject({ notes: [text], known: 0 });
+  });
+
+  it('counts only what is missing where a device was changed', () => {
+    // An hour is lost with it, and two days are missing somewhere else.
+    const { notes, known } = compared(
+      on('09', { device_replaced: true, samples: 1380 }, (date) =>
+        date === '2026-09-20' || date === '2026-09-21' ? { samples: 0 } : {},
+      ),
     );
-    expect(notes.slice(0, 2)).toEqual([text, 'このため、差は示しません。']);
-    expect([...differences]).toEqual([NONE]);
+    expect(notes).toEqual([expect.stringMatching(/^前月：機器を交換したため/)]);
+    expect(known).toBe(8);
+  });
+
+  it('counts only the gap in which a counter began again', () => {
+    const { notes, known } = compared(
+      on('09', { resets: 1 }, (date) => (date === '2026-09-20' ? { samples: 0 } : {})),
+    );
+    expect(notes).toEqual([expect.stringMatching(/^前月：機器の積算値が/)]);
+    expect(known).toBe(8);
+  });
+
+  it('refers to what is beside the totals of this period, and does not say it twice', () => {
+    const change: Change = (date) => {
+      if (date === '2026-11-19') return { resets: 1, samples: 0 };
+      return date === '2026-11-09' ? { device_replaced: true, samples: 0 } : {};
+    };
+    expect(compared(() => ({}), false, change)).toMatchObject({
+      notes: ['この期間の値に上の＊があるため、差は示せません。'],
+      known: 0,
+    });
+    const gap: Change = (date) => (date > '2026-11-20' ? NONE_KNOWN : {});
+    expect(compared(() => ({}), false, gap).notes).toEqual([
+      'この月は、終わりの測定が途切れています。',
+    ]);
+  });
+
+  it('is only the amount of which a part is missing, and its share', () => {
+    const { notes, rows } = compared((date) => (date > '2026-09-10' ? { sold_wh: null } : {}));
+    expect(notes).toEqual(['前月の売電は、一部の値がありません。']);
+    const unknown = rows.filter(({ difference }) => difference === NONE).map(({ name }) => name);
+    expect(unknown).toEqual(['売電', '自家消費率']);
+    // The share would be of only a part. What there is of the amount stays.
+    expect(rows.find(({ name }) => name === '自家消費率')?.there).toBe(NONE);
+    expect(rows.find(({ name }) => name === '売電')?.there).toBe('5.0');
   });
 
   it('does not mind what is too short to matter', () => {
     const start = Date.parse(energyOf(SEPTEMBER[0]).start);
-    const before = (time: number) => ({ gap_from: new Date(start - time).toISOString() });
+    const known = (time: number) =>
+      compared(on('01', { gap_from: new Date(start - time).toISOString() })).known;
     // 1 % of 30 days are 7.2 hours.
-    const notes = (time: number) =>
-      compared(side(...NOVEMBER), side(...SEPTEMBER, before(time))).notes.length;
-    expect([notes(0.3 * DAY - 1), notes(0.3 * DAY + 60_000)]).toEqual([0, 2]);
+    expect([known(0.3 * DAY), known(0.3 * DAY + MINUTE)]).toEqual([8, 0]);
   });
 
-  it('is said of the other device even if there is a difference', () => {
-    const { notes, differences } = compared(
-      side(...NOVEMBER),
-      side(...SEPTEMBER, { device_replaced: true }),
-    );
-    expect(notes).toEqual([expect.stringMatching(/^前月：機器を交換したため/)]);
-    expect(differences.has(NONE)).toBe(false);
+  it('does not mind up to 3 minutes in a time of a few hours', () => {
+    const known = (minutes: number) => {
+      const hours = (date: string, gap: number) => {
+        const start = Date.parse(energyOf(date).start);
+        const gap_from = new Date(start - gap * MINUTE).toISOString();
+        return sideOf(
+          hoursOf(date, 2, (hour) => (hour === 0 ? { gap_from } : {})),
+          false,
+        );
+      };
+      const sides = { here: hours('2026-12-24', 0), there: hours('2026-12-23', minutes) };
+      return compareSides(sides, NAMES).notes.length;
+    };
+    expect([known(3), known(4)]).toEqual([0, 1]);
   });
 });
 
@@ -391,11 +594,29 @@ it('names both periods as short as they are clear', () => {
   expect(names('week', '2026-12-24', 'previous')).toEqual([
     ...['この週', '前週', '前週（12月14日～）'],
   ]);
-  expect(names('week', '2026-12-24', 'year')?.[2]).toBe('前年（2025年12月22日～）');
+  expect(names('week', '2026-12-24', 'year')).toEqual([
+    ...['この週', '前年', '前年（2025年12月22日～）'],
+  ]);
+  // Both begin in the same year.
+  expect(names('week', '2025-01-01', 'year')?.[2]).toBe('前年（2024年1月1日～）');
   expect(names('month', '2026-01-05', 'previous')).toEqual(['1月', '12月', '前月（2025年12月）']);
   expect(names('month', '2026-12-05', 'year')).toEqual(['2026年', '2025年', '前年（2025年12月）']);
   expect(names('year', '2026-12-05', 'previous')).toEqual(['2026年', '2025年', '前年（2025年）']);
   expect([yearText('2025-12-31', '2026-01-01'), yearText('2026-01-01', '2026-12-31')]).toEqual([
     ...['2025年', ''],
   ]);
+});
+
+it('writes the year of the other period where it is not clear', () => {
+  const title = (kind: Kind, date: string, compare: Compare) => {
+    const period = periodOf(kind, date);
+    const other = otherOf(period, compare);
+    return other && otherTitle(other, period, compare);
+  };
+  expect(title('month', '2026-12-05', 'previous')).toBe('11月');
+  expect(title('month', '2026-01-05', 'previous')).toBe('2025年12月');
+  expect(title('month', '2026-12-05', 'year')).toBe('2025年12月');
+  expect(title('day', '2026-12-05', 'previous')).toBe('12月4日（金）');
+  expect(title('week', '2025-01-01', 'year')).toBe('2024年1月1日（月）～1月7日（日）');
+  expect(title('year', '2026-12-05', 'previous')).toBe('2025年');
 });

@@ -111,6 +111,16 @@ describe('the mouse', () => {
     expect(beside()).toEqual(['left', expect.stringMatching(/\* 0.6\)$/)]);
   });
 
+  it('is told where the period itself has nothing, and not where only another one has nothing', async () => {
+    const [chart] = CHARTS as [BarsOf];
+    const pale = { color: '--grid', values: [null, 3, 3, null, 3], isPale: true } as const;
+    await show({ charts: [{ ...chart, series: [...chart.series, pale] }] });
+    const hatched = [...document.querySelectorAll<HTMLElement>('[class*=_missing_]')];
+    // Two of ten places, after the first one.
+    expect(hatched.map(({ style }) => style.left)).toEqual(['calc(10% + 2.6rem)']);
+    expect(hatched[0]?.style.width).toBe('calc(20% - 0.8rem)');
+  });
+
   it('opens what is behind the bar that is clicked, and nothing else', async () => {
     const surface = await show();
     click(surface, 3.5);

@@ -27,7 +27,7 @@ import { gapNotes } from './gaps';
 import { hasEnergy, includesGap, MARKS } from './notes';
 import { dateOf, KINDS, type Limits, type Period } from './period';
 import { addressBehind, firstShown, isMissing, NAMES, namesOf, type Row, rowsOf } from './rows';
-import { type ComparisonData, isCompared, type PeriodData } from './usePeriod';
+import { type ComparisonData, hasOther, type PeriodData } from './usePeriod';
 
 /** Heights in rem. */
 const HEIGHTS = [11, 8.5, 8.5] as const;
@@ -37,9 +37,9 @@ const COMPARED_HEIGHTS = [8.5, 8.5, 8.5, 8.5] as const;
 
 /** What differs between days, months and years. */
 const UNITS = {
-  day: { each: '1 日', it: '日', page: 7, left: PLOT.left },
-  month: { each: '1 か月', it: '月', page: 3, left: WIDE_LEFT },
-  year: { each: '1 年', it: '年', page: 5, left: WIDE_LEFT },
+  day: { each: '1 日', all: '1 日分', it: '日', page: 7, left: PLOT.left },
+  month: { each: '1 か月', all: '1 か月分', it: '月', page: 3, left: WIDE_LEFT },
+  year: { each: '1 年', all: '1 年分', it: '年', page: 5, left: WIDE_LEFT },
 } as const;
 
 interface SectionProps {
@@ -56,7 +56,7 @@ export const BarCourse = memo(function BarCourse({ data, picture, site, limits }
   const { value, asOf, hasFailed } = items;
   const drawn = value === null ? (hasFailed ? null : picture) : data;
   const { each, it } = UNITS[unitOf(period)];
-  const height = stackHeight(isCompared(data) ? COMPARED_HEIGHTS : HEIGHTS);
+  const height = stackHeight(hasOther(data) ? COMPARED_HEIGHTS : HEIGHTS);
   return (
     <Frame
       {...{ period, asOf, site, hasFailed, height }}
@@ -116,6 +116,12 @@ function Bars(props: Props) {
   const other = comparison?.other && !comparison.isBefore ? comparison.other : null;
   const compare = comparison?.compare ?? null;
   const others = comparison?.items?.value ?? null;
+  const otherAsked = comparison?.items?.time ?? null;
+  const otherRows = useMemo(
+    () =>
+      other && others && otherAsked !== null ? rowsOf(other, others, otherAsked, limits.first) : [],
+    [other, others, otherAsked, limits.first],
+  );
   const dates = useMemo(() => datesOf(period, items), [period, items]);
   const label = other && compare ? paleName(other, period, compare) : null;
   const charts = useMemo(() => {
@@ -125,7 +131,11 @@ function Bars(props: Props) {
     return comparedChartsOf(shown, isOpen, (others ?? []).slice(0, dates.length), label);
   }, [period, items, isOpen, label, others, dates]);
   const marked = props.events?.value ?? null;
-  const events = useMemo(() => (marked ? eventsOf(marked) : NO_EVENTS), [marked]);
+  const markedAt = props.events?.time ?? 0;
+  const events = useMemo(
+    () => (marked ? eventsOf(marked, markedAt) : NO_EVENTS),
+    [marked, markedAt],
+  );
   const lanes = onBarAxis(events, rows);
   const otherName = other && compare ? nameOf(period.kind, compare) : undefined;
   const lines = useMemo(
@@ -146,8 +156,8 @@ function Bars(props: Props) {
   };
   /** What the other period has at the same place. */
   const otherAt = (index: number) => {
-    const item = other && dateOf(other, index) < other.to ? others?.[index] : undefined;
-    return item && hasEnergy(item) ? item : undefined;
+    const row = otherRows[index];
+    return row && hasEnergy(row.item) ? row : undefined;
   };
   const valuesAt = (index: number): Value[] => {
     const row = rows[index];
@@ -158,26 +168,27 @@ function Bars(props: Props) {
       place,
       name,
       value: isKnown ? withUnit(formatEnergy(of(row.item)), 'kWh') : NONE,
-      ...(theirs && { other: withUnit(formatEnergy(of(theirs)), 'kWh') }),
+      ...(theirs && { other: withUnit(formatEnergy(of(theirs.item)), 'kWh') }),
     }));
   };
   const otherTimeAt = (index: number) => {
     if (!other || !others) return undefined;
     const date = dateOf(other, index);
     if (date >= other.to) return `${otherName}に${dayNumber(dates[index])}はありません。`;
-    const item = others[index];
-    const isEmpty = !item || !hasEnergy(item);
     const year = unit === 'day' ? yearText(date, dates[index] ?? '') : '';
-    return `${otherName}：${year}${full(date)}${isEmpty ? '（測定値なし）' : ''}`;
+    // Beside a day that has only begun, all of another one looks like a lot.
+    const all = rows[index]?.isOpen ? `（${UNITS[unit].all}）` : '';
+    return `${otherName}：${year}${full(date)}${otherAt(index) ? all : '（測定値なし）'}`;
   };
   const canOpen = (index: number) => addressAt(index) !== null;
   const remarksAt = (index: number) => {
     const row = rows[index];
+    const theirs = (otherAt(index)?.marks ?? []).map((mark) => `${otherName}：${MARKS[mark]}`);
     // Still to come. Only the other period has something there.
-    if (!row) return [];
+    if (!row) return theirs;
     const words = wordsOf(events, row, period, timeZone);
-    if (isMissing(row)) return ['測定値がありません。', ...words];
-    return [...row.marks.map((mark) => `＊${MARKS[mark]}`), ...words];
+    if (isMissing(row)) return ['測定値がありません。', ...words, ...theirs];
+    return [...row.marks.map((mark) => `＊${MARKS[mark]}`), ...words, ...theirs];
   };
   // The days to come have something to compare with.
   const last = others ? Math.max(Math.min(others.length, count), rows.length) - 1 : rows.length - 1;

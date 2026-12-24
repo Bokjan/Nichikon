@@ -24,11 +24,14 @@ interface Props {
   notes: readonly string[];
   /** Why there are none. */
   failure: string | null;
+  /** They are written somewhere else, and only what has to be known about them is here. */
+  isElsewhere?: boolean;
 }
 
 /** The energy of some time, and what follows from it. */
 export function Amounts(props: Props) {
   const { id, title, time, badge, shares, amounts, isStale, notes, failure } = props;
+  const { isElsewhere = false } = props;
   // From 1000 kWh on, as in a year, two of them do not fit beside each other everywhere.
   const isLong = amounts.some(({ value }) => formatEnergy(value).length > 5);
   return (
@@ -40,29 +43,33 @@ export function Amounts(props: Props) {
         </h2>
         {time !== null && <p className={styles.asOf}>{time}</p>}
         {badge && <p className={styles.badge}>{badge}</p>}
-        <div className={styles.shares}>
-          {shares.map(({ name, value }) => (
-            <p key={name} className={styles.share}>
-              {name}{' '}
-              <span className={styles.number}>
-                {formatPercent(value)}
-                {value !== null && ' %'}
-              </span>
-            </p>
-          ))}
-        </div>
-      </div>
-      <dl className={styles.tiles} data-count={amounts.length} data-long={isLong || undefined}>
-        {amounts.map(({ place, name, value }) => (
-          <div key={name} className={styles.tile} data-place={place}>
-            <dt>{name}</dt>
-            <dd>
-              <span className={styles.number}>{formatEnergy(value)}</span>
-              {value !== null && <span className={styles.unit}> kWh</span>}
-            </dd>
+        {!isElsewhere && (
+          <div className={styles.shares}>
+            {shares.map(({ name, value }) => (
+              <p key={name} className={styles.share}>
+                {name}{' '}
+                <span className={styles.number}>
+                  {formatPercent(value)}
+                  {value !== null && ' %'}
+                </span>
+              </p>
+            ))}
           </div>
-        ))}
-      </dl>
+        )}
+      </div>
+      {!isElsewhere && (
+        <dl className={styles.tiles} data-count={amounts.length} data-long={isLong || undefined}>
+          {amounts.map(({ place, name, value }) => (
+            <div key={name} className={styles.tile} data-place={place}>
+              <dt>{name}</dt>
+              <dd>
+                <span className={styles.number}>{formatEnergy(value)}</span>
+                {value !== null && <span className={styles.unit}> kWh</span>}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
       {failure !== null && <p className={styles.note}>{failure}</p>}
       {notes.map((note) => (
         <p key={note} className={styles.note}>

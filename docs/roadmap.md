@@ -64,8 +64,8 @@
 - **手順 1**：先にしたのは、運転モードと異常が 90 日、異常コードが 30 日で失われていたため。最初のデプロイまでは、元のマイグレーションを書き換えられる。API の規則は設計書 9 章に、架空の履歴の使い方は 10 章の「開発環境」にある（`scripts/dev-stack.sh --history`）。
 - **手順 2**：描き方と操作の決まりは設計書 10 章の「履歴」にある。期間の種類ごとの規則は `web/src/history/period.ts` の `KINDS` にある。
 - **手順 3**：`power` は日と週だけで取得する（31 日までのため）。月、年、全期間は `energy` と `summary` だけで描き、測定を始めた日は `extent` と `expected_samples` から求める。`server` は変えていない。
-- **手順 4a**：比べる相手と、比べられるかどうかの判断は `web/src/history/compare.ts`、印は `history/events.ts`、棒の縦軸は `history/fit.ts` にある。`server` は変えていない。比較で増える取得は 2 件か 3 件で、圧縮後に合わせて 2～11 kB。前へ移るときは、相手だった期間のデータをそのまま使う。
-- **手順 4b で使えるもの**：期間に応じたデータの取得は `history/usePeriod.ts` の `usePart`（開いた項目だけを取得するには `canFetch` を使う）。時間の和は `compare.ts` の `sideOfHours`、日付から時刻への変換は `format.ts` の `startOf`。蓄電池と最大電力に要る値は `summary` にあり、取得済み。
+- **手順 4a**：比べる相手と、比べられるかどうかの判断は `web/src/history/compare.ts`、印は `history/events.ts`、棒の縦軸は `history/fit.ts` にある。`server` は変えていない。比べる値は、日は 1 時間ごと、ほかは 1 日ごとの `energy` の和（`compare.ts` の `sideOf`）。比較で増える取得は、日と週が 2 件、月が 1 件、年が 3 件で、圧縮後に合わせて 1～12 kB、年は約 24 kB。前へ移るときは、相手だった期間のデータをそのまま使う。
+- **手順 4b で使えるもの**：期間に応じたデータの取得は `history/usePeriod.ts` の `usePart`（開いた項目だけを取得するには `canFetch` を使う）。時間や日の和は `compare.ts` の `sideOf`、毎分の取得し直しは `usePeriod.ts` の `useRenewal`（部品の一覧を渡す）、出力抑制と異常の長さは `events.ts` の `restrainedIn` と `faultyIn`、日付から時刻への変換は `format.ts` の `startOf`。蓄電池と最大電力に要る値は `summary` にあり、取得済み。
 - **見やすさを保つ**：上に合計、中央に主なグラフ、残りは「詳しく」にまとめる。スマートフォンでは項目ごとに折りたたむ。
 
 **完了条件**

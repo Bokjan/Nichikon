@@ -116,8 +116,10 @@ export function lineOption(
   };
 }
 
-/** How much of its colour something of another period has. A line is thin, and needs more of it. */
-const [PALE_LINE, PALE_BAR] = [0.75, 0.3];
+/** How much of its colour a line of another period has. With less, its contrast would be below 3:1. */
+const PALE_LINE = 0.85;
+/** The same for the inside of a bar, at the end of a colour such as #d9551a. Its outline has all of it. */
+const PALE_BAR = '4d';
 
 /** Bars of energy, in kWh. */
 export interface BarSeries {
@@ -186,9 +188,10 @@ export function barOption(bars: Bars, theme: Theme): Option {
       silent: true,
       emphasis: { disabled: true },
       itemStyle: {
-        color: theme.color(one.color),
+        color: `${theme.color(one.color)}${one.isPale ? PALE_BAR : ''}`,
         borderRadius: roundEnd(one.side, theme),
-        ...(one.isPale && { opacity: PALE_BAR }),
+        // Without it, the inside alone could hardly be seen.
+        ...(one.isPale && { borderColor: theme.color(one.color), borderWidth: 1 }),
       },
     })),
   };

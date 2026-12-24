@@ -1,6 +1,6 @@
-import type { EnergyItem, Summary } from '../api/client';
+import type { EnergyItem } from '../api/client';
 import { AMOUNTS } from '../energy/columns';
-import { DOUBTS, doubtsOf } from '../energy/doubts';
+import { DOUBTS, type Doubt, doubtsOf } from '../energy/doubts';
 import { limitsOf, TOLERANCE_MS } from '../energy/power';
 import { selfConsumption, selfSufficiency } from '../energy/shares';
 import {
@@ -14,7 +14,7 @@ import {
   partsOf,
 } from '../format';
 import { hasEnergy } from './notes';
-import { type Days, KINDS, type Kind, type Period, periodOf } from './period';
+import { type Days, KINDS, type Kind, type Period, periodOf, titleOf } from './period';
 
 /** With what a period is compared: with the one before, or with the same one of the year before. */
 export type Compare = 'previous' | 'year';
@@ -83,96 +83,153 @@ export function otherOf({ kind, from }: Period, compare: Compare): Period | null
   }
 }
 
-/** The parts of two periods whose totals are compared. */
-export interface Common {
-  readonly here: Days;
-  readonly there: Days;
-  /** Whether that is all of both. */
-  readonly isWhole: boolean;
-}
+/** Which part of two periods is compared. */
+export type Common =
+  /** Of today, the hours that are over. Which ones that are is up to {@link sameHours}. */
+  | { readonly by: 'hours' }
+  | {
+      readonly by: 'days';
+      readonly here: Days;
+      readonly there: Days;
+      /** Whether that is all of both. */
+      readonly isWhole: boolean;
+    };
 
 /**
  * The part of a period that is over, in whole days, and the same part of the other one: up to the same day
- * of the week, of the month or of the year. `null` if there is no such day yet. Of a day, there are hours: see
- * `sameHours`.
+ * of the week, of the month or of the year. `null` if there is no such day yet.
  */
-export function commonDays(period: Period, other: Period, today: string): Common | null {
+export function commonOf(period: Period, other: Period, today: string): Common | null {
   const { kind, from, to } = period;
-  if (today >= to) return { here: period, there: other, isWhole: true };
+  if (today >= to) return { by: 'days', here: period, there: other, isWhole: true };
+  if (kind === 'day' && today === from) return { by: 'hours' };
   if (today <= from) return null;
   const yesterday = addDays(today, -1);
   const last =
     kind === 'year'
       ? addMonths(yesterday, -12)
-      : addDays(other.from, (Date.parse(yesterday) - Date.parse(from)) / DAY_MS);
+      : addDays(other.from, lengthInDays({ from, to: yesterday }));
   const end = addDays(last, 1);
   // The month before can be shorter.
   const isBeyond = end > other.to;
   return {
+    by: 'days',
     here: { from, to: today },
     there: { from: other.from, to: isBeyond ? other.to : end },
     isWhole: false,
   };
 }
 
-/** The energy of some time, and what decides whether it can be compared. In milliseconds. */
+/** How many days there are. */
+export const lengthInDays = ({ from, to }: Days) => (Date.parse(to) - Date.parse(from)) / DAY_MS;
+
+/**
+ * The energy of some time, and for how long something was so that it is not all of it, or more. In
+ * milliseconds. Each of these is about what was missing at that place: what is missing elsewhere changes
+ * nothing, since the energy is the difference of counters.
+ */
 export interface Side {
   readonly energy: EnergyItem;
-  /** For how long at the start the home had no readings yet. */
+  /** Whose energy before the start it has as well. */
+  readonly before: number;
+  /** Before the first record of the home. */
   readonly late: number;
-  /** For how long readings are missing, wherever that is. */
-  readonly missing: number;
+  /** At the end, whose energy counts for a later time. */
+  readonly cut: number;
+  /** Around the change of a device. Nobody knows the energy of that. */
+  readonly lost: number;
+  /** In which a counter started again, or could not be read right. Nobody knows how much was counted by then. */
+  readonly untraced: number;
+  /** The amounts of which a part is not known, although others are. */
+  readonly partial: readonly string[];
 }
 
 const MINUTE_MS = 60_000;
 
-export function sideOf({ energy, expected_samples }: Summary): Side {
-  const { start, end } = limitsOf(energy);
-  const expected = expected_samples * MINUTE_MS;
-  return {
-    energy,
-    late: energy.gap_from === null ? Math.max(end - start - expected, 0) : 0,
-    missing: Math.max(expected - energy.samples * MINUTE_MS, 0),
-  };
-}
-
-/** Some hours after each other as one. `null` without any. */
-export function sideOfHours(hours: readonly EnergyItem[]): Side | null {
-  const [first, last] = [hours[0], hours.at(-1)];
+/**
+ * Some hours or days after each other as one. `null` without any. `isFirst` says that the first record of the
+ * home is among them.
+ */
+export function sideOf(items: readonly EnergyItem[], isFirst: boolean): Side | null {
+  const [first, last] = [items[0], items.at(-1)];
   if (!first || !last) return null;
-  const known = hours.filter(hasEnergy);
+  const { start } = limitsOf(first);
+  const { end } = limitsOf(last);
+  const known = items.filter(hasEnergy);
   const sum = (of: (item: EnergyItem) => number | null) => {
-    const values = hours.map(of).filter((value) => value !== null);
+    const values = items.map(of).filter((value) => value !== null);
     return values.length === 0 ? null : values.reduce((a, b) => a + b, 0);
   };
   const count = (of: (item: EnergyItem) => number) => sum(of) ?? 0;
-  const { start } = limitsOf(first);
-  const { end } = limitsOf(last);
+
+  // A gap within this time changes nothing.
+  const gap = known
+    .map(({ gap_from }) => (gap_from === null ? start : Date.parse(gap_from)))
+    .reduce((a, b) => Math.min(a, b), start);
+  let [lost, untraced, until] = [0, 0, start];
+  for (const item of items) {
+    const limits = limitsOf(item);
+    if (item.device_replaced) lost += Math.max(limits.start - until, 0) + missingIn(item);
+    else if (item.resets > 0 || item.implausible > 0) {
+      const from = item.gap_from === null ? limits.start : Date.parse(item.gap_from);
+      untraced += Math.max(limits.start - from, 0) + missingIn(item);
+    }
+    if (item.energy_until !== null) until = Date.parse(item.energy_until);
+  }
   const [begun] = known;
-  const isNew = begun !== undefined && begun.gap_from === null && !begun.device_replaced;
-  const samples = count((item) => item.samples);
-  const gap = begun?.gap_from ?? null;
   return {
     energy: {
       ...last,
-      ...{ start: first.start, samples },
+      ...{ start: first.start, samples: count((item) => item.samples) },
       pv_wh: sum((item) => item.pv_wh),
       house_wh: sum((item) => item.house_wh),
       bought_wh: sum((item) => item.bought_wh),
       sold_wh: sum((item) => item.sold_wh),
       charged_wh: sum((item) => item.charged_wh),
       discharged_wh: sum((item) => item.discharged_wh),
-      // A gap within these hours changes nothing.
-      gap_from: gap !== null && Date.parse(gap) < start ? gap : null,
-      energy_until: known.at(-1)?.energy_until ?? null,
-      device_replaced: hours.some((item) => item.device_replaced),
+      gap_from: gap < start ? new Date(gap).toISOString() : null,
+      energy_until: known.length > 0 ? new Date(until).toISOString() : null,
+      device_replaced: items.some((item) => item.device_replaced),
       resets: count((item) => item.resets),
       implausible: count((item) => item.implausible),
-      has_data: hours.some((item) => item.has_data),
+      has_data: items.some((item) => item.has_data),
     },
-    late: isNew ? Math.max(limitsOf(begun).end - start - begun.samples * MINUTE_MS, 0) : 0,
-    missing: Math.max(end - start - samples * MINUTE_MS, 0),
+    before: start - gap,
+    late: isFirst && begun ? limitsOf(begun).start - start + missingIn(begun) : 0,
+    cut: Math.max(end - until, 0),
+    ...{ lost, untraced },
+    partial: AMOUNTS.filter(({ of }) => isMuch(unknownIn(items, of), end - start)).map(
+      ({ name }) => name,
+    ),
   };
+}
+
+function missingIn(item: EnergyItem): number {
+  const { start, end } = limitsOf(item);
+  return Math.max(end - start - item.samples * MINUTE_MS, 0);
+}
+
+/**
+ * For how long an amount is not known although others are. Not if it was counted later, as after a gap of
+ * this counter alone.
+ */
+function unknownIn(items: readonly EnergyItem[], of: (item: EnergyItem) => number | null): number {
+  let [unknown, open] = [0, 0];
+  /** When the first one of those ends that may be counted later. */
+  let from: number | null = null;
+  for (const item of items) {
+    const { start, end } = limitsOf(item);
+    if (of(item) === null) {
+      if (!hasEnergy(item)) continue;
+      open += end - start;
+      from ??= end;
+    } else {
+      const isCounted = from !== null && item.gap_from !== null && Date.parse(item.gap_from) < from;
+      if (!isCounted) unknown += open;
+      [open, from] = [0, null];
+    }
+  }
+  return unknown + open;
 }
 
 /** The server has the last reading of an hour a little later. */
@@ -180,26 +237,28 @@ const COUNTED_AFTER_MS = 2 * MINUTE_MS;
 
 /**
  * The hours of a day that were over when they were fetched, and those of the other day up to the same time.
- * `until` is that time, such as 13時, by the hour that ends then. `null` if there is none yet.
+ * `text` says which ones they are: 0時～13時. `null` if there is none yet.
  */
 export function sameHours(
   here: readonly EnergyItem[],
   there: readonly EnergyItem[],
   asked: number,
   timeZone: string,
-): { here: EnergyItem[]; there: EnergyItem[]; until: string } | null {
+): { here: EnergyItem[]; there: EnergyItem[]; text: string } | null {
   const over = here.filter((item) => limitsOf(item).end + COUNTED_AFTER_MS <= asked);
   const last = over.at(-1);
   if (!last) return null;
-  // The last hour ends at 24, and not at 0 of the next day.
-  const until = `${Number.parseInt(formatMinute(last.start, timeZone), 10) + 1}時`;
-  if (!knowsZone(timeZone)) return { here: over, there: there.slice(0, over.length), until };
+  if (!knowsZone(timeZone)) {
+    // Nobody knows here what time it was at the home.
+    return { here: over, there: there.slice(0, over.length), text: `初めの ${over.length} 時間` };
+  }
   // By the clock. Where it changes, one of the days has an hour more, and what is said tells how long they are.
   const latest = formatMinute(last.start, timeZone).padStart(5, '0');
   return {
     here: over,
     there: there.filter(({ start }) => formatMinute(start, timeZone).padStart(5, '0') <= latest),
-    until,
+    // The last hour ends at 24, and not at 0 of the next day.
+    text: `0時～${Number.parseInt(latest, 10) + 1}時`,
   };
 }
 
@@ -212,7 +271,6 @@ const MOST_PERCENT = 200;
 export interface Difference {
   readonly place: 'solar' | 'house' | 'grid' | 'battery' | null;
   readonly name: string;
-  readonly unit: string;
   readonly here: string;
   readonly there: string;
   /** With its sign. {@link NONE} if there is none, or if it would mislead. */
@@ -236,35 +294,54 @@ function signed(value: number, digits: number): string {
   return `${value > 0 ? '+' : '−'}${text}`;
 }
 
-/** Compares two times. `names` is how one speaks of them. */
-export function compareSides(
-  here: Side,
-  there: Side,
-  names: { here: string; there: string },
-): Comparison {
-  const notes = [...obstacles(here, names.here), ...obstacles(there, names.there)];
-  const isComparable = notes.length === 0;
-  const [length, other] = [lengthOf(here), lengthOf(there)];
-  const isSameLength = Math.abs(length - other) <= SMALL_PART * Math.max(length, other);
-  if (!isComparable) notes.push('このため、差は示しません。');
-  else if (!isSameLength) {
-    notes.push(
-      `長さが違います（${lengthText(length, other)}と${lengthText(other, length)}）。差にはその分も含みます。`,
-    );
-  }
-  // Those of the period on the screen are beside its totals.
-  notes.push(...doubtsOf(there.energy).map((doubt) => `${names.there}：${DOUBTS[doubt]}`));
+/** How one speaks of the two that are compared, and of the part of them if that is not all. */
+export interface Names {
+  readonly here: string;
+  readonly there: string;
+}
+
+/** What is there of the two, `null` if it is not there yet or cannot be compared. */
+export interface Sides {
+  readonly here: Side | null;
+  readonly there: Side | null;
+}
+
+/** Compares two times. */
+export function compareSides({ here, there }: Sides, names: Names): Comparison {
+  const reasons =
+    here && there ? [...obstacles(here, names.here, true), ...obstacles(there, names.there)] : [];
+  const isComparable = here !== null && there !== null && reasons.length === 0;
+  const isSameLength = !here || !there || isAlike(lengthOf(here), lengthOf(there));
+  const partial = new Set([...(here?.partial ?? []), ...(there?.partial ?? [])]);
+  const notes = [
+    ...reasons.map(({ text }) => text),
+    ...(isComparable && !isSameLength
+      ? [
+          `長さが違います（${lengthText(lengthOf(here), lengthOf(there))}と${lengthText(lengthOf(there), lengthOf(here))}）。差にはその分も含みます。`,
+        ]
+      : []),
+    ...(here && there ? [partialText(here, names.here), partialText(there, names.there)] : []),
+    ...(there ? doubtsOf(there.energy) : [])
+      .filter((doubt) => !reasons.some(({ isHere, doubts }) => !isHere && doubts.includes(doubt)))
+      .map((doubt) => `${names.there}：${DOUBTS[doubt]}`),
+  ].filter((note) => note !== null);
 
   const amounts = AMOUNTS.map(({ place, name, of }): Difference => {
-    const [a, b] = [of(here.energy), of(there.energy)];
+    const [a, b] = [here && of(here.energy), there && of(there.energy)];
     const [text, otherText] = [formatEnergy(a), formatEnergy(b)];
-    const row = { place, name, unit: 'kWh', here: text, there: otherText };
-    if (!isComparable || a === null || b === null) return { ...row, ...UNKNOWN };
+    const row = { place, name, here: text, there: otherText };
+    if (!isComparable || partial.has(name) || a === null || b === null)
+      return { ...row, ...UNKNOWN };
     // Of what is shown, so that it can be checked.
     const difference = Number(text) - Number(otherText);
     const percent = Math.round(((a - b) / b) * 100);
     const isTelling =
-      isSameLength && b >= LEAST_WH && Math.abs(percent) <= MOST_PERCENT && percent !== 0;
+      isSameLength &&
+      b >= LEAST_WH &&
+      Math.abs(percent) <= MOST_PERCENT &&
+      percent !== 0 &&
+      // There would be a percentage of something that is the same.
+      text !== otherText;
     return {
       ...row,
       difference: signed(difference, 1),
@@ -272,12 +349,12 @@ export function compareSides(
       words: words(difference, `${Math.abs(difference).toFixed(1)} kWh`),
     };
   });
-  const shares = [
-    { name: '自給率', of: selfSufficiency },
-    { name: '自家消費率', of: selfConsumption },
-  ].map(({ name, of }): Difference => {
-    const [a, b] = [of(here.energy), of(there.energy)];
-    const row = { place: null, name, unit: '%', here: formatPercent(a), there: formatPercent(b) };
+  const shares = SHARES.map(({ name, of, from }): Difference => {
+    // Without all of an amount, its share is not that of the time, and not even nearly.
+    const shareOf = (side: Side | null) =>
+      side && !from.some((amount) => side.partial.includes(amount)) ? of(side.energy) : null;
+    const [a, b] = [shareOf(here), shareOf(there)];
+    const row = { place: null, name, here: formatPercent(a), there: formatPercent(b) };
     if (!isComparable || a === null || b === null) return { ...row, ...UNKNOWN };
     const difference = Math.round(a) - Math.round(b);
     return {
@@ -287,8 +364,14 @@ export function compareSides(
       words: words(difference, `${Math.abs(difference)} ポイント`, '高い', '低い'),
     };
   });
-  return { rows: [...amounts, ...shares], notes };
+  return { rows: [...amounts, ...shares], notes: [...new Set(notes)] };
 }
+
+/** The shares, and the amounts from which they follow. */
+const SHARES = [
+  { name: '自給率', of: selfSufficiency, from: ['消費', '買電'] },
+  { name: '自家消費率', of: selfConsumption, from: ['発電', '売電'] },
+];
 
 const UNKNOWN = { difference: NONE, percent: null, words: '差は示せません' };
 
@@ -308,46 +391,67 @@ function lengthText(length: number, other: number): string {
   return isInDays ? `${Math.round(length / DAY_MS)}日` : `${Math.round(length / HOUR_MS)}時間`;
 }
 
+/** Whether so much of some time could make a difference that somebody can see. */
+const isMuch = (time: number, length: number) => time > Math.max(SMALL_PART * length, TOLERANCE_MS);
+const isAlike = (length: number, other: number) =>
+  Math.abs(length - other) <= SMALL_PART * Math.max(length, other);
+
+interface Reason {
+  readonly text: string;
+  readonly isHere: boolean;
+  /** What this says as well, so that it is not said twice. */
+  readonly doubts: readonly Doubt[];
+}
+
 /** Why the energy of some time is not that of all of it, or more than that. */
-function obstacles(side: Side, name: string): string[] {
-  const { energy, late, missing } = side;
-  if (!hasEnergy(energy)) return [`${name}の測定値はありません。`];
-  const { start, end } = limitsOf(energy);
-  const isMuch = (time: number) => time > Math.max(SMALL_PART * (end - start), TOLERANCE_MS);
-  const reasons: string[] = [];
-  if (energy.gap_from !== null && isMuch(start - Date.parse(energy.gap_from))) {
-    reasons.push(`${name}の値には、前から測定が途切れていた間の分も入っています。`);
+function obstacles(side: Side, name: string, isHere = false): Reason[] {
+  if (!hasEnergy(side.energy)) {
+    return [{ text: `${name}の測定値はありません。`, isHere, doubts: [] }];
   }
-  if (isMuch(late)) reasons.push(`${name}は、途中から測定を始めました。`);
-  if (energy.energy_until !== null && isMuch(end - Date.parse(energy.energy_until))) {
-    reasons.push(`${name}は、終わりの測定が途切れています。`);
-  }
-  if (energy.device_replaced && isMuch(missing)) {
-    reasons.push(`${name}は、機器の交換で測定が途切れた間の分を含みません。`);
-  }
-  return reasons;
+  const reasons: [number, string, Doubt[]][] = [
+    [side.before, `${name}の値には、前から測定が途切れていた間の分も入っています。`, []],
+    [side.late, `${name}は、途中から測定を始めました。`, []],
+    [side.cut, `${name}は、終わりの測定が途切れています。`, []],
+    [side.lost, `${name}は、機器の交換で測定が途切れた間の分を含みません。`, ['replaced']],
+    [
+      side.untraced,
+      `${name}は、測定が途切れている間の積算値が正しくないため、実際より少ないことがあります。`,
+      ['reset', 'unreliable'],
+    ],
+  ];
+  return reasons
+    .filter(([time]) => isMuch(time, lengthOf(side)))
+    .map(([, text, doubts]) => ({
+      // Beside the totals of this period, it is said already.
+      text: isHere && doubts.length > 0 ? 'この期間の値に上の＊があるため、差は示せません。' : text,
+      ...{ isHere, doubts },
+    }));
+}
+
+/** Which amounts are not all of it. */
+function partialText({ energy, partial }: Side, name: string): string | null {
+  // Of an amount that is not known at all, there is no value either.
+  const some = AMOUNTS.filter((one) => partial.includes(one.name) && one.of(energy) !== null);
+  if (some.length === 0) return null;
+  return `${name}の${some.map((one) => one.name).join('、')}は、一部の値がありません。`;
 }
 
 /** Above the two columns: how the period and the other one differ, as short as possible. */
 export function columnNames(period: Period, other: Period, compare: Compare): [string, string] {
   const [here, there] = [partsOf(period.from), partsOf(other.from)];
+  // A week can begin in another year than it ends.
+  if (period.kind === 'week') return [KINDS.week.self, nameOf('week', compare)];
   if (compare === 'year' || period.kind === 'year') return [`${here.year}年`, `${there.year}年`];
-  switch (period.kind) {
-    case 'day':
-      return [`${here.day}日`, `${there.day}日`];
-    case 'month':
-      return [`${here.month}月`, `${there.month}月`];
-    default:
-      return [KINDS[period.kind].self, '前週'];
-  }
+  return period.kind === 'day'
+    ? [`${here.day}日`, `${there.day}日`]
+    : [`${here.month}月`, `${there.month}月`];
 }
 
 const WEEKDAYS = '日月火水木金土';
 
-/** 「1日～23日」: which part of the two is compared, if they are not over. */
-export function partText(kind: Kind, { here }: Common): string {
-  const last = addDays(here.to, -1);
-  const [from, to] = [partsOf(here.from), partsOf(last)];
+/** 「1日～23日」: some days from the start of a period on. */
+export function partText(kind: Kind, days: Days): string {
+  const [from, to] = [partsOf(days.from), partsOf(addDays(days.to, -1))];
   if (kind === 'week') {
     const [first, final] = [WEEKDAYS[from.weekday], WEEKDAYS[to.weekday]];
     return first === final ? `${first}曜日` : `${first}曜日～${final}曜日`;
@@ -355,6 +459,15 @@ export function partText(kind: Kind, { here }: Common): string {
   if (kind === 'month') return from.day === to.day ? '1日' : `1日～${to.day}日`;
   const day = `${to.month}月${to.day}日`;
   return to.month === 1 && to.day === 1 ? day : `1月1日～${day}`;
+}
+
+/** The other period with its dates. Its year is left out where it is that of the period above it. */
+export function otherTitle(other: Period, period: Period, compare: Compare): string {
+  const title = titleOf(other);
+  const { year } = partsOf(other.from);
+  const isClear =
+    compare === 'previous' && period.kind !== 'year' && year === partsOf(period.from).year;
+  return isClear ? title.replace(`${year}年`, '') : title;
 }
 
 /** How one speaks of the other period: 「前月」, 「前年」. */
@@ -371,7 +484,8 @@ export function yearText(date: string, beside: string): string {
 /** The same with its dates, as short as they are clear: 「前月（11月）」, 「前年（2025年12月22日～）」. */
 export function paleName(other: Period, period: Period, compare: Compare): string {
   const { year, month, day } = partsOf(other.from);
-  const inYear = yearText(other.from, period.from);
+  // Of a week, the beginning can be in the same year although it is that of the year before.
+  const inYear = compare === 'year' ? `${year}年` : yearText(other.from, period.from);
   const date = {
     day: `${inYear}${month}月${day}日`,
     week: `${inYear}${month}月${day}日～`,

@@ -1,5 +1,5 @@
 import { Fragment, memo, useMemo } from 'react';
-import type { Site } from '../api/client';
+import type { EnergyItem, Site } from '../api/client';
 import { formatFullDay } from '../format';
 import styles from './Comparison.module.css';
 import {
@@ -8,15 +8,16 @@ import {
   type Comparison as Compared,
   columnNames,
   compareSides,
+  lengthInDays,
+  type Names,
   nameOf,
   offered,
+  otherTitle,
   partText,
-  type Side,
   sameHours,
   sideOf,
-  sideOfHours,
 } from './compare';
-import { KINDS, type Period, titleOf } from './period';
+import { type Days, KINDS, type Period, titleOf } from './period';
 import type { ComparisonData, PeriodData } from './usePeriod';
 
 interface Props {
@@ -79,8 +80,8 @@ interface BodyProps {
 function Body({ data, comparison, period, firstDay, site }: BodyProps) {
   const { other, isBefore, compare } = comparison;
   const result = useMemo(
-    () => resultOf(data, comparison, site.timezone),
-    [data, comparison, site.timezone],
+    () => resultOf(data, comparison, firstDay, site.timezone),
+    [data, comparison, firstDay, site.timezone],
   );
   if (other === null) return <Note>前年に2月29日はありません。</Note>;
   if (isBefore) {
@@ -91,19 +92,23 @@ function Body({ data, comparison, period, firstDay, site }: BodyProps) {
       </Note>
     );
   }
+  const { compared, part, problem } = result;
   return (
     <>
       <p className={styles.about}>
-        相手：{titleOf(other)}
+        相手：{otherTitle(other, period, compare)}
         {compare === 'year' && period.kind === 'week' && '（曜日をそろえた 52 週前）'}
+        {part !== null && (
+          <>
+            、まだ途中のため <span className={styles.part}>{part}</span>
+          </>
+        )}
       </p>
-      {typeof result === 'string' ? (
-        <Note>{result}</Note>
-      ) : (
+      {problem !== null && <Note>{problem}</Note>}
+      {compared && (
         <>
-          {result.part !== null && <p className={styles.part}>{result.part}</p>}
-          <Differences {...{ period, other, compare }} compared={result.compared} />
-          {result.compared.notes.map((note) => (
+          <Differences {...{ period, other, compare, compared }} />
+          {compared.notes.map((note) => (
             <Note key={note}>{note}</Note>
           ))}
         </>
@@ -117,49 +122,87 @@ const Note = ({ children }: { children: React.ReactNode }) => (
 );
 
 interface Result {
-  readonly compared: Compared;
+  /** `null` if there is nothing that can be compared yet. Without the values as long as they are not there. */
+  readonly compared: Compared | null;
   /** Which part of both it is about, if that is not all. */
   readonly part: string | null;
+  readonly problem: string | null;
 }
-
-const LOADING = '比べる値を読み込んでいます…';
-const FAILED = '比べる値を取得できません。自動でもう一度試します。';
 
 /** What differs, or in words why that cannot be said now. */
-function resultOf(data: PeriodData, comparison: ComparisonData, timeZone: string): Result | string {
-  const { period, summary, items } = data;
-  const { other, common, compare } = comparison;
-  if (other === null) return '';
+function resultOf(
+  data: PeriodData,
+  { other, common, compare, items, days }: ComparisonData,
+  firstDay: string | null,
+  timeZone: string,
+): Result {
+  const { period, summary } = data;
   const { kind } = period;
   const names = { here: KINDS[kind].self, there: nameOf(kind, compare) };
-  if (kind === 'day' && comparison.there === null) {
-    // Today, which has whole hours that can be compared.
-    const [mine, theirs] = [items, comparison.items];
-    if (mine.value === null || mine.time === null || !theirs?.value) {
-      return mine.hasFailed || theirs?.hasFailed ? FAILED : LOADING;
-    }
+  const early = (what: string) => ({
+    ...{ compared: null, part: null, problem: `最初の ${what}が終わると、比べられます。` },
+  });
+  if (other === null || common === null) return early('1 日');
+  const isFirst = ({ from, to }: Days) => firstDay !== null && from <= firstDay && firstDay < to;
+  const [mine, theirs] = [days?.here ?? data.items, days?.there ?? items];
+
+  /** The same rows without what is not known, so that nothing moves when it comes. */
+  const without = (part: string | null): Result => {
+    const problem =
+      mine.hasFailed || theirs?.hasFailed
+        ? '比べる値を取得できません。自動でもう一度試します。'
+        : null;
+    const energy = common.by === 'days' && common.isWhole ? summary.value?.energy : undefined;
+    // The values of the period itself are only here.
+    const here = energy ? { ...NOTHING_KNOWN, energy } : null;
+    return { compared: compareSides({ here, there: null }, names), part, problem };
+  };
+
+  if (common.by === 'hours') {
+    if (mine.value === null || mine.time === null || !theirs?.value) return without(null);
     const same = sameHours(mine.value, theirs.value, mine.time, timeZone);
-    const [here, there] = [sideOfHours(same?.here ?? []), sideOfHours(same?.there ?? [])];
-    if (!same || !here || !there) return '最初の 1 時間が終わると、比べられます。';
+    if (!same) return early('1 時間');
+    const sides = {
+      here: sideOf(same.here, isFirst(period)),
+      there: sideOf(same.there, isFirst(other)),
+    };
     return {
-      compared: compareSides(here, there, names),
-      part: `まだ途中のため、どちらも 0時～${same.until} の分です。`,
+      ...{ compared: compareSides(sides, partly(names, same.text, same.text)), part: same.text },
+      problem: null,
     };
   }
-  if (common === null) return '最初の 1 日が終わると、比べられます。';
-  const mine = common.isWhole ? summary : comparison.here;
-  const theirs = comparison.there;
-  if (!mine?.value || !theirs?.value) {
-    return mine?.hasFailed || theirs?.hasFailed ? FAILED : LOADING;
-  }
-  const [here, there]: [Side, Side] = [sideOf(mine.value), sideOf(theirs.value)];
+
+  const { isWhole } = common;
+  const [here, there] = [partText(kind, common.here), partText(kind, common.there)];
+  const both = here === there ? here : `${names.here}は ${here}、${names.there}は ${there}`;
+  const part = isWhole ? null : both;
+  // Those of a day are its hours, and there is always all of it.
+  const cut = (items: readonly EnergyItem[], days: Days) =>
+    isWhole ? items : items.slice(0, lengthInDays(days));
+  const [some, others] = [
+    mine.value && cut(mine.value, common.here),
+    theirs?.value ? cut(theirs.value, common.there) : null,
+  ];
+  // Just after midnight, the last day can be from before that.
+  const end = some?.at(-1)?.end;
+  const isOver = end !== undefined && mine.time !== null && Date.parse(end) <= mine.time;
+  if (!some || !others || !isOver) return without(part);
   return {
-    compared: compareSides(here, there, names),
-    part: common.isWhole
-      ? null
-      : `まだ途中のため、どちらも ${partText(kind, common)} の分です。今日の分は含みません。`,
+    compared: compareSides(
+      { here: sideOf(some, isFirst(common.here)), there: sideOf(others, isFirst(common.there)) },
+      isWhole ? names : partly(names, here, there),
+    ),
+    ...{ part, problem: null },
   };
 }
+
+/** What is said about a part of a period must not sound as if it were about all of it. */
+const partly = (names: Names, here: string, there: string): Names => ({
+  here: `${names.here}（${here}）`,
+  there: `${names.there}（${there}）`,
+});
+
+const NOTHING_KNOWN = { before: 0, late: 0, cut: 0, lost: 0, untraced: 0, partial: [] };
 
 interface DifferencesProps {
   period: Period;
@@ -174,7 +217,8 @@ function Differences({ period, other, compare, compared }: DifferencesProps) {
     <table className={styles.table}>
       <thead>
         <tr>
-          <td />
+          {/* One unit for all of it. The shares have their own. */}
+          <td className={styles.unit}>kWh</td>
           <th scope="col">{here}</th>
           <th scope="col">{there}</th>
           <th scope="col">差</th>
@@ -184,7 +228,8 @@ function Differences({ period, other, compare, compared }: DifferencesProps) {
         {compared.rows.map((row) => (
           <tr key={row.name}>
             <th scope="row" data-place={row.place ?? undefined}>
-              {row.name} <span className={styles.unit}>{row.unit}</span>
+              {row.name}
+              {row.place === null && <span className={styles.unit}> %</span>}
             </th>
             <td>{row.here}</td>
             <td>{row.there}</td>

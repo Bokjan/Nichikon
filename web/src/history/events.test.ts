@@ -33,7 +33,9 @@ const MODES = [
   mode('manual_charging', '2026-11-28T03:30', '2026-11-28T06:30'),
   mode('green', '2026-11-28T06:30', '2026-11-29T00:00'),
 ];
-const of = (...periods: Event[]) => eventsOf({ periods });
+/** Long after them. */
+const ASKED = time('2026-12-24T12:00');
+const of = (...periods: Event[]) => eventsOf({ periods }, ASKED);
 
 describe('modes', () => {
   it('are one if there is only a gap between them, and change where another one is found', () => {
@@ -52,7 +54,7 @@ describe('modes', () => {
     const events = of(mode('green', '2026-11-28T00:00', '2026-11-29T00:00'));
     expect(onTimeAxis(events, START)).toEqual({ marks: [], lanes: [] });
     expect(wordsAt(events, { start: START, end: START + 60_000 })).toEqual([]);
-    expect(notesOnTime(events, DAY, TOKYO)).toEqual([]);
+    expect(notesOnTime(events, [], DAY, TOKYO)).toEqual([]);
   });
 
   it('are marked with their name, also if they last all day', () => {
@@ -62,7 +64,9 @@ describe('modes', () => {
     expect(lanes).toEqual([
       { name: 'モード', items: [{ look: 'part', text: '売電', from: 0, to: 1440 }] },
     ]);
-    expect(notesOnTime(events, DAY, TOKYO)).toEqual(['グリーンモード以外：売電モード 0:00～24:00']);
+    expect(notesOnTime(events, [], DAY, TOKYO)).toEqual([
+      'グリーンモード以外：売電モード 0:00～24:00',
+    ]);
   });
 });
 
@@ -106,11 +110,28 @@ describe('on a time axis', () => {
   });
 
   it('are listed with their times and codes', () => {
-    expect(notesOnTime(events, DAY, TOKYO)).toEqual([
+    // A period has the minutes without a reading in it as well.
+    const items = [{ restrained: 60 }, { restrained: 28 }].map((change) =>
+      energyOf('2026-11-28', change),
+    );
+    expect(notesOnTime(events, items, DAY, TOKYO)).toEqual([
       'グリーンモード以外：蓄電池充電 3:30～6:30',
       '異常：6:55～8:50（コード 101）',
-      '出力抑制：合計 1 時間 35 分',
+      '出力抑制：合計 1 時間 28 分',
     ]);
+  });
+
+  it('go on if they lasted until they were fetched', () => {
+    const notes = (asked: string, period = DAY) => {
+      const fault = event('fault', '2026-11-28T10:04', '2026-11-28T11:00');
+      return notesOnTime(eventsOf({ periods: [fault] }, time(asked)), [], period, TOKYO);
+    };
+    expect(notes('2026-11-28T11:03')).toEqual(['異常：10:04～（継続中）']);
+    expect(notes('2026-11-28T11:04')).toEqual(['異常：10:04～11:00']);
+    // At the end of a day, nobody knows whether they do.
+    const midnight = event('fault', '2026-11-28T23:04', '2026-11-29T00:00');
+    const later = eventsOf({ periods: [midnight] }, time('2026-11-29T00:01'));
+    expect(notesOnTime(later, [], DAY, TOKYO)).toEqual(['異常：23:04～24:00']);
   });
 
   it('have their dates in a week, and are not listed without end', () => {
@@ -121,7 +142,7 @@ describe('on a time axis', () => {
       event('fault', '2026-11-29T23:00', '2026-11-30T00:00'),
       event('fault', '2026-11-29T23:00', '2026-11-30T00:00'),
     );
-    expect(notesOnTime(faults, periodOf('week', '2026-11-28'), TOKYO)).toEqual([
+    expect(notesOnTime(faults, [], periodOf('week', '2026-11-28'), TOKYO)).toEqual([
       '異常：11月28日（土） 6:55～8:50（コード 101）、11月28日（土） 22:00～11月29日（日） 1:00、11月29日（日） 23:00～24:00（コード 7）、ほか 2 件',
     ]);
   });
@@ -175,6 +196,21 @@ describe('below bars', () => {
       '異常：1 時間 55 分（コード 101）',
     ]);
     expect(words(29)).toEqual([]);
+  });
+
+  it('have all codes of a bar', () => {
+    const events = of(
+      FAULT,
+      event('fault', '2026-11-28T12:00', '2026-11-28T13:00', { code: 205 }),
+      event('fault', '2026-11-28T15:00', '2026-11-28T15:10', { code: 101 }),
+    );
+    const row = some[27];
+    expect(row && wordsOf(events, row, MONTH, TOKYO)).toEqual([
+      '異常：1 時間 55 分（コード 101、205）',
+    ]);
+    expect(notesOnBars(events, some, 'day')[0]).toBe('異常：28日（コード 101、205）');
+    // The last one is known without them as well.
+    expect(notesOnBars(of(), some, 'day')[0]).toBe('異常：28日（コード 101）');
   });
 
   it('are only counted if there are many', () => {

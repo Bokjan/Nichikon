@@ -28,8 +28,8 @@ export interface LaneItem extends Span {
 const CLOSE = 1 / 300;
 
 /**
- * What is visible of these, in the order of the axis. Those that nearly touch each other are one: a cloud can
- * end and begin something a hundred times a day.
+ * What is visible of these, in the order of the axis, whatever theirs is. Those that nearly touch each other
+ * are one: a cloud can end and begin something a hundred times a day.
  */
 export function visibleOf<T extends Span & { readonly look: string; readonly text?: string }>(
   items: readonly T[],
@@ -37,7 +37,7 @@ export function visibleOf<T extends Span & { readonly look: string; readonly tex
 ): T[] {
   const close = (view.to - view.from) * CLOSE;
   const shown: T[] = [];
-  for (const item of items) {
+  for (const item of [...items].sort((a, b) => a.from - b.from)) {
     if (item.to < view.from || item.from > view.to) continue;
     const last = shown.at(-1);
     const isSame = last?.look === item.look && last.text === item.text && item.look !== 'change';

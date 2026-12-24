@@ -8,7 +8,7 @@ import { selfConsumption, selfSufficiency } from '../energy/shares';
 import { hasEnergy, notesOn, shortMomentText } from './notes';
 import { KINDS } from './period';
 import { namesOf, rowsOf } from './rows';
-import type { PeriodData } from './usePeriod';
+import { comparesAll, type PeriodData } from './usePeriod';
 
 /** More days than that would make a note too long. */
 const MOST_NAMES = 3;
@@ -66,6 +66,8 @@ export const Totals = memo(function Totals({ data, firstDay, site }: Props) {
       }))}
       isStale={asOf !== null}
       notes={notes}
+      // Beside another period, a table has them.
+      isElsewhere={comparesAll(data)}
       failure={hasFailed ? '合計を取得できません。自動でもう一度試します。' : null}
     />
   );
