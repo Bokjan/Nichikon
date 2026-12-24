@@ -90,8 +90,8 @@ function Averages({ period, averages, isOver, hasUnknown }: AveragesProps) {
   if (!isStarted(weekdays)) {
     const now = weekdays.most === 0 ? 'まだありません' : `${daysText(weekdays)}です`;
     const text = isOver
-      ? `平日が ${ENOUGH}に満たないため、示しません。`
-      : `平日が ${ENOUGH}そろうと、表示します。今は${now}。`;
+      ? `平日が ${ENOUGH}に満たないため、表示できません。`
+      : `平日が ${ENOUGH}そろうと表示されます。今は${now}。`;
     return <NoCharts text={text} height={HEIGHT} />;
   }
   /** Some hours have enough days, and others do not. */
@@ -111,7 +111,7 @@ function Averages({ period, averages, isOver, hasUnknown }: AveragesProps) {
         {textOf(averages[0])}
         {isPartial &&
           (isOver
-            ? `${ENOUGH}に満たない時刻は、示しません。`
+            ? `${ENOUGH}に満たない時刻は表示していません。`
             : `まだ途中です。${ENOUGH}そろった時刻から表示します。`)}
       </p>
       <BarStack
@@ -140,8 +140,8 @@ function Averages({ period, averages, isOver, hasUnknown }: AveragesProps) {
       </p>
       <p className={styles.note}>
         {KINDS[period.kind].self}の平日 {daysText(weekdays)}と土日 {daysText(weekends)}の、
-        {withUnit(1, '時間')}ごとの平均です。祝日は平日に数えます。
-        {!isStarted(weekends) && `土日は ${ENOUGH}に満たないため、示しません。`}
+        {withUnit(1, '時間')}ごとの平均です。祝日は平日に含めています。
+        {!isStarted(weekends) && `土日は ${ENOUGH}に満たないため、表示していません。`}
         {hasUnknown && '量が分からない時間は除いています。'}
       </p>
     </>
@@ -178,5 +178,5 @@ function textOf(pair: Pair | undefined): string {
     return [`${when}が ${hoursText(hours)}（${withUnit(formatEnergy(value), 'kWh')}）`];
   };
   const all = [...most('平日', pair?.weekdays), ...most('土日', pair?.weekends)];
-  return all.length === 0 ? '' : `消費が最も多い時間は、${all.join('、')}です。`;
+  return all.length === 0 ? '' : `消費が最も多い時間帯は、${all.join('、')}です。`;
 }

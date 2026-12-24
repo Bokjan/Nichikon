@@ -75,7 +75,7 @@ export function gapNotes(rows: readonly Row[], unit: Unit, self: string, it: str
     const isCounted = gaps.every((gap) => gap.isCounted);
     return [
       {
-        text: `測定が途切れた期間が ${withUnit(gaps.length, '回')}あります。${isCounted ? `その間の分は、次に測定できた${it}に入っています。` : ''}`,
+        text: `測定が途切れた期間が ${withUnit(gaps.length, '回')}あります。${isCounted ? `その間の分は、次に測定できた${it}の分に含まれています。` : ''}`,
         hasMissing: gaps.some(({ hasMissing }) => hasMissing),
       },
     ];
@@ -93,7 +93,7 @@ export function gapNotes(rows: readonly Row[], unit: Unit, self: string, it: str
       : isOngoing
         ? '測定が途切れています。'
         : '測定が途切れました。';
-    const where = isCounted ? `その間の分は${nameOf(last)}に入っています。` : '';
+    const where = isCounted ? `その間の分は${nameOf(last)}の分に含まれています。` : '';
     return { text: `${from}${to}${what}${where}`, hasMissing };
   });
 }

@@ -21,10 +21,10 @@ export function Flows({ summary }: { summary: Fetched<Summary> }) {
         place="house"
         name="消費"
         split={sourceOf(energy)}
-        {...{ own: '自家分', grid: '買電', share: '自給率' }}
+        {...{ own: '自給分', grid: '買電', share: '自給率' }}
       />
       <p className={styles.note}>
-        「家で使った分」には、蓄電池への充電と変換の損失も含みます。「自家分」は、太陽光と蓄電池から使った分です。
+        「家で使った分」には、蓄電池への充電と、変換で失われた分も含まれます。「自給分」は、太陽光と蓄電池でまかなった分です。
       </p>
     </>
   );
@@ -43,8 +43,8 @@ interface Props {
 const PROBLEMS: Record<NonNullable<Split['problem']>, (name: string) => string> = {
   unknown: (name) => `${name}の内訳は分かりません。`,
   nothing: (name) => `${name}はありませんでした。`,
-  more_sold: () => '売電が発電を上回ったため、分けて示せません。',
-  more_bought: () => '蓄電池への充電などのため、買電が消費を上回りました。',
+  more_sold: () => '売電が発電を上回ったため、内訳を表示できません。',
+  more_bought: () => '蓄電池への充電などで、買電が消費を上回りました。',
 };
 
 /** An amount as a bar of two parts. The one of the grid has its colour in both. */

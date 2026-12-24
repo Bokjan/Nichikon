@@ -20,7 +20,7 @@ beforeEach(() => {
 const main = () => within(screen.getByRole('main'));
 const region = (name: string) => main().getByRole('region', { name });
 const button = (name: string | RegExp) => main().getByRole<HTMLButtonElement>('button', { name });
-const note = () => screen.getByLabelText<HTMLInputElement>(/招待する人のメモ/);
+const note = () => screen.getByLabelText<HTMLInputElement>('メモ（任意）');
 const link = () =>
   main()
     .queryAllByText(/#made-up/)
@@ -31,7 +31,7 @@ describe('the owner of a home', () => {
   it('issues a link that is shown once', async () => {
     const { user } = openApp(SETTINGS);
     await heading('自宅の設定');
-    await main().findByText('あなただけです。');
+    await main().findByText('まだ誰とも共有していません。');
     expect(region('共有').textContent).toMatch(/あなたのユーザー名（alice）が表示されます/);
     await user.type(note(), ' 母 ');
     await user.click(button('招待リンクを作る'));
@@ -39,7 +39,7 @@ describe('the owner of a home', () => {
     await waitFor(() => expect(document.activeElement).toBe(done));
     expect(server.changes).toEqual([{ name: INVITE, body: { note: '母' } }]);
     expect(link()).toEqual([`${window.location.origin}/invitation#made-up-101`]);
-    expect(region('共有').textContent).toMatch(/期限は 7 日間/);
+    expect(region('共有').textContent).toMatch(/7 日以内に一度だけ/);
     expect(note().value).toBe('');
     const open = await main().findByRole('heading', { name: /母 番号 101/ });
     expect(open.closest('li')?.textContent).toMatch(/期限12月31日 9:00/);
@@ -53,7 +53,7 @@ describe('the owner of a home', () => {
   it('can leave the note empty but not make it too long', async () => {
     const { user } = openApp(SETTINGS);
     await heading('自宅の設定');
-    await main().findByText('あなただけです。');
+    await main().findByText('まだ誰とも共有していません。');
     await user.type(note(), `${'あ'.repeat(51)}{Enter}`);
     expect(region('共有').textContent).toMatch(/1～50 文字/);
     expect(server.changes).toEqual([]);
@@ -67,9 +67,9 @@ describe('the owner of a home', () => {
     server.overrides.set(INVITE, () => failure(409, 'too_many_invitations'));
     const { user } = openApp(SETTINGS);
     await heading('自宅の設定');
-    await main().findByText('あなただけです。');
+    await main().findByText('まだ誰とも共有していません。');
     await user.click(button('招待リンクを作る'));
-    await main().findByText(/招待の上限（20 人）/);
+    await main().findByText(/上限の 20 人/);
     server.overrides.set(INVITE, () => failure(409, 'too_many_new_users'));
     await user.click(button('招待リンクを作る'));
     await main().findByText(/30 日間に 20 人まで/);
@@ -79,7 +79,7 @@ describe('the owner of a home', () => {
   it('withdraws an invitation, and its link goes', async () => {
     const { user } = openApp(SETTINGS);
     await heading('自宅の設定');
-    await main().findByText('あなただけです。');
+    await main().findByText('まだ誰とも共有していません。');
     await user.type(note(), '母{Enter}');
     await user.click(await main().findByRole('button', { name: /「母」への招待.*を取り消す/ }));
     await user.click(button('招待を取り消す'));
@@ -87,7 +87,7 @@ describe('the owner of a home', () => {
     expect(link()).toEqual([]);
     await waitFor(() => expect(server.count(OPEN)).toBeGreaterThan(2));
     // Not a second time in other words, which leave open what has happened.
-    expect(main().queryByText(/表示を消しました/)).toBeNull();
+    expect(main().queryByText(/使われたか取り消されました/)).toBeNull();
     expect(main().queryByRole('heading', { name: '未使用の招待' })).toBeNull();
   });
 
@@ -95,7 +95,7 @@ describe('the owner of a home', () => {
     server.invitations = [invitationOf({ note: '父' })];
     const { user } = openApp(SETTINGS);
     await heading('自宅の設定');
-    await main().findByText('あなただけです。');
+    await main().findByText('まだ誰とも共有していません。');
     await user.type(note(), '母{Enter}');
     await main().findByRole('button', { name: /「母」への招待.*を取り消す/ });
     await user.click(button(/「父」への招待.*を取り消す/));
@@ -112,7 +112,7 @@ describe('the owner of a home', () => {
     server.invitations = [];
     server.viewers = [BOB];
     await user.click(button('招待を取り消す'));
-    await main().findByText(/もう使われたか、取り消されたか/);
+    await main().findByText(/すでに使われたか、取り消されたか/);
     expect(main().queryByText(/を取り消しました/)).toBeNull();
     await main().findByRole('heading', { name: 'bob' });
   });
@@ -121,7 +121,7 @@ describe('the owner of a home', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const { user } = openApp(SETTINGS);
     await heading('自宅の設定');
-    await main().findByText('あなただけです。');
+    await main().findByText('まだ誰とも共有していません。');
     await user.click(button('招待リンクを作る'));
     await main().findByText(/#made-up/);
     server.invitations = [];
@@ -129,7 +129,7 @@ describe('the owner of a home', () => {
     await pass(15_000);
     await main().findByRole('heading', { name: 'bob' });
     expect(link()).toEqual([]);
-    expect(region('共有').textContent).toMatch(/表示を消しました/);
+    expect(region('共有').textContent).toMatch(/使われたか取り消されました/);
     expect(main().queryByText(/招待リンクを作りました/)).toBeNull();
   });
 
@@ -168,7 +168,7 @@ describe('the owner of a home', () => {
     await main().findByText(/共有の状態を表示できません/);
     server.overrides.clear();
     await user.click(button('もう一度試す'));
-    await main().findByText('あなただけです。');
+    await main().findByText('まだ誰とも共有していません。');
   });
 });
 
@@ -177,7 +177,7 @@ describe('passing a link on', () => {
     vi.stubGlobal('navigator', Object.assign(Object.create(navigator), share));
     const { user } = openApp(SETTINGS);
     await heading('自宅の設定');
-    await main().findByText('あなただけです。');
+    await main().findByText('まだ誰とも共有していません。');
     await user.click(button('招待リンクを作る'));
     await main().findByText(/#made-up/);
     return user;
@@ -223,7 +223,7 @@ describe('passing a link on', () => {
     try {
       await issue({});
       expect(link()).toEqual([`${url}invitation#made-up-101`]);
-      const warning = main().queryByText(/このコンピューターでしか開けません/);
+      const warning = main().queryByText(/このコンピューターでしか使えません。ほかの端末/);
       expect(warning !== null).toBe(isLocal);
     } finally {
       jsdom.reconfigure({ url: before });
@@ -242,12 +242,12 @@ describe('a viewer', () => {
     const { user } = openApp('/account');
     await heading('アカウント');
     expect(main().getByText('所有者：carol')).toBeDefined();
-    await user.click(button('「実家」から抜ける'));
-    await user.click(button('この家から抜ける'));
-    const done = await main().findByText('「実家」から抜けました。');
+    await user.click(button('「実家」の共有から抜ける'));
+    await user.click(button('共有から抜ける'));
+    const done = await main().findByText('「実家」の共有から抜けました。');
     await waitFor(() => expect(document.activeElement).toBe(done));
     expect(server.changes.map(({ name }) => name)).toEqual(['DELETE /api/v1/sites/2/membership']);
-    expect(main().queryByRole('heading', { name: '共有されている家' })).toBeNull();
+    expect(main().queryByRole('heading', { name: '共有されている住まい' })).toBeNull();
     // Only the own home is left, so there is nothing to choose from.
     expect(screen.queryByRole('link', { name: /実家/ })).toBeNull();
   });
@@ -257,10 +257,10 @@ describe('a viewer', () => {
     await heading('実家');
     server.users.alice = { password: '', sites: [HOME] };
     act(() => FakeEventSource.last.refuse());
-    await heading('「実家」の共有は終わりました');
+    await heading('「実家」の共有が終了しました');
     // The answer does not change when the new list has come.
     await waitFor(() => expect(screen.queryByRole('link', { name: /実家/ })).toBeNull());
-    await heading('「実家」の共有は終わりました');
+    await heading('「実家」の共有が終了しました');
   });
 
   it('is told the same in the history', async () => {
@@ -269,7 +269,7 @@ describe('a viewer', () => {
     await waitFor(() => expect(screen.getAllByText('実家').length).toBeGreaterThan(0));
     server.users.alice = { password: '', sites: [HOME] };
     await pass(60_000);
-    await heading('「実家」の共有は終わりました');
+    await heading('「実家」の共有が終了しました');
   });
 
   it('can tell two homes with the same name apart', async () => {
@@ -349,14 +349,14 @@ describe('an administrator', () => {
     await heading('サーバーの管理');
     await user.click(button('bob さんのパスワードの再設定'));
     const question = screen.getByRole('dialog', { name: 'bob さんの再設定リンクを作りますか' });
-    expect(question.textContent).toMatch(/すべてログアウトします/);
+    expect(question.textContent).toMatch(/すべてログアウトされます/);
     await user.click(within(question).getByRole('button', { name: '再設定リンクを作る' }));
     const done = await main().findByText(/bob さんの再設定リンクを作りました/);
     await waitFor(() => expect(document.activeElement).toBe(done));
     expect(link()).toEqual([`${window.location.origin}/password-reset#made-up-101`]);
     expect(server.changes.at(-1)?.name).toBe('POST /api/v1/admin/users/2/password-reset');
     // Unlike an invitation, it stays there after that.
-    expect(region('ユーザー').textContent).toMatch(/使われたかどうかは、ここには表示されません/);
+    expect(region('ユーザー').textContent).toMatch(/使われたかどうかは、この画面では分かりません/);
   });
 
   it('sees at some time that somebody has accepted', async () => {
@@ -377,7 +377,7 @@ describe('an administrator', () => {
   it('is told if the screen cannot be loaded', async () => {
     server.overrides.set('GET /api/v1/admin/users', () => failure(500, 'internal'));
     const { user } = openApp('/admin');
-    await heading('管理の画面を表示できません');
+    await heading('管理画面を表示できません');
     server.overrides.clear();
     await user.click(button('もう一度試す'));
     await heading('サーバーの管理');

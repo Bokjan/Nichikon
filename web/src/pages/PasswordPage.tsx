@@ -14,14 +14,14 @@ export function PasswordPage() {
     <div className={styles.page}>
       <Heading title="パスワードの変更" className={styles.title} />
       <p>
-        変更すると、他の端末はすべてログアウトし、使われていない{linksOf(account)}
+        変更すると、ほかの端末はすべてログアウトされ、未使用の{linksOf(account)}
         も取り消されます。この端末はログインしたままです。
       </p>
       <PasswordForm
         username={account.username}
         needsCurrent
         labels={['変更する', '変更しています…']}
-        doubt="変更できたかどうかは分かりません。もう一度お試しください。ログインの画面に移ったときは、新しいパスワードでログインしてください。"
+        doubt="変更できたか確認できませんでした。もう一度お試しください。ログイン画面に移った場合は、新しいパスワードでログインしてください。"
         save={async (next, current) => {
           await store.changePassword(current, next);
           // Everything after the login has begun anew by now. The next screen says that it has worked.

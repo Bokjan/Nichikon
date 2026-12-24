@@ -139,9 +139,9 @@ async function press(name: string) {
 /** How often all hours have been asked for. */
 const asked = () => server.periods.filter((period) => period.endsWith(' hour')).length;
 
-const HEAT = 'いつ多かったか';
+const HEAT = '多かった時間帯';
 const AVERAGE = '平均的な一日';
-const FLOWS = '発電の行き先と消費の元';
+const FLOWS = '発電と消費の内訳';
 const BATTERY = '蓄電池';
 const PEAKS = '最大電力';
 
@@ -210,7 +210,7 @@ describe('on a wide screen', () => {
     expect(within(details()).getAllByRole('heading', { level: 3 }).map(text)).toEqual([
       ...[FLOWS, BATTERY, PEAKS],
     ]);
-    expect(within(details()).queryAllByText(/月と年で見られます/)).toHaveLength(hints);
+    expect(within(details()).queryAllByText(/月か年を選ぶと表示されます/)).toHaveLength(hints);
   });
 
   it('everything stays open on paper', async () => {
@@ -394,9 +394,9 @@ describe('the hours', () => {
     server.extent = { first_day: '2026-12-24', last_day: '2026-12-24' };
     server.items = (start) => (start < '2026-12-24T03:00:00' ? none : {});
     await open('/sites/1/history/month');
-    expect(text(item(HEAT))).toContain('最初の 1 時間の測定が終わると、表示します。');
+    expect(text(item(HEAT))).toContain('最初の 1 時間の測定が終わると表示されます。');
     expect(text(item(AVERAGE))).toContain(
-      '平日が 5 日分そろうと、表示します。今はまだありません。',
+      '平日が 5 日分そろうと表示されます。今はまだありません。',
     );
   });
 
@@ -419,14 +419,14 @@ describe('the hours', () => {
     expect(cells()).toHaveLength(720);
     expect([...cells().slice(2 * 24 + 18, 2 * 24 + 23)]).toEqual([5, 6, -1, -1, 5]);
     expect(text(item(HEAT))).toContain(
-      '消費が最も多かった時間は、11月3日（火） 19時～20時の 2.9 kWhです。',
+      '消費が最も多かったのは、11月3日（火） 19時～20時の 2.9 kWhです。',
     );
     expect(text(item(HEAT))).toContain('分からない時間です');
     await press('買電');
     expect([...new Set(cells())]).toEqual([2, -1]);
     // Many hours have the same, and some are not known.
     expect(text(item(HEAT))).toContain(
-      '量が分かる時間の中では、1 時間の買電は最大 0.1 kWhで、718 回ありました。',
+      '量が分かる時間の中で、1 時間の買電の最大は 0.1 kWhで、718 回ありました。',
     );
     expect(text(item(HEAT))).not.toContain('平均すると');
     expect(slider().getAttribute('aria-label')).toBe('日と時刻ごとの買電');
@@ -445,7 +445,7 @@ describe('the hours', () => {
     expect(value()).toBe('11月3日（火） 19時～20時、消費 2.9 kWh');
     key('ArrowDown');
     expect(value()).toBe(
-      '11月3日（火） 20時～21時、消費 5.0 kWh、測定が途切れていた間の分を含みます。',
+      '11月3日（火） 20時～21時、消費 5.0 kWh、測定が途切れていた間の分も含まれています。',
     );
     key('ArrowDown');
     expect(value()).toBe('11月3日（火） 21時～22時、測定値がありません。');
@@ -539,7 +539,7 @@ describe('the average day', () => {
     ]);
     const all = text(item(AVERAGE));
     expect(all).toContain(
-      'この月の平日 21 日分と土日 9 日分の、1 時間ごとの平均です。祝日は平日に数えます。',
+      'この月の平日 21 日分と土日 9 日分の、1 時間ごとの平均です。祝日は平日に含めています。',
     );
     expect(all).not.toContain('除いています');
     const slider = screen.getByRole('slider', { name: '時刻ごとの平均' });
@@ -555,7 +555,7 @@ describe('the average day', () => {
     await open('/sites/1/history/month');
     // The 5th and the 6th, and the morning of the 12th.
     expect(pair()).toEqual([[0.4], [1]]);
-    expect(text(item(AVERAGE))).toContain('土日は 5 日分に満たないため、示しません。');
+    expect(text(item(AVERAGE))).toContain('土日は 5 日分に満たないため、表示していません。');
   });
 
   it('is not there at the start of a month', async () => {
@@ -563,7 +563,7 @@ describe('the average day', () => {
     vi.setSystemTime(Date.parse('2026-12-04T03:00:00Z'));
     await open('/sites/1/history/month');
     expect(text(item(AVERAGE))).toContain(
-      '平日が 5 日分そろうと、表示します。今は最大 4 日分です。',
+      '平日が 5 日分そろうと表示されます。今は最大 4 日分です。',
     );
   });
 });
@@ -593,7 +593,7 @@ describe('what is usual before all hours have enough days', () => {
     vi.setSystemTime(Date.parse('2026-12-08T01:05:00Z'));
     await open('/sites/1/history/month');
     const all = text(item(AVERAGE));
-    expect(all).toContain('消費が最も多い時間は、平日が 18時～19時（1.3 kWh）です。');
+    expect(all).toContain('消費が最も多い時間帯は、平日が 18時～19時（1.3 kWh）です。');
     expect(all).not.toContain('途中');
   });
 
@@ -609,7 +609,7 @@ describe('what is usual before all hours have enough days', () => {
     };
     server.items = (start) => (start < '2026-11-24T01:00:00' ? none : {});
     await open(MONTH);
-    expect(text(item(AVERAGE))).toContain('5 日分に満たない時刻は、示しません。');
+    expect(text(item(AVERAGE))).toContain('5 日分に満たない時刻は表示していません。');
     expect(text(item(AVERAGE))).toContain('最大 5 日分');
   });
 
@@ -625,7 +625,7 @@ describe('what is usual before all hours have enough days', () => {
     };
     server.items = (start) => (start < '2026-11-26T01:00:00' ? none : {});
     await open(MONTH);
-    expect(text(item(AVERAGE))).toContain('平日が 5 日分に満たないため、示しません。');
+    expect(text(item(AVERAGE))).toContain('平日が 5 日分に満たないため、表示できません。');
   });
 
   it('has a scale of its own for large amounts', async () => {
@@ -676,7 +676,7 @@ describe('the battery and the peaks', () => {
       ['放電可能容量', '9.5 kWh'],
     ]);
     expect(facts(BATTERY)[1]?.[2]).toBe('測定できた時間の 10 %です。');
-    expect(facts(BATTERY)[3]?.[2]).toContain('測って確かめたものではありません');
+    expect(facts(BATTERY)[3]?.[2]).toContain('実際に測ったものではありません');
     expect(text(item(BATTERY))).not.toContain('一部欠測');
   });
 
@@ -697,7 +697,7 @@ describe('the battery and the peaks', () => {
   it('says that there may still be an efficiency in a period that goes on', async () => {
     server.summary = { no_efficiency: 'too_little_charged' };
     await open('/sites/1/history/month');
-    expect(facts(BATTERY)[2]?.[2]).toContain('まだ計算できません');
+    expect(facts(BATTERY)[2]?.[2]).toContain('まだ少ないため、正確に計算できません');
   });
 
   it('does not speak of the efficiency of a day', async () => {
@@ -752,7 +752,7 @@ describe('the battery and the peaks', () => {
       ['消費', '4.01 kW', '11月21日（土） 18:32'],
       ['発電', '3.14 kW', '11月2日（月） 23:00～24:00'],
     ]);
-    expect(text(item(PEAKS))).toContain('時刻はこの範囲までしか');
+    expect(text(item(PEAKS))).toContain('時刻がこの範囲までしか');
     fireEvent.click(within(item(PEAKS)).getByRole('link', { name: /11月21日/ }));
     await pass(0);
     expect(address()).toBe('/sites/1/history/day/2026-11-21');
@@ -767,9 +767,9 @@ describe('the battery and the peaks', () => {
     await open('/sites/1/history/day/2026-12-01');
     expect(facts(PEAKS)).toEqual([
       ['消費', '－', '測定値がありません。'],
-      ['発電', '－', '測定できた時間には、発電がありませんでした。'],
+      ['発電', '－', '測定できた時間内では、発電はありませんでした。'],
     ]);
-    expect(text(item(PEAKS))).not.toContain('時刻はこの範囲');
+    expect(text(item(PEAKS))).not.toContain('時刻がこの範囲');
     expect(text(item(PEAKS))).toContain('一部欠測');
     expect(text(item(BATTERY))).toContain('一部欠測');
   });
@@ -777,9 +777,9 @@ describe('the battery and the peaks', () => {
   it.each([
     [40, false, '発電はありませんでした。'],
     // While nobody measured, the counter went on.
-    [22_400, false, '測定できた時間には、発電がありませんでした。'],
-    [null, false, '測定できた時間には、発電がありませんでした。'],
-    [0, true, '測定できた時間には、発電がありませんでした。'],
+    [22_400, false, '測定できた時間内では、発電はありませんでした。'],
+    [null, false, '測定できた時間内では、発電はありませんでした。'],
+    [0, true, '測定できた時間内では、発電はありませんでした。'],
   ])('says that there was no generation only if the counter agrees: %s', async (...given) => {
     const [pv_wh, is_partial, about] = given;
     server.energy = { ...KNOWN, pv_wh };

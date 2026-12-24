@@ -8,7 +8,7 @@ export function SeveralDevices() {
       <ol>
         <li>
           ご自分の機器の IP アドレスを調べる。見つかったアドレスは、collector
-          の表示の「addresses=」にあります。どれがご自分のものかは、ルーターの画面などで確かめられます
+          の表示の「addresses=」にあります。どれがご自分の機器かは、ルーターの画面などで確認できます
         </li>
         <li>collector を Ctrl-C で止める</li>
         <li>
@@ -18,7 +18,7 @@ export function SeveralDevices() {
         <li>続けて、collector を動かすコマンドをもう一度実行する</li>
       </ol>
       <p>
-        見つかると、型番と製造番号が表示されます。違う機器だったときは、外してからやり直せます。
+        見つかると、型番と製造番号が表示されます。違う機器だった場合は、外してからやり直せます。
       </p>
     </div>
   );

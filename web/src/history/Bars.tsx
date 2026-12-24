@@ -70,7 +70,7 @@ export const BarCourse = memo(function BarCourse({ data, picture, site, limits }
       bar={
         <p className={styles.hint}>
           <span className={styles.mouse}>クリックでその{it}を表示</span>
-          <span className={styles.touch}>押すと、値とその{it}への入り口を表示</span>
+          <span className={styles.touch}>押すと、値とその{it}へのリンクを表示</span>
         </p>
       }
       isPicture={value === null}
@@ -202,7 +202,7 @@ function Bars(props: Props) {
     <>
       <p className={styles.hidden}>
         {summaryOf(rows, unit)}
-        {label !== null && `${label}の値も並べています。`}
+        {label !== null && `${label}の値も並べて表示しています。`}
       </p>
       <BarStack
         {...{ charts, count, lines, left, page, lanes, last }}
@@ -418,7 +418,7 @@ function summaryOf(rows: readonly Row[], unit: keyof typeof UNITS): string {
   return [
     `${withUnit(name(shown[0]), 'から')} ${withUnit(name(shown.at(-1)), 'まで')}の、${each}ごとの電力量。`,
     ...highest,
-    summed && `最大には、途切れた間の分を含む${it}（${summed}）を入れていません。`,
+    summed && `測定が途切れていた間の分を含む${it}（${summed}）は、最大の計算から除いています。`,
     missing && `測定値がない${it}があります（${missing}）。`,
   ].join('');
 }

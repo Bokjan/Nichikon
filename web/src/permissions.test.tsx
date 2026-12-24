@@ -27,9 +27,9 @@ const ROLES: Record<Exclude<Role, 'nobody'>, { sites: Site[]; isAdmin?: true }> 
 
 const LOGIN = 'ログイン';
 const NO_PAGE = 'ページが見つかりません';
-const NO_SITE = '家が見つかりません';
-const NO_SITES = '表示できる家がありません';
-const NOT_OWNER = 'この画面は家の所有者だけが使えます';
+const NO_SITE = '住まいが見つかりません';
+const NO_SITES = '表示できる住まいがありません';
+const NOT_OWNER = 'この画面を使えるのは所有者だけです';
 
 /** The heading of each screen. A single one is the same for all who are logged in. */
 const PAGES: [
@@ -66,7 +66,7 @@ const PAGES: [
   ['/sites/1/settings', LOGIN, ofSite('自宅の設定', NOT_OWNER)],
   ['/sites/1/settings/setup', LOGIN, ofSite('自宅の準備', NOT_OWNER)],
   ['/account', LOGIN, 'アカウント'],
-  ['/account/new-home', LOGIN, '家を追加'],
+  ['/account/new-home', LOGIN, '住まいを追加'],
   ['/account/password', LOGIN, 'パスワードの変更'],
   [
     '/admin',

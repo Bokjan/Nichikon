@@ -80,7 +80,7 @@ describe('a link', () => {
     expect(screen.queryByText(/招待リンク/)).toBeNull();
     expect(server.users.alice?.password).toBe('Another-password');
     expect(store.getState().kind).toBe('in');
-    await user.click(screen.getByRole('link', { name: '画面を開く' }));
+    await user.click(screen.getByRole('link', { name: '最初の画面へ' }));
     await heading('自宅');
     expect(path()).toBe('/sites/1');
     // Nothing of a change that the user has asked for here.
@@ -97,7 +97,7 @@ describe('a link', () => {
     expect(screen.getByText(/招待リンク 2 件を取り消しました/)).toBeDefined();
     await user.click(screen.getByRole('link', { name: '「アカウント」を開く' }));
     await heading('アカウント');
-    const own = screen.getByRole('link', { name: '「自宅」の設定を確かめる' });
+    const own = screen.getByRole('link', { name: '「自宅」の設定を確認' });
     expect(own.getAttribute('href')).toBe('/sites/1/settings');
   });
 
@@ -117,7 +117,7 @@ describe('a link', () => {
     server.user = 'bob';
     const { user, path } = openApp(LINK);
     await heading(FORM);
-    await user.click(screen.getByRole('link', { name: '設定せずに、最初の画面へ' }));
+    await user.click(screen.getByRole('link', { name: '設定せずに最初の画面へ' }));
     await waitFor(() => expect(path()).toBe('/sites/3'));
     expect(server.users.alice?.password).toBe('secret');
   });
@@ -164,7 +164,7 @@ describe('the form', () => {
     server.overrides.set(COMPLETE, () => Promise.reject(new TypeError('Failed to fetch')));
     await fill(user);
     await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/接続できません/));
-    expect(screen.getByRole('alert').textContent).toMatch(/分かりません/);
+    expect(screen.getByRole('alert').textContent).toMatch(/設定できたか確認できませんでした/);
     server.overrides.clear();
     await user.click(screen.getByRole('button', { name: '設定してログイン' }));
     await heading(DONE);

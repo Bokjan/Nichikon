@@ -24,8 +24,7 @@ interface Props {
 }
 
 /** What both screens say if the question has gone before it was answered. */
-export const DEVICE_CHANGED =
-  '見つかった機器か、登録されている機器が変わりました。今の状態を確かめてください。';
+export const DEVICE_CHANGED = '機器の状態が変わりました。画面を確認してください。';
 
 /** The device that a collector has found instead of that of the home, and how to have it registered. */
 export function OtherDevice({ settings, onDone }: Props) {
@@ -47,7 +46,7 @@ export function OtherDevice({ settings, onDone }: Props) {
       <dd>{other.serial_number ?? '不明'}</dd>
       {device && (
         <>
-          <dt>今の登録の製造番号</dt>
+          <dt>登録中の機器の製造番号</dt>
           <dd>{device.serial_number ?? '不明'}</dd>
         </>
       )}
@@ -67,7 +66,7 @@ export function OtherDevice({ settings, onDone }: Props) {
             run={register}
             onDone={() =>
               onDone(
-                `機器を登録しました。測定値は、ふつう数分以内に届き始めます（長くても ${withUnit(15, '分')}ほど）。`,
+                `機器を登録しました。ふつうは数分以内に、測定値が届き始めます（長くても ${withUnit(15, '分')}ほど）。`,
               )
             }
             onVanish={() => onDone(DEVICE_CHANGED)}
@@ -75,52 +74,50 @@ export function OtherDevice({ settings, onDone }: Props) {
             {facts}
             {other.serial_number === null ? (
               <p>
-                製造番号を読み取れませんでした。型番だけでは、よその同じ型の機器と区別できません。確かめるには、ご自分の機器をネットワークから外して、collector
-                を起動し直してください。数分たってもここに表示されていれば、よその機器です。
+                製造番号を読み取れませんでした。型番だけでは、よその同じ型の機器と区別できません。確認するには、ご自分の機器をネットワークから外して、collector
+                を再起動してください。数分たってもここに表示されていれば、よその機器です。
               </p>
             ) : (
               <p>
-                ご自分の機器であることを、本体や書類に書かれた製造番号と比べて確かめてください。同じネットワークにある、よその機器が見つかることもあります。
+                本体や書類に書かれた製造番号と比べて、ご自分の機器か確認してください。同じネットワークにある、よその機器が見つかることもあります。
               </p>
             )}
             <p>
-              いくつも見つかっているときも、ここに表示されるのは一台だけです。ご自分の機器でなければ登録せずに、collector
-              を Ctrl-C で止め、環境変数 DEVICE_IP にご自分の機器の IP
-              アドレスを設定してから、起動し直してください。
+              複数見つかった場合も、ここに表示されるのは一台だけです。ご自分の機器でなければ、登録せずに
+              collector を Ctrl-C で止め、環境変数 DEVICE_IP にご自分の機器の IP
+              アドレスを設定してから、再起動してください。
             </p>
             <ul>
-              <li>これまでの測定値は、すべて残ります。履歴もそのまま続きます。</li>
-              <li>登録するまでの、測れなかった間の電力量は、履歴に入りません。</li>
-              {device && (
-                <li>元の機器は、この家の登録から外れます。よその家に登録できるようになります。</li>
-              )}
-              <li>collector が読み取る機器を変えるだけです。機器の設定は変わりません。</li>
+              <li>これまでの測定値はすべて残り、履歴もそのまま続きます。</li>
+              <li>登録するまでの、測定できなかった間の電力量は、履歴に入りません。</li>
+              {device && <li>元の機器は登録から外れ、別の住まいに登録できるようになります。</li>}
+              <li>変わるのは、collector が読み取る機器だけです。機器の設定は変わりません。</li>
             </ul>
           </Confirm>
         </div>
       )}
       {other.registration === 'possible' && other.was_registered && !device && (
         <p className={styles.muted}>
-          ご自分の機器をつないでいるのに見つからないときは、collector
-          が古いのかもしれません。collector
-          を止めて、新しい版に更新するか、データ用のフォルダー（案内のとおりなら、ホームフォルダーの{' '}
-          {dataDir(site.id)}）にある device.json を削除してから、起動し直してください。
+          ご自分の機器をつないでいるのに見つからない場合は、collector
+          が古い可能性があります。collector
+          を止めて、新しいバージョンに更新するか、データフォルダー（手順どおりなら、ホームフォルダーの{' '}
+          {dataDir(site.id)}）にある device.json を削除してから、再起動してください。
         </p>
       )}
       {other.registration === 'by_hand' && (
         <>
           <p>
-            機器を交換したときは、collector
-            を新しい版に更新して起動し直すと、ここで切り替えられます。更新しないときは、次の順に進めてください。
+            機器を交換した場合は、collector
+            を新しいバージョンに更新して再起動すると、ここで切り替えられます。更新しない場合は、次の手順で進めてください。
           </p>
           <ol>
             <li>collector を止める</li>
             <li>
-              collector のデータ用のフォルダー（案内のとおりなら、ホームフォルダーの{' '}
-              {dataDir(site.id)}）にある device.json を削除する
+              collector のデータフォルダー（手順どおりなら、ホームフォルダーの {dataDir(site.id)}
+              ）にある device.json を削除する
             </li>
             <li>新しい機器がネットワークにつながった状態で、collector を起動する</li>
-            <li>ここに「{texts.labels[0]}」が表示されたら、それを押す</li>
+            <li>ここに「{texts.labels[0]}」が表示されたら押す</li>
           </ol>
         </>
       )}

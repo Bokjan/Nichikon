@@ -80,7 +80,7 @@ describe('the account', () => {
   it('has a way out', async () => {
     const { user } = openApp('/account');
     await heading('アカウント');
-    await user.click(screen.getByRole('button', { name: 'この端末をログアウト' }));
+    await user.click(screen.getByRole('button', { name: 'この端末からログアウト' }));
     await heading('ログイン');
     expect(server.user).toBeNull();
   });
@@ -94,7 +94,7 @@ describe('the password', () => {
     vi.stubEnv('TZ', 'Asia/Tokyo');
     openApp('/account');
     await heading('アカウント');
-    expect(section().textContent).toMatch(/最後の設定：2026年12月1日（火） 20:15/);
+    expect(section().textContent).toMatch(/設定日時：2026年12月1日（火） 20:15/);
     expect(section().textContent).not.toMatch(/再設定リンク|可能性/);
     expect(within(section()).getAllByRole('link')).toHaveLength(1);
   });
@@ -104,8 +104,8 @@ describe('the password', () => {
     const { user } = openApp('/account');
     await heading('アカウント');
     const text = isAdmin
-      ? /使われていない招待リンクと再設定リンクも取り消されます/
-      : /使われていない招待リンクも取り消されます/;
+      ? /未使用の招待リンクと再設定リンクも取り消されます/
+      : /未使用の招待リンクも取り消されます/;
     expect(section().textContent).toMatch(text);
     await user.click(screen.getByRole('link', { name: 'パスワードを変更' }));
     await heading('パスワードの変更');
@@ -116,15 +116,15 @@ describe('the password', () => {
     server.withLink.add('alice');
     openApp('/account');
     await heading('アカウント');
-    expect(section().textContent).toMatch(/管理者が作った再設定リンクで/);
+    expect(section().textContent).toMatch(/管理者が作った再設定リンクを使用/);
     expect(section().textContent).toMatch(/ほかの人がこのアカウントに入った可能性/);
     expect(section().textContent).toMatch(
-      /共有している相手と、collector の認証情報に、知らないもの/,
+      /共有している相手と collector の認証情報に、心当たりのないもの/,
     );
     // Only the own home. That of somebody else is not for the user to look after.
     const links = within(section()).getAllByRole('link');
     expect(links.map((link) => link.textContent)).toEqual([
-      '「自宅」の設定を確かめる',
+      '「自宅」の設定を確認',
       'パスワードを変更',
     ]);
   });
@@ -134,15 +134,15 @@ describe('the password', () => {
     server.users.alice = { password: 'secret', sites: [PARENTS] };
     openApp('/account');
     await heading('アカウント');
-    expect(section().textContent).toMatch(/再設定リンクで/);
+    expect(section().textContent).toMatch(/再設定リンクを使用/);
     expect(section().textContent).not.toMatch(/共有|認証情報/);
   });
 
   it.each([
-    [0, 0, 'パスワードを変更しました。他の端末はログアウトしました。'],
-    [3, 0, /ログアウトしました。使われていない招待リンク 3 件を取り消しました/],
-    [0, 1, /ログアウトしました。使われていない再設定リンク 1 件を取り消しました/],
-    [3, 1, /使われていない招待リンク 3 件と再設定リンク 1 件を取り消しました/],
+    [0, 0, 'パスワードを変更しました。ほかの端末からはログアウトしました。'],
+    [3, 0, /ログアウトしました。未使用の招待リンク 3 件を取り消しました/],
+    [0, 1, /ログアウトしました。未使用の再設定リンク 1 件を取り消しました/],
+    [3, 1, /未使用の招待リンク 3 件と再設定リンク 1 件を取り消しました/],
   ])('says after a change that %i and %i links are gone', async (invitations, resets, text) => {
     server.withdrawn = [invitations, resets];
     server.withLink.add('alice');
@@ -155,9 +155,11 @@ describe('the password', () => {
 });
 
 describe('the other devices', () => {
-  const button = () => screen.getByRole<HTMLButtonElement>('button', { name: /他の端末を|して/ });
+  const button = () =>
+    screen.getByRole<HTMLButtonElement>('button', { name: /ほかの端末から|して/ });
   const status = () => {
-    const section = screen.getByRole('heading', { name: '他の端末' }).parentElement as HTMLElement;
+    const section = screen.getByRole('heading', { name: 'ほかの端末' })
+      .parentElement as HTMLElement;
     return within(section).getByRole('status').textContent;
   };
 
@@ -167,9 +169,9 @@ describe('the other devices', () => {
     await heading('アカウント');
     expect(status()).toBe('');
     await user.click(button());
-    await waitFor(() => expect(status()).toBe('他の端末のログインを 2 件終了しました。'));
+    await waitFor(() => expect(status()).toBe('ほかの端末からログアウトしました（2 件）。'));
     await user.click(button());
-    await waitFor(() => expect(status()).toBe('他にログインしている端末はありませんでした。'));
+    await waitFor(() => expect(status()).toBe('ほかにログイン中の端末はありませんでした。'));
     expect(server.count(OTHERS)).toBe(2);
     expect(server.user).toBe('alice');
   });
@@ -209,7 +211,7 @@ describe('the other devices', () => {
     server.user = null;
     await user.click(button());
     await heading('ログイン');
-    expect(screen.getByText(/状態が終了しました/)).toBeDefined();
+    expect(screen.getByText(/ログアウトされました/)).toBeDefined();
   });
 });
 
@@ -276,7 +278,7 @@ describe('the form for a new password', () => {
     await fill(['secret', 'abcdefg1', 'abcdefg1']);
     expect(alert()).toBe('あと 1 種類必要です。大文字か記号を加えてください。');
     await fill(['secret', 'Abcdef1!　', 'Abcdef1!　']);
-    expect(alert()).toMatch(/空白は使えません/);
+    expect(alert()).toMatch(/スペースは使えません/);
     expect(next().value).toBe('Abcdef1!　');
     await fill(['secret', 'Another-password', 'Another-passwort']);
     expect(alert()).toBe('確認用のパスワードが一致しません。');
@@ -393,7 +395,7 @@ describe('the form for a new password', () => {
     await user.click(
       within(screen.getByRole('dialog')).getByRole('button', { name: 'ログアウト' }),
     );
-    expect(screen.getByRole('status').textContent).toMatch(/終わるのを待って、ログアウトします/);
+    expect(screen.getByRole('status').textContent).toMatch(/終わりしだい、ログアウトします/);
     answer.answer(json(passwordSetOf(accountOf('alice'))));
     await heading('ログイン');
     expect(path()).toBe('/login');

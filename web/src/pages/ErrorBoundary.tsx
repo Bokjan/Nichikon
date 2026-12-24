@@ -29,8 +29,8 @@ export class ErrorBoundary extends Component<Props, { hasFailed: boolean }> {
     if (this.props.fallback !== undefined) return this.props.fallback;
     return (
       <Message
-        title="表示中に問題が起きました"
-        text="再読み込みしても直らない場合は、管理者に知らせてください。"
+        title="表示中に問題が発生しました"
+        text="再読み込みしても直らない場合は、管理者に連絡してください。"
         action={{ label: '再読み込み', run: () => window.location.reload() }}
       />
     );

@@ -9,9 +9,9 @@ export function HomePage() {
   if (site) return <Navigate to={`/sites/${site.id}`} replace />;
   return (
     <Message
-      title="表示できる家がありません"
-      text="蓄電システムのある家を追加すると、ここに発電や蓄電池の様子が表示されます。家族などから共有してもらうのを待っているときは、共有されると自動で表示されます。"
-      action={{ label: '家を追加', run: '/account/new-home' }}
+      title="表示できる住まいがありません"
+      text="蓄電システムのある住まいを追加すると、ここに発電や蓄電池の様子が表示されます。家族などに招待してもらう場合は、参加すると自動で表示されます。"
+      action={{ label: '住まいを追加', run: '/account/new-home' }}
     />
   );
 }

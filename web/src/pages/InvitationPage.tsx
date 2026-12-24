@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router';
 import { createApi, type InvitationDetails, take } from '../api/client';
 import { ApiError, isTemporary } from '../api/errors';
 import { messageFor } from '../api/messages';
-import { browserZone, formatMoment, person } from '../format';
+import { browserZone, formatMoment, person, withUnit } from '../format';
 import { useSessionState, useStore } from '../session/context';
 import type { Session } from '../session/session';
 import { useAction } from '../settings/useAction';
@@ -89,7 +89,7 @@ function InvitationLink({ token, session }: { token: string; session: Session | 
       // The page shows somebody who is not logged in any more, or a home that has been added elsewhere.
       if (code === 'other_user' || code === 'unauthenticated') {
         // The form that shows errors goes away with the user to whom it belongs.
-        const text = `${messageFor(error)}招待はまだ使われていません。`;
+        const text = `${messageFor(error)}招待リンクは未使用のままです。`;
         setRefusal({ text, user, needsLogin: code === 'unauthenticated' });
         void store.check();
       } else if (code === 'already_member') askAgain();
@@ -125,14 +125,14 @@ function InvitationLink({ token, session }: { token: string; session: Session | 
         <main>
           {isDoubtful ? (
             <Message
-              title="この招待は、もう使われています"
-              text="先ほどの操作で参加できていて、応答だけが届かなかった可能性があります。最初の画面を開いて確かめてください。アカウントを作ったときは、入力したユーザー名とパスワードでログインできます。"
+              title="この招待はすでに使われています"
+              text="先ほどの操作で、すでに参加できている可能性があります。最初の画面を開いて確認してください。アカウントを作った場合は、入力したユーザー名とパスワードでログインできます。"
               action={{ label: '最初の画面へ', run: '/' }}
             />
           ) : (
             <Message
               title="この招待リンクは使えません"
-              text="すでに使われたか、期限が切れたか、取り消されています。参加した後なら、最初の画面からご覧ください。まだなら、受け取ったリンクをもう一度開くか、送ってくれた人に新しいリンクを頼んでください。"
+              text="すでに使われたか、期限が切れたか、取り消されています。参加済みの場合は、最初の画面から見られます。まだの場合は、受け取ったリンクをもう一度開くか、送ってくれた人に新しいリンクを頼んでください。"
               action={{ label: '最初の画面へ', run: '/' }}
             />
           )}
@@ -201,12 +201,12 @@ function Invitation({ details, children }: { details: InvitationDetails; childre
     <>
       <p>
         {site_name === null
-          ? `${person(invited_by)}から、Nichikon に招待されています。家の太陽光発電や蓄電池の様子を、スマートフォンやパソコンで見るためのものです。`
-          : `${person(invited_by)}から、「${site_name}」に招待されています。この家の太陽光発電や蓄電池の様子を、スマートフォンやパソコンで見られるようになります。`}
+          ? `${person(invited_by)}から Nichikon に招待されています。太陽光発電や蓄電池の様子を、スマートフォンやパソコンで見られるアプリです。`
+          : `${person(invited_by)}から「${site_name}」に招待されています。参加すると、太陽光発電や蓄電池の様子を、スマートフォンやパソコンで見られます。`}
       </p>
       {children}
       <p className={styles.hint}>
-        この招待は、{formatMoment(expires_at, browserZone(), Date.now())}まで使えます。
+        この招待は {withUnit(formatMoment(expires_at, browserZone(), Date.now()), 'まで')}使えます。
       </p>
     </>
   );
@@ -231,7 +231,7 @@ function Newcomer({ details, reason, signUp }: NewcomerProps) {
         <p>ログインすると、「{details.site_name}」を追加できます。</p>
         <LoginForm />
         <button type="button" className={styles.other} onClick={() => setHasAccount(false)}>
-          はじめて使うので、アカウントを作る
+          アカウントを新しく作る
         </button>
       </Card>
     );
@@ -242,26 +242,26 @@ function Newcomer({ details, reason, signUp }: NewcomerProps) {
       <Invitation details={details} />
       {!isForSite && (
         <div>
-          <p>すでにアカウントがあれば、この招待は要りません。</p>
+          <p>すでにアカウントをお持ちなら、この招待は不要です。</p>
           <Link to="/login" className={styles.leave}>
-            アカウントを持っている人はログイン
+            アカウントをお持ちの方はログイン
           </Link>
         </div>
       )}
       {/* Before the form, so that nobody creates a second account because they have not seen it. */}
       {isForSite && (
         <button type="button" className={styles.other} onClick={() => setHasAccount(true)}>
-          アカウントを持っている人はログイン
+          アカウントをお持ちの方はログイン
         </button>
       )}
       <h2 className={styles.subtitle}>アカウントを作る</h2>
       <p>
-        ユーザー名とパスワードを、自分で決めてください。次からは、これでログインします。
-        {isForSite && `ユーザー名は、${person(details.invited_by)}にも表示されます。`}
+        ユーザー名とパスワードを決めてください。次回からのログインに使います。
+        {isForSite && `ユーザー名は ${person(details.invited_by)}にも表示されます。`}
       </p>
       <PasswordForm
         labels={['アカウントを作って参加', '作っています…']}
-        doubt="アカウントを作れたかどうかは分かりません。もう一度お試しください。"
+        doubt="アカウントを作れたか確認できませんでした。もう一度お試しください。"
         save={(password, _, username) => signUp(username, password)}
       />
       <Leave />
@@ -283,8 +283,8 @@ function Join({ session, details, reason, join }: UserProps & { join: () => Prom
       {reason}
       <Invitation details={details} />
       <p>
-        {session.account.username}&nbsp;としてログインしています。追加すると、
-        {person(details.invited_by)}に、このユーザー名が表示されます。
+        {session.account.username}&nbsp;としてログインしています。追加すると、このユーザー名が{' '}
+        {person(details.invited_by)}に表示されます。
       </p>
       <div>
         {/* Always there, because screen readers only notice changes inside of it. */}
@@ -292,7 +292,7 @@ function Join({ session, details, reason, join }: UserProps & { join: () => Prom
           {error !== null && (
             <p>
               {messageFor(error)}
-              {isTemporary(error) && '追加できたかどうかは分かりません。もう一度お試しください。'}
+              {isTemporary(error) && '追加できたか確認できませんでした。もう一度お試しください。'}
             </p>
           )}
         </div>
@@ -302,7 +302,7 @@ function Join({ session, details, reason, join }: UserProps & { join: () => Prom
           disabled={isPending}
           onClick={() => void run(join)}
         >
-          {isPending ? '追加しています…' : 'この家を追加'}
+          {isPending ? '追加しています…' : 'この住まいを追加'}
         </button>
       </div>
       <OtherUser isDisabled={isPending} />
@@ -321,12 +321,12 @@ function Member({ session, details, reason }: UserProps) {
       <p>
         {username}&nbsp;としてログインしています。
         {details.site_name === null
-          ? 'このアカウントで、もう Nichikon を使えます。'
-          : `このアカウントでは、「${details.site_name}」をもう見られます。`}
-        招待はまだ使われていないので、ほかの人が使えます。
+          ? 'このアカウントで、すでに Nichikon を使えます。'
+          : `このアカウントでは、「${details.site_name}」をすでに見られます。`}
+        この招待は未使用なので、ほかの人が使えます。
       </p>
       <button type="button" className={styles.submit} onClick={() => navigate('/')}>
-        画面を開く
+        最初の画面へ
       </button>
       <OtherUser isDisabled={false} />
     </Card>
@@ -337,7 +337,7 @@ function Member({ session, details, reason }: UserProps) {
 function Leave() {
   return (
     <Link to="/" className={styles.leave}>
-      参加せずに、最初の画面へ
+      参加せずに最初の画面へ
     </Link>
   );
 }
@@ -352,7 +352,7 @@ function OtherUser({ isDisabled }: { isDisabled: boolean }) {
       disabled={isDisabled}
       onClick={() => void store.logout()}
     >
-      ログアウトして、別のアカウントで参加
+      ログアウトして別のアカウントで参加
     </button>
   );
 }

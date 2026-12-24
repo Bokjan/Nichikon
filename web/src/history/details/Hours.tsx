@@ -102,7 +102,7 @@ function Cells({ period, places, isOver, site, shown }: CellsProps) {
     // In its first hour, a home has nothing yet.
     const isNew = !isOver && !hasUnknown;
     const text = isNew
-      ? `最初の ${withUnit(1, '時間')}の測定が終わると、表示します。`
+      ? `最初の ${withUnit(1, '時間')}の測定が終わると表示されます。`
       : `${name}の量が分かる時間はありません。`;
     return <NoCharts text={text} height={HEIGHT} />;
   }
@@ -111,7 +111,7 @@ function Cells({ period, places, isOver, site, shown }: CellsProps) {
   return (
     <>
       <p className={styles.hidden}>
-        {KINDS[period.kind].self}の{name}を、日と時刻ごとの色の濃さで示します。
+        {KINDS[period.kind].self}の{name}を、日と時刻ごとに色の濃さで表しています。
       </p>
       {text !== '' && <p className={styles.text}>{text}</p>}
       <HeatMap
@@ -222,7 +222,7 @@ function Legend({ shown, size, hasUnknown }: { shown: Shaded; size: number; hasU
       {hasUnknown && (
         <p className={styles.unknown}>
           <span className={styles.missing} aria-hidden="true" />
-          その {withUnit(1, '時間')}の量が、測定の途切れなどで分からない時間です。
+          測定の途切れなどで、量が分からない時間です。
         </p>
       )}
     </div>

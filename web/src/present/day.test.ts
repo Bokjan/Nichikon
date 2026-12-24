@@ -26,7 +26,7 @@ describe('the notes on the totals', () => {
   it('say from when the energy is if readings are missing at the start', () => {
     const from = (gap_from: string) => notes({ ...known, gap_from }, complete);
     expect(from('2026-12-23T14:10:00Z')).toEqual([
-      '測定が途切れていたため、昨日 23:10 から今日の最初の測定までの分をすべて含みます。',
+      '測定が途切れていたため、昨日 23:10 から今日の最初の測定までの分もすべて含まれています。',
     ]);
     expect(from('2026-12-20T14:10:00Z')[0]).toContain('、12月20日 23:10 から');
     // Three minutes make no difference that could be seen.
@@ -37,20 +37,20 @@ describe('the notes on the totals', () => {
   it('say so if the first readings ever were made today', () => {
     const power = { pv_power_w: [...none(545), 100] };
     expect(notes(known, power)).toEqual([
-      '今日は 9:05 に測定を始めたため、それより前の分は含みません。',
+      '今日は 9:05 に測定を始めたため、それより前の分は含まれていません。',
     ]);
     expect(notes(known, { pv_power_w: [...none(3), 100] })).toEqual([]);
   });
 
   it('say so if something may be missing', () => {
     expect(notes({ ...known, resets: 1 }, complete)).toEqual([
-      '機器の積算値が途中で始まり直したため、実際より少ないことがあります。',
+      '機器の積算値が途中でリセットされたため、実際より少ない場合があります。',
     ]);
     expect(notes({ ...known, implausible: 1 }, complete)).toEqual([
-      '正しく読み取れなかった値があるため、実際より少ないことがあります。',
+      '正しく読み取れなかった値があるため、実際より少ない場合があります。',
     ]);
     expect(notes({ ...known, device_replaced: true }, complete)).toEqual([
-      '機器を交換したため、前の機器の最後の測定から新しい機器の最初の測定までの分は含みません。',
+      '機器を交換したため、前の機器の最後の測定から新しい機器の最初の測定までの分は含まれていません。',
     ]);
   });
 

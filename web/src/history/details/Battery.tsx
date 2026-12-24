@@ -56,7 +56,7 @@ export function Battery({ data, limits, site }: Props) {
             }
             about={
               no_efficiency === null
-                ? '充電した量のうち、放電したか、まだ残っている割合です。変化を見るための目安です。'
+                ? '充電した量のうち、放電した分とまだ残っている分の割合です。変化を見るための目安です。'
                 : noEfficiencyText(no_efficiency, isOver)
             }
           />
@@ -64,7 +64,7 @@ export function Battery({ data, limits, site }: Props) {
         <Fact
           name="放電可能容量"
           value={capacity === null ? null : withUnit(formatEnergy(capacity), 'kWh')}
-          about="満充電から使える量で、期間の最大です。機器が計算した値で、測って確かめたものではありません。"
+          about="満充電から使える電力量です（期間内の最大）。機器が計算した値で、実際に測ったものではありません。"
         />
       </dl>
       {(period.kind === 'year' || period.kind === 'all') && data.items.value && (

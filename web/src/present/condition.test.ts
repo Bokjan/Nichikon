@@ -109,9 +109,9 @@ describe('without values', () => {
 
 it('tells the owner and the others what they can do', () => {
   const { title } = noticeText('collector', 'viewer');
-  expect(title).toBe('家の収集機器（collector）と通信できません');
+  expect(title).toBe('測定用コンピューターと通信できません');
   for (const notice of ['no_collector', 'other_device', 'several_devices'] as const) {
-    expect(noticeText(notice, 'viewer').advice).toContain('家の所有者');
-    expect(noticeText(notice, 'owner').advice).not.toContain('家の所有者');
+    expect(noticeText(notice, 'viewer').advice).toContain('所有者');
+    expect(noticeText(notice, 'owner').advice).not.toContain('所有者');
   }
 });

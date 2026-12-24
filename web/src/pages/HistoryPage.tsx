@@ -42,7 +42,7 @@ export function HistoryPage() {
     return (
       <Message
         title="この期間は表示できません"
-        text="アドレスにある日付か、期間の種類が正しくありません。"
+        text="アドレスの日付か、期間の種類が正しくありません。"
         action={{ label: '今日の履歴を表示', run: addressOf(site.id, { kind: 'day', date: null }) }}
       />
     );
@@ -119,7 +119,7 @@ function Screen({ site, choice, today, minute, isVisible }: ScreenProps) {
             ? null
             : {
                 title: '履歴を取得できません',
-                advice: `${messageFor(failure)}つながると、自動で表示します。`,
+                advice: `${messageFor(failure)}つながると自動で表示します。`,
               }
         }
       />

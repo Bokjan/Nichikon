@@ -46,7 +46,8 @@ function Present({ site }: { site: Site }) {
 
 const FAULT = {
   title: '機器に異常があります',
-  advice: '蓄電システムのリモコンで内容を確認し、続くときは販売店に相談してください。',
+  advice:
+    '蓄電システムのリモコンで内容を確認してください。異常が続く場合は、販売店に相談してください。',
 };
 /** Whether it is still there cannot be known without new values. */
 const PAST_FAULT = { ...FAULT, title: '機器に異常がありました' };
@@ -131,7 +132,7 @@ function Status({ site, live, lastReading, isHidden }: StatusProps) {
       {status === 'connecting' && <span className={styles.connecting}>接続しています…</span>}
       {/* Without the server, nobody knows. */}
       {status === 'connected' && connection === 'connecting' && (
-        <span className={styles.connecting}>収集機器の接続を待っています</span>
+        <span className={styles.connecting}>測定用コンピューターの接続待ち</span>
       )}
       {reading && (
         <span>最終更新 {lastReading ?? formatTime(reading.value.ts, site.timezone)}</span>

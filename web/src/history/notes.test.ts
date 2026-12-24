@@ -48,7 +48,7 @@ describe('the notes on the totals', () => {
 
   it('say from when the energy is, with the year if it is another one', () => {
     expect(notes({ energy: { gap_from: at(-4) } })).toEqual([
-      '測定が途切れていたため、12月9日（水） 23:56 からこの日の最初の測定までの分をすべて含みます。',
+      '測定が途切れていたため、12月9日（水） 23:56 からこの日の最初の測定までの分もすべて含まれています。',
     ]);
     const lastYear = notes({ energy: { gap_from: '2025-12-31T10:00:00Z' }, kind: 'week' });
     expect(lastYear[0]).toContain('2025年12月31日（水） 19:00 からこの週の');
@@ -57,11 +57,11 @@ describe('the notes on the totals', () => {
   it('say since when the energy is if nothing is known from before', () => {
     const pv_power_w = [...new Array(545).fill(null), 1];
     expect(notes({ power: { pv_power_w } })).toEqual([
-      '9:05 に測定を始めたため、それより前の分は含みません。',
+      '9:05 に測定を始めたため、それより前の分は含まれていません。',
     ]);
     const coarse = { pv_power_w: [null, null, 1], step_s: 3600 };
     expect(notes({ power: coarse, kind: 'week' })).toEqual([
-      '12月10日（木） 2:00 ごろに測定を始めたため、それより前の分は含みません。',
+      '12月10日（木） 2:00 ごろに測定を始めたため、それより前の分は含まれていません。',
     ]);
     // The energy of a gap is there, from its beginning on.
     expect(notes({ power: { pv_power_w }, energy: { gap_from: at(-1) } })).toEqual([]);
@@ -86,7 +86,7 @@ describe('the notes on the totals', () => {
 
     it('say on which day the readings began, by how many the server expects', () => {
       expect(month(ALL - 9 * 1440)).toEqual([
-        '12月10日（木）に測定を始めたため、それより前の分は含みません。',
+        '12月10日（木）に測定を始めたため、それより前の分は含まれていません。',
       ]);
       expect(month(ALL)).toEqual([]);
       expect(month(ALL - 3)).toEqual([]);
@@ -107,7 +107,7 @@ describe('the notes on the totals', () => {
 
   it('say up to when the energy is', () => {
     expect(notes({ energy: { energy_until: at(1436) } })).toEqual([
-      '測定が途切れたため、12月10日（木） 23:56 より後の分は含みません。',
+      '測定が途切れたため、12月10日（木） 23:56 より後の分は含まれていません。',
     ]);
     // As long as the day goes on, the time at which the server was asked counts.
     const asked = Date.parse(at(600));
@@ -131,11 +131,11 @@ describe('the notes on the totals', () => {
   it('say of longer periods only what is about the totals, and only if it is true', () => {
     const month = (energy: Partial<EnergyItem> = {}) =>
       notes({ summary: { is_partial: true }, energy, kind: 'month' }).at(-1);
-    const included = '測定が途切れた時間がありますが、電力量の合計には含まれています。';
+    const included = '測定が途切れた時間がありますが、その間の電力量も合計に含まれています。';
     const end = { end: '2026-12-31T15:00:00Z' };
     const all = { ...end, energy_until: end.end };
     expect(month(all)).toBe(included);
-    expect(month(end)).toContain('より後の分は含みません');
+    expect(month(end)).toContain('より後の分は含まれていません');
     expect(month({ ...all, device_replaced: true })).toBe(DOUBTS.replaced);
     expect(month({ ...all, resets: 1 })).toBe(DOUBTS.reset);
   });

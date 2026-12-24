@@ -66,7 +66,7 @@ function Settings({ settings, updatedAt }: SettingsProps) {
         {/* Right here, where somebody on a phone is after it has been issued. */}
         {token !== null && <RunCollector key={token} siteId={site.id} token={token} />}
         <p role="status" className={styles.quiet}>
-          {isRevoked && '発行した認証情報は失効したため、表示を消しました。'}
+          {isRevoked && '先ほど発行した認証情報は失効しました。'}
         </p>
         {/* It leads away, and the credential would be lost. */}
         {!has_reading && token === null && (
@@ -93,8 +93,9 @@ function Settings({ settings, updatedAt }: SettingsProps) {
       <section className={styles.section} aria-labelledby="credentials">
         <h2 id="credentials">collector の認証情報</h2>
         <p>
-          collector は、家の中で値を読んで送るプログラムです。認証情報は、collector
-          ごとに一つ使います。
+          collector
+          は、蓄電システムの値を読み取って、このサーバーに送るプログラムです。認証情報は、collector
+          ごとに一つ必要です。
         </p>
         {credentials.length === 0 ? (
           <p>有効な認証情報はありません。</p>
@@ -157,14 +158,14 @@ function Name({ site, onDone }: { site: Site; onDone: (text: string) => void }) 
       <NameForm
         // A new name from elsewhere replaces what is in the field.
         key={site.name}
-        label="家の名前"
-        hint="家を見られる人全員に表示されます。"
+        label="住まいの名前"
+        hint="共有している相手にも表示されます。"
         initial={site.name}
         labels={['名前を変更', '変更しています…']}
         save={save}
       />
       <p className={styles.muted}>
-        タイムゾーン：{site.timezone}（1&nbsp;日の区切りに使っているため、変更できません）
+        タイムゾーン：{site.timezone}（1&nbsp;日の区切りに使うため、変更できません）
       </p>
     </section>
   );
@@ -207,9 +208,8 @@ function Device({ settings, now, onDone }: DeviceProps) {
           </dl>
           {state === MISSING && (
             <p className={styles.muted}>
-              機器を交換したときは、新しい機器が見つかるまで、最長 {withUnit(1, '時間')}
-              ほどかかります。見つかると、ここで切り替えられます。すぐに探すには、collector
-              を起動し直してください。
+              機器を交換した場合は、新しい機器が見つかると、ここで切り替えられます。見つかるまで最長{' '}
+              {withUnit(1, '時間')}ほどかかります。すぐに探すには、collector を再起動してください。
             </p>
           )}
           <div>
@@ -220,42 +220,42 @@ function Device({ settings, now, onDone }: DeviceProps) {
         <p>
           まだ登録されていません。
           {had_device
-            ? 'collector が見つけた機器は、確かめてから登録します。'
-            : 'collector が最初に見つけた機器が、自動で登録されます。'}
+            ? 'collector が機器を見つけたら、確認して登録してください。'
+            : 'collector が最初に見つけた機器が自動で登録されます。'}
         </p>
       )}
       <OtherDevice settings={settings} onDone={onDone} />
       {deviceProblem(settings) === 'several_devices' && <SeveralDevices />}
       {isChanging && (
         <p className={styles.muted}>
-          数分たっても変わらないときは、collector
-          を止め、データ用のフォルダー（案内のとおりなら、ホームフォルダーの {dataDir(site.id)}
-          ）にある device.json を削除してから、起動し直してください。
+          数分たっても切り替わらない場合は、collector
+          を止めて、データフォルダー（手順どおりなら、ホームフォルダーの {dataDir(site.id)}）にある
+          device.json を削除してから、再起動してください。
         </p>
       )}
     </section>
   );
 }
 
-const MISSING = '応答していません';
-const CHANGING = 'collector が新しい機器に切り替わるのを待っています';
+const MISSING = '応答なし';
+const CHANGING = '新しい機器への切り替え待ち';
 
 /** The collector that is connected knows best. Without one, nobody knows. */
 function deviceState({ credentials, other_device }: SiteSettings): string {
   const online = credentials.filter(({ connection }) => connection === 'online');
-  if (online.length === 0) return '不明（collector がつながっていません）';
-  if (online.some(({ device }) => device === 'found')) return '応答しています';
+  if (online.length === 0) return '不明（collector が未接続）';
+  if (online.some(({ device }) => device === 'found')) return '通信中';
   if (online.some(({ device }) => device === 'other_device_found')) {
     // What it has found is that of the home by now, but it still waits for the former one.
-    return other_device ? '応答せず、別の機器が見つかりました' : CHANGING;
+    return other_device ? '応答なし（別の機器が見つかりました）' : CHANGING;
   }
   return online.some(({ device }) => device === 'not_found') ? MISSING : '探しています';
 }
 
 const CONNECTIONS: Record<Credential['connection'], string> = {
   online: '接続中',
-  connecting: '接続を待っています',
-  offline: '切断',
+  connecting: '接続待ち',
+  offline: '未接続',
 };
 
 interface CredentialProps {
@@ -279,7 +279,7 @@ function CredentialItem({ credential, site, now, onDone }: CredentialProps) {
       </h3>
       <dl className={styles.facts}>
         <dt>状態</dt>
-        <dd>{last_seen_at === null ? 'まだ使われていません' : CONNECTIONS[connection]}</dd>
+        <dd>{last_seen_at === null ? '未使用' : CONNECTIONS[connection]}</dd>
         {last_seen_at !== null && (
           <>
             <dt>最後の接続</dt>
@@ -302,13 +302,13 @@ function CredentialItem({ credential, site, now, onDone }: CredentialProps) {
         labels={['失効させる', '失効させています…']}
         run={revoke}
         onDone={() => onDone(`認証情報「${name}」（番号 ${id}）を失効させました。`)}
-        onVanish={() => onDone(`認証情報「${name}」（番号 ${id}）は、もう失効しています。`)}
+        onVanish={() => onDone(`認証情報「${name}」（番号 ${id}）はすでに失効しています。`)}
       >
         <p>
           {connection === 'online'
-            ? 'この認証情報を使っている collector は、すぐに切断され、測定値が届かなくなります。'
-            : 'この認証情報を使う collector は、接続できなくなります。'}
-          元には戻せません。もう一度つなぐには、新しい認証情報を発行します。これまでの測定値は残ります。
+            ? 'この認証情報を使っている collector はすぐに切断され、測定値が届かなくなります。'
+            : 'この認証情報を使う collector は接続できなくなります。'}
+          元には戻せません。もう一度つなぐには、新しい認証情報が必要です。これまでの測定値は残ります。
         </p>
       </Confirm>
     </li>
@@ -337,9 +337,9 @@ function IssueForm({
     <NameForm
       key={count}
       label="新しい認証情報の名前"
-      hint="例：Raspberry Pi。どの collector のものかを見分けるために使います。"
+      hint="例：Raspberry Pi。どの collector で使うものか、見分けるための名前です。"
       labels={['認証情報を発行', '発行しています…']}
-      doubt="発行できていても、認証情報はもう表示できません。一覧に増えていたら失効させて、発行し直してください。"
+      doubt="一覧に新しい認証情報が増えていても、その内容は表示できません。失効させてから、発行し直してください。"
       save={save}
     />
   );

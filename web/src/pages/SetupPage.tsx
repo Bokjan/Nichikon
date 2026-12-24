@@ -43,7 +43,7 @@ const TITLES: Record<Step, string> = {
 /** Read out whenever it changes. */
 const NOW: Record<Step, string> = {
   credential: '',
-  connection: 'collector がつながるのを待っています。つながると、自動で次に進みます。',
+  connection: 'collector の接続を待っています。つながると自動で次に進みます。',
   device: 'collector がつながりました。蓄電システムを探しています。',
   reading: `蓄電システムが見つかりました。最初の測定値を待っています。ふつうは ${withUnit(1, '分')}以内に届きます。`,
 };
@@ -101,7 +101,7 @@ function Steps({ settings, updatedAt }: StepsProps) {
       <>
         <p>
           collector
-          は、家の中で蓄電システムの値を読み、このサーバーに送るプログラムです。認証情報は、この家への送信だけに使えます。
+          は、蓄電システムの値を読み取って、このサーバーに送るプログラムです。動かすには認証情報が必要です。この認証情報でできるのは、この住まいの測定値を送ることだけです。
         </p>
         <button
           type="button"
@@ -120,7 +120,7 @@ function Steps({ settings, updatedAt }: StepsProps) {
         {token === null && (
           <>
             <p>
-              認証情報を控えていないときは、発行し直してください。まだ一度も使っていない前のものは、失効します。
+              認証情報を保存していない場合は、発行し直してください。未使用の古い認証情報は失効します。
             </p>
             <button
               type="button"
@@ -143,7 +143,7 @@ function Steps({ settings, updatedAt }: StepsProps) {
       ),
     reading: device && (
       <div className={styles.other}>
-        <h3>この機器は、ご自分のものですか</h3>
+        <h3>ご自分の機器ですか</h3>
         <dl className={styles.facts}>
           <dt>型番</dt>
           <dd>{device.product_code ?? '不明'}</dd>
@@ -151,7 +151,7 @@ function Steps({ settings, updatedAt }: StepsProps) {
           <dd>{device.serial_number ?? '不明'}</dd>
         </dl>
         <p>
-          同じネットワークにある、よその機器が見つかることもあります。本体や書類に書かれた製造番号と比べてください。違うときは、外すと、ほかの機器を探します。
+          同じネットワークにある、よその機器が見つかることもあります。本体や書類に書かれた製造番号と同じか確認してください。違う場合は、外すとほかの機器を探します。
         </p>
         <div>
           <ReleaseDevice site={site} device={device} button="違う機器なので外す…" onDone={finish} />
@@ -168,25 +168,25 @@ function Steps({ settings, updatedAt }: StepsProps) {
         <div>
           <p role="status">
             {step === null
-              ? '最初の測定値が届きました。準備は終わりです。'
+              ? '最初の測定値が届きました。準備は完了です。'
               : // The notice says more.
                 problem === null && NOW[step]}
           </p>
           {step === null && (
             <p>
-              {token ? '認証情報を保存し、機器を確かめてから、' : '機器を確かめてから、'}
+              {token ? '認証情報を保存し、機器を確認してから、' : '機器を確認してから、'}
               <Link to={`/sites/${site.id}`}>「現在」を開いてください</Link>。
             </p>
           )}
         </div>
         <p role="status" className={styles.quiet}>
           {isRevoked &&
-            '発行した認証情報は、失効したため表示を消しました。ほかの画面で発行し直していたら、そちらを使ってください。'}
+            '先ほど発行した認証情報は失効しました。ほかの画面で発行し直した場合は、そちらを使ってください。'}
         </p>
         <Notice kind="warning" text={problem && PROBLEMS[problem]} />
       </div>
       <ol className={styles.steps}>
-        <StepItem number={1} title="家を追加する" state="done" />
+        <StepItem number={1} title="住まいを追加する" state="done" />
         {STEPS.map((name, index) => {
           const state = index < position ? 'done' : index === position ? 'current' : 'open';
           // The credential stays in sight until the user leaves, to be saved. Without it, the command
@@ -217,8 +217,8 @@ function Steps({ settings, updatedAt }: StepsProps) {
         })}
       </ol>
       <p className={styles.muted}>
-        この案内の画面は閉じてもかまいません。collector
-        を動かしているウィンドウ（ターミナル）は、開いたままにしてください。続きは「設定」からいつでも開けます。
+        この画面は閉じても大丈夫です。続きは「設定」からいつでも開けます。collector
+        を動かしているウィンドウ（ターミナル）は、開いたままにしてください。
       </p>
     </div>
   );

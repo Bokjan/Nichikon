@@ -29,7 +29,7 @@ interface Props {
 }
 
 const GONE =
-  'この招待は、もう使われたか、取り消されたか、期限が切れています。使われたかどうかは、一覧で確かめてください。';
+  'この招待は、すでに使われたか、取り消されたか、期限が切れています。使われたかどうかは、一覧で確認してください。';
 
 /** Issues invitations, and shows those that have not been used. For homes and for the server. */
 export function Invitations({ queryKey, invitations, updatedAt, message, ...props }: Props) {
@@ -60,21 +60,21 @@ export function Invitations({ queryKey, invitations, updatedAt, message, ...prop
           message={message}
         >
           <p>
-            使えるのは一度だけで、期限は {withUnit(7, '日間')}
-            です。使われるまでは、下の一覧から取り消せます。
+            このリンクは {withUnit(7, '日以内')}
+            に一度だけ使えます。使われる前なら、下の一覧から取り消せます。
           </p>
         </IssuedLink>
       )}
       <p role="status" className={styles.quiet}>
-        {isRevoked && '作ったリンクは、使われたか、取り消されたため、表示を消しました。'}
+        {isRevoked && '先ほど作ったリンクは、使われたか取り消されました。'}
       </p>
       <NameForm
         key={count}
         isOptional
-        label="招待する人のメモ（なくてもかまいません）"
-        hint={<>例：母。未使用の招待を見分けるためのもので、招待した人には表示されません。{hint}</>}
+        label="メモ（任意）"
+        hint={<>例：母。誰への招待かを見分けるためのもので、相手には表示されません。{hint}</>}
         labels={['招待リンクを作る', '作っています…']}
-        doubt="作れていても、そのリンクはもう表示できません。未使用の招待に増えていたら取り消して、作り直してください。"
+        doubt="未使用の招待に新しいものが増えていても、そのリンクは表示できません。取り消してから、作り直してください。"
         save={save}
       />
       {invitations.length > 0 && (
@@ -152,7 +152,7 @@ function InvitationItem({ invitation, issuer, moment, withdraw, onDone }: ItemPr
         onDone={() => onDone(isGone.current ? GONE : `${name}を取り消しました。`)}
         onVanish={() => onDone(GONE)}
       >
-        <p>送ったリンクは使えなくなります。必要になったら、新しいリンクを作れます。</p>
+        <p>送ったリンクは使えなくなります。必要なときは、新しいリンクを作れます。</p>
       </Confirm>
     </li>
   );

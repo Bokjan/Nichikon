@@ -50,7 +50,7 @@ function Administration() {
     if (!error) return <Waiting />;
     return (
       <Message
-        title="管理の画面を表示できません"
+        title="管理画面を表示できません"
         text={`${messageFor(error)}つながると自動で表示します。`}
         action={{ label: 'もう一度試す', run: () => void refetch() }}
       />
@@ -63,12 +63,12 @@ function Administration() {
         {error && <p className={page.error}>最新の状態を確認できません。{messageFor(error)}</p>}
       </div>
       <p>
-        このサーバーを使う人を管理します。管理者でも、ほかの人の家は、共有されていなければ見られません。
+        このサーバーの利用者を管理します。管理者でも、共有されていない住まいのデータは見られません。
       </p>
       <section className={styles.section} aria-labelledby="invitations">
-        <h2 id="invitations">利用する人を招待</h2>
+        <h2 id="invitations">利用者を招待</h2>
         <p>
-          招待した人は、このサーバーに自分のアカウントを作り、自分の家を追加できます。家族などにあなたの家を見せるだけなら、家の「設定」にある「共有」から招待してください。アカウントも、そのときに作れます。
+          招待された人は、アカウントを作って自分の住まいを追加できます。家族などに発電や蓄電池の様子を見せるだけなら、住まいの「設定」にある「共有」から招待してください。アカウントもそのときに作れます。
         </p>
         <Invitations
           queryKey={KEY}
@@ -76,8 +76,8 @@ function Administration() {
           updatedAt={dataUpdatedAt}
           timeZone={browserZone()}
           now={now}
-          hint={`招待した人には、あなたのユーザー名（${account.username}）が表示されます。`}
-          message={`蓄電システムの様子を見られる Nichikon への招待です。リンクは ${withUnit(7, '日間')}、一度だけ使えます。`}
+          hint={`招待された人には、あなたのユーザー名（${account.username}）が表示されます。`}
+          message={`発電や蓄電池の様子を見られるアプリ「Nichikon」への招待です。リンクは ${withUnit(7, '日以内')}に一度だけ使えます。`}
           issue={(body) => take(api.POST('/api/v1/admin/invitations', { body }))}
           withdraw={(invitation_id) => {
             const path = { invitation_id };
@@ -105,7 +105,7 @@ function Users({ users }: { users: readonly User[] }) {
     <section className={styles.section} aria-labelledby="users">
       <h2 id="users">ユーザー</h2>
       <p>
-        パスワードを忘れた人には、再設定リンクを作って渡します。本人がリンクを開いて、新しいパスワードを決めます。
+        パスワードを忘れた人には、再設定リンクを作って渡してください。本人がリンクを開いて、新しいパスワードを設定します。
       </p>
       {done}
       {reset && (
@@ -114,12 +114,12 @@ function Users({ users }: { users: readonly User[] }) {
           label="再設定リンク"
           path={RESET_PAGE}
           token={reset.token}
-          message={`Nichikon の新しいパスワードを決めるためのリンクです（ユーザー名：${reset.username}）。${withUnit(24, '時間')}、一度だけ使えます。`}
+          message={`Nichikon のパスワードを再設定するリンクです（ユーザー名：${reset.username}）。${withUnit(24, '時間以内')}に一度だけ使えます。`}
         >
           <p>
-            {person(reset.username)}のパスワードを決め直すリンクです。使えるのは一度だけで、期限は{' '}
-            {withUnit(24, '時間')}です。使った人は、{person(reset.username)}
-            としてログインした状態になります。使われたかどうかは、ここには表示されません。
+            {person(reset.username)}のパスワードを再設定するリンクです。{withUnit(24, '時間以内')}
+            に一度だけ使えます。使った人は、そのまま {person(reset.username)}
+            としてログインします。使われたかどうかは、この画面では分かりません。
           </p>
         </IssuedLink>
       )}
@@ -171,12 +171,12 @@ function UserItem({ user, onIssued }: { user: User; onIssued: (token: string) =>
         onVanish={() => {}}
       >
         <p>
-          作っただけでは、何も変わりません。リンクを使って新しいパスワードを決めると、今のパスワードは使えなくなり、
-          {person(username)}のほかの端末は、すべてログアウトします。
+          リンクを作っただけでは何も変わりません。リンクから新しいパスワードを設定すると、今のパスワードは使えなくなり、
+          {person(username)}のほかの端末はすべてログアウトされます。
         </p>
         <p>
           リンクを使った人は、{person(username)}
-          としてすべての操作ができます。本人から頼まれたときだけ作り、本人だけに渡してください。前に作ったリンクは使えなくなります。
+          としてすべての操作ができます。本人に頼まれたときだけ作り、本人だけに渡してください。前に作ったリンクは使えなくなります。
         </p>
       </Confirm>
     </li>

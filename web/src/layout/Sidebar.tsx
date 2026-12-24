@@ -22,7 +22,7 @@ export function Sidebar({ sites, site }: Props) {
       {sites.length > 1 && (
         <nav aria-labelledby="sidebar-sites">
           <h2 id="sidebar-sites" className={styles.title}>
-            家
+            住まい
           </h2>
           <SiteLinks sites={sites} />
         </nav>

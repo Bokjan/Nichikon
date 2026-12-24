@@ -271,10 +271,10 @@ describe('what the colours say in words', () => {
   it('is what is usual, and the highest hour', () => {
     const change = (index: number) => (index === 30 ? { house_wh: 2000 } : usual(index));
     expect(say({ count: 5, change })).toBe(
-      '平均すると 18時～19時が最も多く、1 時間に 1.2 kWhです。消費が最も多かった時間は、6月2日（火） 6時～7時の 2.0 kWhです。',
+      '平均すると 18時～19時が最も多く、1 時間あたり 1.2 kWhです。消費が最も多かったのは、6月2日（火） 6時～7時の 2.0 kWhです。',
     );
     expect(say({ count: 5, change }, true)).toContain(
-      'です。量が分かる時間の中では、消費が最も多かった時間は、6月2日',
+      'です。量が分かる時間の中で、消費が最も多かったのは、6月2日',
     );
   });
 
@@ -289,7 +289,7 @@ describe('what the colours say in words', () => {
     expect(say({ count: 30, begun: 5 * 24 + 1, change })).toContain('平均すると 18時～19時');
     // 24 hours that are over, and one that goes on.
     expect(say({ count: 30, begun: 25, change })).toBe(
-      '消費が最も多かった時間は、6月1日（月） 18時～19時の 1.2 kWhです。',
+      '消費が最も多かったのは、6月1日（月） 18時～19時の 1.2 kWhです。',
     );
     expect(say({ count: 30, begun: 24, change })).toBe('');
     expect(say({ count: 30, begun: 0, change })).toBe('');
@@ -300,9 +300,9 @@ describe('what the colours say in words', () => {
       house_wh: index < count ? 1010 - 10 * index : 300,
     });
     expect(say({ change: highest(2) })).toBe(
-      '消費が最も多かった時間は、6月1日（月） 0時～1時と6月1日（月） 1時～2時の 1.0 kWhです。',
+      '消費が最も多かったのは、6月1日（月） 0時～1時と6月1日（月） 1時～2時の 1.0 kWhです。',
     );
-    expect(say({ change: highest(4) })).toBe('1 時間の消費は最大 1.0 kWhで、4 回ありました。');
+    expect(say({ change: highest(4) })).toBe('1 時間の消費の最大は 1.0 kWhで、4 回ありました。');
     expect(say({ change: () => ({ house_wh: 49 }) })).toBe('');
   });
 });
@@ -322,7 +322,9 @@ describe('an hour that came twice', () => {
     expect(twice({ house_wh: 200 }, { house_wh: 400 })).toEqual({
       ...{
         value: '0.3 kWh',
-        notes: ['時計を戻した日のため、この時刻は 2 回ありました。その平均です。'],
+        notes: [
+          '時計を戻した日のため、この時刻は 2 回ありました。表示しているのは、その平均です。',
+        ],
       },
     });
     for (const change of [
@@ -331,7 +333,9 @@ describe('an hour that came twice', () => {
     ]) {
       expect(twice(...change)).toEqual({
         value: '0.2 kWh',
-        notes: ['時計を戻した日のため、この時刻は 2 回ありました。量が分かる 1 回分です。'],
+        notes: [
+          '時計を戻した日のため、この時刻は 2 回ありました。表示しているのは、量が分かる 1 回分です。',
+        ],
       });
     }
     expect(twice(GAP, NOTHING)).toEqual({

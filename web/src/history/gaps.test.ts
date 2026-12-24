@@ -35,19 +35,22 @@ describe('a gap', () => {
     expect(notes(31, {})).toEqual([]);
     const gap = { 4: { energy_until: at(4, 10) }, 5: null, 6: null, 7: null };
     expect(notes(31, { ...gap, 8: { gap_from: at(4, 10) } })).toEqual([
-      ['4日の途中から8日の途中まで測定が途切れました。その間の分は8日に入っています。', true],
+      ['4日の途中から8日の途中まで測定が途切れました。その間の分は8日の分に含まれています。', true],
     ]);
   });
 
   it('can be only over midnight, without a day that has nothing', () => {
     expect(notes(31, { 4: { energy_until: at(4, 22) }, 5: { gap_from: at(4, 22) } })).toEqual([
-      ['4日の途中から5日の途中まで測定が途切れました。その間の分は5日に入っています。', false],
+      [
+        '4日の途中から5日の途中まで測定が途切れました。その間の分は5日の分に含まれています。',
+        false,
+      ],
     ]);
   });
 
   it('can begin with a day', () => {
     expect(notes(31, { 5: null, 6: { gap_from: at(5) } })).toEqual([
-      ['5日から6日の途中まで測定が途切れました。その間の分は6日に入っています。', true],
+      ['5日から6日の途中まで測定が途切れました。その間の分は6日の分に含まれています。', true],
     ]);
   });
 
@@ -63,7 +66,10 @@ describe('a gap', () => {
   it('from before the period is described if there are days without anything', () => {
     const gap = { gap_from: '2026-11-20T00:00:00Z' };
     expect(notes(31, { 1: null, 2: null, 3: gap })).toEqual([
-      ['この月より前から3日の途中まで測定が途切れました。その間の分は3日に入っています。', true],
+      [
+        'この月より前から3日の途中まで測定が途切れました。その間の分は3日の分に含まれています。',
+        true,
+      ],
     ]);
     // The totals say that.
     expect(notes(31, { 1: gap })).toEqual([]);
@@ -96,7 +102,7 @@ describe('a gap', () => {
   it('can be one of the energy only', () => {
     const readings = { ...FULL, pv_wh: null, energy_until: null };
     expect(notes(31, { 5: readings, 6: { gap_from: at(5) } })).toEqual([
-      ['5日から6日の途中まで電力量が分かりません。その間の分は6日に入っています。', true],
+      ['5日から6日の途中まで電力量が分かりません。その間の分は6日の分に含まれています。', true],
     ]);
   });
 });
@@ -115,7 +121,10 @@ describe('several gaps', () => {
       ...['4日の途中か', '10日の途中', '20日の途中'],
     ]);
     expect(notes(31, over(4, 10, 20, 25))).toEqual([
-      ['測定が途切れた期間が 4 回あります。その間の分は、次に測定できた日に入っています。', false],
+      [
+        '測定が途切れた期間が 4 回あります。その間の分は、次に測定できた日の分に含まれています。',
+        false,
+      ],
     ]);
   });
 

@@ -36,7 +36,7 @@ export function Sharing({ site, now }: { site: Site; now: number }) {
     <section className={styles.section} aria-labelledby="sharing">
       <h2 id="sharing">共有</h2>
       <p>
-        家族など、ほかの人もこの家の「現在」と「履歴」を見られるようにします。見るだけで、設定は変えられません。その人が、さらに別の人を招待することもできません。
+        家族などを招待すると、この住まいの「現在」と「履歴」を見てもらえます。招待された人は、設定を変えたり、ほかの人を招待したりはできません。
       </p>
       {/* Always there, because screen readers only notice changes inside of it. */}
       <div role="status" className={styles.quiet}>
@@ -64,8 +64,8 @@ export function Sharing({ site, now }: { site: Site; now: number }) {
             updatedAt={dataUpdatedAt}
             timeZone={site.timezone}
             now={now}
-            hint={`招待した人には、家の名前と、あなたのユーザー名（${account.username}）が表示されます。`}
-            message={`「${site.name}」の発電や蓄電池の様子を見られる、Nichikon への招待です。リンクは ${withUnit(7, '日間')}、一度だけ使えます。`}
+            hint={`招待された人には、住まいの名前とあなたのユーザー名（${account.username}）が表示されます。`}
+            message={`「${site.name}」の発電や蓄電池の様子を見られるアプリ「Nichikon」への招待です。リンクは ${withUnit(7, '日以内')}に一度だけ使えます。`}
             issue={(body) => take(api.POST('/api/v1/sites/{id}/invitations', { params, body }))}
             withdraw={(invitation_id) => {
               const path = { id: site.id, invitation_id };
@@ -106,9 +106,9 @@ function Viewers({ site, viewers, invitations }: ViewersProps) {
   return (
     <>
       {done}
-      <h3 className={styles.subtitle}>見られる人</h3>
+      <h3 className={styles.subtitle}>共有している相手</h3>
       {viewers.length === 0 ? (
-        <p>あなただけです。</p>
+        <p>まだ誰とも共有していません。</p>
       ) : (
         <ul className={styles.credentials}>
           {viewers.map(({ id, username, since }) => (
@@ -125,9 +125,9 @@ function Viewers({ site, viewers, invitations }: ViewersProps) {
                 onVanish={() => finish(username)}
               >
                 <p>
-                  {person(username)}は、「{site.name}
-                  」を見られなくなります。開いている画面も、{withUnit(1, '分')}
-                  以内に見られなくなります。もう一度見せるには、招待し直してください。
+                  {person(username)}は「{site.name}」を見られなくなります。すでに開いている画面も、
+                  {withUnit(1, '分以内')}
+                  に見られなくなります。もう一度見せるには、招待し直してください。
                 </p>
                 {invitations.length > 0 && (
                   <p>

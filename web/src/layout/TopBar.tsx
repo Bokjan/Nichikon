@@ -28,8 +28,8 @@ export function TopBar({ sites, site }: Props) {
       <div className={styles.site}>
         {sites.length > 1 ? (
           <Sheet
-            title="家の切り替え"
-            buttonLabel={site ? `${site.name}、家を切り替える` : '家を選ぶ'}
+            title="住まいの切り替え"
+            buttonLabel={site ? `${site.name}、住まいを切り替える` : '住まいを選ぶ'}
             button={
               <>
                 {name}
@@ -38,7 +38,7 @@ export function TopBar({ sites, site }: Props) {
             }
           >
             {(close) => (
-              <nav aria-label="家">
+              <nav aria-label="住まい">
                 <SiteLinks sites={sites} onSelect={close} />
               </nav>
             )}

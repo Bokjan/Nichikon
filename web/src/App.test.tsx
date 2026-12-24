@@ -38,7 +38,7 @@ function open(path: string, advanceTimers = (_time: number) => {}) {
 const address = () => screen.getByTestId('address').textContent;
 const heading = (name: string) => screen.findByRole('heading', { level: 1, name });
 /** Both arrangements are in the document, and CSS shows one of them. */
-const sidebar = () => screen.getByText('家', { selector: 'h2' }).closest('nav') as HTMLElement;
+const sidebar = () => screen.getByText('住まい', { selector: 'h2' }).closest('nav') as HTMLElement;
 const logoutButton = () => screen.getAllByRole('button', { name: 'ログアウト' })[0] as HTMLElement;
 
 async function login(user: ReturnType<typeof userEvent.setup>, name: string, password: string) {
@@ -209,8 +209,8 @@ describe('the homes', () => {
   it('are switched on a phone with the name at the top', async () => {
     const user = open('/');
     await heading('自宅');
-    await user.click(screen.getByRole('button', { name: '自宅、家を切り替える' }));
-    const sheet = screen.getByRole('dialog', { name: '家の切り替え' });
+    await user.click(screen.getByRole('button', { name: '自宅、住まいを切り替える' }));
+    const sheet = screen.getByRole('dialog', { name: '住まいの切り替え' });
     const current = within(sheet).getByRole('link', { current: 'page' });
     expect(current.textContent).toContain('自宅');
     await user.click(within(sheet).getByRole('link', { name: /実家/ }));
@@ -230,7 +230,7 @@ describe('the homes', () => {
     open('/');
     await heading('別荘');
     expect(screen.queryByRole('button', { name: /切り替える/ })).toBeNull();
-    expect(screen.queryByText('家', { selector: 'h2' })).toBeNull();
+    expect(screen.queryByText('住まい', { selector: 'h2' })).toBeNull();
     expect(screen.getByRole('button', { name: 'メニュー' })).toBeDefined();
   });
 
@@ -238,7 +238,7 @@ describe('the homes', () => {
     server.users.bob = { password: 'hidden', sites: [] };
     server.user = 'bob';
     open('/');
-    await heading('表示できる家がありません');
+    await heading('表示できる住まいがありません');
     expect(screen.queryByRole('navigation')).toBeNull();
   });
 
@@ -247,7 +247,7 @@ describe('the homes', () => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
       server.overrides.set('GET /api/v1/sites', () => failure(500, 'internal'));
     });
-    const title = '家の一覧を表示できません';
+    const title = '住まいの一覧を表示できません';
 
     it('are asked for again with the button', async () => {
       const user = open('/', vi.advanceTimersByTime);
@@ -279,7 +279,7 @@ describe('what does not exist', () => {
 
   it.each(['/sites/99', '/sites/01', '/sites/abc'])('has a way back: %s', async (path) => {
     const user = open(path);
-    await heading('家が見つかりません');
+    await heading('住まいが見つかりません');
     expect(FakeEventSource.all).toHaveLength(0);
     // Of which home would they be?
     expect(screen.queryByRole('link', { name: '現在' })).toBeNull();
@@ -298,8 +298,8 @@ describe('what does not exist', () => {
     await heading('実家');
     server.users.alice = { password: 'secret', sites: [HOME] };
     act(() => FakeEventSource.last.refuse());
-    await heading('「実家」の共有は終わりました');
-    expect(screen.getByText(/carol さんに招待してもらってください/)).toBeDefined();
+    await heading('「実家」の共有が終了しました');
+    expect(screen.getByText(/carol さんからの招待が必要です/)).toBeDefined();
     // Without a new list, the link would lead back to the same home.
     await waitFor(() => expect(screen.queryByText('実家')).toBeNull());
     await user.click(screen.getByRole('link', { name: '最初の画面へ' }));
@@ -330,7 +330,7 @@ describe('the end of a session', () => {
     await heading('ログイン');
     expect(openAtLogout).toBe(0);
     expect(abortedAtLogout).toContain('GET /api/v1/sites/1/current');
-    expect(screen.queryByText(/状態が終了しました/)).toBeNull();
+    expect(screen.queryByText(/ログアウトされました/)).toBeNull();
   });
 
   it('closes the stream before the logout is sent', async () => {
@@ -371,7 +371,7 @@ describe('the end of a session', () => {
     server.user = null;
     act(() => FakeEventSource.last.refuse());
     await heading('ログイン');
-    expect(screen.getByText(/状態が終了しました/)).toBeDefined();
+    expect(screen.getByText(/ログアウトされました/)).toBeDefined();
     expect(FakeEventSource.open).toHaveLength(0);
     await login(user, 'alice', 'secret');
     await heading('実家');
@@ -411,7 +411,7 @@ describe('another tab', () => {
     setVisibility('hidden');
     server.user = 'bob';
     act(() => setVisibility('visible'));
-    await heading('家が見つかりません');
+    await heading('住まいが見つかりません');
     for (const old of ['alice', '自宅', '実家']) expect(screen.queryByText(old)).toBeNull();
   });
 
@@ -494,7 +494,7 @@ describe('a mistake in a screen', () => {
     const user = open('/sites/1');
     await heading('自宅');
     act(() => FakeEventSource.last.send('reading', reading({ ts: 'not a time' })));
-    await heading('表示中に問題が起きました');
+    await heading('表示中に問題が発生しました');
     expect(screen.getByRole('button', { name: '再読み込み' })).toBeDefined();
     expect(FakeEventSource.open).toHaveLength(0);
     await user.click(within(sidebar()).getByRole('link', { name: /実家/ }));

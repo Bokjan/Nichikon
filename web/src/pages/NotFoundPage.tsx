@@ -25,15 +25,15 @@ export function SiteNotFoundPage() {
   if (seen?.role === 'viewer') {
     return (
       <Message
-        title={`「${seen.name}」の共有は終わりました`}
-        text={`この家は、もう見られません。もう一度見るには、${seen.shared_by ? person(seen.shared_by) : '所有者'}に招待してもらってください。`}
+        title={`「${seen.name}」の共有が終了しました`}
+        text={`この住まいのデータは、もう見られません。もう一度見るには、${seen.shared_by ? person(seen.shared_by) : '所有者'}からの招待が必要です。`}
         action={{ label: '最初の画面へ', run: '/' }}
       />
     );
   }
   return (
     <Message
-      title="家が見つかりません"
+      title="住まいが見つかりません"
       text="アドレスが間違っているか、共有が解除された可能性があります。"
       action={{ label: '最初の画面へ', run: '/' }}
     />

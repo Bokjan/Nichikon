@@ -28,7 +28,7 @@ export function SessionNotice({
           <Waiting
             text={
               state.isWaiting
-                ? 'パスワードの設定が終わるのを待って、ログアウトします…'
+                ? 'パスワードの設定が終わりしだい、ログアウトします…'
                 : 'ログアウトしています…'
             }
           />
@@ -39,7 +39,7 @@ export function SessionNotice({
         <main>
           <Message
             title="ログアウトできませんでした"
-            text={`${messageFor(state.error)}このブラウザは、まだログインしたままです。`}
+            text={`${messageFor(state.error)}このブラウザでは、まだログインしたままです。`}
             action={{ label: 'もう一度ログアウト', run: () => void store.logout() }}
             secondAction={{ label: '元の画面に戻る', run: () => void store.check(true) }}
           />

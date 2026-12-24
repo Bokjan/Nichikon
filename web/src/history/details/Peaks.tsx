@@ -32,8 +32,8 @@ export function Peaks({ data, site }: Props) {
         <One name="発電" peak={solar} isNone={isNone(energy.pv_wh)} {...{ data, site }} />
       </dl>
       <p className={styles.note}>
-        毎秒の測定の中で、最も大きかった値です。
-        {isCoarse && '古い記録では、時刻はこの範囲までしか分かりません。'}
+        毎秒の測定で最も大きかった値です。
+        {isCoarse && '古い記録では、時刻がこの範囲までしか分かりません。'}
       </p>
       <Partial isPartial={is_partial} />
     </>
@@ -54,7 +54,7 @@ function One({ name, peak, isNone, data, site }: OneProps) {
   if (!isFlowing(peak.power_w)) {
     const about = isNone
       ? `${name}はありませんでした。`
-      : `測定できた時間には、${name}がありませんでした。`;
+      : `測定できた時間内では、${name}はありませんでした。`;
     return <Fact name={name} value={null} about={about} />;
   }
   const { timezone } = site;

@@ -411,7 +411,7 @@ describe('what differs', () => {
   });
 
   it('is unknown if one of them is', () => {
-    expect(row({ pv_wh: null }, {})).toEqual([NONE, null, '差は示せません']);
+    expect(row({ pv_wh: null }, {})).toEqual([NONE, null, '差は表示できません']);
     expect(row({}, { pv_wh: null })[0]).toBe(NONE);
   });
 
@@ -463,7 +463,7 @@ describe('what cannot be compared', () => {
       { here: side(...OCTOBER, { pv_wh: 2000 }), there: side(...NOVEMBER) },
       NAMES,
     );
-    expect(notes).toEqual(['長さが違います（31日と30日）。差にはその分も含みます。']);
+    expect(notes).toEqual(['期間の長さが違うため（31日と30日）、差にはその分も含まれています。']);
     expect([rows[0]?.difference, rows[0]?.percent]).toEqual(['+1.0', null]);
   });
 
@@ -491,23 +491,23 @@ describe('what cannot be compared', () => {
     [
       'the energy of a gap before it',
       on('01', { gap_from: '2026-08-30T00:00:00Z' }),
-      '前月の値には、前から測定が途切れていた間の分も入っています。',
+      '前月の値には、その前に測定が途切れていた間の分も含まれています。',
     ],
-    ['a later beginning', from('03'), '前月は、途中から測定を始めました。', true],
-    ['no end', until('28'), '前月は、終わりの測定が途切れています。'],
+    ['a later beginning', from('03'), '前月は途中から測定を始めました。', true],
+    ['no end', until('28'), '前月は、終わりのほうの測定が途切れています。'],
     [
       'a gap until another device came',
       on('09', { device_replaced: true, gap_from: null }, (date) =>
         '2026-09-06' < date && date < '2026-09-09' ? NONE_KNOWN : {},
       ),
-      '前月は、機器の交換で測定が途切れた間の分を含みません。',
+      '前月の値には、機器の交換で測定が途切れた間の分は含まれていません。',
     ],
     [
       'a counter that began again in a gap',
       on('09', { gap_from: '2026-09-04T00:00:00Z', resets: 1 }, (date) =>
         '2026-09-04' < date && date < '2026-09-09' ? NONE_KNOWN : {},
       ),
-      '前月は、測定が途切れている間の積算値が正しくないため、実際より少ないことがあります。',
+      '前月の値は、測定が途切れている間の積算値が正しくないため、実際より少ない場合があります。',
     ],
   ])('has no difference, and one sentence why: %s', (_, change, text, isFirst) => {
     expect(compared(change, isFirst)).toMatchObject({ notes: [text], known: 0 });
@@ -538,18 +538,18 @@ describe('what cannot be compared', () => {
       return date === '2026-11-09' ? { device_replaced: true, samples: 0 } : {};
     };
     expect(compared(() => ({}), false, change)).toMatchObject({
-      notes: ['この期間の値に上の＊があるため、差は示せません。'],
+      notes: ['この期間は、上の＊の理由で差を表示できません。'],
       known: 0,
     });
     const gap: Change = (date) => (date > '2026-11-20' ? NONE_KNOWN : {});
     expect(compared(() => ({}), false, gap).notes).toEqual([
-      'この月は、終わりの測定が途切れています。',
+      'この月は、終わりのほうの測定が途切れています。',
     ]);
   });
 
   it('is only the amount of which a part is missing, and its share', () => {
     const { notes, rows } = compared((date) => (date > '2026-09-10' ? { sold_wh: null } : {}));
-    expect(notes).toEqual(['前月の売電は、一部の値がありません。']);
+    expect(notes).toEqual(['前月の売電は、一部の値が欠けています。']);
     const unknown = rows.filter(({ difference }) => difference === NONE).map(({ name }) => name);
     expect(unknown).toEqual(['売電', '自家消費率']);
     // The share would be of only a part. What there is of the amount stays.

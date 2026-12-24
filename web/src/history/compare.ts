@@ -323,7 +323,7 @@ export function compareSides({ here, there }: Sides, names: Names): Comparison {
     ...reasons.map(({ text }) => text),
     ...(isComparable && !isSameLength
       ? [
-          `長さが違います（${lengthText(lengthOf(here), lengthOf(there))}と${lengthText(lengthOf(there), lengthOf(here))}）。差にはその分も含みます。`,
+          `期間の長さが違うため（${lengthText(lengthOf(here), lengthOf(there))}と${lengthText(lengthOf(there), lengthOf(here))}）、差にはその分も含まれています。`,
         ]
       : []),
     ...(here && there ? [partialText(here, names.here), partialText(there, names.there)] : []),
@@ -379,7 +379,7 @@ const SHARES = [
   { name: '自家消費率', of: selfConsumption, from: ['発電', '売電'] },
 ];
 
-const UNKNOWN = { difference: NONE, percent: null, words: '差は示せません' };
+const UNKNOWN = { difference: NONE, percent: null, words: '差は表示できません' };
 
 function words(difference: number, amount: string, more = '多い', less = '少ない'): string {
   if (Number(difference.toFixed(1)) === 0) return '同じ';
@@ -417,13 +417,17 @@ function obstacles(side: Side, name: string, isHere = false): Reason[] {
     return [{ text: `${name}の測定値はありません。`, isHere, doubts: [] }];
   }
   const reasons: [number, string, Doubt[]][] = [
-    [side.before, `${name}の値には、前から測定が途切れていた間の分も入っています。`, []],
-    [side.late, `${name}は、途中から測定を始めました。`, []],
-    [side.cut, `${name}は、終わりの測定が途切れています。`, []],
-    [side.lost, `${name}は、機器の交換で測定が途切れた間の分を含みません。`, ['replaced']],
+    [side.before, `${name}の値には、その前に測定が途切れていた間の分も含まれています。`, []],
+    [side.late, `${name}は途中から測定を始めました。`, []],
+    [side.cut, `${name}は、終わりのほうの測定が途切れています。`, []],
+    [
+      side.lost,
+      `${name}の値には、機器の交換で測定が途切れた間の分は含まれていません。`,
+      ['replaced'],
+    ],
     [
       side.untraced,
-      `${name}は、測定が途切れている間の積算値が正しくないため、実際より少ないことがあります。`,
+      `${name}の値は、測定が途切れている間の積算値が正しくないため、実際より少ない場合があります。`,
       ['reset', 'unreliable'],
     ],
   ];
@@ -431,7 +435,7 @@ function obstacles(side: Side, name: string, isHere = false): Reason[] {
     .filter(([time]) => isMuch(time, lengthOf(side)))
     .map(([, text, doubts]) => ({
       // Beside the totals of this period, it is said already.
-      text: isHere && doubts.length > 0 ? 'この期間の値に上の＊があるため、差は示せません。' : text,
+      text: isHere && doubts.length > 0 ? 'この期間は、上の＊の理由で差を表示できません。' : text,
       ...{ isHere, doubts },
     }));
 }
@@ -441,7 +445,7 @@ function partialText({ energy, partial }: Side, name: string): string | null {
   // Of an amount that is not known at all, there is no value either.
   const some = AMOUNTS.filter((one) => partial.includes(one.name) && one.of(energy) !== null);
   if (some.length === 0) return null;
-  return `${name}の${some.map((one) => one.name).join('、')}は、一部の値がありません。`;
+  return `${name}の${some.map((one) => one.name).join('、')}は、一部の値が欠けています。`;
 }
 
 /** Above the two columns: how the period and the other one differ, as short as possible. */

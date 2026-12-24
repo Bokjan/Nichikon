@@ -77,7 +77,7 @@ function ResetLink({ token }: { token: string }) {
         <main>
           <Message
             title="このリンクは使えません"
-            text="すでに使われたか、期限が切れたか、新しいリンクに替わっています。パスワードを設定した後なら、そのパスワードでログインしてください。まだなら、受け取ったリンクをもう一度開くか、管理者に新しいリンクを頼んでください。"
+            text="すでに使われたか、期限が切れたか、無効になっています。パスワードを設定済みの場合は、そのパスワードでログインしてください。まだの場合は、受け取ったリンクをもう一度開くか、管理者に新しいリンクを頼んでください。"
             action={{ label: '最初の画面へ', run: '/' }}
           />
         </main>
@@ -89,7 +89,7 @@ function ResetLink({ token }: { token: string }) {
           <PasswordForm
             username={link.username}
             labels={['設定してログイン', '設定しています…']}
-            doubt="設定できたかどうかは分かりません。もう一度お試しください。"
+            doubt="設定できたか確認できませんでした。もう一度お試しください。"
             save={async (next) => {
               try {
                 const set = await store.resetPassword(token, next);
@@ -102,7 +102,7 @@ function ResetLink({ token }: { token: string }) {
           />
           {/* In a window without the buttons of a browser, there is no other way. */}
           <Link to="/" className={styles.leave}>
-            設定せずに、最初の画面へ
+            設定せずに最初の画面へ
           </Link>
         </Card>
       );
@@ -110,15 +110,15 @@ function ResetLink({ token }: { token: string }) {
       return (
         <Card key="done" title="パスワードを設定しました">
           <p>
-            {link.username}&nbsp;としてログインしました。他の端末はログアウトしました。
+            {link.username}&nbsp;としてログインしました。ほかの端末からはログアウトしました。
             {withdrawnText(link.set)}
           </p>
           <Link to="/" replace className={styles.submit}>
-            画面を開く
+            最初の画面へ
           </Link>
           <p>
-            忘れたのではなく、ほかの人に知られたかもしれないときは、「アカウント」の画面で、家を共有している相手と、collector
-            の認証情報も確かめてください。
+            前のパスワードをほかの人に知られたおそれがある場合は、「アカウント」から、共有している相手と
+            collector の認証情報も確認してください。
           </p>
           <Link to="/account" replace className={styles.leave}>
             「アカウント」を開く

@@ -51,8 +51,8 @@ function Loaded({ id, intervalMs, children }: Props & { id: number }) {
   if (error instanceof ApiError && error.code === 'not_owner') {
     return (
       <Message
-        title="この画面は家の所有者だけが使えます"
-        text="共有された家の設定は、所有者に変えてもらってください。"
+        title="この画面を使えるのは所有者だけです"
+        text="設定の変更は、所有者に頼んでください。"
         action={{ label: '「現在」を開く', run: `/sites/${id}` }}
       />
     );

@@ -5,15 +5,15 @@ export type Doubt = 'replaced' | 'reset' | 'unreliable';
 
 export const DOUBTS: Record<Doubt, string> = {
   replaced:
-    '機器を交換したため、前の機器の最後の測定から新しい機器の最初の測定までの分は含みません。',
-  reset: '機器の積算値が途中で始まり直したため、実際より少ないことがあります。',
-  unreliable: '正しく読み取れなかった値があるため、実際より少ないことがあります。',
+    '機器を交換したため、前の機器の最後の測定から新しい機器の最初の測定までの分は含まれていません。',
+  reset: '機器の積算値が途中でリセットされたため、実際より少ない場合があります。',
+  unreliable: '正しく読み取れなかった値があるため、実際より少ない場合があります。',
 };
 
 /** The same for a single row or bar. What follows from it is said beside the totals. */
 export const SHORT_DOUBTS: Record<Doubt, string> = {
   replaced: '機器を交換しました。',
-  reset: '機器の積算値が途中で始まり直しました。',
+  reset: '機器の積算値が途中でリセットされました。',
   unreliable: '正しく読み取れなかった値があります。',
 };
 

@@ -52,7 +52,7 @@ export function Layout() {
           </ErrorBoundary>
         ) : query.failureCount > 1 ? (
           <Message
-            title="家の一覧を表示できません"
+            title="住まいの一覧を表示できません"
             text={`${messageFor(query.failureReason)}つながると自動で表示します。`}
             action={{
               label: 'もう一度試す',

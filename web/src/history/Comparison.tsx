@@ -44,7 +44,7 @@ export const Comparison = memo(function Comparison(props: Props) {
           比較
         </h2>
         <fieldset className={styles.choices}>
-          <legend className={styles.hidden}>比べる相手</legend>
+          <legend className={styles.hidden}>比較の対象</legend>
           {[{ value: null, name: 'なし' }, ...choices].map(({ value, name }) => (
             <button
               key={name}
@@ -98,13 +98,13 @@ function Body({ data, comparison, period, firstDay, site }: BodyProps) {
   return (
     <>
       <p className={styles.about}>
-        相手：{otherTitle(other, period, compare)}
+        対象：{otherTitle(other, period, compare)}
         {compare === 'year' &&
           period.kind === 'week' &&
           `（曜日をそろえた ${withUnit(52, '週前')}）`}
         {part !== null && (
           <>
-            、まだ途中のため <span className={styles.part}>{part}</span>
+            、途中のため <span className={styles.part}>{part}</span>で比較
           </>
         )}
       </p>
@@ -144,7 +144,7 @@ function resultOf(
   const { kind } = period;
   const names = { here: KINDS[kind].self, there: nameOf(kind, compare) };
   const early = (what: string) => ({
-    ...{ compared: null, part: null, problem: `最初の ${what}が終わると、比べられます。` },
+    ...{ compared: null, part: null, problem: `最初の ${what}が終わると比較できます。` },
   });
   if (other === null || common === null) return early(withUnit(1, '日'));
   const isFirst = ({ from, to }: Days) => firstDay !== null && from <= firstDay && firstDay < to;
@@ -154,7 +154,7 @@ function resultOf(
   const without = (part: string | null): Result => {
     const problem =
       mine.hasFailed || theirs?.hasFailed
-        ? '比べる値を取得できません。自動でもう一度試します。'
+        ? '比較する値を取得できません。自動でもう一度試します。'
         : null;
     const energy = common.by === 'days' && common.isWhole ? summary.value?.energy : undefined;
     // The values of the period itself are only here.

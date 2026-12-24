@@ -238,9 +238,9 @@ describe('values that are not those of the present', () => {
   };
 
   it.each([
-    [{ connection: 'offline' }, '家の収集機器（collector）と通信できません'],
+    [{ connection: 'offline' }, '測定用コンピューターと通信できません'],
     [{ device: 'not_found' }, '蓄電システムが応答しません'],
-    [{ device: 'other_device_found' }, '登録とは別の蓄電システムが見つかりました'],
+    [{ device: 'other_device_found' }, '別の蓄電システムが見つかりました'],
   ] as const)('say why: %o', async (change, title) => {
     await start();
     sendCollector(change);
@@ -256,7 +256,7 @@ describe('values that are not those of the present', () => {
     sendCollector({ connection: 'offline' });
     act(() => FakeEventSource.last.break());
     await pass(9000);
-    expect(notices()[0]).toContain('収集機器');
+    expect(notices()[0]).toContain('測定用コンピューター');
     await pass(2000);
     expectStale('サーバーに接続できません');
   });
@@ -365,7 +365,7 @@ describe('values that are not those of the present', () => {
 });
 
 describe('while the collector is expected back', () => {
-  const WAITING = '収集機器の接続を待っています';
+  const WAITING = '測定用コンピューターの接続待ち';
   const waiting = () => screen.queryByText(WAITING);
 
   it('says so instead of 「リアルタイム」, without a band or an announcement', async () => {
@@ -403,7 +403,7 @@ describe('while the collector is expected back', () => {
     expect(moving()).toEqual([]);
     expect(screen.getByText('最終更新 12月23日 21:04')).toBeDefined();
     sendCollector({ connection: 'offline' });
-    expect(notices()[0]).toContain('家の収集機器（collector）と通信できません');
+    expect(notices()[0]).toContain('測定用コンピューターと通信できません');
     expect(waiting()).toBeNull();
   });
 
@@ -458,7 +458,7 @@ describe('a fault', () => {
     await open();
     sendReading({ fault: true });
     sendCollector({ connection: 'offline' });
-    expect(notices().map((text) => text?.slice(0, 5))).toEqual(['家の収集機', '機器に異常']);
+    expect(notices().map((text) => text?.slice(0, 5))).toEqual(['測定用コン', '機器に異常']);
     // Nobody knows whether it is still there.
     expect(notices()[1]).toContain('機器に異常がありました（11:59 時点）');
     expect(kindOf(/機器に異常/)).toBe('fault');
@@ -480,7 +480,9 @@ describe('before the first reading', () => {
   it('says that there is no collector yet, and what to do', async () => {
     await open();
     sendCollector({ connection: 'offline', last_seen_at: null });
-    expect(notices()[0]).toContain('まだ測定を始めていません家の収集機器（collector）を動かすと');
+    expect(notices()[0]).toContain(
+      'まだ測定を始めていません測定用コンピューターで collector を動かすと',
+    );
     expect(kindOf(/まだ測定/)).toBe('info');
     expect(screen.queryByRole('region')).toBeNull();
     // There is nothing to fetch, now or later.
@@ -491,7 +493,7 @@ describe('before the first reading', () => {
   it('tells those who only look that it is up to the owner', async () => {
     await open(`/sites/${PARENTS.id}`);
     sendCollector({ connection: 'offline', last_seen_at: null });
-    expect(notices()[0]).toContain('家の所有者が');
+    expect(notices()[0]).toContain('所有者が準備を終えると');
   });
 
   it('says that it waits for the first one', async () => {

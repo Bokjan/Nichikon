@@ -69,29 +69,29 @@ describe('adding a home', () => {
     await waitFor(() => expect(app.path()).toBe('/sites/1'));
     await heading('自宅');
     act(() => void app.go('/account/new-home'));
-    await heading('家を追加');
+    await heading('住まいを追加');
     return app;
   };
 
   it('is where somebody without a home is led', async () => {
     server.users.alice = { password: '', sites: [] };
     const { user, path } = openApp('/');
-    await heading('表示できる家がありません');
-    await user.click(screen.getByRole('link', { name: '家を追加' }));
-    await heading('家を追加');
+    await heading('表示できる住まいがありません');
+    await user.click(screen.getByRole('link', { name: '住まいを追加' }));
+    await heading('住まいを追加');
     expect(path()).toBe('/account/new-home');
   });
 
   it('is reached from the account', async () => {
     const { user } = openApp('/account');
     await heading('アカウント');
-    await user.click(main().getByRole('link', { name: '家を追加' }));
-    await heading('家を追加');
+    await user.click(main().getByRole('link', { name: '住まいを追加' }));
+    await heading('住まいを追加');
   });
 
   it('leads to the steps, and the home is in the list at once', async () => {
     const { user, path, back } = await open();
-    await user.type(field('家の名前'), ' 別荘　');
+    await user.type(field('住まいの名前'), ' 別荘　');
     const lists = server.count(SITES);
     await user.click(button('追加して次へ'));
     await heading('別荘の準備');
@@ -111,7 +111,7 @@ describe('adding a home', () => {
     const list = later();
     server.overrides.set(SITES, list.wait);
     await pass(60_000);
-    await user.type(field('家の名前'), '別荘{Enter}');
+    await user.type(field('住まいの名前'), '別荘{Enter}');
     await heading('別荘の準備');
     server.overrides.clear();
     list.answer(Response.json({ sites: [HOME, PARENTS] }));
@@ -126,48 +126,48 @@ describe('adding a home', () => {
     const names = [...zone.options].map((option) => option.value);
     expect(new Set(names).size).toBe(names.length);
     await user.selectOptions(zone, 'Europe/Paris');
-    await user.type(field('家の名前'), 'Paris{Enter}');
+    await user.type(field('住まいの名前'), 'Paris{Enter}');
     await heading('Parisの準備');
     expect(server.changes[0]?.body).toEqual({ name: 'Paris', timezone: 'Europe/Paris' });
   });
 
   it('finds a wrong name before the server does', async () => {
     const { user } = await open();
-    await user.type(field('家の名前'), '　 {Enter}');
+    await user.type(field('住まいの名前'), '　 {Enter}');
     expect(alerts()).toMatch(/1～50 文字/);
-    expect(field('家の名前').getAttribute('aria-invalid')).toBe('true');
-    expect(document.activeElement).toBe(field('家の名前'));
-    await user.clear(field('家の名前'));
-    await user.type(field('家の名前'), `${'𠮷'.repeat(51)}{Enter}`);
+    expect(field('住まいの名前').getAttribute('aria-invalid')).toBe('true');
+    expect(document.activeElement).toBe(field('住まいの名前'));
+    await user.clear(field('住まいの名前'));
+    await user.type(field('住まいの名前'), `${'𠮷'.repeat(51)}{Enter}`);
     expect(alerts()).toMatch(/1～50 文字/);
     expect(server.changes).toEqual([]);
     // Counted as the server does it.
-    await user.clear(field('家の名前'));
-    await user.type(field('家の名前'), `${'𠮷'.repeat(50)}{Enter}`);
+    await user.clear(field('住まいの名前'));
+    await user.type(field('住まいの名前'), `${'𠮷'.repeat(50)}{Enter}`);
     await heading(`${'𠮷'.repeat(50)}の準備`);
   });
 
   it('says what the server refuses, and adds only once', async () => {
     const { user } = await open();
-    await user.type(field('家の名前'), '自宅{Enter}');
-    await waitFor(() => expect(alerts()).toMatch(/同じ名前の家/));
-    await waitFor(() => expect(document.activeElement).toBe(field('家の名前')));
+    await user.type(field('住まいの名前'), '自宅{Enter}');
+    await waitFor(() => expect(alerts()).toMatch(/同じ名前の住まい/));
+    await waitFor(() => expect(document.activeElement).toBe(field('住まいの名前')));
 
     const answer = later();
     server.overrides.set(ADD, answer.wait);
     await user.click(button('追加して次へ'));
     await waitFor(() => expect(button('追加しています…').disabled).toBe(true));
-    await user.type(field('家の名前'), '{Enter}');
+    await user.type(field('住まいの名前'), '{Enter}');
     expect(server.count(ADD)).toBe(2);
     answer.answer(failure(409, 'too_many_sites'));
-    await waitFor(() => expect(alerts()).toMatch(/10 軒まで/));
-    expect(field('家の名前').getAttribute('aria-invalid')).toBe('false');
-    expect(field('家の名前').value).toBe('自宅');
+    await waitFor(() => expect(alerts()).toMatch(/10 か所まで/));
+    expect(field('住まいの名前').getAttribute('aria-invalid')).toBe('false');
+    expect(field('住まいの名前').value).toBe('自宅');
   });
 
   it('takes a second click for the same one', async () => {
     await open();
-    const input = field('家の名前');
+    const input = field('住まいの名前');
     fireEvent.change(input, { target: { value: '別荘' } });
     // Before the button can be disabled.
     act(() => {
@@ -182,8 +182,8 @@ describe('adding a home', () => {
     const { user } = await open();
     const lists = server.count(SITES);
     server.overrides.set(ADD, () => failure(503, 'unavailable'));
-    await user.type(field('家の名前'), '別荘{Enter}');
-    await waitFor(() => expect(alerts()).toMatch(/追加できたかどうかは分かりません/));
+    await user.type(field('住まいの名前'), '別荘{Enter}');
+    await waitFor(() => expect(alerts()).toMatch(/追加できたか確認できませんでした/));
     await waitFor(() => expect(server.count(SITES)).toBe(lists + 1));
   });
 
@@ -199,14 +199,14 @@ describe('adding a home', () => {
     const list = later();
     server.overrides.set(ADD, lose);
     server.overrides.set(SITES, list.wait);
-    await user.type(field('家の名前'), ' 別荘{Enter}');
-    await waitFor(() => expect(alerts()).toMatch(/追加できたかどうかは分かりません/));
+    await user.type(field('住まいの名前'), ' 別荘{Enter}');
+    await waitFor(() => expect(alerts()).toMatch(/追加できたか確認できませんでした/));
     // Again, before the list says more. A second home under another name could not be deleted.
     server.overrides.clear();
     await user.click(button('追加して次へ'));
-    await waitFor(() => expect(alerts()).toMatch(/同じ名前の家/));
+    await waitFor(() => expect(alerts()).toMatch(/同じ名前の住まい/));
     list.answer(Response.json({ sites: server.users.alice?.sites }));
-    await waitFor(() => expect(alerts()).toMatch(/「別荘」は、先ほどの操作で追加できています/));
+    await waitFor(() => expect(alerts()).toMatch(/「別荘」は、先ほどの操作で追加されています/));
     await user.click(main().getByRole('link', { name: '「別荘」の準備に進む' }));
     await heading('別荘の準備');
   });
@@ -217,24 +217,24 @@ describe('adding a home', () => {
       server.users.alice = { password: '', sites: [HOME, { ...PARENTS, name: '別荘' }] };
       return failure(503, 'unavailable');
     });
-    await user.type(field('家の名前'), '別荘{Enter}');
+    await user.type(field('住まいの名前'), '別荘{Enter}');
     // The list is there with the other home.
     await waitFor(() =>
       expect(screen.getAllByRole('link', { name: /別荘/ }).length).toBeGreaterThan(0),
     );
-    expect(alerts()).toMatch(/追加できたかどうかは分かりません/);
+    expect(alerts()).toMatch(/追加できたか確認できませんでした/);
     expect(main().queryByRole('link', { name: /準備に進む/ })).toBeNull();
   });
 
   it('takes no home for the lost one that was there before', async () => {
     const { user } = await open();
     server.overrides.set(ADD, () => failure(503, 'unavailable'));
-    await user.type(field('家の名前'), '別荘{Enter}');
-    await waitFor(() => expect(alerts()).toMatch(/追加できたかどうかは分かりません/));
+    await user.type(field('住まいの名前'), '別荘{Enter}');
+    await waitFor(() => expect(alerts()).toMatch(/追加できたか確認できませんでした/));
     server.overrides.clear();
-    await user.clear(field('家の名前'));
-    await user.type(field('家の名前'), '自宅{Enter}');
-    await waitFor(() => expect(alerts()).toMatch(/同じ名前の家/));
+    await user.clear(field('住まいの名前'));
+    await user.type(field('住まいの名前'), '自宅{Enter}');
+    await waitFor(() => expect(alerts()).toMatch(/同じ名前の住まい/));
     expect(main().queryByRole('link', { name: /準備に進む/ })).toBeNull();
   });
 });
@@ -275,7 +275,7 @@ describe('the steps of the installation', () => {
     expect(text()).toContain('nck_made-up-20');
     set({ credentials: [collector], device: READ, has_reading: true });
     await pass(2000);
-    expect(status()).toContain('準備は終わりです');
+    expect(status()).toContain('準備は完了です');
     expect(text()).toContain('nck_made-up-20');
     await user.click(main().getByRole('link', { name: /「現在」/ }));
     await heading('自宅');
@@ -288,9 +288,9 @@ describe('the steps of the installation', () => {
     set({ credentials: [ONLINE], device: READ, had_device: true, has_reading: true });
     await pass(2000);
     // The device is still to be compared.
-    expect(status()).toContain('準備は終わりです');
+    expect(status()).toContain('準備は完了です');
     expect(text()).toContain('MADE-UP-0001');
-    expect(text()).not.toContain('認証情報を保存');
+    expect(text()).not.toContain('認証情報を保存し、');
     act(() => void go('/account'));
     await heading('アカウント');
     act(() => void go('/sites/1/settings/setup'));
@@ -303,7 +303,7 @@ describe('the steps of the installation', () => {
     set({ credentials: [credentialOf({ id: 7 }), used] });
     const { user } = await open();
     expect(current()).toContain('collector を動かす');
-    expect(text()).toContain('発行したときに控えた');
+    expect(text()).toContain('保存しておいた');
     expect(text()).not.toContain('nck_');
     await user.click(button('認証情報を発行し直す'));
     await waitFor(() => expect(text()).toContain('nck_made-up-22'));
@@ -344,10 +344,10 @@ describe('the steps of the installation', () => {
     set({ credentials: [credentialOf({ id: 33 })] });
     await pass(2000);
     expect(text()).not.toContain('nck_');
-    expect(status()).toContain('失効したため表示を消しました');
+    expect(status()).toContain('先ほど発行した認証情報は失効しました');
     await user.click(button('認証情報を発行し直す'));
     await waitFor(() => expect(text()).toContain('nck_made-up-21'));
-    expect(status()).not.toContain('失効したため');
+    expect(status()).not.toContain('失効しました');
   });
 
   it('do not take an older answer for a revocation', async () => {
@@ -389,7 +389,7 @@ describe('the steps of the installation', () => {
     set({ credentials: [{ ...ONLINE, device: 'other_device_found' }], other_device: OTHER });
     const { user } = await open();
     expect(current()).toContain('MADE-UP-0002');
-    expect(status()).toContain('ご自分の機器なら');
+    expect(status()).toContain('ご自分の機器であれば');
     await user.click(button('この機器を登録する…'));
     const question = within(screen.getByRole('dialog', { name: 'この機器を登録しますか' }));
     // There is none that would lose its place.
@@ -404,7 +404,7 @@ describe('the steps of the installation', () => {
     set(wrong);
     const { user, path } = await open();
     expect(current()).toContain('最初の測定値を受け取る');
-    expect(current()).toContain('この機器は、ご自分のものですか');
+    expect(current()).toContain('ご自分の機器ですか');
     expect(current()).toContain('MADE-UP-0001');
     // The first reading may be faster than the user.
     set({ ...wrong, device: READ, has_reading: true });
@@ -420,11 +420,11 @@ describe('the steps of the installation', () => {
     const found = { credentials: [waiting], had_device: true, has_reading: true };
     set({ ...found, other_device: { ...OTHER, was_registered: true } });
     await pass(2000);
-    expect(status()).toContain('前に登録していた機器だけです');
+    expect(status()).toContain('以前登録していた機器だけです');
     expect(current()).toContain('device.json');
     set({ ...found, other_device: OTHER });
     await pass(2000);
-    expect(status()).toContain('ご自分の機器なら');
+    expect(status()).toContain('ご自分の機器であれば');
     expect(current()).not.toContain('device.json');
   });
 
@@ -435,8 +435,8 @@ describe('the steps of the installation', () => {
     const credentials = [{ ...ONLINE, id: 20 }];
     set({ credentials, device: READ, had_device: true, has_reading: true });
     await pass(2000);
-    expect(status()).toContain('準備は終わりです');
-    expect(text()).toContain('この機器は、ご自分のものですか');
+    expect(status()).toContain('準備は完了です');
+    expect(text()).toContain('ご自分の機器ですか');
     expect(button('違う機器なので外す…')).toBeDefined();
   });
 
@@ -466,11 +466,17 @@ describe('the steps of the installation', () => {
     await open();
     for (const [settings, expected] of [
       [{ refused_connection: { reason: 'token_revoked', at: '' } }, /失効した認証情報/],
-      [{ refused_connection: { reason: 'collector_too_old', at: '' } }, /collector が古すぎます/],
-      [{ refused_connection: { reason: 'collector_too_new', at: '' } }, /サーバーが古すぎます/],
+      [
+        { refused_connection: { reason: 'collector_too_old', at: '' } },
+        /collector のバージョンが古すぎます/,
+      ],
+      [
+        { refused_connection: { reason: 'collector_too_new', at: '' } },
+        /サーバーのバージョンが古すぎます/,
+      ],
       [{ refused_connection: { reason: 'clock_skew', at: '' } }, /時計がずれています/],
-      [{ refused_device: 'other_site' }, /別の家に登録されています/],
-      [{ refused_device: 'other_device' }, /登録とは別の蓄電システム/],
+      [{ refused_device: 'other_site' }, /別の住まいに登録されています/],
+      [{ refused_device: 'other_device' }, /^別の蓄電システム/],
       [{ credentials: [{ ...ONLINE, device: 'not_found' }] }, /見つかりません/],
     ] as [Partial<SiteSettings>, RegExp][]) {
       set({ credentials: [credentialOf()], ...settings });
@@ -522,7 +528,7 @@ describe('the notices of a home', () => {
 
   it('offer viewers nothing that they cannot use', async () => {
     await show(2, none);
-    await main().findByText(/家の所有者が収集機器を動かすと/);
+    await main().findByText(/所有者が準備を終えると/);
     expect(main().queryByRole('link')).toBeNull();
   });
 });
@@ -581,7 +587,7 @@ describe('the settings', () => {
 
   it.each(['/sites/2/settings', '/sites/2/settings/setup'])('refuse viewers: %s', async (path) => {
     const { user } = openApp(path);
-    await heading('この画面は家の所有者だけが使えます');
+    await heading('この画面を使えるのは所有者だけです');
     await user.click(screen.getByRole('link', { name: '「現在」を開く' }));
     await heading('実家');
   });
@@ -590,7 +596,7 @@ describe('the settings', () => {
     'do not say whether there is a home: %s',
     async (path) => {
       openApp(path);
-      await heading('家が見つかりません');
+      await heading('住まいが見つかりません');
     },
   );
 
@@ -598,12 +604,12 @@ describe('the settings', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true, now: Date.parse('2026-12-24T03:00:00Z') });
     await open();
     for (const expected of [
-      '応答しています',
+      '通信中',
       'MADE-UP-0001',
       '2026年12月1日',
       '最後の通信9:00',
       '最後の接続9:00',
-      '接続中',
+      '通信中',
       '0.1.0',
       'Asia/Tokyo',
     ]) {
@@ -613,8 +619,8 @@ describe('the settings', () => {
     set({ credentials: [credentialOf()], device: { ...DEVICE, serial_number: null } });
     await pass(5000);
     expect(text()).toContain('製造番号不明');
-    expect(text()).toContain('まだ使われていません');
-    expect(text()).toContain('不明（collector がつながっていません）');
+    expect(text()).toContain('未使用');
+    expect(text()).toContain('不明（collector が未接続）');
     expect(main().getByRole('link', { name: '準備の手順を続ける' }).getAttribute('href')).toBe(
       '/sites/1/settings/setup',
     );
@@ -622,7 +628,7 @@ describe('the settings', () => {
 
   it('change the name everywhere', async () => {
     const { user } = await open();
-    const input = field('家の名前');
+    const input = field('住まいの名前');
     expect(input.value).toBe('自宅');
     await user.clear(input);
     await user.type(input, '新居{Enter}');
@@ -631,7 +637,7 @@ describe('the settings', () => {
     const done = main().getByText('名前を「新居」に変更しました。');
     await waitFor(() => expect(document.activeElement).toBe(done));
     expect(screen.queryAllByRole('link', { name: /自宅/ })).toEqual([]);
-    expect(field('家の名前').value).toBe('新居');
+    expect(field('住まいの名前').value).toBe('新居');
   });
 
   it('get a name that was changed elsewhere before long', async () => {
@@ -641,7 +647,7 @@ describe('the settings', () => {
     await pass(60_000);
     expect(screen.getAllByRole('link', { name: /新居/ }).length).toBeGreaterThan(0);
     await heading('新居の設定');
-    expect(field('家の名前').value).toBe('新居');
+    expect(field('住まいの名前').value).toBe('新居');
   });
 
   it('issue a credential that is shown once', async () => {
@@ -682,7 +688,7 @@ describe('the settings', () => {
     set({ credentials: [ONLINE], device: DEVICE, has_reading: true });
     await pass(5000);
     expect(text()).not.toContain('nck_');
-    expect(text()).toContain('失効したため、表示を消しました');
+    expect(text()).toContain('先ほど発行した認証情報は失効しました');
     // Nobody can be asked to use it any more.
     expect(text()).not.toContain('認証情報を発行しました');
     await user.type(field('新しい認証情報の名前'), 'PC{Enter}');
@@ -694,7 +700,7 @@ describe('the settings', () => {
     const { user } = await open();
     await user.click(main().getByText('collector を動かす手順'));
     expect(text()).toContain("--server-url 'https://battery.example'");
-    expect(text()).toContain('発行したときに控えた');
+    expect(text()).toContain('保存しておいた');
     expect(text()).toContain('もう一度コマンドを実行してください');
   });
 
@@ -702,10 +708,10 @@ describe('the settings', () => {
     const { user } = await open();
     await user.type(field('新しい認証情報の名前'), ' {Enter}');
     expect(document.activeElement).toBe(field('新しい認証情報の名前'));
-    expect(field('家の名前').getAttribute('aria-invalid')).toBe('false');
-    await user.clear(field('家の名前'));
-    await user.type(field('家の名前'), '{Enter}');
-    expect(document.activeElement).toBe(field('家の名前'));
+    expect(field('住まいの名前').getAttribute('aria-invalid')).toBe('false');
+    await user.clear(field('住まいの名前'));
+    await user.type(field('住まいの名前'), '{Enter}');
+    expect(document.activeElement).toBe(field('住まいの名前'));
   });
 
   it('show the last of all contacts', async () => {
@@ -753,7 +759,7 @@ describe('the settings', () => {
     await user.click(dialog(/失効させますか/).getByRole('button', { name: '失効させる' }));
     await pass(5000);
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(document.activeElement?.textContent).toMatch(/番号 1）は、もう失効しています/);
+    expect(document.activeElement?.textContent).toMatch(/番号 1）はすでに失効しています/);
   });
 
   it('take over a new name everywhere if the answer was lost', async () => {
@@ -763,8 +769,8 @@ describe('the settings', () => {
       server.users.alice = { password: '', sites: [{ ...HOME, name: '新居' }, PARENTS] };
       return failure(503, 'unavailable');
     });
-    await user.clear(field('家の名前'));
-    await user.type(field('家の名前'), '新居{Enter}');
+    await user.clear(field('住まいの名前'));
+    await user.type(field('住まいの名前'), '新居{Enter}');
     await waitFor(() => expect(alerts()).toMatch(/混み合って/));
     await pass(5000);
     await heading('新居の設定');
@@ -777,7 +783,7 @@ describe('the settings', () => {
     const waiting = { ...ONLINE, device: 'other_device_found' } as const;
     const { user } = await open({ credentials: [waiting], other_device: OTHER });
     expect(text()).toContain('新しい蓄電システムが見つかりました');
-    expect(text()).toContain('応答せず、別の機器が見つかりました');
+    expect(text()).toContain('応答なし（別の機器が見つかりました）');
     const ask = () => user.click(button('この機器に切り替える…'));
     const question = () => dialog('この機器に切り替えますか');
     const agree = () =>
@@ -786,14 +792,14 @@ describe('the settings', () => {
     for (const expected of ['NEW-MODEL', 'MADE-UP-0002', 'MADE-UP-0001']) {
       expect(question().getByText(expected)).toBeDefined();
     }
-    expect(question().getByText(/これまでの測定値は、すべて残ります/)).toBeDefined();
-    expect(question().getByText(/元の機器は、この家の登録から外れます/)).toBeDefined();
+    expect(question().getByText(/これまでの測定値はすべて残り/)).toBeDefined();
+    expect(question().getByText(/元の機器は登録から外れ/)).toBeDefined();
     expect(question().getByText(/ここに表示されるのは一台だけです/)).toBeDefined();
     const path = 'POST /api/v1/sites/1/devices';
     server.overrides.set(path, () => failure(409, 'device_elsewhere'));
     await agree();
     await waitFor(() =>
-      expect(question().getByRole('alert').textContent).toMatch(/別の家に登録されています/),
+      expect(question().getByRole('alert').textContent).toMatch(/別の住まいに登録されています/),
     );
     server.overrides.clear();
 
@@ -802,26 +808,26 @@ describe('the settings', () => {
     set({ credentials: [waiting], device: DEVICE, has_reading: true, other_device: another });
     await pass(5000);
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(document.activeElement?.textContent).toMatch(/機器が変わりました/);
+    expect(document.activeElement?.textContent).toMatch(/機器の状態が変わりました/);
     await ask();
     await agree();
     await waitFor(() => expect(document.activeElement?.textContent).toMatch(/登録しました/));
     expect(server.changes).toEqual([{ name: path, body: { key: 'b2', replaces: 5 } }]);
     // The collector still has to change.
-    await waitFor(() => expect(text()).toContain('切り替わるのを待っています'));
+    await waitFor(() => expect(text()).toContain('新しい機器への切り替え待ち'));
     expect(text()).toContain('device.json');
     expect(text()).not.toContain('新しい蓄電システムが見つかりました');
     expect(main().queryByRole('button', { name: /切り替える/ })).toBeNull();
     set({ ...server.settings, credentials: [ONLINE] });
     await pass(5000);
-    expect(text()).toContain('応答しています');
+    expect(text()).toContain('通信中');
     expect(text()).not.toContain('device.json');
   });
 
   it.each([
     ['by_hand', /手順は、見つかった機器の情報の下に/, /device\.json を削除する/],
-    ['device_in_use', /もう一つの collector が読み取っています/, /MADE-UP-0002/],
-    ['other_site', /別の家に登録されています/, /MADE-UP-0002/],
+    ['device_in_use', /別の collector が読み取っています/, /MADE-UP-0002/],
+    ['other_site', /別の住まいに登録されています/, /MADE-UP-0002/],
   ] as const)(
     'explain a device that cannot be taken at once: %s',
     async (registration, ...texts) => {
@@ -844,7 +850,7 @@ describe('the settings', () => {
       credentials: [{ ...ONLINE, device: 'other_device_found' }],
       other_device: { ...OTHER, was_registered: true },
     });
-    expect(text()).toContain('前に登録していた蓄電システムが見つかりました');
+    expect(text()).toContain('以前登録していた蓄電システムが見つかりました');
     expect(text()).not.toContain('device.json');
     expect(button('この機器に切り替える…')).toBeDefined();
   });
@@ -856,8 +862,10 @@ describe('the settings', () => {
     const missing = { ...ONLINE, device: 'not_found' } as const;
     set({ credentials: [missing], device: DEVICE, has_reading: true });
     await pass(5000);
-    expect(text()).toContain('最長 1 時間ほどかかります。見つかると、ここで切り替えられます。');
-    expect(text()).toContain('collector を起動し直してください');
+    expect(text()).toContain(
+      '見つかると、ここで切り替えられます。見つかるまで最長 1 時間ほどかかります。',
+    );
+    expect(text()).toContain('collector を再起動してください');
   });
 
   it('say what happens with the next device', async () => {
@@ -867,7 +875,7 @@ describe('the settings', () => {
     const several = { ...ONLINE, device: 'several_devices_found' } as const;
     set({ credentials: [several], had_device: true, has_reading: true });
     await pass(5000);
-    expect(text()).toContain('確かめてから登録します');
+    expect(text()).toContain('確認して登録してください');
     expect(text()).not.toContain('自動で登録されます');
     expect(text()).toContain('export DEVICE_IP=');
   });
@@ -879,7 +887,7 @@ describe('the settings', () => {
     set({ credentials: [credentialOf()], device: { ...DEVICE, id: 6 }, has_reading: true });
     await pass(5000);
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(document.activeElement?.textContent).toMatch(/機器が変わりました/);
+    expect(document.activeElement?.textContent).toMatch(/機器の状態が変わりました/);
   });
 
   it('release the device after a question', async () => {
@@ -888,8 +896,8 @@ describe('the settings', () => {
     const question = () => dialog('蓄電システムを外しますか');
     const release = () =>
       question().getByRole<HTMLButtonElement>('button', { name: 'この機器を外す' });
-    expect(question().getByText(/これまでの測定値は、すべて残ります/)).toBeDefined();
-    expect(question().getByText(/交換したときは、外す必要はありません/)).toBeDefined();
+    expect(question().getByText(/これまでの測定値はすべて残り/)).toBeDefined();
+    expect(question().getByText(/交換した場合は、外す必要はありません/)).toBeDefined();
 
     const path = 'DELETE /api/v1/sites/1/devices/5';
     server.overrides.set(path, () => failure(503, 'unavailable'));
@@ -914,7 +922,7 @@ describe('the settings', () => {
     // The question about a device comes first, since only the owner can answer it.
     set({ credentials: [credentialOf()], refused_connection, other_device: OTHER });
     await pass(5000);
-    expect(text()).toContain('ご自分の機器なら');
+    expect(text()).toContain('ご自分の機器であれば');
     expect(text()).not.toContain('時計がずれています');
   });
 

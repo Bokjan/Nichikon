@@ -13,9 +13,9 @@ import type { DetailName, DetailsState } from './state';
 import { useDayHours } from './useDayHours';
 
 const TITLES: Record<DetailName, string> = {
-  hours: 'いつ多かったか',
+  hours: '多かった時間帯',
   average: '平均的な一日',
-  flows: '発電の行き先と消費の元',
+  flows: '発電と消費の内訳',
   battery: '蓄電池',
   peaks: '最大電力',
 };
@@ -94,7 +94,7 @@ export default memo(function Details({ data, site, limits, state, change, canFet
       </div>
       {period.kind === 'all' && (
         <p className={styles.note}>
-          「{TITLES.hours}」と「{TITLES.average}」は、月と年で見られます。
+          「{TITLES.hours}」と「{TITLES.average}」は、月か年を選ぶと表示されます。
         </p>
       )}
     </section>

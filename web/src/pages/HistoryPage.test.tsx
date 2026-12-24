@@ -224,7 +224,7 @@ describe('the address', () => {
 
   it('of a home that is not in the list shows nothing', async () => {
     await open('/sites/9/history');
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('家が見つかりません');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('住まいが見つかりません');
   });
 });
 
@@ -538,7 +538,7 @@ describe('what is shown', () => {
     expect(totals()).toContain('12月20日（日） 23:10 からこの日の最初の測定までの分');
     expect(rows()[1]?.[0]).toBe('0時＊1');
     expect(rows()[2]?.[0]).toBe('1時');
-    expect(screen.getByText('＊1 測定が途切れていた間の分を含みます。')).toBeDefined();
+    expect(screen.getByText('＊1 測定が途切れていた間の分も含まれています。')).toBeDefined();
   });
 });
 
@@ -904,7 +904,9 @@ describe('longer periods', () => {
       server.energy = { ...KNOWN, sold_wh: 40, charged_wh: 0 };
       await open(month);
       expect(course()).toContain('発電は最大 13.0 kWh（2月9日（月））。');
-      expect(course()).toContain('最大には、途切れた間の分を含む日（5日）を入れていません。');
+      expect(course()).toContain(
+        '測定が途切れていた間の分を含む日（5日）は、最大の計算から除いています。',
+      );
       expect(course()).toContain('充電はありませんでした。');
       // There was some in the gap, so that is neither nothing nor the most of a day.
       expect(course()).not.toContain('売電はありませんでした');
@@ -962,7 +964,7 @@ describe('longer periods', () => {
       ['all', '年', '2021年'],
     ] as const) {
       await open(`/sites/1/history/${kind}`);
-      expect(course()).toContain(`押すと、値とその${it}への入り口を表示`);
+      expect(course()).toContain(`押すと、値とその${it}へのリンクを表示`);
       fireEvent.keyDown(screen.getByRole('slider'), { key: 'PageDown' });
       expect(value()).toContain(back);
       cleanup();
@@ -1023,7 +1025,7 @@ describe('longer periods', () => {
     expect(names().filter((name) => name.startsWith('＊'))).toHaveLength(3);
     // One sentence for the gap. What the totals say as well, is only there.
     expect(remarks()).toEqual([
-      '4日の途中から7日の途中まで測定が途切れました。その間の分は7日に入っています。',
+      '4日の途中から7日の途中まで測定が途切れました。その間の分は7日の分に含まれています。',
     ]);
     // The same as in the table.
     expect(rows().flatMap(([name]) => (name?.includes('＊') ? name : []))).toEqual([
@@ -1034,7 +1036,7 @@ describe('longer periods', () => {
     for (let i = 0; i < 4; i++) fireEvent.keyDown(slider, { key: 'ArrowRight' });
     expect(value()).toBe('2月5日（木）、測定値がありません。');
     fireEvent.keyDown(slider, { key: 'ArrowLeft' });
-    expect(value()).toContain('放電 3.5 kWh、＊測定が途切れたため、その後の分は含みません。');
+    expect(value()).toContain('放電 3.5 kWh、＊測定が途切れたため、その後の分は含まれていません。');
   });
 
   describe('that are not over', () => {
@@ -1111,7 +1113,9 @@ describe('longer periods', () => {
           ? { samples: 15 * 60 }
           : {};
     await open('/sites/1/history/month/2021-12-28');
-    expect(totals()).toContain('＊12月25日（土）に測定を始めたため、それより前の分は含みません。');
+    expect(totals()).toContain(
+      '＊12月25日（土）に測定を始めたため、それより前の分は含まれていません。',
+    );
     // Nothing is missing before, and so nothing is marked or read there.
     expect(remarks()).toEqual([]);
     expect(document.querySelectorAll('[class*=plot] > [class*=missing]')).toHaveLength(0);
@@ -1623,7 +1627,7 @@ describe('a period without data', () => {
     expect(screen.queryByText(/次に測定できたとき/)).toBeNull();
     server.summary = { energy_counted_later: true };
     await press('前の日');
-    expect(screen.getByText(/次に測定できたときの分に入っています/)).toBeDefined();
+    expect(screen.getByText(/次に測定できたときの分に含まれています/)).toBeDefined();
   });
 
   it('leads to the first one if it is before all others', async () => {
@@ -1684,28 +1688,28 @@ describe('comparing', () => {
     await open('/sites/1/history/month/2026-11-10');
     expect(server.periods).toHaveLength(3);
     expect(button('なし').getAttribute('aria-pressed')).toBe('true');
-    expect(comparison()).toBe('比較比べる相手なし前月前年の同じ月');
+    expect(comparison()).toBe('比較比較の対象なし前月前年の同じ月');
     await press('前年の同じ月');
     expect(address()).toBe('/sites/1/history/month/2026-11-10?compare=year');
     expect(document.activeElement).toBe(button('前年の同じ月'));
     expect(server.periods.slice(3)).toEqual(['energy 2025-11-01 2025-12-01 day']);
-    expect(comparison()).toContain('相手：2025年11月');
+    expect(comparison()).toContain('対象：2025年11月');
     expect(difference('発電')).toEqual(['370.2', '740.4', '370.2 kWh少ない−370.2 −50 %']);
     await press('なし');
     expect(address()).toBe('/sites/1/history/month/2026-11-10');
-    expect(comparison()).not.toContain('相手：');
+    expect(comparison()).not.toContain('対象：');
   });
 
   it('stays on the way to other periods, kinds and homes, and back', async () => {
     await open('/sites/1/history/month/2026-11-10?compare=year');
     await press('前の月');
     expect(address()).toBe('/sites/1/history/month/2026-10-10?compare=year');
-    expect(comparison()).toContain('相手：2025年10月');
+    expect(comparison()).toContain('対象：2025年10月');
     await press('週');
     expect(address()).toBe('/sites/1/history/week/2026-10-10?compare=year');
     // The days of the week are the same.
     expect(comparison()).toContain(
-      '相手：2025年10月6日（月）～10月12日（日）（曜日をそろえた 52 週前）',
+      '対象：2025年10月6日（月）～10月12日（日）（曜日をそろえた 52 週前）',
     );
     for (const link of screen.getAllByRole('link', { name: /実家/ })) {
       expect(link.getAttribute('href')).toBe('/sites/2/history/week/2026-10-10?compare=year');
@@ -1729,7 +1733,7 @@ describe('comparing', () => {
   it('is with the year before for a year, however it was chosen', async () => {
     await open('/sites/1/history/year/2025-11-10?compare=previous');
     expect(button('前年').getAttribute('aria-pressed')).toBe('true');
-    expect(comparison()).toContain('相手：2024年');
+    expect(comparison()).toContain('対象：2024年');
     // Going on to a month, it is again what was chosen.
     await press('月');
     expect(button('前月').getAttribute('aria-pressed')).toBe('true');
@@ -1743,7 +1747,7 @@ describe('comparing', () => {
       'periods 2026-12-01 2027-01-01',
       'summary 2026-12-01 2027-01-01',
     ]);
-    expect(comparison()).toContain('相手：11月、まだ途中のため 1日～23日');
+    expect(comparison()).toContain('対象：11月、途中のため 1日～23日');
     expect(difference('発電')).toEqual(['283.8', '283.8', '同じ±0.0']);
     // The totals go on to the present, and stay.
     expect(totals()).toContain('発電12.3 kWh');
@@ -1753,10 +1757,8 @@ describe('comparing', () => {
     vi.setSystemTime(Date.parse('2026-03-31T03:00:00Z'));
     server.extent = { first_day: '2021-12-25', last_day: '2026-03-31' };
     await open('/sites/1/history/month?compare=previous');
-    expect(comparison()).toContain(
-      '相手：2月、まだ途中のため この月は 1日～30日、前月は 1日～28日',
-    );
-    expect(comparison()).toContain('長さが違います（30日と28日）。');
+    expect(comparison()).toContain('対象：2月、途中のため この月は 1日～30日、前月は 1日～28日');
+    expect(comparison()).toContain('期間の長さが違うため（30日と28日）、');
     cleanup();
     server.items = (start) => (start < '2026-02-28T15' ? NOTHING : {});
     await open('/sites/1/history/month?compare=previous');
@@ -1811,7 +1813,7 @@ describe('comparing', () => {
       'energy 2025-01-01 2025-12-24 day',
       'energy 2026-01-01 2026-12-24 day',
     ]);
-    expect(comparison()).toContain('まだ途中のため 1月1日～12月23日');
+    expect(comparison()).toContain('途中のため 1月1日～12月23日');
     // 357 days of each. The first one begins in the year before for the server here, and has twice as much.
     expect(difference('発電')?.slice(0, 2)).toEqual(['4417.7', '8810.8']);
   });
@@ -1833,7 +1835,9 @@ describe('comparing', () => {
       ...(start === '2026-10-29T15:00:00.000Z' && { gap_from: '2026-10-26T03:00:00Z' }),
     });
     await open('/sites/1/history/month/2026-11-10?compare=previous');
-    expect(value()).toMatch(/、前月：測定が途切れていた間の分を含みます。、前月：10月30日（金）$/);
+    expect(value()).toMatch(
+      /、前月：測定が途切れていた間の分も含まれています。、前月：10月30日（金）$/,
+    );
     fireEvent.keyDown(screen.getByRole('slider'), { key: 'ArrowLeft' });
     expect(value()).not.toContain('途切れ');
   });
@@ -1904,14 +1908,14 @@ describe('comparing', () => {
     server.extent = { first_day: '2026-10-31', last_day: '2026-12-24' };
     cleanup();
     await open('/sites/1/history/month/2026-11-10?compare=previous');
-    expect(comparison()).toContain('相手：10月');
+    expect(comparison()).toContain('対象：10月');
   });
 
   it('is up to the last full hour for the present day', async () => {
     await open('/sites/1/history?compare=year');
     expect(server.periods).toContain('energy 2025-12-24 2025-12-25 hour');
     // The hour that ends at noon is over, but not counted yet.
-    expect(comparison()).toContain('まだ途中のため 0時～11時');
+    expect(comparison()).toContain('途中のため 0時～11時');
     expect(difference('発電')).toEqual(['135.7', '271.5', expect.stringMatching(/−135.8 −50 %$/)]);
     await pass(3 * MINUTE);
     expect(comparison()).toContain('0時～12時');
@@ -1921,9 +1925,9 @@ describe('comparing', () => {
   it('waits for something that is over', async () => {
     vi.setSystemTime(Date.parse('2026-11-30T15:30:00Z'));
     await open('/sites/1/history/month?compare=previous');
-    expect(comparison()).toContain('最初の 1 日が終わると、比べられます。');
+    expect(comparison()).toContain('最初の 1 日が終わると比較できます。');
     await press('日');
-    expect(comparison()).toContain('最初の 1 時間が終わると、比べられます。');
+    expect(comparison()).toContain('最初の 1 時間が終わると比較できます。');
   });
 
   it('has nothing for the 29th of February, and none before the first record', async () => {
@@ -1945,8 +1949,10 @@ describe('comparing', () => {
       ...(start === '2026-09-30T15:00:00.000Z' && { gap_from: '2026-09-28T00:00:00Z' }),
     });
     await open('/sites/1/history/month/2026-11-10?compare=previous');
-    expect(comparison()).toContain('前月の値には、前から測定が途切れていた間の分も入っています。');
-    expect(difference('発電')).toEqual(['370.2', '382.5', '差は示せません－']);
+    expect(comparison()).toContain(
+      '前月の値には、その前に測定が途切れていた間の分も含まれています。',
+    );
+    expect(difference('発電')).toEqual(['370.2', '382.5', '差は表示できません－']);
   });
 
   it('draws both, on one scale, each quantity on its own', async () => {
@@ -2044,12 +2050,12 @@ describe('comparing', () => {
     await press('前月');
     expect(rows()).toHaveLength(31);
     // What is known of it is there, and the rest has its place.
-    expect(difference('発電')).toEqual(['12.3', '－', '差は示せません－']);
+    expect(difference('発電')).toEqual(['12.3', '－', '差は表示できません－']);
     expect(comparison()).not.toContain('取得できません');
     answer(failure(500, 'internal'));
     server.overrides.set('GET /api/v1/sites/1/energy', () => failure(500, 'internal'));
     await pass(MINUTE);
-    expect(comparison()).toContain('比べる値を取得できません。自動でもう一度試します。');
+    expect(comparison()).toContain('比較する値を取得できません。自動でもう一度試します。');
     expect(remarks()).toContain('前月の値を取得できません。自動でもう一度試します。');
     // The bars of the period itself are there.
     expect(bars.at(-4)?.series[0]?.values[4]).toBe(12.34);
@@ -2106,7 +2112,7 @@ describe('marks', () => {
     expect(lanes()).toEqual(['モード売電', '抑制', '異常']);
     expect(course()).toContain('異常：5日（コード 205）');
     expect(course()).toContain('出力抑制：5日');
-    expect(course()).toContain('印は新しいものだけです');
+    expect(course()).toContain('新しいものだけを表示しています');
     fireEvent.keyDown(screen.getByRole('slider'), { key: 'Home' });
     for (let day = 1; day < 5; day++) {
       fireEvent.keyDown(screen.getByRole('slider'), { key: 'ArrowRight' });
@@ -2118,7 +2124,7 @@ describe('marks', () => {
     server.overrides.set('GET /api/v1/sites/1/periods', () => failure(503, 'unavailable'));
     await open('/sites/1/history/day/2026-12-20');
     await pass(MINUTE);
-    expect(course()).toContain('モード、出力抑制、異常、欠測の印を取得できません。');
+    expect(course()).toContain('運転モード、出力抑制、異常、測定の途切れを表示できません。');
     expect(drawn).toHaveLength(4);
     expect(notices()).toEqual([]);
     server.overrides.clear();
@@ -2423,7 +2429,7 @@ describe('when something fails', () => {
     await open();
     server.users.alice = { password: '', sites: [] };
     await pass(MINUTE);
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('家が見つかりません');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('住まいが見つかりません');
     // Only whether there is a home by now is still asked.
     const others = () => server.requests.filter((name) => name !== 'GET /api/v1/sites');
     const count = others().length;

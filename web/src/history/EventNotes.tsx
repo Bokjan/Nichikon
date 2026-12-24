@@ -20,7 +20,7 @@ export function lackingIn(
 ): string[] {
   return [
     ...(events?.hasFailed
-      ? ['モード、出力抑制、異常、欠測の印を取得できません。自動でもう一度試します。']
+      ? ['運転モード、出力抑制、異常、測定の途切れを表示できません。自動でもう一度試します。']
       : []),
     ...(otherName !== undefined && other?.hasFailed
       ? [`${otherName}の値を取得できません。自動でもう一度試します。`]
@@ -45,7 +45,7 @@ export function EventNotes({ notes, hasMissing, truncated, lacking }: Props) {
       ))}
       {truncated.length > 0 && (
         <p className={styles.note}>
-          件数が多いため、印は新しいものだけです。短い期間ではすべて表示します。
+          件数が多いため、新しいものだけを表示しています。短い期間を選ぶと、すべて表示されます。
         </p>
       )}
     </>

@@ -12,7 +12,7 @@ export function LoginPage() {
   return (
     <Card title="ログイン">
       {state.kind === 'out' && state.reason === 'ended' && (
-        <p>ログインの状態が終了しました。もう一度ログインしてください。</p>
+        <p>ログアウトされました。もう一度ログインしてください。</p>
       )}
       {state.kind === 'out' && state.newPassword && <p>{NEW_PASSWORD[state.newPassword]}</p>}
       <LoginForm />
@@ -23,7 +23,7 @@ export function LoginPage() {
 /** For whoever logged out before there was an answer. */
 const NEW_PASSWORD: Record<NewPassword, string> = {
   changed:
-    'パスワードを変更して、ログアウトしました。次からは新しいパスワードでログインしてください。',
+    'パスワードを変更して、ログアウトしました。次回からは新しいパスワードでログインしてください。',
   uncertain:
-    'ログアウトしました。パスワードが変更されたかどうかは確認できていません。新しいパスワードでログインできなければ、前のパスワードをお試しください。',
+    'ログアウトしました。パスワードが変更されたかどうかは、確認できませんでした。新しいパスワードでログインできない場合は、前のパスワードをお試しください。',
 };

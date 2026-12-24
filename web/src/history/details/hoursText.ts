@@ -40,7 +40,9 @@ export function cellValue(
     const mean = meanOf(place, of);
     if (mean !== null) {
       const isBoth = place.every((one) => amountOf(one, of) !== null);
-      const which = isBoth ? 'その平均です。' : `量が分かる ${withUnit(1, '回分')}です。`;
+      const which = isBoth
+        ? '表示しているのは、その平均です。'
+        : `表示しているのは、量が分かる ${withUnit(1, '回分')}です。`;
       return { value: inKwh(mean), notes: [`${twice}ました。${which}`] };
     }
     const isOpen = place.some(({ known }) => known === 'open');
@@ -79,14 +81,14 @@ export function heatText(
   const cells = values.flatMap((value, cell) =>
     value !== null && formatEnergy(value) === formatEnergy(most) ? [cell] : [],
   );
-  const among = hasUnknown ? '量が分かる時間の中では、' : '';
+  const among = hasUnknown ? '量が分かる時間の中で、' : '';
   const usual = highestOf(averageOf(places, of, () => true));
   return [
     usual &&
-      `平均すると ${hoursText(usual.hours)}が最も多く、${withUnit(1, '時間')}に ${inKwh(usual.value)}です。`,
+      `平均すると ${hoursText(usual.hours)}が最も多く、${withUnit(1, '時間')}あたり ${inKwh(usual.value)}です。`,
     cells.length > MOST_NAMED
-      ? `${among}${withUnit(1, '時間')}の${name}は最大 ${inKwh(most)}で、${withUnit(cells.length, '回')}ありました。`
-      : `${among}${name}が最も多かった時間は、${cells.map((cell) => cellText(from, cell)).join('と')}の ${inKwh(most)}です。`,
+      ? `${among}${withUnit(1, '時間')}の${name}の最大は ${inKwh(most)}で、${withUnit(cells.length, '回')}ありました。`
+      : `${among}${name}が最も多かったのは、${cells.map((cell) => cellText(from, cell)).join('と')}の ${inKwh(most)}です。`,
   ]
     .filter(Boolean)
     .join('');

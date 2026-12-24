@@ -66,18 +66,18 @@ export function notesOn(summary: Summary, context: Context): string[] {
     if (start - from > TOLERANCE_MS) {
       const text = momentText(from, timeZone, period);
       notes.push(
-        `測定が途切れていたため、${withUnit(text, 'から')}${self}の最初の測定までの分をすべて含みます。`,
+        `測定が途切れていたため、${withUnit(text, 'から')}${self}の最初の測定までの分もすべて含まれています。`,
       );
     }
   } else {
     // Nothing is known from before the first reading: the home or its device was new.
     const text = beginning(summary, context);
-    if (text) notes.push(`${text}に測定を始めたため、それより前の分は含みません。`);
+    if (text) notes.push(`${text}に測定を始めたため、それより前の分は含まれていません。`);
   }
 
   if (lacksEnd(energy, asked)) {
     const text = momentText(Date.parse(energy.energy_until ?? ''), timeZone, period);
-    notes.push(`測定が途切れたため、${withUnit(text, 'より後')}の分は含みません。`);
+    notes.push(`測定が途切れたため、${withUnit(text, 'より後')}の分は含まれていません。`);
   }
   const doubts = doubtsOf(energy);
   for (const doubt of doubts) {
@@ -85,10 +85,10 @@ export function notesOn(summary: Summary, context: Context): string[] {
     notes.push(`${days === null ? '' : `${days}に`}${DOUBTS[doubt]}`);
   }
   if (is_partial && hasPower) {
-    notes.push('測定が途切れた時間があります。途切れている間の残量と電力の変化は分かりません。');
+    notes.push('測定が途切れた時間があります。その間の残量と電力の変化は分かりません。');
   } else if (is_partial && !lacksEnd(energy, asked) && doubts.length === 0) {
     // Neither the charge nor the power is shown, so this is only about whether the totals are right.
-    notes.push('測定が途切れた時間がありますが、電力量の合計には含まれています。');
+    notes.push('測定が途切れた時間がありますが、その間の電力量も合計に含まれています。');
   }
   return notes;
 }
@@ -117,9 +117,9 @@ function beginning({ energy, expected_samples }: Summary, context: Context): str
 export type Mark = 'includes_gap' | 'lacks_start' | 'lacks_end' | Doubt;
 
 export const MARKS: Record<Mark, string> = {
-  includes_gap: '測定が途切れていた間の分を含みます。',
-  lacks_start: '途中から測定を始めたため、それより前の分は含みません。',
-  lacks_end: '測定が途切れたため、その後の分は含みません。',
+  includes_gap: '測定が途切れていた間の分も含まれています。',
+  lacks_start: '途中から測定を始めたため、それより前の分は含まれていません。',
+  lacks_end: '測定が途切れたため、その後の分は含まれていません。',
   ...SHORT_DOUBTS,
 };
 

@@ -57,7 +57,7 @@ afterEach(() => {
 });
 
 describe('after an update of the server', () => {
-  const notice = () => screen.queryByText(/サーバーが更新されました/);
+  const notice = () => screen.queryByText(/新しいバージョンがあります/);
 
   it('「現在」 is loaded again once nothing has been touched for five minutes', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -128,7 +128,7 @@ describe('after an update of the server', () => {
       act(() => void go(path));
       await pass(30 * 60_000);
       expect(reload).not.toHaveBeenCalled();
-      expect(notice()?.textContent).toContain('入力した内容');
+      expect(notice()?.textContent).toContain('入力中の内容');
     },
   );
 
@@ -324,7 +324,7 @@ describe('after an update of the server', () => {
     fireEvent.change(field, { target: { value: 'half' } });
     expect(notice()).toBeNull();
     tell('two');
-    expect(notice()?.textContent).toContain('入力した内容');
+    expect(notice()?.textContent).toContain('入力中の内容');
     expect(screen.getByRole('button', { name: '再読み込み' })).toBeDefined();
     await pass(30 * 60_000);
     expect(field.value).toBe('half');
@@ -499,7 +499,7 @@ describe('the hint to install the program', () => {
   it('is gone for good once it has been dismissed', async () => {
     setBrowser({ agent: IPHONE });
     const { user } = await open();
-    await user.click(screen.getByRole('button', { name: 'この案内を表示しない' }));
+    await user.click(screen.getByRole('button', { name: '今後表示しない' }));
     expect(hint()).toBeNull();
     cleanup();
     stop();
@@ -515,7 +515,7 @@ describe('the hint to install the program', () => {
       throw new Error('forbidden');
     });
     const { user } = await open();
-    await user.click(screen.getByRole('button', { name: 'この案内を表示しない' }));
+    await user.click(screen.getByRole('button', { name: '今後表示しない' }));
     expect(hint()).toBeNull();
   });
 

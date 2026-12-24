@@ -28,12 +28,12 @@ export function notesOn(energy: EnergyItem, power: Power | null, timeZone: strin
     if (start - from > TOLERANCE_MS) {
       const text = pastText(from, start, timeZone);
       notes.push(
-        `測定が途切れていたため、${withUnit(text, 'から')}今日の最初の測定までの分をすべて含みます。`,
+        `測定が途切れていたため、${withUnit(text, 'から')}今日の最初の測定までの分もすべて含まれています。`,
       );
     }
   } else if (first !== null && first - start > TOLERANCE_MS) {
     notes.push(
-      `今日は ${withUnit(formatMinute(first, timeZone), 'に')}測定を始めたため、それより前の分は含みません。`,
+      `今日は ${withUnit(formatMinute(first, timeZone), 'に')}測定を始めたため、それより前の分は含まれていません。`,
     );
   }
   return [...notes, ...doubtsOf(energy).map((doubt) => DOUBTS[doubt])];

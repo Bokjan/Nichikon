@@ -43,19 +43,19 @@ export function NewHomePage() {
   };
   return (
     <div className={styles.page}>
-      <Heading title="家を追加" className={styles.title} />
+      <Heading title="住まいを追加" className={styles.title} />
       <p>
-        追加した人が、その家の所有者になります。続けて、測定値を送るプログラム（collector）を家で動かす手順を案内します。
+        追加すると、あなたが所有者になります。続けて、測定値を送るプログラム（collector）を動かす手順を案内します。
       </p>
       <NameForm
-        label="家の名前"
-        hint="例：自宅、実家。家を見られる人全員に表示されます。あとから変更できます。"
+        label="住まいの名前"
+        hint="例：自宅、実家。共有した相手にも表示されます。あとから変更できます。"
         labels={['追加して次へ', '追加しています…']}
-        doubt="追加できたかどうかは分かりません。家の一覧を確かめてから、もう一度お試しください。"
+        doubt="追加できたか確認できませんでした。住まいの一覧を見てから、もう一度お試しください。"
         instead={
           added && (
             <p>
-              「{added.name}」は、先ほどの操作で追加できています（応答が届きませんでした）。
+              「{added.name}」は、先ほどの操作で追加されています。
               <Link to={`/sites/${added.id}/settings/setup`}>「{added.name}」の準備に進む</Link>
             </p>
           )
@@ -72,7 +72,7 @@ export function NewHomePage() {
             ))}
           </select>
           <span id="zone-hint" className={form.hint}>
-            1&nbsp;日の区切りを決めます。家を追加した後は変更できません。
+            1&nbsp;日の区切りに使います。あとから変更できません。
           </span>
         </label>
       </NameForm>

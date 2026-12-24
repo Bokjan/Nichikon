@@ -47,7 +47,7 @@ function missingKinds(password: string): string[] {
 export function explainPassword(code: ErrorCode, password: string): string | null {
   // One at the end can neither be seen nor guessed, after a password has been pasted.
   if (code === 'password_invalid_characters' && /\s/.test(password)) {
-    return '空白（スペース）が含まれています。空白は使えません。';
+    return 'スペース（空白）が含まれています。スペースは使えません。';
   }
   if (code === 'password_too_simple') {
     const missing = missingKinds(password);

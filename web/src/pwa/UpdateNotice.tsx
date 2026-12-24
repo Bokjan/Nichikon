@@ -156,10 +156,10 @@ export function UpdateNotice() {
       {isShown && (
         <div ref={notice} className={styles.notice}>
           <p>
-            サーバーが更新されました。
+            新しいバージョンがあります。
             {onlyShows
-              ? '新しい画面にするには、再読み込みしてください。'
-              : '入力した内容や、発行した認証情報とリンクは消えるため、済んでから再読み込みしてください。'}
+              ? '再読み込みして更新してください。'
+              : '再読み込みすると、入力中の内容や、発行した認証情報とリンクの表示は消えます。作業を終えてから再読み込みしてください。'}
           </p>
           <div className={styles.buttons}>
             <button

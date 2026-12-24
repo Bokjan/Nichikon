@@ -1,6 +1,5 @@
 import type { EnergyItem, Summary } from '../../api/client';
 import { withUnit } from '../../format';
-import { SPACE } from '../../noBreak';
 import { durationText } from '../events';
 import { shareText } from './split';
 
@@ -31,9 +30,9 @@ export function noEfficiencyText(
 ): string {
   switch (reason) {
     case 'too_little_charged':
-      return `充電した量が少ないため、${isOver ? '' : 'まだ'}計算できません。残量は ${withUnit(1, '%')}${SPACE}単位でしか分からず、その影響が大きいためです。`;
+      return `充電した量が${isOver ? '' : 'まだ'}少ないため、正確に計算できません。`;
     case 'disturbed':
-      return '機器の交換か、積算値のリセットまたは異常があったため、計算できません。';
+      return '機器の交換か、積算値のリセットや異常があったため、計算できません。';
     case 'unknown':
       return '計算に必要な測定値がありません。';
   }

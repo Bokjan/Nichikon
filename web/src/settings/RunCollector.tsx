@@ -14,7 +14,7 @@ export function RunCollector({ siteId, token }: Props) {
   return (
     <div className={styles.run}>
       <p>
-        蓄電システムと同じ家のネットワークにある、いつも動いているコンピューターで実行します。Nichikon
+        蓄電システムと同じネットワークにつながっていて、いつも動いているコンピューターで実行します。Nichikon
         のソースコードと Rust が必要です。
       </p>
       <ol className={styles.instructions}>
@@ -24,15 +24,15 @@ export function RunCollector({ siteId, token }: Props) {
         </li>
         <li>
           <p>
-            「認証情報:」と表示されたら、{token ? '次の' : '発行したときに控えた'}
-            認証情報を貼り付けて、Enter を押します。貼り付けても、画面には何も表示されません。
+            「認証情報:」と表示されたら、{token ? '次の' : '保存しておいた'}
+            認証情報を貼り付けて Enter を押します。貼り付けても、画面には何も表示されません。
           </p>
           {token && (
             <>
               <CopyBox label="認証情報" text={token} />
               <p className={styles.important}>
-                この認証情報は、この画面を離れると二度と表示できません。collector
-                を起動し直すときにも使うため、パスワード管理ソフトなどに保存してください。なくしたときは、発行し直せます。
+                この画面を離れると、認証情報はもう表示できません。collector
+                を再起動するときにも使うため、パスワード管理アプリなどに保存してください。なくした場合は、発行し直せます。
               </p>
             </>
           )}
@@ -40,35 +40,35 @@ export function RunCollector({ siteId, token }: Props) {
       </ol>
       <p>
         collector
-        が動くのは、コマンドを実行したウィンドウ（ターミナル）を開いている間だけです。ウィンドウを閉じたり、そのコンピューターを再起動したりした後は、もう一度コマンドを実行してください。
+        が動くのは、コマンドを実行したウィンドウ（ターミナル）を開いている間だけです。ウィンドウを閉じたり、コンピューターを再起動したりした後は、もう一度コマンドを実行してください。
       </p>
       {isLoopback(origin) && (
         <p>
-          今のアドレス（{origin}
-          ）は、このコンピューターの中だけで通じます。別のコンピューターで動かすときは、そこから開けるアドレスでこの画面を開き直してください。
+          いま開いているアドレス（{origin}）は、このコンピューターでしか使えません。collector
+          を別のコンピューターで動かす場合は、そこから開けるアドレスでこの画面を開き直してください。
         </p>
       )}
       {isOpenHttp(origin) && (
         <p>
-          今のアドレスは暗号化されていません（http）。認証情報と測定値を途中で読まれるおそれがあるため、信頼できるネットワークの中だけで使ってください。
+          いま開いているアドレスは暗号化されていません（http）。認証情報や測定値を途中で読み取られるおそれがあるため、信頼できるネットワークの中だけで使ってください。
         </p>
       )}
       <details className={styles.help}>
         <summary>つながらないときは</summary>
         <ul>
           <li>
-            collector の表示に「check COLLECTOR_TOKEN」とあれば、認証情報が違います。Ctrl-C
+            collector に「check COLLECTOR_TOKEN」と表示されたら、認証情報が違います。Ctrl-C
             で止めて、もう一度実行してください。
           </li>
           <li>
-            「needs UDP port 3610」とあれば、同じコンピューターで別の ECHONET Lite
-            のソフトが動いています。それを止めてください。
+            「needs UDP port 3610」と表示されたら、同じコンピューターで ECHONET Lite
+            を使う別のソフトが動いています。そのソフトを止めてください。
           </li>
           <li>
-            「cannot connect to the server」とあれば、そのコンピューターから {origin}
-            &nbsp;を開けるか確かめてください。
+            「cannot connect to the server」と表示されたら、そのコンピューターで {origin}
+            &nbsp;を開けるか確認してください。
           </li>
-          <li>データは、ホームフォルダーの {dataDir(siteId)}&nbsp;に保存されます。</li>
+          <li>データはホームフォルダーの {dataDir(siteId)}&nbsp;に保存されます。</li>
         </ul>
       </details>
     </div>
