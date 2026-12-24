@@ -63,7 +63,7 @@
 - **手順 1**：先にしたのは、運転モードと異常が 90 日、異常コードが 30 日で失われていたため。最初のデプロイまでは、元のマイグレーションを書き換えられる。API の規則は設計書 9 章に、架空の履歴の使い方は 10 章の「開発環境」にある（`scripts/dev-stack.sh --history`）。
 - **手順 2**：描き方と操作の決まりは設計書 10 章の「履歴」にある。期間の種類ごとの規則は `web/src/history/period.ts` の `KINDS` にある。
 - **手順 3**：`power` は日と週だけで取得する（31 日までのため）。月、年、全期間は `energy` と `summary` だけで描き、測定を始めた日は `extent` と `expected_samples` から求める。`server` は変えていない。
-- **手順 4 で使えるもの**：棒グラフは `web/src/charts/BarStack.tsx`、その値は `history/Bars.tsx` の `chartsOf`。比較の淡い棒は、系列（`charts/option.ts` の `BarSeries`）に種類を加えて重ねる。印は、測定がない日の斜線と同じく、canvas の後ろに HTML の要素として置ける。表の行と棒は同じ `history/rows.ts` から作るため、印を加えれば両方に出る。
+- **手順 4 で使えるもの**：棒グラフは `web/src/charts/BarStack.tsx`、その値は `history/Bars.tsx` の `chartsOf`。比較の淡い棒は、系列（`charts/option.ts` の `BarSeries`）に種類を加えて重ねる。縦軸に収まらない棒は `charts/cut.ts` の規則で切られるため、比べる相手の値も縦軸に含めるかを決める必要がある。印は、測定がない日の斜線と同じく、canvas の後ろに HTML の要素として置ける。表の行と棒は同じ `history/rows.ts` から作るため、印を加えれば両方に出る。
 - **見やすさを保つ**：上に合計、中央に主なグラフ、残りは「詳しく」にまとめる。スマートフォンでは項目ごとに折りたたむ。
 
 **完了条件**

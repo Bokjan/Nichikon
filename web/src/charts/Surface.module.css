@@ -90,6 +90,10 @@
   }
 
   .surface[data-opens] {
+    cursor: default;
+  }
+
+  .surface[data-leads] {
     cursor: pointer;
   }
 }

@@ -1,7 +1,9 @@
 import { type KeyboardEvent, lazy, type ReactNode, Suspense, useRef } from 'react';
 import type { Scale } from './axis';
 import styles from './BarStack.module.css';
-import { leftAt, NO_HOURS_HEIGHT, PLOT, widthOf } from './geometry';
+import { CutBars } from './CutBars';
+import { cutIn, partOf } from './cut';
+import { CUT_HEIGHT, leftAt, NO_HOURS_HEIGHT, PLOT, widthOf } from './geometry';
 import type { BarSeries } from './option';
 import { type Key, Legend, PresentLine } from './parts';
 import { Overlay, Surface } from './Surface';
@@ -18,14 +20,19 @@ export interface BarsOf {
   readonly height: number;
   /** As long as there is something to know: places that are still to come have no value. */
   readonly series: readonly BarSeries[];
+  /** Bars with a higher value are cut off, and have it written beside them. */
   readonly scale: Scale;
+  readonly write: (value: number) => string;
 }
 
 interface Props {
+  /** What the axis stands for. What was selected is gone with it, while the canvases stay. */
+  axis: string;
   charts: readonly BarsOf[];
   /** How many places there are on the axis, which is the same for all charts. */
   count: number;
-  /** The last one that has begun. */
+  /** The first one of which something can be known, and the last one that has begun. */
+  first: number;
   last: number;
   /** Places before which there is a line. Has to be the same object as long as nothing changes. */
   lines: readonly number[];
@@ -42,8 +49,9 @@ interface Props {
   describe: (index: number) => string;
   /** The same to look at. `isHeld` says that it stays there, and can have something to press. */
   readout: (index: number, isHeld: boolean) => ReactNode;
-  /** Goes to what is behind a place. */
+  /** Goes to what is behind a place, if there is anything. */
   open: (index: number) => void;
+  canOpen: (index: number) => boolean;
 }
 
 /**
@@ -53,13 +61,14 @@ interface Props {
  * As in a `Stack`, the canvases are transparent, and what marks a place in all of them lies behind them.
  */
 export function BarStack(props: Props) {
-  const { charts, count, last, lines, left, present, label, help, page } = props;
-  const { describe, readout, open } = props;
+  const { axis, charts, count, first, last, lines, left, present, label, help, page } = props;
+  const { describe, readout, open, canOpen } = props;
   const surface = useRef<HTMLDivElement>(null);
   const view = { from: 0, to: count };
-  const position = usePosition({ surface, view, step: 1, first: 0, last, isSpan: true });
+  const position = usePosition({ key: axis, surface, view, step: 1, first, last, isSpan: true });
   const { selected, said, nearest, select } = position;
-  const { isHeld, drop, handlers } = useReading({ surface, position, count, left, open });
+  const reading = useReading({ key: axis, surface, position, count, left, open, canOpen });
+  const { isHeld, leads, drop, handlers } = reading;
 
   const press = (event: KeyboardEvent) => {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
@@ -70,7 +79,7 @@ export function BarStack(props: Props) {
       ArrowUp: said + 1,
       PageDown: said - page,
       PageUp: said + page,
-      Home: 0,
+      Home: first,
       End: last,
     }[event.key];
     if (event.key === 'Escape') drop();
@@ -94,72 +103,112 @@ export function BarStack(props: Props) {
   return (
     <Surface
       {...{ surface, label, help, overlay }}
-      range={{ min: 0, max: last, now: said }}
+      range={{ min: first, max: last, now: said }}
       text={describe(said)}
       handlers={{ ...handlers, onKeyDown: press, onFocus: position.hold }}
       opens
+      leads={leads}
     >
-      {charts.map(({ keys, unit, height, series, scale }, index) => (
-        <div key={keys.map(({ name }) => name).join()}>
-          <Legend {...{ keys, unit }} isOfBars />
-          <div className={styles.plot} style={{ height: `${height}rem` }}>
-            {missingIn(series).map(({ from, to }) => (
-              <span
-                key={from}
-                className={styles.missing}
-                style={{
-                  left: leftAt(from / count, left),
-                  width: widthOf((to - from) / count, left),
-                  top: `${PLOT.top}rem`,
-                  bottom: `${NO_HOURS_HEIGHT}rem`,
-                }}
-              />
-            ))}
-            {present !== null && (
-              <PresentLine
-                present={present / count}
-                bottom={NO_HOURS_HEIGHT}
-                left={left}
-                isNamed={index === 0}
-              />
-            )}
-            <Suspense>
-              <BarChart {...{ series, scale, count, lines, left }} />
-            </Suspense>
-            {scale.min !== undefined && (
-              <span
-                className={styles.zero}
-                style={{
-                  left: leftAt(0, left),
-                  width: widthOf(1, left),
-                  top: `${zeroAt(scale, height)}rem`,
-                }}
-              />
-            )}
-          </div>
-        </div>
+      {charts.map((chart, index) => (
+        <Chart
+          key={chart.keys.map(({ name }) => name).join()}
+          {...{ chart, count, first, lines, left, present, selected }}
+          isFirst={index === 0}
+        />
       ))}
     </Surface>
   );
 }
 
+interface ChartProps extends Pick<Props, 'count' | 'first' | 'lines' | 'left' | 'present'> {
+  chart: BarsOf;
+  selected: number | null;
+  isFirst: boolean;
+}
+
+function Chart({ chart, count, first, lines, left, present, selected, isFirst }: ChartProps) {
+  const { keys, unit, height, series, scale, write } = chart;
+  const cuts = cutIn(series, scale);
+  // The chart stays as high as it is, and its plot makes room for the values.
+  const top = cuts.some(({ side }) => side === 'up') ? CUT_HEIGHT : PLOT.top;
+  const bottom = cuts.some(({ side }) => side === 'down') ? CUT_HEIGHT : NO_HOURS_HEIGHT;
+  const zero = `${zeroAt(scale, height, top, bottom)}rem`;
+  return (
+    <div>
+      <Legend {...{ keys, unit }} isOfBars />
+      <div className={styles.plot} style={{ height: `${height}rem` }}>
+        {missingIn(series, first).map(({ from, to, side }) => (
+          <span
+            key={`${side} ${from}`}
+            className={styles.missing}
+            style={{
+              left: leftAt(from / count, left),
+              width: widthOf((to - from) / count, left),
+              top: side === 'down' ? zero : `${top}rem`,
+              bottom: side === 'up' ? `calc(100% - ${zero})` : `${bottom}rem`,
+            }}
+          />
+        ))}
+        {present !== null && (
+          <PresentLine present={present / count} {...{ bottom, top, left }} isNamed={isFirst} />
+        )}
+        <Suspense>
+          <BarChart {...{ series, scale, count, lines, left, top, bottom }} />
+        </Suspense>
+        {scale.min !== undefined && (
+          <span
+            className={styles.zero}
+            style={{ left: leftAt(0, left), width: widthOf(1, left), top: zero }}
+          />
+        )}
+        {cuts.length > 0 && (
+          <CutBars
+            {...{ cuts, count, left, top, bottom, selected, write }}
+            hasKeys={series.some(({ side }) => side === undefined)}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
 /** Where 0 is in a chart of this height, in rem. */
-function zeroAt({ min = 0, max }: Scale, height: number): number {
-  return PLOT.top + ((height - PLOT.top - NO_HOURS_HEIGHT) * max) / (max - min);
+function zeroAt({ min = 0, max }: Scale, height: number, top: number, bottom: number): number {
+  return top + ((height - top - bottom) * max) / (max - min);
+}
+
+interface Missing {
+  readonly from: number;
+  readonly to: number;
+  /** Only above or below 0. */
+  readonly side?: BarSeries['side'];
 }
 
 /**
- * The places at which none of the series has a value, those beside each other as one. Without a mark,
- * these would look as if there had been nothing.
+ * Where nothing is known, from the first place on that could have something: all of a place, or only the part
+ * of one series. Places beside each other are one. Without a mark, these would look as if there had been
+ * nothing.
  */
-export function missingIn(series: readonly BarSeries[]): { from: number; to: number }[] {
-  const missing: { from: number; to: number }[] = [];
+export function missingIn(series: readonly BarSeries[], first = 0): Missing[] {
+  const isKnown = ({ values }: BarSeries, index: number) => (values[index] ?? null) !== null;
   const length = Math.max(...series.map(({ values }) => values.length));
-  for (let index = 0; index < length; index++) {
-    if (series.some(({ values }) => (values[index] ?? null) !== null)) continue;
-    const before = missing.at(-1);
-    if (before?.to === index) before.to++;
-    else missing.push({ from: index, to: index + 1 });
+  const all: Missing[] = [];
+  const parts: Missing[] = [];
+  const add = (missing: Missing[], next: Missing) => {
+    const last = missing.filter(({ side }) => side === next.side).at(-1);
+    if (last?.to === next.from) missing.splice(missing.indexOf(last), 1, { ...last, to: next.to });
+    else missing.push(next);
+  };
+  for (let index = first; index < length; index++) {
+    if (!series.some((one) => isKnown(one, index))) {
+      add(all, { from: index, to: index + 1 });
+      continue;
+    }
+    series.forEach((one, order) => {
+      if (isKnown(one, index)) return;
+      const { from, to } = partOf(series, order);
+      add(parts, { from: index + from, to: index + to, ...(one.side && { side: one.side }) });
+    });
   }
-  return missing;
+  return [...all, ...parts];
 }

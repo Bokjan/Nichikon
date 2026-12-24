@@ -2,11 +2,16 @@ import { memo } from 'react';
 import type { Site } from '../api/client';
 import { Amounts } from '../energy/Amounts';
 import { AMOUNTS } from '../energy/columns';
+import type { Doubt } from '../energy/doubts';
 import { limitsOf } from '../energy/power';
 import { selfConsumption, selfSufficiency } from '../energy/shares';
 import { hasEnergy, notesOn, shortMomentText } from './notes';
 import { KINDS } from './period';
+import { namesOf, rowsOf } from './rows';
 import type { PeriodData } from './usePeriod';
+
+/** More days than that would make a note too long. */
+const MOST_NAMES = 3;
 
 interface Props {
   data: PeriodData;
@@ -17,13 +22,24 @@ interface Props {
 
 /** The energy of the period. */
 export const Totals = memo(function Totals({ data, firstDay, site }: Props) {
-  const { period, power, summary: part } = data;
+  const { period, power, summary: part, items } = data;
   const { timezone: timeZone } = site;
   const { value: summary, time, asOf, hasFailed } = part;
   const energy = summary?.energy;
+  /** The rows know it, once they are there. */
+  const when = (doubt: Doubt) => {
+    const { unit } = KINDS[period.kind];
+    if (unit === 'hour' || items.value === null || items.time === null) return null;
+    const rows = rowsOf(period, items.value, items.time, firstDay);
+    return namesOf(rows, unit, ({ marks }) => marks.includes(doubt), MOST_NAMES) || null;
+  };
   const notes =
     summary && time !== null
-      ? notesOn(summary, { period, power: power?.value ?? null, firstDay, timeZone, asked: time })
+      ? notesOn(summary, {
+          ...{ period, firstDay, timeZone, when },
+          power: power?.value ?? null,
+          asked: time,
+        })
       : [];
 
   const text = (time: number) => shortMomentText(time, timeZone, period);

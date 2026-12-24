@@ -2,6 +2,8 @@ import { type RefObject, useState } from 'react';
 import type { Span } from './span';
 
 interface Options {
+  /** What the axis stands for. The position ends with it, since the next one has other values there. */
+  key?: string;
   /** What has the focus while somebody reads the values. */
   surface: RefObject<HTMLElement | null>;
   /** The visible part of the axis. What its unit is, is up to the charts. */
@@ -16,17 +18,32 @@ interface Options {
   isSpan: boolean;
 }
 
+interface State {
+  readonly key: string;
+  /**
+   * What is selected. Not as the number of a step, so that it stays the same when the steps become longer or
+   * shorter.
+   */
+  readonly at: number | null;
+  /**
+   * What a screen reader says stays the same as long as the user does nothing. Otherwise, it would read out
+   * the last values again and again, since new ones come every minute.
+   */
+  readonly spoken: number | null;
+}
+
+const nowhere = (key: string): State => ({ key, at: null, spoken: null });
+
 const clamp = (value: number, least: number, most: number) =>
   Math.min(Math.max(value, least), most);
 
 /** The one position at which the values of all charts with the same axis are read. */
 export function usePosition(options: Options) {
-  const { surface, view, step, offset = 0, first, last, isSpan } = options;
-  // Not as the number of a step, so that it stays the same when the steps become longer or shorter.
-  const [at, setAt] = useState<number | null>(null);
-  // What a screen reader says stays the same as long as the user does nothing. Otherwise, it would
-  // read out the last values again and again, since new ones come every minute.
-  const [spoken, setSpoken] = useState<number | null>(null);
+  const { key = '', surface, view, step, offset = 0, first, last, isSpan } = options;
+  const [state, setState] = useState<State>(() => nowhere(key));
+  // React draws again with it before anything is shown.
+  if (state.key !== key) setState(nowhere(key));
+  const { at, spoken } = state;
 
   const stepAt = (at: number) => {
     const index = (at - offset) / step;
@@ -53,16 +70,13 @@ export function usePosition(options: Options) {
     startOf,
     /** Where the step begins that is the nearest one to a place on the axis and has values. */
     nearest: (at: number) => startOf(stepAt(clamp(at, first, last))),
-    select: (at: number) => {
-      setAt(at);
-      setSpoken(at);
-    },
+    select: (at: number) => setState({ key, at, spoken: at }),
     leave: () => {
-      setAt(null);
-      if (surface.current !== document.activeElement) setSpoken(null);
+      const isFocused = surface.current === document.activeElement;
+      setState((state) => ({ ...state, at: null, spoken: isFocused ? state.spoken : null }));
     },
     /** From now on, what is said stays the same. */
-    hold: () => setSpoken(startOf(said)),
+    hold: () => setState((state) => ({ ...state, spoken: startOf(said) })),
   };
 }
 

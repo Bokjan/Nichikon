@@ -1,5 +1,5 @@
 import type { EnergyItem, Power, Summary } from '../api/client';
-import { DOUBTS, type Doubt, doubtsOf } from '../energy/doubts';
+import { DOUBTS, type Doubt, doubtsOf, SHORT_DOUBTS } from '../energy/doubts';
 import { firstMeasured, isAveraged, limitsOf, TOLERANCE_MS, timeAt } from '../energy/power';
 import { dateIn, formatDay, formatFullDay, formatMinute, partsOf } from '../format';
 import { KINDS, type Period } from './period';
@@ -48,6 +48,8 @@ interface Context {
   readonly timeZone: string;
   /** When the totals were fetched. */
   readonly asked: number;
+  /** On which days, or in which months or years something was: 「3日、5日」. `null` if that is not known. */
+  readonly when?: (mark: Doubt) => string | null;
 }
 
 /** What one has to know to read the totals of a period right. Mostly nothing. */
@@ -55,7 +57,7 @@ export function notesOn(summary: Summary, context: Context): string[] {
   const { energy, is_partial } = summary;
   const { period, timeZone, asked } = context;
   if (!hasEnergy(energy)) return [];
-  const { self } = KINDS[period.kind];
+  const { self, hasPower } = KINDS[period.kind];
   const { start } = limitsOf(energy);
   const notes: string[] = [];
 
@@ -77,9 +79,16 @@ export function notesOn(summary: Summary, context: Context): string[] {
     const text = momentText(Date.parse(energy.energy_until ?? ''), timeZone, period);
     notes.push(`測定が途切れたため、${text} より後の分は含みません。`);
   }
-  notes.push(...doubtsOf(energy).map((doubt) => DOUBTS[doubt]));
-  if (is_partial) {
+  const doubts = doubtsOf(energy);
+  for (const doubt of doubts) {
+    const days = context.when?.(doubt) ?? null;
+    notes.push(`${days === null ? '' : `${days}に`}${DOUBTS[doubt]}`);
+  }
+  if (is_partial && hasPower) {
     notes.push('測定が途切れた時間があります。途切れている間の残量と電力の変化は分かりません。');
+  } else if (is_partial && !lacksEnd(energy, asked) && doubts.length === 0) {
+    // Neither the charge nor the power is shown, so this is only about whether the totals are right.
+    notes.push('測定が途切れた時間がありますが、電力量の合計には含まれています。');
   }
   return notes;
 }
@@ -111,32 +120,40 @@ export const MARKS: Record<Mark, string> = {
   includes_gap: '測定が途切れていた間の分を含みます。',
   lacks_start: '途中から測定を始めたため、それより前の分は含みません。',
   lacks_end: '測定が途切れたため、その後の分は含みません。',
-  ...DOUBTS,
+  ...SHORT_DOUBTS,
 };
+
+/** Whether an item has energy from before its start, since nothing was measured then. */
+export function includesGap(item: EnergyItem): boolean {
+  const { start } = limitsOf(item);
+  return item.gap_from !== null && start - Date.parse(item.gap_from) > TOLERANCE_MS;
+}
 
 /**
  * What is special about each item, as of the time at which they were fetched. A gap within one changes
  * nothing, since the energy is the difference of counters. Only one at its limits moves energy from one
  * item to a later one.
  *
- * `isNew` says that there was nothing before the first of them.
+ * `isNew` says that the first readings of the home are among them.
  */
 export function marksOf(
   items: readonly EnergyItem[],
   asked: number,
   isNew = false,
 ): readonly (readonly Mark[])[] {
+  const first = items.findIndex(hasEnergy);
   return items.map((item, index) => {
     if (!hasEnergy(item)) return [];
     const marks: Mark[] = [];
-    const { start } = limitsOf(item);
-    if (item.gap_from !== null) {
-      if (start - Date.parse(item.gap_from) > TOLERANCE_MS) marks.push('includes_gap');
-    } else if (!item.device_replaced) {
-      // Without a gap, nothing is known from before: these are the first readings of all.
+    if (includesGap(item)) marks.push('includes_gap');
+    if (item.gap_from === null) {
+      // Nothing is known from before: these are the first readings of all, or of another device. The first
+      // ones can be both, if the device was replaced before the end of the same item.
       const previous = items[index - 1];
-      const missing = endOf(item, asked) - start - item.samples * MINUTE_MS;
-      const isFirst = previous ? !hasEnergy(previous) : isNew;
+      const isAfterNothing =
+        previous !== undefined && !hasEnergy(previous) && !item.device_replaced;
+      const missing = endOf(item, asked) - limitsOf(item).start - item.samples * MINUTE_MS;
+      const isFirst = isNew ? index === first : isAfterNothing;
       if (isFirst && missing > TOLERANCE_MS) marks.push('lacks_start');
     }
     if (lacksEnd(item, asked)) marks.push('lacks_end');

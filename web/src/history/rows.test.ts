@@ -47,15 +47,41 @@ it('begin with the first day where nothing was before, and only there', () => {
   expect(marks(null)).toEqual([]);
 });
 
+describe('rows before the first record', () => {
+  /** Of December, from the 3rd on. */
+  const areBefore = (firstDay: string | null, third: Partial<EnergyItem> = {}) =>
+    rowsOf(
+      periodOf('month', '2026-12-10'),
+      [{}, {}, { ...KNOWN, ...third }, {}].map((change) => energyOf('2026-12-01', change)),
+      LATER,
+      firstDay,
+    ).map(({ isBefore }) => isBefore);
+
+  it('are not missing, but only those', () => {
+    expect(areBefore('2026-12-03')).toEqual([true, true, false, false]);
+    expect(areBefore('2026-12-03', { device_replaced: true })).toEqual([true, true, false, false]);
+    expect(areBefore('2026-11-20')).toEqual([false, false, false, false]);
+  });
+
+  it('are known by the first reading as long as nobody knows the first day', () => {
+    expect(areBefore(null)).toEqual([true, true, false, false]);
+    const gap_from = '2026-11-20T00:00:00Z';
+    expect(areBefore(null, { gap_from })).toEqual([false, false, false, false]);
+    expect(areBefore(null, { device_replaced: true })).toEqual([false, false, false, false]);
+  });
+});
+
 describe('the names of rows', () => {
   it('are short where several are beside each other', () => {
     const items = Array.from({ length: 9 }, (_, index) =>
       energyOf('2026-12-01', [0, 2, 3, 4, 8].includes(index) ? {} : KNOWN),
     );
-    const rows = rowsOf(periodOf('month', '2026-12-10'), items, LATER, null);
+    const rows = rowsOf(periodOf('month', '2026-12-10'), items, LATER, '2021-12-25');
     expect(namesOf(rows, 'day', isMissing)).toBe('1日、3日～5日、9日');
     expect(namesOf(rows, 'day', () => false)).toBe('');
     expect(namesOf(rows, 'day', () => true)).toBe('1日～9日');
+    expect(namesOf(rows, 'day', isMissing, 3)).toBe('1日、3日～5日、9日');
+    expect(namesOf(rows, 'day', isMissing, 2)).toBe('1日、3日～5日など');
   });
 });
 

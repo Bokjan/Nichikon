@@ -10,6 +10,13 @@ export const DOUBTS: Record<Doubt, string> = {
   unreliable: '正しく読み取れなかった値があるため、実際より少ないことがあります。',
 };
 
+/** The same for a single row or bar. What follows from it is said beside the totals. */
+export const SHORT_DOUBTS: Record<Doubt, string> = {
+  replaced: '機器を交換しました。',
+  reset: '機器の積算値が途中で始まり直しました。',
+  unreliable: '正しく読み取れなかった値があります。',
+};
+
 /** For totals and for each row alike, and the same on every screen. */
 export function doubtsOf({ device_replaced, resets, implausible }: EnergyItem): Doubt[] {
   const doubts: Doubt[] = [];

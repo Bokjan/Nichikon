@@ -20,8 +20,12 @@ interface Props {
   text: string;
   /** What the mouse, fingers, and keys do. */
   handlers: ComponentProps<'div'>;
-  /** Whether a click leads to somewhere else. If not, the mouse marks what to zoom into. */
+  /**
+   * Whether there is something behind the places, to which a click leads. If not, the mouse marks what to zoom
+   * into. `leads` says whether that is so where the mouse is.
+   */
   opens?: boolean;
+  leads?: boolean;
   /** The mark at what is selected, and what is written beside it. */
   overlay: ReactNode;
   /** The charts. */
@@ -37,7 +41,7 @@ interface Props {
  * attributes, which the Content-Security-Policy does not allow.
  */
 export function Surface(props: Props) {
-  const { surface, label, help, range, text, handlers, opens, overlay, children } = props;
+  const { surface, label, help, range, text, handlers, opens, leads, overlay, children } = props;
   const helpId = useId();
   return (
     <div className={styles.charts}>
@@ -46,6 +50,7 @@ export function Surface(props: Props) {
         ref={surface}
         className={styles.surface}
         data-opens={opens || undefined}
+        data-leads={leads || undefined}
         role="slider"
         tabIndex={0}
         aria-label={label}

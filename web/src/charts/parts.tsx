@@ -54,17 +54,20 @@ interface PresentProps {
   present: number;
   /** Room below the plot, in rem. */
   bottom: number;
+  /** And above it. */
+  top?: number;
   left?: number;
   isNamed: boolean;
 }
 
 /** A line at the present time. A curve that does not reach it has stopped. */
-export function PresentLine({ present, bottom, left = PLOT.left, isNamed }: PresentProps) {
+export function PresentLine(props: PresentProps) {
+  const { present, bottom, top = PLOT.top, left = PLOT.left, isNamed } = props;
   if (!isWithin(present)) return null;
   return (
     <span
       className={styles.now}
-      style={{ left: leftAt(present, left), top: `${PLOT.top}rem`, bottom: `${bottom}rem` }}
+      style={{ left: leftAt(present, left), top: `${top}rem`, bottom: `${bottom}rem` }}
       aria-hidden="true"
     >
       {isNamed && '今'}

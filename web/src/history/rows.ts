@@ -21,6 +21,8 @@ export interface Row {
   readonly marks: readonly Mark[];
   /** Whether there was more to come when it was fetched. */
   readonly isOpen: boolean;
+  /** Whether it was over before the first reading of the home. Nothing is missing then. */
+  readonly isBefore: boolean;
 }
 
 /** Which item is shown first: of all of the time, the first one with data, and otherwise that of the start. */
@@ -38,12 +40,18 @@ export function rowsOf(
   firstDay: string | null,
 ): Row[] {
   const { unit } = KINDS[period.kind];
-  const marks = marksOf(items, asked, firstDay !== null && period.from <= firstDay);
+  const isNew = firstDay !== null && period.from <= firstDay;
+  const marks = marksOf(items, asked, isNew);
+  const first = items.findIndex((item) => item.has_data);
+  const hasNothingBefore = items[first]?.gap_from === null && !items[first]?.device_replaced;
+  // As long as the first day is not known, what has no gap before it tells the same.
+  const isFirst = isNew || (firstDay === null && hasNothingBefore);
   const rows = items.map((item, index) => ({
     item,
     date: unit === 'hour' ? null : dateOf(period, index),
     marks: marks[index] ?? [],
     isOpen: asked < limitsOf(item).end,
+    isBefore: isFirst && index < first,
   }));
   return rows.slice(firstShown(period, items));
 }
@@ -60,8 +68,13 @@ export const NAMES: Record<
   year: { short: (date) => `${partsOf(date).year}年`, full: (date) => `${partsOf(date).year}年` },
 };
 
-/** 「3日、5日～8日」 of the rows for which something is true. Empty if there are none. */
-export function namesOf(rows: readonly Row[], unit: Dated, isMeant: (row: Row) => boolean): string {
+/** 「3日、5日～8日」 of the rows for which something is true, up to `most` of them. Empty if there are none. */
+export function namesOf(
+  rows: readonly Row[],
+  unit: Dated,
+  isMeant: (row: Row) => boolean,
+  most = Number.POSITIVE_INFINITY,
+): string {
   const runs: { from: string; to: string }[] = [];
   let isRunning = false;
   for (const row of rows) {
@@ -75,10 +88,12 @@ export function namesOf(rows: readonly Row[], unit: Dated, isMeant: (row: Row) =
     else runs.push({ from: name, to: name });
     isRunning = true;
   }
-  return runs.map(({ from, to }) => (from === to ? from : `${from}～${to}`)).join('、');
+  const names = runs.map(({ from, to }) => (from === to ? from : `${from}～${to}`));
+  return `${names.slice(0, most).join('、')}${names.length > most ? 'など' : ''}`;
 }
 
-export const isMissing = ({ item }: Row) => !hasEnergy(item);
+/** Whether there is no energy, although there could be some. */
+export const isMissing = ({ item, isBefore }: Row) => !isBefore && !hasEnergy(item);
 
 /** Where a row or a bar leads to. `null` if that has not begun, or was before the first record. */
 export function addressBehind(

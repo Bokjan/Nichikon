@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { EnergyItem, Power, Summary } from '../api/client';
-import { DOUBTS } from '../energy/doubts';
+import { DOUBTS, type Doubt } from '../energy/doubts';
 import { energyOf, powerOf, summaryOf } from '../test/server';
 import { type Mark, marksOf, notesOn, shortMomentText } from './notes';
 import { type Kind, periodOf } from './period';
@@ -22,9 +22,11 @@ describe('the notes on the totals', () => {
     firstDay?: string | null;
     kind?: Kind;
     asked?: number;
+    when?: (doubt: Doubt) => string | null;
   }
   const notes = (given: Given) => {
     const { energy, summary, power = {}, firstDay = null, kind = 'day', asked = LATER } = given;
+    const { when = () => null } = given;
     const period = periodOf(kind, DAY);
     const all = { ...COMPLETE, energy_until: at(1440), ...energy };
     return notesOn(summaryOf(energyOf(DAY, all), summary), {
@@ -33,6 +35,7 @@ describe('the notes on the totals', () => {
       firstDay,
       timeZone: TOKYO,
       asked,
+      when,
     });
   };
 
@@ -116,6 +119,27 @@ describe('the notes on the totals', () => {
     expect(notes({ energy: { device_replaced: true } })).toEqual([DOUBTS.replaced]);
   });
 
+  it('say on which day that was, if it is known', () => {
+    const energy = { device_replaced: true, resets: 1 };
+    const when = (doubt: Doubt) => (doubt === 'replaced' ? '24日' : null);
+    expect(notes({ energy, when, kind: 'month' })).toEqual([
+      expect.stringMatching(/^24日に機器を交換したため、/),
+      DOUBTS.reset,
+    ]);
+  });
+
+  it('say of longer periods only what is about the totals, and only if it is true', () => {
+    const month = (energy: Partial<EnergyItem> = {}) =>
+      notes({ summary: { is_partial: true }, energy, kind: 'month' }).at(-1);
+    const included = '測定が途切れた時間がありますが、電力量の合計には含まれています。';
+    const end = { end: '2026-12-31T15:00:00Z' };
+    const all = { ...end, energy_until: end.end };
+    expect(month(all)).toBe(included);
+    expect(month(end)).toContain('より後の分は含みません');
+    expect(month({ ...all, device_replaced: true })).toBe(DOUBTS.replaced);
+    expect(month({ ...all, resets: 1 })).toBe(DOUBTS.reset);
+  });
+
   it('say so if values are wrong or missing', () => {
     expect(notes({ energy: { resets: 1 } })).toEqual([DOUBTS.reset]);
     expect(notes({ energy: { implausible: 1 } })).toEqual([DOUBTS.unreliable]);
@@ -189,6 +213,10 @@ describe('the marks of the rows', () => {
     expect(marks([{ samples: 30 }, {}])).toEqual([[], []]);
     expect(marks([{ samples: 30 }, {}], LATER, true)).toEqual([['lacks_start'], []]);
     expect(marks([{}, {}], LATER, true)).toEqual([[], []]);
+    // The device can have been replaced on the same day, or later in the same month or year.
+    const replaced = { samples: 30, device_replaced: true };
+    expect(marks([replaced, {}], LATER, true)).toEqual([['lacks_start', 'replaced'], []]);
+    expect(marks([EMPTY, replaced], LATER, true)[1]).toEqual(['lacks_start', 'replaced']);
     // Only the first readings of all are a beginning.
     expect(marks([{}, { samples: 30 }], LATER, true)).toEqual([[], []]);
   });

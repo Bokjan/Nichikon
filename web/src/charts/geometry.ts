@@ -10,6 +10,8 @@ export const WIDE_LEFT = 2.75;
 export const HOURS_HEIGHT = 1.5;
 /** Without them, half of the lowest number of the axis still needs room. */
 export const NO_HOURS_HEIGHT = 0.5;
+/** Room above or below bars that are cut off, for their values. */
+export const CUT_HEIGHT = 1.25;
 
 /** Where a part of the visible axis, from 0 to 1, is for the style sheets. */
 export function leftAt(part: number, left = PLOT.left): string {

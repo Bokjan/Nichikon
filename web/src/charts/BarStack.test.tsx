@@ -18,38 +18,47 @@ const CHARTS: BarsOf[] = [
     height: 9,
     series: [{ color: '--grid', values: [1, null, null, 0, 2] }],
     scale: { max: 2, interval: 1 },
+    write: String,
   },
 ];
 
+/** Gives the same charts something else. */
+let become: (change: Change) => void;
 /** Ten places of 100 px each, of which eight have begun. */
-async function show(change: Partial<ComponentProps<typeof BarStack>> = {}) {
-  await act(async () =>
-    render(
-      <>
-        <BarStack
-          charts={CHARTS}
-          count={10}
-          last={7}
-          lines={[]}
-          left={3}
-          present={8}
-          label="日ごとの値"
-          help="キー"
-          page={7}
-          describe={(index) => `値 ${index}`}
-          readout={(index, isHeld) => (
-            <>
-              読み {index}
-              {isHeld && <button type="button">入り口</button>}
-            </>
-          )}
-          open={open}
-          {...change}
-        />
-        <p>外</p>
-      </>,
-    ),
+type Change = Partial<ComponentProps<typeof BarStack>>;
+async function show(change: Change = {}) {
+  const stack = (change: Change) => (
+    <>
+      <BarStack
+        axis="month"
+        charts={CHARTS}
+        count={10}
+        first={0}
+        last={7}
+        lines={[]}
+        left={3}
+        present={8}
+        label="日ごとの値"
+        help="キー"
+        page={7}
+        describe={(index) => `値 ${index}`}
+        readout={(index, isHeld) => (
+          <>
+            読み {index}
+            {isHeld && <button type="button">入り口</button>}
+          </>
+        )}
+        open={open}
+        canOpen={(index) => index >= 0 && index < 8}
+        {...change}
+      />
+      <p>外</p>
+    </>
   );
+  await act(async () => {
+    const { rerender } = render(stack(change));
+    become = (change) => rerender(stack(change));
+  });
   const surface = screen.getByRole('slider', { name: '日ごとの値' });
   vi.spyOn(surface, 'getBoundingClientRect').mockReturnValue({
     left: 20,
@@ -116,9 +125,22 @@ describe('the mouse', () => {
 
   it('opens the bar that is read if a program clicks', async () => {
     const surface = await show();
-    fireEvent.keyDown(surface, { key: 'Home' });
+    fireEvent.keyDown(surface, { key: 'ArrowLeft' });
     fireEvent.click(surface, { detail: 0 });
-    expect(open.mock.calls).toEqual([[0]]);
+    expect(open.mock.calls).toEqual([[6]]);
+  });
+
+  it('looks as if it could click only where there is something behind', async () => {
+    const surface = await show();
+    const leads = (place: number) => {
+      fireEvent.pointerMove(surface, { ...mouse, ...at(place) });
+      return surface.hasAttribute('data-leads');
+    };
+    expect([leads(7.5), leads(8.5), leads(0.5), leads(-0.5)]).toEqual([true, false, true, false]);
+    // Fingers enlarge the page here, wherever they are.
+    expect(surface.hasAttribute('data-opens')).toBe(true);
+    click(surface, 8.5);
+    expect(open).not.toHaveBeenCalled();
   });
 });
 
@@ -188,6 +210,15 @@ describe('a finger', () => {
     expect(shown()).toBe('読み 2');
   });
 
+  it('has no menu when it stays, but the mouse has', async () => {
+    const surface = await show();
+    expect(fireEvent.contextMenu(surface)).toBe(true);
+    fireEvent.pointerDown(surface, { ...finger, ...at(2.5) });
+    expect(fireEvent.contextMenu(surface)).toBe(false);
+    fireEvent.pointerUp(surface, { ...finger, ...at(2.5) });
+    expect(fireEvent.contextMenu(surface)).toBe(true);
+  });
+
   it('that comes second does not matter', async () => {
     const surface = await show();
     tap(surface, 2.5);
@@ -201,6 +232,47 @@ describe('a finger', () => {
     tap(surface, 2.5);
     fireEvent.pointerMove(surface, { ...mouse, ...at(3.5) });
     expect([shown(), link()]).toEqual(['読み 3', null]);
+  });
+});
+
+describe('another axis', () => {
+  it('begins without what was selected in the last one', async () => {
+    const surface = await show();
+    fireEvent.pointerDown(surface, { ...finger, ...at(2.5) });
+    fireEvent.pointerUp(surface, { ...finger, ...at(2.5) });
+    expect([shown(), link() !== null]).toEqual(['読み 2', true]);
+    become({ axis: 'another' });
+    expect([shown(), link()]).toEqual([null, null]);
+    expect(surface.getAttribute('aria-valuetext')).toBe('値 7');
+    become({ axis: 'month' });
+    expect([shown(), link()]).toEqual([null, null]);
+    // Nor is there a link beside what the keyboard selects then.
+    become({ axis: 'another' });
+    fireEvent.keyDown(surface, { key: 'ArrowLeft' });
+    expect([shown(), link()]).toEqual(['読み 6', null]);
+    // It is the same element, and with it the canvases.
+    expect(screen.getByRole('slider')).toBe(surface);
+  });
+
+  it('stays the same with new values', async () => {
+    const surface = await show();
+    fireEvent.pointerDown(surface, { ...finger, ...at(2.5) });
+    become({ last: 6 });
+    fireEvent.pointerUp(surface, { ...finger, ...at(2.5) });
+    expect([shown(), link() !== null]).toEqual(['読み 2', true]);
+  });
+
+  it('does not go on with what a finger or the mouse began in the last one', async () => {
+    const surface = await show();
+    fireEvent.pointerDown(surface, { ...finger, ...at(2.5) });
+    become({ axis: 'another' });
+    fireEvent.pointerMove(surface, { ...finger, ...at(4.5) });
+    fireEvent.pointerUp(surface, { ...finger, ...at(4.5) });
+    expect(shown()).toBeNull();
+    fireEvent.pointerDown(surface, { ...mouse, ...at(3.5) });
+    become({ axis: 'month' });
+    fireEvent.click(surface, { ...at(3.5), detail: 1 });
+    expect(open).not.toHaveBeenCalled();
   });
 });
 
@@ -235,6 +307,26 @@ describe('the keyboard', () => {
     expect(press('Escape')).toEqual([null, true]);
   });
 
+  it('does not hear new values again and again', async () => {
+    const surface = await show();
+    act(() => surface.focus());
+    become({ last: 8 });
+    expect(surface.getAttribute('aria-valuetext')).toBe('値 7');
+    act(() => surface.blur());
+    expect(surface.getAttribute('aria-valuetext')).toBe('値 8');
+  });
+
+  it('takes larger steps as well, and does not go before the first one', async () => {
+    const surface = await show({ first: 1, page: 3 });
+    fireEvent.keyDown(surface, { key: 'PageDown' });
+    expect(shown()).toBe('読み 4');
+    fireEvent.keyDown(surface, { key: 'Home' });
+    expect(shown()).toBe('読み 1');
+    fireEvent.keyDown(surface, { key: 'ArrowLeft' });
+    expect(shown()).toBe('読み 1');
+    expect(surface.getAttribute('aria-valuemin')).toBe('1');
+  });
+
   it('puts the values away when it leaves', async () => {
     const surface = await show();
     act(() => surface.focus());
@@ -257,7 +349,11 @@ describe('what is not a bar', () => {
         { color: '--solar', values: [null, 1, null] },
         { color: '--house', values: [null, null, 0] },
       ]),
-    ).toEqual([{ from: 0, to: 1 }]);
+    ).toEqual([
+      { from: 0, to: 1 },
+      // The other one is not known, in its half of these two.
+      { from: 1.5, to: 2.5 },
+    ]);
     await show();
     expect(lefts('[class*=missing]')).toEqual(['calc(10% + 2.6rem)']);
   });
@@ -270,5 +366,89 @@ describe('what is not a bar', () => {
   it('is not there if there is not', async () => {
     await show({ present: null });
     expect(screen.queryByText('今')).toBeNull();
+  });
+
+  it('is not marked before the first place that could have something', async () => {
+    expect(missingIn(CHARTS[0]?.series ?? [], 2)).toEqual([{ from: 2, to: 3 }]);
+    await show({ first: 3 });
+    expect(lefts('[class*=missing]')).toEqual([]);
+  });
+
+  const bothWays = (up: (number | null)[], down: (number | null)[]): BarsOf[] => [
+    {
+      ...(CHARTS[0] as BarsOf),
+      series: [
+        { color: '--grid', values: up, side: 'up' },
+        { color: '--grid', values: down, side: 'down' },
+      ],
+      scale: { min: -1, max: 3, interval: 1 },
+    },
+  ];
+
+  it('is a line at 0 between the two directions', async () => {
+    await show({ charts: bothWays([1], [1]) });
+    // Three quarters of the way down the plot, of which the chart has 8 rem.
+    expect(document.querySelector<HTMLElement>('[class*=zero]')?.style.top).toBe('6.5rem');
+    become({});
+    expect(document.querySelector('[class*=zero]')).toBeNull();
+  });
+
+  it('is marked only on the side of which nothing is known', async () => {
+    expect(missingIn(bothWays([null, null, 1], [1, 1, null])[0]?.series ?? [])).toEqual([
+      { from: 0, to: 2, side: 'up' },
+      { from: 2, to: 3, side: 'down' },
+    ]);
+    await show({ charts: bothWays([null, 1], [1, null]) });
+    const marks = [...document.querySelectorAll<HTMLElement>('[class*=missing]')];
+    expect(marks.map(({ style }) => [style.top, style.bottom])).toEqual([
+      ['0.5rem', 'calc(100% - 6.5rem)'],
+      ['6.5rem', '0.5rem'],
+    ]);
+  });
+});
+
+describe('a bar that is cut off', () => {
+  const charts: BarsOf[] = [
+    {
+      ...(CHARTS[0] as BarsOf),
+      series: [
+        { color: '--solar', values: [1, 9, 2, 1, 1, 1, 7, 1] },
+        { color: '--house', values: [1, 8, 1, 1, 1, 1, 1, 1] },
+      ],
+      write: (value) => `${value}.0`,
+    },
+  ];
+  const numbers = () =>
+    [...document.querySelectorAll<HTMLElement>('[class*=_number_]')].map((number) => [
+      number.textContent,
+      number.hasAttribute('data-covered'),
+    ]);
+
+  it('has a break and its value, both of them if there are two', async () => {
+    await show({ charts });
+    expect(numbers()).toEqual([
+      ['9.08.0', false],
+      ['7.0', false],
+    ]);
+    const breaks = [...document.querySelectorAll<HTMLElement>('[class*=break]')];
+    expect(breaks.map(({ style }) => style.width)).toEqual([
+      'calc(10% - 0.4rem)',
+      // Only one of two.
+      'calc(5% - 0.2rem)',
+    ]);
+  });
+
+  it('has its value below if it goes down', async () => {
+    const [chart] = charts as [BarsOf];
+    const series = [{ color: '--grid', values: [9], side: 'down' } as const];
+    await show({ charts: [{ ...chart, series, scale: { min: -2, max: 1, interval: 1 } }] });
+    const number = document.querySelector('[class*=_number_]');
+    expect(number?.parentElement?.dataset.side).toBe('down');
+  });
+
+  it('does not show a part of its value beside those of the selected one', async () => {
+    const surface = await show({ charts });
+    fireEvent.pointerMove(surface, { ...mouse, ...at(2.5) });
+    expect(numbers().map(([, isCovered]) => isCovered)).toEqual([true, true]);
   });
 });

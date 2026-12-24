@@ -167,6 +167,7 @@ describe('bars', () => {
         { color: '--solar', values: [1, null, 0] },
         { color: '--house', values: [2, 3, 4] },
       ],
+      scale: { max: 4, interval: 1 },
     });
     const [solar, house] = series as Drawn[];
     // What is not known is no bar, and not one of nothing.
@@ -181,6 +182,7 @@ describe('bars', () => {
         { color: '--grid', values: [1, null], side: 'up' },
         { color: '--grid', values: [2, null], side: 'down' },
       ],
+      scale: { min: -2, max: 1, interval: 1 },
     });
     const [up, down] = series as Drawn[];
     expect([up?.data, down?.data]).toEqual([
@@ -190,6 +192,23 @@ describe('bars', () => {
     expect(up?.stack).toBe(down?.stack);
     expect(up?.stack).toBeDefined();
     expect(down?.itemStyle.borderRadius).toEqual([0, 0, 4, 4]);
+  });
+
+  it('go to the edge and have no end there if they are cut off', () => {
+    const cut = (value: number) => ({ value, itemStyle: { borderRadius: 0 } });
+    const { series, grid } = option({
+      series: [
+        { color: '--grid', values: [9, 3, 1], side: 'up' },
+        { color: '--grid', values: [2, 9, 3], side: 'down' },
+      ],
+      scale: { min: -2, max: 3, interval: 1 },
+      ...{ top: 1.25, bottom: 1.5 },
+    });
+    expect((series as Drawn[]).map(({ data }) => data)).toEqual([
+      [cut(3), 3, 1],
+      [-2, cut(-2), cut(-2)],
+    ]);
+    expect(grid).toMatchObject({ top: 1.25 * theme.rem, bottom: 1.5 * theme.rem });
   });
 
   it('have a place each, also those to come, and room for long numbers', () => {

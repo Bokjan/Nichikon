@@ -11,17 +11,21 @@ import { partAt } from './geometry';
 import type { Position } from './usePosition';
 
 interface Options {
+  /** What the axis stands for. What was touched or pressed in another one means nothing in this one. */
+  key: string;
   surface: RefObject<HTMLElement | null>;
   position: Position;
   /** How many places there are, and room for the numbers beside the charts, in rem. */
   count: number;
   left: number;
-  /** Goes to what is behind a place. */
+  /** Goes to what is behind a place, if there is anything. */
   open: (index: number) => void;
+  canOpen: (index: number) => boolean;
 }
 
 /** A finger on the charts, and what was there before it came. */
 interface Touch {
+  readonly key: string;
   readonly before: number | null;
   /** Whether it has been at more than one place. */
   hasMoved: boolean;
@@ -34,49 +38,57 @@ interface Touch {
  *
  * Up and down, a finger scrolls the page, and two of them enlarge it: here, there is nothing to zoom.
  */
-export function useReading({ surface, position, count, left, open }: Options) {
+export function useReading(options: Options) {
+  const { key, surface, position, count, left, open, canOpen } = options;
   const { selected, said, startOf, select, leave } = position;
-  /** Whether the values stay by themselves. */
-  const [isHeld, setHeld] = useState(false);
+  /** On which axis the values stay by themselves. */
+  const [held, setHeld] = useState<string | null>(null);
+  const isHeld = held === key;
+  /** Whether a click would lead anywhere from where the mouse is. */
+  const [leads, setLeads] = useState(false);
   const touch = useRef<Touch | null>(null);
-  /** Where the button of the mouse was pressed. `null` if that was not the mouse. */
-  const pressed = useRef<number | null>(null);
+  const touched = () => (touch.current?.key === key ? touch.current : null);
+  /** Where the button of the mouse was pressed, and on which axis. `null` if that was not the mouse. */
+  const pressed = useRef<{ key: string; place: number } | null>(null);
 
   const placeAt = (x: number) => partAt(surface.current, x, left) * count;
   const drop = () => {
-    setHeld(false);
+    setHeld(null);
     leave();
   };
 
   const down = (event: PointerEvent) => {
     const place = placeAt(event.clientX);
     const isMouse = event.pointerType === 'mouse';
-    pressed.current = isMouse ? Math.floor(place) : null;
+    pressed.current = isMouse ? { key, place: Math.floor(place) } : null;
     if (isMouse || !event.isPrimary) return;
     const before = isHeld ? selected : null;
-    touch.current = { before, hasMoved: before !== Math.floor(place) };
-    setHeld(true);
+    touch.current = { key, before, hasMoved: before !== Math.floor(place) };
+    setHeld(key);
     select(place);
   };
   const move = (event: PointerEvent) => {
     const place = placeAt(event.clientX);
     if (event.pointerType === 'mouse') {
-      setHeld(false);
+      setHeld(null);
+      setLeads(canOpen(Math.floor(place)));
       select(place);
-    } else if (event.isPrimary && touch.current) {
-      if (Math.floor(place) !== selected) touch.current.hasMoved = true;
-      select(place);
+      return;
     }
+    const touch = touched();
+    if (!event.isPrimary || !touch) return;
+    if (Math.floor(place) !== selected) touch.hasMoved = true;
+    select(place);
   };
   const up = (event: PointerEvent) => {
     if (event.pointerType === 'mouse' || !event.isPrimary) return;
-    if (touch.current?.hasMoved === false) drop();
+    if (touched()?.hasMoved === false) drop();
     touch.current = null;
   };
   /** The browser scrolls the page with the finger. It did not mean the bar that it touched. */
   const cancel = (event: PointerEvent) => {
-    if (!event.isPrimary || !touch.current) return;
-    const { before } = touch.current;
+    const { before } = touched() ?? {};
+    if (!event.isPrimary || before === undefined) return;
     touch.current = null;
     if (before === null) drop();
     else select(startOf(before));
@@ -86,7 +98,8 @@ export function useReading({ surface, position, count, left, open }: Options) {
     if (event.detail === 0) return open(said);
     const place = Math.floor(placeAt(event.clientX));
     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-    if (pressed.current === place && place >= 0 && place < count) open(place);
+    if (pressed.current?.key !== key || pressed.current.place !== place) return;
+    if (canOpen(place)) open(place);
   };
   /** After a long press. */
   const openMenu = (event: MouseEvent) => {
@@ -105,6 +118,7 @@ export function useReading({ surface, position, count, left, open }: Options) {
 
   return {
     isHeld,
+    leads,
     drop,
     handlers: {
       onPointerDown: down,

@@ -3,7 +3,7 @@ import { MemoryRouter, useLocation, useNavigate } from 'react-router';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import type { EnergyItem } from '../api/client';
-import { PLOT } from '../charts/geometry';
+import { PLOT, WIDE_LEFT } from '../charts/geometry';
 import type { Bars, Lines } from '../charts/option';
 import { HOLD_MS } from '../history/useShown';
 import { SessionStore } from '../session/store';
@@ -531,10 +531,11 @@ describe('longer periods', () => {
   const dates = () => screen.getByRole('list', { name: /の(日|月|年)$/ });
   /** The names below the bars, without the words that only some widths have. */
   const names = () => within(dates()).getAllByRole('listitem').map(text);
-  const remarks = () =>
-    [...document.querySelectorAll('p')]
-      .map(text)
-      .filter((text) => /^(＊?\d+(日|月|年).*：)/.test(text));
+  /** What is written below the bars. */
+  const remarks = () => {
+    const last = dates().parentElement as HTMLElement;
+    return [...last.querySelectorAll(':scope > ol ~ p')].map(text);
+  };
   const NOTHING: Partial<EnergyItem> = {
     pv_wh: null,
     house_wh: null,
@@ -632,6 +633,15 @@ describe('longer periods', () => {
       expect(address()).toBe('/sites/1/history/month/2026-05-10');
     });
 
+    it('begin with what is shown each time', async () => {
+      await open('/sites/1/history/month/2026-03-31');
+      await press(/月を選ぶ/);
+      choose('月', 7);
+      await press('前の月');
+      await press(/月を選ぶ/);
+      expect(list('月').value).toBe('2');
+    });
+
     it('are a year', async () => {
       await open('/sites/1/history/year/2026-03-31');
       await press(/年を選ぶ/);
@@ -713,12 +723,19 @@ describe('longer periods', () => {
   });
 
   it('begin with the first year that has data', async () => {
-    server.items = (start) => (start < '2020-12-31' ? NOTHING : { samples: 1000 });
+    server.items = (start) =>
+      start < '2020-12-31' ? NOTHING : { samples: 1000, pv_wh: Number(start.slice(0, 4)) * 1000 };
     await open('/sites/1/history/all');
     expect(rows().map(([name]) => name)).toEqual([
       ...['年', '2021年＊1', '2022年', '2023年', '2024年', '2025年', '2026年途中'],
     ]);
     expect(bars[0]?.count).toBe(6);
+    // Each under its own year. In Japan, one begins at the end of the year before in UTC.
+    expect(bars[0]?.series[0]?.values).toEqual([2020, 2021, 2022, 2023, 2024, 2025]);
+    // Below the bars, and so to the right of the numbers beside them.
+    const { style } = within(dates()).getAllByRole('listitem')[3] as HTMLElement;
+    expect(style.left).toBe('calc(50% + 0.875rem)');
+    expect(bars[0]?.left).toBe(WIDE_LEFT);
     expect(names()).toEqual(['＊2021年', '2022年', '2023年', '2024年', '2025年', '途中2026年']);
     expect(remarks()[0]).toContain('＊2021年：途中から測定を始めた');
     // It has no other beginning than that, so there is nothing to say of the totals.
@@ -757,6 +774,202 @@ describe('longer periods', () => {
     expect(address()).toBe('/sites/1/history/day/2026-02-13');
   });
 
+  it('forget what a finger has left there in the period before', async () => {
+    await open('/sites/1/history/year/2026-09-10');
+    const slider = screen.getByRole('slider');
+    const width = 12 * 20 + (WIDE_LEFT + PLOT.right) * 16;
+    vi.spyOn(slider, 'getBoundingClientRect').mockReturnValue({ left: 0, width } as DOMRect);
+    const finger = { pointerType: 'touch', isPrimary: true, clientX: WIDE_LEFT * 16 + 170 };
+    fireEvent.pointerDown(slider, finger);
+    fireEvent.pointerUp(slider, finger);
+    fireEvent.click(screen.getByText('この月を表示'));
+    await pass(0);
+    expect(address()).toBe('/sites/1/history/month/2026-09-10');
+    expect(screen.queryByText('この日を表示')).toBeNull();
+    expect(document.querySelector('[data-side=left], [data-side=right]')).toBeNull();
+    // The canvases are still the same.
+    expect(screen.getByRole('slider')).toBe(slider);
+    act(() => navigate(-1));
+    await pass(0);
+    expect(title()).toBe('2026年');
+    expect(screen.queryByText('この月を表示')).toBeNull();
+    // From one year to the next as well.
+    fireEvent.pointerDown(slider, finger);
+    fireEvent.pointerUp(slider, finger);
+    expect(screen.getByText('この月を表示')).toBeDefined();
+    await press('前の年');
+    expect(title()).toBe('2025年');
+    expect(screen.queryByText('この月を表示')).toBeNull();
+  });
+
+  describe('with a gap of some days', () => {
+    /** Midnight of a day of February in Japan. */
+    const at = (day: number) =>
+      new Date(Date.parse('2026-01-31T15:00:00Z') + (day - 1) * DAY).toISOString();
+    const HIGH = {
+      ...{ pv_wh: 68_050, house_wh: 9_000, sold_wh: 1_000, bought_wh: 20_000 },
+      gap_from: at(4),
+    };
+    const numbers = () =>
+      [...document.querySelectorAll('[class*=_number_][style]')].map((number) => [
+        text(number),
+        number.parentElement?.dataset.side,
+      ]);
+    const scales = () => bars.map(({ scale: { min = 0, max } }) => [min, max]);
+
+    it('cut off the bar that has all of it, and write its value', async () => {
+      server.items = (start) => ({ [at(4)]: NOTHING, [at(5)]: HIGH })[start] ?? {};
+      await open(month);
+      // As without that day.
+      expect(scales()).toEqual([
+        [0, 15],
+        [-4, 4],
+        [-4, 4],
+      ]);
+      expect(numbers()).toEqual([
+        ['68.1', 'up'],
+        ['20.0', 'down'],
+      ]);
+      // They have room in the charts, but only where there are any.
+      expect(bars.map(({ top, bottom }) => [top, bottom])).toEqual([
+        [1.25, 0.5],
+        [0.5, 1.25],
+        [0.5, 0.5],
+      ]);
+      expect(rows()[5]?.slice(1, 5)).toEqual(['68.1', '9.0', '20.0', '1.0']);
+      expect(bars[0]?.series[0]?.values[4]).toBe(68.05);
+    });
+
+    it('cut off nothing that fits', async () => {
+      server.items = (start) =>
+        ({ [at(4)]: NOTHING, [at(5)]: { gap_from: at(4), pv_wh: 14_900 } })[start] ?? {};
+      await open(month);
+      expect(scales()[0]).toEqual([0, 15]);
+      expect(numbers()).toEqual([]);
+    });
+
+    it('have a scale for them if there is nothing else', async () => {
+      server.items = () => ({ ...HIGH, gap_from: '2025-12-01T00:00:00Z' });
+      await open(month);
+      expect(scales()[0]).toEqual([0, 80]);
+      expect(numbers()).toEqual([]);
+    });
+
+    it('do not measure them by a day that has only begun', async () => {
+      vi.setSystemTime(Date.parse('2026-02-01T15:10:00Z'));
+      server.items = (start) =>
+        start === at(2)
+          ? { pv_wh: 0, house_wh: 10, sold_wh: 0, bought_wh: 10 }
+          : { ...HIGH, gap_from: '2026-01-20T00:00:00Z' };
+      await open('/sites/1/history/month');
+      expect(scales()[0]).toEqual([0, 80]);
+      expect(numbers()).toEqual([]);
+    });
+
+    it('do not call that the most of a day', async () => {
+      server.items = (start) =>
+        ({ [at(4)]: NOTHING, [at(5)]: HIGH, [at(9)]: { pv_wh: 13_000 } })[start] ?? {};
+      server.energy = { ...KNOWN, sold_wh: 40, charged_wh: 0 };
+      await open(month);
+      expect(course()).toContain('発電は最大 13.0 kWh（2月9日（月））。');
+      expect(course()).toContain('最大には、途切れた間の分を含む日（5日）を入れていません。');
+      expect(course()).toContain('充電はありませんでした。');
+      // There was some in the gap, so that is neither nothing nor the most of a day.
+      expect(course()).not.toContain('売電はありませんでした');
+      expect(course()).not.toContain('売電は最大');
+    });
+  });
+
+  it('name the day on which something happened beside the totals, and only there', async () => {
+    server.energy = { ...KNOWN, device_replaced: true };
+    server.items = (start) => ({
+      device_replaced: ['2026-02-04', '2026-02-11'].includes(start.slice(0, 10)),
+      // Something else, on another day.
+      implausible: start.startsWith('2026-02-20') ? 1 : 0,
+    });
+    await open(month);
+    expect(totals()).toContain('＊5日、12日に機器を交換したため、前の機器の');
+    expect(remarks()).toEqual([]);
+    expect(course()).not.toContain('機器を交換したため');
+    cleanup();
+    server.energy = { ...KNOWN, implausible: 9 };
+    server.items = (start) => ({ implausible: Number(start.slice(8, 10)) % 5 === 0 ? 1 : 0 });
+    await open(month);
+    expect(totals()).toContain('＊6日、11日、16日などに正しく読み取れなかった値があるため、');
+    cleanup();
+    // Without the rows, it is still true.
+    server.overrides.set('GET /api/v1/sites/1/energy', () => failure(500, 'internal'));
+    await open(month);
+    expect(totals()).toContain('＊正しく読み取れなかった値があるため、');
+  });
+
+  it('say of which amount nothing is known if that is only one', async () => {
+    server.items = (start) =>
+      start === '2026-02-04T15:00:00.000Z' ? { sold_wh: null, house_wh: null } : {};
+    await open(month);
+    expect(remarks()).toEqual(['5日：消費、売電の値がありません。']);
+    expect(document.querySelectorAll('[class*=plot] > [class*=missing]')).toHaveLength(2);
+    fireEvent.keyDown(screen.getByRole('slider'), { key: 'Home' });
+    for (let i = 0; i < 4; i++)
+      fireEvent.keyDown(screen.getByRole('slider'), { key: 'ArrowRight' });
+    expect(value()).toContain('買電 2.5 kWh、売電 －、');
+  });
+
+  it('have only one stop for the keyboard, and all days for screen readers', async () => {
+    await open(month);
+    const links = within(dates()).getAllByRole('link');
+    expect(links).toHaveLength(28);
+    expect(links.every((link) => link.tabIndex === -1)).toBe(true);
+    expect(screen.getByRole('slider').tabIndex).toBe(0);
+  });
+
+  it('say how the keyboard and fingers use them, and go by a week, a quarter or five years', async () => {
+    for (const [kind, it, back] of [
+      ['month/2026-02-28', '日', '2月21日'],
+      ['year/2025-02-28', '月', '2025年9月'],
+      ['all', '年', '2021年'],
+    ] as const) {
+      await open(`/sites/1/history/${kind}`);
+      expect(course()).toContain(`押すと、値とその${it}への入り口を表示`);
+      fireEvent.keyDown(screen.getByRole('slider'), { key: 'PageDown' });
+      expect(value()).toContain(back);
+      cleanup();
+    }
+  });
+
+  it('leave out some names where there is little room', async () => {
+    const levels = () =>
+      within(dates())
+        .getAllByRole('listitem')
+        .map(({ dataset }) => Number(dataset.level));
+    await open(month);
+    // Mondays stay.
+    expect(levels().slice(0, 9)).toEqual([2, 0, 2, 2, 2, 2, 2, 2, 0]);
+    await press('年');
+    expect(levels().slice(0, 4)).toEqual([0, 1, 1, 0]);
+    for (const [first, expected] of [
+      [2024, [0, 0, 0]],
+      [2021, [1, 0, 1, 0, 1, 0]],
+      [2017, [2, 0, 2, 1, 2, 0, 2, 1, 2, 0]],
+    ] as const) {
+      cleanup();
+      server.items = (start) => (start < `${first - 1}-12-31` ? NOTHING : {});
+      await open('/sites/1/history/all');
+      expect(levels()).toEqual(expected);
+    }
+  });
+
+  it('make room for long numbers from 1000 kWh on', async () => {
+    const isLong = () =>
+      [...document.querySelectorAll('dl, table')].map((e) => e.hasAttribute('data-long'));
+    await open(month);
+    expect(isLong()).toEqual([false, false]);
+    cleanup();
+    server.energy = { ...KNOWN, pv_wh: 1_000_000 };
+    await open(month);
+    expect(isLong()).toEqual([true, true]);
+  });
+
   it('tell what is not known from what was nothing, and mark what lacks something', async () => {
     const at = (day: number, hours = 0) =>
       new Date(
@@ -776,11 +989,9 @@ describe('longer periods', () => {
     expect(bars[0]?.series[0]?.values[19]).toBe(0);
     expect(document.querySelectorAll('[class*=plot] > [class*=missing]')).toHaveLength(3);
     expect(names().filter((name) => name.startsWith('＊'))).toHaveLength(3);
+    // One sentence for the gap. What the totals say as well, is only there.
     expect(remarks()).toEqual([
-      '5日～6日：測定値がありません。',
-      '＊4日：測定が途切れたため、その後の分は含みません。',
-      '＊7日：測定が途切れていた間の分を含みます。',
-      expect.stringContaining('＊12日：機器を交換したため、'),
+      '4日の途中から7日の途中まで測定が途切れました。その間の分は7日に入っています。',
     ]);
     // The same as in the table.
     expect(rows().flatMap(([name]) => (name?.includes('＊') ? name : []))).toEqual([
@@ -869,10 +1080,14 @@ describe('longer periods', () => {
           : {};
     await open('/sites/1/history/month/2021-12-28');
     expect(totals()).toContain('＊12月25日（土）に測定を始めたため、それより前の分は含みません。');
-    expect(remarks()).toEqual([
-      '1日～24日：測定値がありません。',
-      '＊25日：途中から測定を始めたため、それより前の分は含みません。',
-    ]);
+    // Nothing is missing before, and so nothing is marked or read there.
+    expect(remarks()).toEqual([]);
+    expect(document.querySelectorAll('[class*=plot] > [class*=missing]')).toHaveLength(0);
+    expect(names()[24]).toBe('＊25日土');
+    expect(course()).toContain('12月25日（土） から 12月31日（金） までの');
+    expect(course()).not.toContain('測定値がない');
+    fireEvent.keyDown(screen.getByRole('slider'), { key: 'Home' });
+    expect(value()).toContain('12月25日（土）、');
     // There is nothing behind the days before.
     expect(within(dates()).getAllByRole('link')).toHaveLength(7);
     expect(isOff('前の月')).toBe(true);
@@ -1351,7 +1566,7 @@ describe('another device', () => {
     expect(totals()).toContain('＊機器を交換したため、');
     expect(rows().filter(([name]) => name?.includes('＊'))).toHaveLength(1);
     expect(rows()[13]?.[0]).toBe('12時＊1');
-    expect(screen.getByText(/^＊1 機器を交換したため、/)).toBeDefined();
+    expect(screen.getByText('＊1 機器を交換しました。')).toBeDefined();
   });
 });
 

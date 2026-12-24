@@ -2,6 +2,7 @@ import type { BarSeriesOption, LineSeriesOption } from 'echarts/charts';
 import type { GridComponentOption } from 'echarts/components';
 import type { ComposeOption } from 'echarts/core';
 import type { Scale, Tick } from './axis';
+import { limitOf } from './cut';
 import { HOURS_HEIGHT, NO_HOURS_HEIGHT, PLOT } from './geometry';
 import { type Meaning, PLACE } from './meaning';
 import type { Span } from './span';
@@ -115,16 +116,19 @@ export interface Bars {
   /** Places before which there is a line from the top to the bottom. */
   readonly lines: readonly number[];
   readonly scale: Scale;
-  /** Room for the numbers beside it, in rem. */
+  /** Room for the numbers beside it, and above and below the plot, in rem. */
   readonly left: number;
+  readonly top?: number;
+  readonly bottom?: number;
 }
 
 /** Describes bars for ECharts. */
-export function barOption({ series, count, lines, scale, left }: Bars, theme: Theme): Option {
+export function barOption(bars: Bars, theme: Theme): Option {
+  const { series, count, lines, scale, left, top, bottom = NO_HOURS_HEIGHT } = bars;
   const line = { color: theme.color('--border'), width: 1 };
   return {
     animation: false,
-    grid: gridOf(theme, NO_HOURS_HEIGHT, left),
+    grid: gridOf(theme, bottom, left, top),
     xAxis: {
       type: 'category',
       // What they are is written below, where it leads to them.
@@ -134,19 +138,31 @@ export function barOption({ series, count, lines, scale, left }: Bars, theme: Th
       axisLabel: { show: false },
       splitLine: { show: true, interval: (index) => lines.includes(index), lineStyle: line },
     },
-    yAxis: valueAxis(scale, theme),
-    series: series.map(({ color, values, side }) => ({
+    // `BarStack` has the line at 0, over the bars. This one could be beside it by a part of a pixel.
+    yAxis: valueAxis(scale, theme, 'transparent'),
+    series: series.map((one) => ({
       type: 'bar',
-      data: values.map((value) => value && (side === 'down' ? -value : value)),
-      ...(side && { stack: 'both' }),
+      data: heightsOf(one, scale),
+      ...(one.side && { stack: 'both' }),
       barMaxWidth: BAR_WIDTH * theme.rem,
       barCategoryGap: '36%',
       barGap: '20%',
       silent: true,
       emphasis: { disabled: true },
-      itemStyle: { color: theme.color(color), borderRadius: roundEnd(side, theme) },
+      itemStyle: { color: theme.color(one.color), borderRadius: roundEnd(one.side, theme) },
     })),
   };
+}
+
+/** Where the bars end. One that is cut off goes to the edge, and does not end there. */
+function heightsOf(series: BarSeries, scale: Scale) {
+  const limit = limitOf(series, scale);
+  const sign = series.side === 'down' ? -1 : 1;
+  return series.values.map((value) => {
+    if (value !== null && value > limit)
+      return { value: sign * limit, itemStyle: { borderRadius: 0 } };
+    return value && sign * value;
+  });
 }
 
 /** In rem. */
@@ -158,11 +174,11 @@ function roundEnd(side: BarSeries['side'], { rem }: Theme): number[] {
   return side === 'down' ? [0, 0, radius, radius] : [radius, radius, 0, 0];
 }
 
-function gridOf({ rem }: Theme, bottom: number, left = PLOT.left) {
+function gridOf({ rem }: Theme, bottom: number, left = PLOT.left, top = PLOT.top) {
   return {
     left: left * rem,
     right: PLOT.right * rem,
-    top: PLOT.top * rem,
+    top: top * rem,
     bottom: bottom * rem,
     outerBoundsMode: 'none' as const,
   };
@@ -176,7 +192,7 @@ function textOf(theme: Theme) {
   };
 }
 
-function valueAxis(scale: Scale, theme: Theme) {
+function valueAxis(scale: Scale, theme: Theme, zero = theme.color('--border-control')) {
   return {
     type: 'value' as const,
     min: scale.min ?? 0,
@@ -185,15 +201,15 @@ function valueAxis(scale: Scale, theme: Theme) {
     axisLine: { show: false },
     axisTick: { show: false },
     axisLabel: { ...textOf(theme), formatter: (value: number) => String(Math.abs(value)) },
-    splitLine: { lineStyle: { width: 1, color: lineColors(scale, theme) } },
+    splitLine: { lineStyle: { width: 1, color: lineColors(scale, theme, zero) } },
   };
 }
 
 /** Of the lines across, from the lowest one up. Between two directions, 0 stands out. */
-function lineColors({ min = 0, max, interval }: Scale, theme: Theme): string[] {
+function lineColors({ min = 0, max, interval }: Scale, theme: Theme, zero: string): string[] {
   const count = Math.round((max - min) / interval) + 1;
   return Array.from({ length: count }, (_, index) =>
-    theme.color(min < 0 && index === Math.round(-min / interval) ? '--border-control' : '--border'),
+    min < 0 && index === Math.round(-min / interval) ? zero : theme.color('--border'),
   );
 }
 

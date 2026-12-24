@@ -34,7 +34,7 @@
 
 /* Below the values. */
 .remark {
-  max-width: 15rem;
+  max-width: 10.5rem;
   margin-top: 2px;
   color: var(--text-muted);
   font-size: 0.75rem;
@@ -167,7 +167,13 @@
   }
 }
 
-/* Only with large text. */
+/* Only with large text. A year has four digits, and room for them beside the next one. */
+@container (max-width: 17.5rem) {
+  .labels[data-unit="year"] [data-level="1"] > :is(a, .future) {
+    display: none;
+  }
+}
+
 @container (max-width: 14rem) {
   .labels[data-unit="month"] [data-level="1"] > :is(a, .future) {
     display: none;
@@ -190,10 +196,4 @@
   background: repeating-linear-gradient(135deg, var(--border-control) 0 1px, transparent 1px 5px);
   vertical-align: -0.05em;
   forced-color-adjust: none;
-}
-
-@media (min-width: 60em) {
-  .marked {
-    display: none;
-  }
 }
