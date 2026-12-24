@@ -3461,13 +3461,18 @@
           "id",
           "product_code",
           "serial_number",
-          "bound_at"
+          "bound_at",
+          "has_reading"
         ],
         "properties": {
           "bound_at": {
             "type": "string",
             "format": "date-time",
             "description": "Since when it belongs to the home."
+          },
+          "has_reading": {
+            "type": "boolean",
+            "description": "Whether there is a reading from after that. Older ones may be of another device."
           },
           "id": {
             "type": "integer",

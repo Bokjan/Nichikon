@@ -50,11 +50,12 @@ function Settings({ settings, updatedAt }: SettingsProps) {
   const { clock } = useSession();
   const now = useMinute(clock, useVisible());
   const queries = useQueryClient();
-  const { done, say } = useDone();
   const { token, isRevoked, keep } = useIssued(['settings', site.id], credentials, updatedAt);
+  const { done, say, sayIssued } = useDone(isRevoked);
+  const refresh = () => void queries.invalidateQueries({ queryKey: ['settings', site.id] });
   const finish = (text: string) => {
     say(text);
-    void queries.invalidateQueries({ queryKey: ['settings', site.id] });
+    refresh();
   };
   const problem = problemOf(settings);
   return (
@@ -114,7 +115,8 @@ function Settings({ settings, updatedAt }: SettingsProps) {
           site={site}
           onIssued={async (issued) => {
             await keep(issued);
-            finish('認証情報を発行しました。次の手順で collector を動かしてください。');
+            sayIssued('認証情報を発行しました。次の手順で collector を動かしてください。');
+            refresh();
           }}
         />
         {token === null && (

@@ -34,7 +34,7 @@ export function ReleaseDevice({ site, device, button, onDone }: Props): ReactNod
       onVanish={() => onDone(DEVICE_CHANGED)}
     >
       <p>
-        ご自分の機器ではなかったときや、機器を別の家へ移すとき、手放すときに使います。これまでの測定値は、すべて残ります。
+        ご自分の機器ではなかったときや、機器を別の家へ移すとき、手放すときに使います。これまでの測定値は、すべて残ります。ご自分の機器ではなかったときも、その機器の測定値は履歴から消えません。
       </p>
       <p>
         外すと、この機器の値は記録されなくなり、collector

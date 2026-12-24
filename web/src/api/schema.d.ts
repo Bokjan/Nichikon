@@ -781,6 +781,8 @@ export interface components {
              * @description Since when it belongs to the home.
              */
             bound_at: string;
+            /** @description Whether there is a reading from after that. Older ones may be of another device. */
+            has_reading: boolean;
             /** Format: int64 */
             id: number;
             product_code: string | null;

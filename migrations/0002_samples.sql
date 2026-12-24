@@ -105,11 +105,11 @@ DECLARE
     month     timestamp := date_trunc('month', at AT TIME ZONE 'UTC');
     partition text := format('%s_%s', parent, to_char(month, 'YYYY_MM'));
 BEGIN
-    IF to_regclass(quote_ident(partition)) IS NOT NULL THEN
-        RETURN;
-    END IF;
-    -- The lock that attaching takes anyway. An advisory lock would not do: only a lock on a table
-    -- makes the session notice a partition that another one has just created.
+    -- The lock that attaching takes anyway, always and before looking. A partition that another
+    -- session is just committing can be seen a moment before this one is told to look at the parent
+    -- anew. Whoever only looks would go on then, and be told that there is no partition for the row.
+    -- The other one gives the lock back after that moment. An advisory lock would not do: only a lock
+    -- on a table makes the session take notice.
     EXECUTE format('LOCK TABLE %I IN SHARE UPDATE EXCLUSIVE MODE', parent);
     IF to_regclass(quote_ident(partition)) IS NOT NULL THEN
         RETURN;

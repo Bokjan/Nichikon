@@ -361,7 +361,8 @@ export class FakeServer {
         return failure(409, 'device_changed');
       }
       const { product_code, serial_number } = other_device as NonNullable<typeof other_device>;
-      const added = { id: 30, product_code, serial_number, bound_at: '2026-12-24T00:00:00Z' };
+      const bound_at = '2026-12-24T00:00:00Z';
+      const added = { id: 30, product_code, serial_number, bound_at, has_reading: false };
       this.settings = { ...this.settings, device: added, other_device: null };
       return new Response(null, { status: 204 });
     }

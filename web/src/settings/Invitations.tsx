@@ -36,26 +36,21 @@ export function Invitations({ queryKey, invitations, updatedAt, message, ...prop
   const { timeZone, now, hint, issue, withdraw } = props;
   const { account } = useSession();
   const queries = useQueryClient();
-  const { done, say } = useDone();
   const { token, isRevoked, keep } = useIssued(queryKey, invitations, updatedAt);
+  const { done, say, sayIssued } = useDone(isRevoked);
   // The form begins anew after each, with an empty field.
   const [count, setCount] = useState(0);
-  // Once the link has gone, nobody can be asked to send it any more.
-  const [isAboutLink, setAboutLink] = useState(false);
-  const finish = (text: string, isAboutLink = false) => {
-    say(text);
-    setAboutLink(isAboutLink);
-    void queries.invalidateQueries({ queryKey });
-  };
+  const refresh = () => void queries.invalidateQueries({ queryKey });
   const save = async (note: string) => {
     const issued = await issue({ note: note || null });
     setCount(count + 1);
     await keep(issued);
-    finish('招待リンクを作りました。招待する人に送ってください。', true);
+    sayIssued('招待リンクを作りました。招待する人に送ってください。');
+    refresh();
   };
   return (
     <>
-      {!(isRevoked && isAboutLink) && done}
+      {done}
       {token !== null && (
         <IssuedLink
           key={token}
@@ -93,7 +88,10 @@ export function Invitations({ queryKey, invitations, updatedAt, message, ...prop
                 issuer={invitation.issued_by === account.username ? null : invitation.issued_by}
                 moment={(time) => formatMoment(time, timeZone, now)}
                 withdraw={withdraw}
-                onDone={(text) => finish(text)}
+                onDone={(text) => {
+                  say(text);
+                  refresh();
+                }}
               />
             ))}
           </ul>

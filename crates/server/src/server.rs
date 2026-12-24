@@ -22,7 +22,7 @@ use tokio_util::{sync::CancellationToken, task::TaskTracker};
 use tracing::{debug, error, info, warn};
 
 use crate::{
-    Clock, ConnectionLimits, ServerConfig,
+    Clock, ConnectionLimits, ServerConfig, SiteId,
     accounts::{self, CHANGED_CHANNEL},
     api::{self, Attempts, Cookies, Passwords, Streams},
     collector, db,
@@ -310,8 +310,8 @@ async fn repeat<F: Future<Output = ()>>(app: &AppState, period: Duration, job: i
     }
 }
 
-/// Closes the connections of collectors whose tokens have been revoked, and has the others compare their
-/// device with that of their site after an administrator has released one.
+/// Closes the connections of collectors whose tokens have been revoked, and has those of a site compare
+/// their device with that of the site after an administrator has released it.
 async fn watch_collectors(app: AppState, check_interval: Duration) {
     let watch = async {
         loop {
@@ -324,11 +324,14 @@ async fn watch_collectors(app: AppState, check_interval: Duration) {
     app.shutdown.run_until_cancelled(watch).await;
 }
 
+/// Ends when the connection to the database is lost, and has to be called again then.
 async fn listen_for_changes(app: &AppState, check_interval: Duration) -> sqlx::Result<()> {
     let mut listener = PgListener::connect_with(&app.pool).await?;
+    // Otherwise it could connect again without saying so, if the limit below cuts it short.
+    listener.eager_reconnect(false);
     listener.listen(CHANGED_CHANNEL).await?;
     // Something may have been announced before.
-    let mut is_announced = true;
+    let mut released = app.hub.connected_sites();
     loop {
         // After each kind of wake-up, look at the table: an announcement can get lost while the
         // connection to the database is down.
@@ -337,15 +340,15 @@ async fn listen_for_changes(app: &AppState, check_interval: Duration) -> sqlx::R
             info!(collector = collector.0, "token revoked");
             app.hub.revoke(collector);
         }
-        if is_announced {
-            for site in app.hub.connected_sites() {
-                app.hub.device_changed(site);
-            }
+        for site in released.drain() {
+            app.hub.device_changed(site);
         }
-        let received = timeout(check_interval, listener.try_recv()).await;
-        is_announced = received.is_ok();
-        if let Ok(result) = received {
-            result?;
+        if let Ok(received) = timeout(check_interval, listener.try_recv()).await {
+            match received? {
+                // Empty if a token was revoked.
+                Some(announced) => released.extend(announced.payload().parse().map(SiteId)),
+                None => return Ok(()),
+            }
         }
     }
 }

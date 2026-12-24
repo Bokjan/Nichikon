@@ -291,7 +291,8 @@ impl Connection {
             (Some(_), Accepted::Until(until)) if is_remembered => Accepted::Until(until),
             (Some(_), _) if is_remembered => Accepted::All,
             (Some(id), _) => match self.until_released(&id.clone()).await? {
-                // One that the site never had.
+                // One that the site never had, or that was released before it gave a reading and is not
+                // in the table any more.
                 Accepted::Nothing if replacement.is_some() => Accepted::Until(Timestamp::MIN),
                 accepted => accepted,
             },

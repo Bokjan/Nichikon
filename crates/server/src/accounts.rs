@@ -16,7 +16,8 @@ use utoipa::ToSchema;
 
 use crate::{CollectorId, SiteId, Token, UserId};
 
-/// Channel on which the server hears that a token has been revoked, also by another process.
+/// Channel on which the server hears that a token has been revoked, or that a site has lost its device,
+/// also by another process. For a device, the message is the number of the site; for a token, it is empty.
 pub(crate) const CHANGED_CHANNEL: &str = "nichikon_collectors_changed";
 
 pub(crate) const MIN_PASSWORD_CHARS: usize = 8;
@@ -640,7 +641,8 @@ async fn revoke(
     if result.rows_affected() == 0 {
         return Err(SiteError::UnknownCollector);
     }
-    // Delivered when the transaction is committed, so the server is sure to see the change.
+    // Delivered when the transaction is committed, so the server is sure to see the change. It looks for
+    // all that have been revoked, so nothing more has to be said.
     sqlx::query("SELECT pg_notify($1, '')")
         .bind(CHANGED_CHANNEL)
         .execute(&mut *tx)
@@ -668,8 +670,9 @@ pub async fn release_device(pool: &PgPool, now: Timestamp, site: SiteId) -> Resu
         return Err(SiteError::UnknownDevice);
     }
     // Delivered when the transaction is committed.
-    sqlx::query("SELECT pg_notify($1, '')")
+    sqlx::query("SELECT pg_notify($1, $2)")
         .bind(CHANGED_CHANNEL)
+        .bind(site.0.to_string())
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;

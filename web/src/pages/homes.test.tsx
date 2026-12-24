@@ -23,7 +23,9 @@ const DEVICE = {
   product_code: 'MADE-UP',
   serial_number: 'MADE-UP-0001',
   bound_at: '2026-12-01T00:00:00Z',
+  has_reading: false,
 };
+const READ = { ...DEVICE, has_reading: true };
 const OTHER = {
   key: 'a1',
   product_code: 'NEW-MODEL',
@@ -271,7 +273,7 @@ describe('the steps of the installation', () => {
     expect(current()).toContain('最初の測定値を受け取る');
     // It can still be saved, until the user leaves.
     expect(text()).toContain('nck_made-up-20');
-    set({ credentials: [collector], device: DEVICE, has_reading: true });
+    set({ credentials: [collector], device: READ, has_reading: true });
     await pass(2000);
     expect(status()).toContain('準備は終わりです');
     expect(text()).toContain('nck_made-up-20');
@@ -283,7 +285,7 @@ describe('the steps of the installation', () => {
   it('lead to the values at once only if they were done before', async () => {
     set({ credentials: [ONLINE] });
     const { path, go } = await open();
-    set({ credentials: [ONLINE], device: DEVICE, had_device: true, has_reading: true });
+    set({ credentials: [ONLINE], device: READ, had_device: true, has_reading: true });
     await pass(2000);
     // The device is still to be compared.
     expect(status()).toContain('準備は終わりです');
@@ -405,7 +407,7 @@ describe('the steps of the installation', () => {
     expect(current()).toContain('この機器は、ご自分のものですか');
     expect(current()).toContain('MADE-UP-0001');
     // The first reading may be faster than the user.
-    set({ ...wrong, has_reading: true });
+    set({ ...wrong, device: READ, has_reading: true });
     await user.click(button('違う機器なので外す…'));
     const question = within(screen.getByRole('dialog', { name: '蓄電システムを外しますか' }));
     await user.click(question.getByRole('button', { name: 'この機器を外す' }));
@@ -431,7 +433,7 @@ describe('the steps of the installation', () => {
     await user.click(button('認証情報を発行'));
     await waitFor(() => expect(text()).toContain('nck_made-up-20'));
     const credentials = [{ ...ONLINE, id: 20 }];
-    set({ credentials, device: DEVICE, had_device: true, has_reading: true });
+    set({ credentials, device: READ, had_device: true, has_reading: true });
     await pass(2000);
     expect(status()).toContain('準備は終わりです');
     expect(text()).toContain('この機器は、ご自分のものですか');
@@ -681,6 +683,11 @@ describe('the settings', () => {
     await pass(5000);
     expect(text()).not.toContain('nck_');
     expect(text()).toContain('失効したため、表示を消しました');
+    // Nobody can be asked to use it any more.
+    expect(text()).not.toContain('認証情報を発行しました');
+    await user.type(field('新しい認証情報の名前'), 'PC{Enter}');
+    await waitFor(() => expect(text()).toContain('nck_made-up-21'));
+    expect(text()).toContain('認証情報を発行しました');
   });
 
   it('always have the steps that start a collector', async () => {

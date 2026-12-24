@@ -23,7 +23,13 @@ const other = (
     registration,
   },
 });
-const device = { id: 5, product_code: null, serial_number: null, bound_at: '2026-12-24T00:00:00Z' };
+const device = {
+  id: 5,
+  product_code: null,
+  serial_number: null,
+  bound_at: '2026-12-24T00:00:00Z',
+  has_reading: false,
+};
 
 it.each<[string, Parameters<typeof settingsOf>[0], Step | null, Problem | null]>([
   ['nothing has been done', {}, 'credential', null],
@@ -115,7 +121,18 @@ it.each<[string, Parameters<typeof settingsOf>[0], Step | null, Problem | null]>
     'device',
     'device_of_this_site_differs',
   ],
-  ['a reading is there', { credentials: [], device, has_reading: true }, null, null],
+  [
+    'a reading is there',
+    { credentials: [], device: { ...device, has_reading: true }, has_reading: true },
+    null,
+    null,
+  ],
+  [
+    'the readings are those of the device before',
+    { credentials: [online('found')], device, had_device: true, has_reading: true },
+    'reading',
+    null,
+  ],
   [
     'the readings are those of a released device',
     { ...other('possible'), has_reading: true },

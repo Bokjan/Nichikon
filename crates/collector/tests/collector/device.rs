@@ -479,6 +479,14 @@ async fn a_device_that_is_not_that_of_the_site_is_not_used() {
         world.clock.wait_until(10, 1).await;
         assert_eq!(last(&world).1, Some(id(b"DEVICE-A-0001")));
         assert_eq!(world.server.received(), world.minutes([1, 2, 8, 10]));
+
+        // What was said before about the other one does not count any more.
+        world
+            .server
+            .send(switch(b"DEVICE-A-0001", b"DEVICE-B-0001"));
+        world.clock.wait_until(11, 1).await;
+        assert_eq!(last(&world).1, Some(id(b"DEVICE-B-0001")));
+        assert_eq!(world.server.received(), world.minutes([1, 2, 8, 10, 11]));
         collector.stop().await;
         vec![own, foreign]
     })
@@ -542,6 +550,39 @@ async fn a_switch_that_cannot_be_stored_is_not_made() {
         assert_eq!(world.server.received(), world.minutes([1, 2, 3, 5]));
         collector.stop().await;
         vec![world.simulator]
+    })
+    .await;
+}
+
+/// Otherwise the collector would change to a device that its owner does not want any more.
+#[tokio::test(start_paused = true)]
+async fn a_newer_message_replaces_a_switch_that_could_not_be_stored() {
+    check(async {
+        let old = simulator(b"DEVICE-A-0001").await;
+        let new = simulator(b"DEVICE-B-0001").await;
+        let home = Arc::new(Home::new(&[&old, &new]).await);
+        new.set_online(false);
+        let world = World::with(Arc::clone(&old), home);
+        let collector = world.start();
+        world.clock.wait_until(1, 1).await;
+        new.set_online(true);
+        let temporary = world.dir.path().join("device.tmp");
+        std::fs::create_dir(&temporary).unwrap();
+        world
+            .server
+            .send(switch(b"DEVICE-A-0001", b"DEVICE-B-0001"));
+        world.clock.wait_until(2, 1).await;
+        // Nothing has to be done for this, but it is newer.
+        world
+            .server
+            .send(switch(b"DEVICE-A-0001", b"DEVICE-A-0001"));
+        world.clock.wait_until(2, 30).await;
+        std::fs::remove_dir(&temporary).unwrap();
+        world.clock.wait_until(4, 1).await;
+        assert_eq!(world.server.received(), world.minutes([1, 2, 3, 4]));
+        assert_eq!(last_status(&world).device_id, Some(id(b"DEVICE-A-0001")));
+        collector.stop().await;
+        vec![old, new]
     })
     .await;
 }

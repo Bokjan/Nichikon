@@ -5,7 +5,7 @@ use axum::{
     extract::{Path, State},
     http::StatusCode,
 };
-use jiff::Timestamp;
+use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use tracing::info;
@@ -21,7 +21,7 @@ use crate::{
     CollectorId, SiteId,
     accounts::{self, Site},
     collector::device::{self, Switched},
-    hub::{self, Refusal, SeenDevice},
+    hub::{self, Refusal, SeenDevice, TimedReading},
     server::AppState,
 };
 
@@ -82,6 +82,8 @@ pub struct Device {
     /// Since when it belongs to the home.
     #[schema(value_type = String, format = DateTime)]
     bound_at: Timestamp,
+    /// Whether there is a reading from after that. Older ones may be of another device.
+    has_reading: bool,
 }
 
 /// Why a device does not become that of the home.
@@ -206,17 +208,18 @@ pub async fn get_settings(
     let site = access.site;
     let refusal = app.hub.last_refusal(site, app.clock.now());
     let credentials = credentials(&app, site).await?;
+    let newest = current::newest(&app, site).await?;
     Ok(Json(SiteSettings {
         other_device: other_device(&app, site, &credentials).await?,
         credentials,
         had_device: device::had_any(&app.pool, site).await?,
-        device: registered_device(&app, site).await?,
+        device: registered_device(&app, site, newest.as_deref()).await?,
         refused_device: refused_device(&app, site).await?,
         refused_connection: refusal.map(|(refusal, at)| RefusedConnection {
             reason: refusal.into(),
             at,
         }),
-        has_reading: current::newest(&app, site).await?.is_some(),
+        has_reading: newest.is_some(),
         site: access.details(&app).await?,
     }))
 }
@@ -247,7 +250,11 @@ async fn credentials(app: &AppState, site: SiteId) -> sqlx::Result<Vec<Credentia
     Ok(credentials.collect())
 }
 
-async fn registered_device(app: &AppState, site: SiteId) -> sqlx::Result<Option<Device>> {
+async fn registered_device(
+    app: &AppState,
+    site: SiteId,
+    newest: Option<&TimedReading>,
+) -> sqlx::Result<Option<Device>> {
     let row = sqlx::query!(
         "SELECT id, product_code, serial_number, bound_at FROM devices
          WHERE site_id = $1 AND released_at IS NULL",
@@ -255,11 +262,18 @@ async fn registered_device(app: &AppState, site: SiteId) -> sqlx::Result<Option<
     )
     .fetch_optional(&app.pool)
     .await?;
-    Ok(row.map(|row| Device {
-        id: row.id,
-        product_code: row.product_code,
-        serial_number: row.serial_number,
-        bound_at: row.bound_at.into(),
+    Ok(row.map(|row| {
+        let bound_at = row.bound_at.into();
+        let time = app.clock.now().duration_since(bound_at);
+        let is_after =
+            |reading| SignedDuration::try_from(app.hub.age(reading)).is_ok_and(|age| age < time);
+        Device {
+            id: row.id,
+            product_code: row.product_code,
+            serial_number: row.serial_number,
+            bound_at,
+            has_reading: newest.is_some_and(is_after),
+        }
     }))
 }
 

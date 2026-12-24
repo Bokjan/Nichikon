@@ -10,7 +10,7 @@ use nichikon_protocol::{
 };
 use nichikon_server::{
     SiteId, Token,
-    accounts::{create_site, create_user, release_device},
+    accounts::{create_site, create_user, release_device, revoke_collector},
 };
 use serde_json::{Value, json};
 use sqlx::Connection as _;
@@ -87,8 +87,14 @@ impl TestServer {
 
     /// Connects as a collector that reads a device and can be told to use another one.
     async fn connect_reading(&self, token: &Token, device: u8) -> Client {
+        self.connect_ahead(token, device, 0).await
+    }
+
+    /// The same with a clock that is ahead by this many seconds.
+    async fn connect_ahead(&self, token: &Token, device: u8, ahead: i64) -> Client {
         let mut client = self.connect(token).await;
-        let mut message = hello(Some(device));
+        let time = Timestamp::now() + SignedDuration::from_secs(ahead);
+        let mut message = hello_at(time, Some(device));
         if let CollectorMessage::Hello(hello) = &mut message {
             hello.can_switch_device = true;
         }
@@ -786,6 +792,7 @@ async fn the_owner_finds_the_way_back_from_a_wrong_device() {
             let is_offered = |was_registered: bool| {
                 move |settings: &Value| {
                     settings["device"].is_null()
+                        && settings["has_reading"] == true
                         && settings["other_device"]["registration"] == "possible"
                         && settings["other_device"]["was_registered"] == was_registered
                 }
@@ -808,10 +815,18 @@ async fn the_owner_finds_the_way_back_from_a_wrong_device() {
             client
                 .send(&device_status(DeviceState::Found, Some(2)))
                 .await;
+            // None since then. Those before could be of another device.
+            let has_reading = async || {
+                let settings = server.settings(home.site, &cookie).await;
+                assert_eq!(settings["has_reading"], true);
+                settings["device"]["has_reading"].clone()
+            };
+            assert_eq!(has_reading().await, false);
             client
                 .store(vec![Values::default().at(recent_minute(1))])
                 .await;
             assert_eq!(count(&server.pool, "samples_1m", home.site).await, 3);
+            assert_eq!(has_reading().await, true);
 
             // Once more, and now with the right one.
             let wrong = server.settings(home.site, &cookie).await["device"]["id"].clone();
@@ -888,6 +903,47 @@ async fn a_release_by_the_administrator_reaches_the_collectors() {
             assert_eq!(count(&server.pool, "samples_1m", bobs.site).await, 1);
             let other = server.other_device(home.site, &cookie).await;
             assert_eq!(other["registration"], "other_site");
+        },
+    )
+    .await;
+}
+
+/// Comparing takes a few queries for each connection.
+#[tokio::test]
+async fn an_announcement_concerns_only_one_home() {
+    with_server(
+        |_| {},
+        async |server| {
+            let (home, cookie) = server.home("alice", "Asia/Tokyo").await;
+            let (bobs, _) = server.home("bob", "Asia/Tokyo").await;
+            let second = token_of(&server.issue(home.site, &cookie, "Second").await);
+            let mut clients = [
+                server.connect_reading(&home.token, 1).await,
+                server.connect_reading(&bobs.token, 2).await,
+            ];
+            for client in &mut clients {
+                client.store(vec![]).await;
+            }
+            let [mut client, mut bob] = clients;
+            // Whether the collector of the other home is told shows whether it has compared.
+            sqlx::query("UPDATE devices SET released_at = now() WHERE site_id = $1")
+                .bind(bobs.site.0)
+                .execute(&server.pool)
+                .await
+                .unwrap();
+            let mut revoked = server.connect_reading(&second, 1).await;
+            revoke_collector(&server.pool, home.collector)
+                .await
+                .unwrap();
+            assert_eq!(client.closed().await, (1008, REVOKED.to_owned()));
+            release_device(&server.pool, Timestamp::now(), home.site)
+                .await
+                .unwrap();
+            assert_eq!(revoked.receive_switch().await, bar(1));
+            // Each answer comes after what the connection had to do before.
+            for _ in 0..5 {
+                bob.store(vec![]).await;
+            }
         },
     )
     .await;
@@ -1448,6 +1504,32 @@ async fn the_owner_can_go_back_to_the_old_device() {
             );
             register(&settings).await;
             assert_eq!(client.receive().await, switch(2, 1));
+        },
+    )
+    .await;
+}
+
+/// The release is noted by the clock of the server, the reading by that of the collector.
+#[tokio::test]
+async fn the_time_of_a_release_is_compared_with_the_right_clock() {
+    with_server(
+        |_| {},
+        async |server| {
+            let ts = recent_minute(-3);
+            for (user, device, ahead, released, expected) in
+                [("alice", 1, 55, -30, 1), ("bob", 2, -55, 30, 0)]
+            {
+                let (home, _) = server.home(user, "Asia/Tokyo").await;
+                let mut client = server.connect_ahead(&home.token, device, ahead).await;
+                client.store(vec![]).await;
+                let released = ts + SignedDuration::from_secs(released);
+                release_device(&server.pool, released, home.site)
+                    .await
+                    .unwrap();
+                assert_eq!(client.receive_switch().await, bar(device));
+                client.store(vec![Values::default().at(ts)]).await;
+                assert_eq!(count(&server.pool, "samples_1m", home.site).await, expected);
+            }
         },
     )
     .await;

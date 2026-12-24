@@ -430,6 +430,33 @@ async fn partitions_can_be_created_by_several_at_once() {
     .await;
 }
 
+/// Also if the partition for the reading exists. One that has just been committed can be seen a moment before
+/// the session hears that the parent has changed, and the reading would find no partition then. That moment
+/// cannot be made longer for a test, but whoever waits for the lock is never in it.
+#[tokio::test]
+async fn a_reading_waits_while_somebody_else_creates_a_partition() {
+    with_database(async |pool| {
+        let storage = Storage::new(pool, "Asia/Tokyo").await;
+        let ts = at("2026-12-10T10:00:00Z");
+        for parent in ["samples_1m", "samples_raw", "rollup_15m"] {
+            storage.store_counters(ts, 100).await;
+            let mut other = storage.pool.begin().await.unwrap();
+            sqlx::query("SELECT create_month_partition($1, '2031-06-01 00:00:00Z')")
+                .bind(parent)
+                .execute(&mut *other)
+                .await
+                .unwrap();
+            let commit = async {
+                let waiting = wait_for_blocked(&storage.pool);
+                timeout(PATIENCE, waiting).await.expect("the reading waits");
+                other.commit().await.unwrap();
+            };
+            tokio::join!(storage.store_counters(ts + minutes(1), 101), commit);
+        }
+    })
+    .await;
+}
+
 #[tokio::test]
 async fn the_latest_reading_is_replaced_only_by_newer_ones() {
     with_database(async |pool| {

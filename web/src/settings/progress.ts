@@ -58,9 +58,9 @@ export function deviceProblem(settings: SiteSettings): Problem | null {
  * it would seem as if it had never been there.
  */
 export function progressOf(settings: SiteSettings): Progress {
-  const { credentials, device, had_device, refused_connection, has_reading } = settings;
-  // The readings may be those of a device that has been released.
-  if (has_reading && device) return { step: null, problem: null };
+  const { credentials, device, had_device, refused_connection } = settings;
+  // Not any reading of the home: it may be of a device that has been released.
+  if (device?.has_reading) return { step: null, problem: null };
   if (credentials.length === 0) return { step: 'credential', problem: null };
   const problem = deviceProblem(settings);
   // Another collector reads the right one then, and goes on.
