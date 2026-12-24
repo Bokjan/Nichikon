@@ -3,11 +3,11 @@ import { useEffect, useRef } from 'react';
 import { Link } from 'react-router';
 import { type Site, take } from '../api/client';
 import { isNotFound } from '../api/errors';
-import { messageFor } from '../api/messages';
-import { person, withUnit } from '../format';
+import { messageFor, withdrawnText } from '../api/messages';
+import { browserZone, dateIn, formatFullDay, formatMinute, person, withUnit } from '../format';
 import { useSites } from '../layout/Layout';
 import { InstallHint } from '../pwa/InstallHint';
-import { useHasNewPassword, useSession, useStore } from '../session/context';
+import { useNewPassword, useSession, useStore } from '../session/context';
 import { Confirm } from '../settings/Confirm';
 import { useDone } from '../settings/Done';
 import styles from './AccountPage.module.css';
@@ -25,13 +25,7 @@ export function AccountPage() {
         <h2>ユーザー名</h2>
         <p>{account.username}</p>
       </section>
-      <section className={styles.section}>
-        <h2>パスワード</h2>
-        <p>変更すると、他の端末はすべてログアウトします。</p>
-        <Link to="/account/password" className={styles.button}>
-          パスワードを変更
-        </Link>
-      </section>
+      <Password />
       <section className={styles.section}>
         <h2>家</h2>
         <p>ご自分の家の蓄電システムを、このサーバーで見られるようにします。</p>
@@ -52,17 +46,63 @@ export function AccountPage() {
   );
 }
 
+/**
+ * How the password was set, and a way to change it. An administrator could have used a link without the user,
+ * so what to do then is said here.
+ */
+function Password() {
+  const { password_set_at, password_set_with_link } = useSession().account;
+  const own = useSites().filter(({ role }) => role === 'owner');
+  const zone = browserZone();
+  return (
+    <section className={styles.section}>
+      <h2>パスワード</h2>
+      <p>
+        最後の設定：{formatFullDay(dateIn(password_set_at, zone))}{' '}
+        {formatMinute(password_set_at, zone)}
+        {password_set_with_link && '（管理者が作った再設定リンクで）'}
+      </p>
+      {password_set_with_link && (
+        <p>
+          設定したのが自分でなければ、ほかの人がこのアカウントに入った可能性があります。パスワードを変更し、管理者に確かめてください。
+        </p>
+      )}
+      {password_set_with_link && own.length > 0 && (
+        <>
+          <p>
+            再設定の前から家を見られた人は、今も見られます。共有している相手に、知らない人がいないか確かめてください。
+          </p>
+          <ul>
+            {own.map(({ id, name }) => (
+              <li key={id}>
+                <Link to={`/sites/${id}/settings`} className={styles.back}>
+                  「{name}」の共有を確かめる
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      <p>変更すると、他の端末はすべてログアウトし、使われていない招待リンクも取り消されます。</p>
+      <Link to="/account/password" className={styles.button}>
+        パスワードを変更
+      </Link>
+    </section>
+  );
+}
+
 /** Says that the password has been changed, once. */
 function NewPassword() {
-  const hasNewPassword = useHasNewPassword();
+  const newPassword = useNewPassword();
   const message = useRef<HTMLParagraphElement>(null);
   // Instead of the heading, so that screen readers read it: they only notice what changes on a screen,
   // and this is there from the beginning.
   useEffect(() => message.current?.focus(), []);
-  if (!hasNewPassword) return null;
+  if (newPassword === null) return null;
   return (
     <p ref={message} tabIndex={-1} className={styles.done}>
       パスワードを変更しました。他の端末はログアウトしました。
+      {withdrawnText(newPassword.withdrawn_invitations)}
     </p>
   );
 }

@@ -15,6 +15,14 @@ const QUIET_MS = 10_000;
 const TOUCHES = ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchmove'];
 
 /**
+ * How much of the height the notice may take at the bottom. With large text on a small screen it would leave
+ * no room between the bars for what the user is told to finish.
+ */
+const LARGEST_SHARE = 0.4;
+/** Below the notice on a large screen, and a little between it and what has the focus. */
+const GAP = 40;
+
+/**
  * Replaces the page after an update of the server: by itself where that disturbs nobody, and otherwise the
  * user is told and decides.
  */
@@ -60,11 +68,36 @@ export function UpdateNotice() {
   }, [isOutdated, onlyShows, pathname]);
 
   const isShown = isOutdated && (!onlyShows || hasFailed);
+  const notice = useRef<HTMLDivElement>(null);
+  /** It is then only at the end of the page, where it covers nothing. */
+  const [isLarge, setLarge] = useState(false);
+  useEffect(() => {
+    if (!isShown || !notice.current) return;
+    const element = notice.current;
+    const { style } = document.documentElement;
+    const measure = () => {
+      const isLarge = element.offsetHeight > window.innerHeight * LARGEST_SHARE;
+      setLarge(isLarge);
+      // For what gets the focus, see base.css.
+      style.setProperty('--notice', isLarge ? '0px' : `${element.offsetHeight + GAP}px`);
+      return !isLarge;
+    };
+    if (measure()) uncoverFocus(element);
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    window.addEventListener('resize', measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', measure);
+      style.removeProperty('--notice');
+    };
+  }, [isShown]);
+
   return (
     // Always there, because screen readers only notice changes inside of it.
-    <div role="status" className={styles.place}>
+    <div role="status" className={isLarge ? undefined : styles.place}>
       {isShown && (
-        <div className={styles.notice}>
+        <div ref={notice} className={styles.notice}>
           <p>
             サーバーが更新されました。
             {onlyShows
@@ -78,4 +111,14 @@ export function UpdateNotice() {
       )}
     </div>
   );
+}
+
+/** Whoever is typing when the notice comes must go on seeing where. Nothing moves if it is not covered. */
+function uncoverFocus(notice: HTMLElement) {
+  const focused = document.activeElement;
+  if (!focused?.matches('input, select, textarea, button, a, summary')) return;
+  const [field, cover] = [focused.getBoundingClientRect(), notice.getBoundingClientRect()];
+  if (field.bottom > cover.top && field.top < cover.bottom) {
+    focused.scrollIntoView({ block: 'nearest' });
+  }
 }

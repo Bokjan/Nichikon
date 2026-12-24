@@ -1,5 +1,5 @@
 import { QueryClient } from '@tanstack/react-query';
-import { type Account, type Api, createApi, type Site } from '../api/client';
+import { type Account, type Api, createApi, type PasswordSet, type Site } from '../api/client';
 import { isTemporary } from '../api/errors';
 import { ServerClock } from '../live/clock';
 
@@ -19,16 +19,20 @@ export class Session {
   /** The homes that the user could see at some time. Lets a screen say that the sharing of one has ended. */
   readonly seenSites = new Map<number, Site>();
   /**
-   * The user has just changed the password, which has begun this session, and has not been told yet. All
-   * screens begin anew then, so the form itself cannot say it.
+   * What has come of a new password: the user has just changed it, which has begun this session, and has not
+   * been told yet. All screens begin anew then, so the form itself cannot say it.
    */
-  hasNewPassword: boolean;
+  newPassword: PasswordSet | null;
   readonly #controller = new AbortController();
 
   /** `onExpired` is called when the server does not know the login any more. */
-  constructor(account: Account, onExpired: (session: Session) => void, hasNewPassword = false) {
+  constructor(
+    account: Account,
+    onExpired: (session: Session) => void,
+    newPassword: PasswordSet | null = null,
+  ) {
     this.account = account;
-    this.hasNewPassword = hasNewPassword;
+    this.newPassword = newPassword;
     this.api = createApi({
       signal: this.signal,
       onAnswer: (response) => this.clock.hear(response),

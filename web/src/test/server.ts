@@ -1,10 +1,12 @@
 import { vi } from 'vitest';
 import type {
+  Account,
   Credential,
   EnergyItem,
   Extent,
   Invitation,
   Member,
+  PasswordSet,
   Periods,
   Power,
   Reading,
@@ -137,6 +139,20 @@ export const invitationOf = (change: Partial<Invitation> = {}): Invitation => ({
   ...change,
 });
 
+export const accountOf = (username: string, change: Partial<Account> = {}): Account => ({
+  username,
+  is_admin: false,
+  password_set_at: '2026-12-01T11:15:00Z',
+  password_set_with_link: false,
+  ...change,
+});
+
+/** The answer to a new password. */
+export const passwordSetOf = (account: Account, withdrawn_invitations = 0): PasswordSet => ({
+  account,
+  withdrawn_invitations,
+});
+
 /** What an invitation is for: a home, or only an account. */
 interface Invited {
   readonly invited_by: string;
@@ -183,6 +199,10 @@ export class FakeServer {
   readonly invited = new Map<string, Invited>();
   /** Those among them that the user can see as an owner or an administrator. */
   invitations: Invitation[] = [];
+  /** How many a new password withdraws. */
+  withdrawn = 0;
+  /** Users whose password was set with a link. */
+  readonly withLink = new Set<string>();
   /** With whom the home is shared. */
   viewers: Member[] = [];
   readonly admins = new Set<string>();
@@ -249,14 +269,21 @@ export class FakeServer {
     });
   }
 
-  #setPassword(username: string, password: string): void {
+  #setPassword(username: string, password: string, isWithLink: boolean): Response {
     const user = this.users[username];
     if (user) user.password = password;
+    this.user = username;
     this.others = 0;
+    this.withLink[isWithLink ? 'add' : 'delete'](username);
+    return json(passwordSetOf(this.#account(), this.withdrawn));
   }
 
-  #account() {
-    return { username: this.user, is_admin: this.admins.has(this.user ?? '') };
+  #account(): Account {
+    const username = this.user ?? '';
+    return accountOf(username, {
+      is_admin: this.admins.has(username),
+      password_set_with_link: this.withLink.has(username),
+    });
   }
 
   /** With whom a home is shared, and what administrators do. */
@@ -422,9 +449,7 @@ export class FakeServer {
       if (what === 'lookup') return json({ username });
       if (new_password.length < 8) return failure(400, 'password_too_short');
       this.links.delete(token);
-      this.#setPassword(username, new_password);
-      this.user = username;
-      return json(this.#account());
+      return this.#setPassword(username, new_password, true);
     }
     if (name.startsWith('POST /api/v1/invitations/')) return this.#invite(what, request);
     if (name === 'POST /api/v1/auth/logout') {
@@ -443,8 +468,7 @@ export class FakeServer {
       const { current_password, new_password } = await request.json();
       if (user.password !== current_password) return failure(403, 'wrong_password');
       if (new_password.length < 8) return failure(400, 'password_too_short');
-      this.#setPassword(this.user ?? '', new_password);
-      return json(this.#account());
+      return this.#setPassword(this.user ?? '', new_password, false);
     }
     if (name === 'DELETE /api/v1/account/sessions') {
       const ended = this.others;

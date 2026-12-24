@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH RECURSIVE above AS (\n             SELECT id, invited_by FROM users WHERE id = $1\n             UNION\n             SELECT u.id, u.invited_by FROM above a JOIN users u ON u.id = a.invited_by\n             WHERE NOT u.is_admin\n         )\n         SELECT min(id) FROM above",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "min",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "714d2488c530a3c3c64728ce6b3dcfdcb03c140bcda94ef42610c0dada5dc9a7"
+}

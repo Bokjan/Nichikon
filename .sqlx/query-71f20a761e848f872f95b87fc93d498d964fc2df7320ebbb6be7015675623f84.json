@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH RECURSIVE invited AS (\n               SELECT $1::bigint AS id\n               UNION\n               SELECT u.id FROM invited i JOIN users u ON u.invited_by = i.id AND NOT u.is_admin\n           )\n           SELECT (SELECT count(*) FROM invited JOIN users u USING (id)\n                   WHERE u.id <> $1 AND u.created_at > $2)\n                + (SELECT count(*) FROM invited i JOIN valid_invitations v ON v.issued_by = i.id\n                   WHERE v.expires_at > $3) AS \"count!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "71f20a761e848f872f95b87fc93d498d964fc2df7320ebbb6be7015675623f84"
+}

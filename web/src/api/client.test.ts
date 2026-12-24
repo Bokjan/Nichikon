@@ -16,7 +16,7 @@ describe('an answer', () => {
   it('is returned', async () => {
     const { server, get, onUnauthenticated } = setUp();
     server.user = 'alice';
-    expect(await get()).toEqual({ username: 'alice', is_admin: false });
+    expect(await get()).toMatchObject({ username: 'alice', is_admin: false });
     expect(onUnauthenticated).not.toHaveBeenCalled();
   });
 

@@ -36,7 +36,7 @@ export function Invitations({ queryKey, invitations, updatedAt, message, ...prop
   const { timeZone, now, hint, issue, withdraw } = props;
   const { account } = useSession();
   const queries = useQueryClient();
-  const { token, isRevoked, keep } = useIssued(queryKey, invitations, updatedAt);
+  const { token, isRevoked, keep, forget } = useIssued(queryKey, invitations, updatedAt);
   const { done, say, sayIssued } = useDone(isRevoked);
   // The form begins anew after each, with an empty field.
   const [count, setCount] = useState(0);
@@ -89,6 +89,7 @@ export function Invitations({ queryKey, invitations, updatedAt, message, ...prop
                 moment={(time) => formatMoment(time, timeZone, now)}
                 withdraw={withdraw}
                 onDone={(text) => {
+                  forget(invitation.id);
                   say(text);
                   refresh();
                 }}

@@ -1588,19 +1588,13 @@ async fn two_homes_do_not_wait_for_each_other_when_they_exchange_their_devices()
         async |server| {
             let (home, cookie) = server.home("alice", "Asia/Tokyo").await;
             let (bobs, bob) = server.home("bob", "Asia/Tokyo").await;
-            let mut first = server.connect_waiting(&home.token, 1, 2).await;
-            let mut second = server.connect_waiting(&bobs.token, 2, 1).await;
+            // Each says once what it has found, so the server has nothing left to read afterwards that
+            // would change it.
+            let _first = server.connect_waiting(&home.token, 1, 2).await;
+            let _second = server.connect_waiting(&bobs.token, 2, 1).await;
             // The keys are only told as long as the devices are free, but may be used later.
             let mut keys = Vec::new();
-            for (site, cookie, client) in [
-                (home.site, &cookie, &mut first),
-                (bobs.site, &bob, &mut second),
-            ] {
-                client
-                    .send(&device_status(DeviceState::NotFound, None))
-                    .await;
-                let other = if site == home.site { 2 } else { 1 };
-                client.send(&other_device_found(other)).await;
+            for (site, cookie) in [(home.site, &cookie), (bobs.site, &bob)] {
                 server
                     .wait_for(site, cookie, |settings| {
                         settings["other_device"].is_object()

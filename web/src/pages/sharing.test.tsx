@@ -70,6 +70,9 @@ describe('the owner of a home', () => {
     await main().findByText('あなただけです。');
     await user.click(button('招待リンクを作る'));
     await main().findByText(/招待の上限（20 人）/);
+    server.overrides.set(INVITE, () => failure(409, 'too_many_new_users'));
+    await user.click(button('招待リンクを作る'));
+    await main().findByText(/30 日間に 20 人まで/);
     expect(link()).toEqual([]);
   });
 
@@ -81,8 +84,24 @@ describe('the owner of a home', () => {
     await user.click(await main().findByRole('button', { name: /「母」への招待.*を取り消す/ }));
     await user.click(button('招待を取り消す'));
     await main().findByText('「母」への招待（番号 101）を取り消しました。');
-    await waitFor(() => expect(link()).toEqual([]));
+    expect(link()).toEqual([]);
+    await waitFor(() => expect(server.count(OPEN)).toBeGreaterThan(2));
+    // Not a second time in other words, which leave open what has happened.
+    expect(main().queryByText(/表示を消しました/)).toBeNull();
     expect(main().queryByRole('heading', { name: '未使用の招待' })).toBeNull();
+  });
+
+  it('keeps a link while another invitation is withdrawn', async () => {
+    server.invitations = [invitationOf({ note: '父' })];
+    const { user } = openApp(SETTINGS);
+    await heading('自宅の設定');
+    await main().findByText('あなただけです。');
+    await user.type(note(), '母{Enter}');
+    await main().findByRole('button', { name: /「母」への招待.*を取り消す/ });
+    await user.click(button(/「父」への招待.*を取り消す/));
+    await user.click(button('招待を取り消す'));
+    await main().findByText('「父」への招待（番号 7）を取り消しました。');
+    expect(link()).toEqual([`${window.location.origin}/invitation#made-up-101`]);
   });
 
   it('is not told that an invitation was withdrawn if it has been used', async () => {
@@ -122,6 +141,8 @@ describe('the owner of a home', () => {
     await user.click(await main().findByRole('button', { name: 'bob さんとの共有を解除' }));
     const question = screen.getByRole('dialog', { name: 'bob さんとの共有を解除しますか' });
     expect(question.textContent).toMatch(/「自宅」を見られなくなります/);
+    // What has been fetched stays for as long, see `refetchInterval` in the frame.
+    expect(question.textContent).toMatch(/開いている画面も、1 分以内に/);
     expect(question.textContent).toMatch(/未使用の招待リンクが残っています/);
     await user.click(within(question).getByRole('button', { name: '共有を解除する' }));
     await main().findByText('bob さんとの共有を解除しました。');
@@ -190,6 +211,25 @@ describe('passing a link on', () => {
     await main().findByText(/リンクをコピーして送ってください/);
   });
 
+  it.each([
+    ['http://localhost:8080/', true],
+    ['http://192.0.2.1:8080/', false],
+  ])('warns that nobody else can open it: %s', async (url, isLocal) => {
+    const { jsdom } = globalThis as unknown as {
+      jsdom: { reconfigure: (to: { url: string }) => void };
+    };
+    const before = window.location.href;
+    jsdom.reconfigure({ url });
+    try {
+      await issue({});
+      expect(link()).toEqual([`${url}invitation#made-up-101`]);
+      const warning = main().queryByText(/このコンピューターでしか開けません/);
+      expect(warning !== null).toBe(isLocal);
+    } finally {
+      jsdom.reconfigure({ url: before });
+    }
+  });
+
   it('is only a copy where there is nothing else', async () => {
     await issue({});
     expect(main().queryByRole('button', { name: /ほかのアプリ/ })).toBeNull();
@@ -244,8 +284,20 @@ describe('a viewer', () => {
 
 describe('an administrator', () => {
   const USERS: User[] = [
-    { id: 1, username: 'alice', is_admin: true, created_at: '2026-12-01T00:00:00Z' },
-    { id: 2, username: 'bob', is_admin: false, created_at: '2026-12-02T00:00:00Z' },
+    {
+      id: 1,
+      username: 'alice',
+      is_admin: true,
+      created_at: '2026-12-01T00:00:00Z',
+      invited_by: null,
+    },
+    {
+      id: 2,
+      username: 'bob',
+      is_admin: false,
+      created_at: '2026-12-02T00:00:00Z',
+      invited_by: 'alice',
+    },
   ];
 
   beforeEach(() => {
@@ -260,6 +312,13 @@ describe('an administrator', () => {
     await user.click(first as HTMLElement);
     await heading('サーバーの管理');
     expect(region('ユーザー').textContent).toMatch(/alice 管理者/);
+    const texts = ['alice', 'bob'].map(
+      (name) => main().getByRole('heading', { name: new RegExp(name) }).nextSibling?.textContent,
+    );
+    expect(texts).toEqual([
+      '2026年12月1日（火）に登録',
+      '2026年12月2日（水）に登録（alice さんが招待）',
+    ]);
   });
 
   it('is the only one to see it', async () => {
@@ -304,6 +363,23 @@ describe('an administrator', () => {
     expect(document.activeElement).toBe(done);
     expect(link()).toEqual([`${window.location.origin}/password-reset#made-up-101`]);
     expect(server.changes.at(-1)?.name).toBe('POST /api/v1/admin/users/2/password-reset');
+    // Unlike an invitation, it stays there after that.
+    expect(region('ユーザー').textContent).toMatch(/使われたかどうかは、ここには表示されません/);
+  });
+
+  it('sees at some time that somebody has accepted', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    server.invitations = [invitationOf({ note: '友人' })];
+    openApp('/admin');
+    await heading('サーバーの管理');
+    const [first] = USERS;
+    server.accounts = [...USERS, { ...(first as User), id: 3, username: 'friend' }];
+    server.invitations = [];
+    await pass(14_000);
+    expect(main().queryByRole('heading', { name: /friend/ })).toBeNull();
+    await pass(1000);
+    await main().findByRole('heading', { name: /friend/ });
+    expect(main().queryByRole('heading', { name: /友人/ })).toBeNull();
   });
 
   it('is told if the screen cannot be loaded', async () => {

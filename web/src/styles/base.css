@@ -17,7 +17,20 @@ html {
 /* What gets the focus must not be behind the bars at the top and at the bottom of a phone. */
 @media (max-width: 59.99em) {
   html {
-    scroll-padding: calc(60px + var(--safe-top)) 0 calc(4.5rem + var(--safe-bottom));
+    scroll-padding: calc(1rem + 44px + var(--safe-top)) 0 calc(4.5rem + var(--safe-bottom));
+  }
+}
+
+/* Nor behind the notice of an update, which is above the lower one. `UpdateNotice.tsx` says how high it is. */
+@media (min-height: 35em) {
+  html {
+    scroll-padding-bottom: var(--notice, 0px);
+  }
+}
+
+@media (min-height: 35em) and (max-width: 59.99em) {
+  html {
+    scroll-padding-bottom: calc(4.5rem + var(--safe-bottom) + var(--notice, 0px));
   }
 }
 

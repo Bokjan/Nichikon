@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT u.id, u.username, u.is_admin, s.last_used_at\n         FROM sessions s JOIN users u ON u.id = s.user_id\n         WHERE s.token_hash = $1 AND s.last_used_at > $2",
+  "query": "SELECT u.id, u.username, u.is_admin, u.password_set_at, u.password_set_with_link,\n                s.last_used_at\n         FROM sessions s JOIN users u ON u.id = s.user_id\n         WHERE s.token_hash = $1 AND s.last_used_at > $2",
   "describe": {
     "columns": [
       {
@@ -38,6 +38,28 @@
       },
       {
         "ordinal": 3,
+        "name": "password_set_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "password_set_at"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "password_set_with_link",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "password_set_with_link"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
         "name": "last_used_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -58,8 +80,10 @@
       false,
       false,
       false,
+      false,
+      false,
       false
     ]
   },
-  "hash": "be331b807c876e0c92ca0c4816d3b2f61a97542625de67c546d9be40010a8818"
+  "hash": "57ea61530f4ed8dd00d1fdeb815332a0a10ee012b67cdd9f8882f99953c2e865"
 }

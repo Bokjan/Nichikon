@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM invitations WHERE id IN (\n             SELECT id FROM invitations WHERE expires_at <= $1 FOR UPDATE SKIP LOCKED\n         )",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "68474d8c2f4838dcf69b2023f809879ef1f62ab8ac2c38938ceeb279bb6d5c2d"
+}

@@ -85,6 +85,19 @@
   opacity: 0.6;
 }
 
+/* It gets the focus from the program, to be read out. */
+.reason {
+  padding: 12px 14px;
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius);
+  background: var(--surface);
+  font-weight: 600;
+}
+
+.reason:focus {
+  outline: none;
+}
+
 .subtitle {
   font-size: 1.125rem;
 }

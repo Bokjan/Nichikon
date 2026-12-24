@@ -119,7 +119,7 @@ function Users({ users }: { users: readonly User[] }) {
           <p>
             {person(reset.username)}のパスワードを決め直すリンクです。使えるのは一度だけで、期限は{' '}
             {withUnit(24, '時間')}です。使った人は、{person(reset.username)}
-            としてログインした状態になります。
+            としてログインした状態になります。使われたかどうかは、ここには表示されません。
           </p>
         </IssuedLink>
       )}
@@ -141,7 +141,7 @@ function Users({ users }: { users: readonly User[] }) {
 
 function UserItem({ user, onIssued }: { user: User; onIssued: (token: string) => void }) {
   const { api } = useSession();
-  const { id, username, is_admin, created_at } = user;
+  const { id, username, is_admin, created_at, invited_by } = user;
   // Only until the question has closed.
   const token = useRef('');
   const issue = async () => {
@@ -154,7 +154,10 @@ function UserItem({ user, onIssued }: { user: User; onIssued: (token: string) =>
       <h3>
         {username} {is_admin && <span className={styles.muted}>管理者</span>}
       </h3>
-      <p className={styles.muted}>{formatFullDay(dateIn(created_at, browserZone()))}に登録</p>
+      <p className={styles.muted}>
+        {formatFullDay(dateIn(created_at, browserZone()))}に登録
+        {invited_by !== null && `（${person(invited_by)}が招待）`}
+      </p>
       <Confirm
         title={`${person(username)}の再設定リンクを作りますか`}
         button="パスワードの再設定…"

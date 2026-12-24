@@ -30,10 +30,13 @@ export function useIssued(
     await queries.cancelQueries({ queryKey });
     setIssued({ id, token, at: Date.now() });
   };
+  /** The user has revoked this one here, and is told so. It need not be said a second time. */
+  const forget = (id: number) => setIssued((issued) => (issued?.id === id ? null : issued));
   return {
     token: issued?.token ?? null,
     /** Whether it has been revoked or used up since, here or on another device. */
     isRevoked: issued !== null && issued.token === null,
     keep,
+    forget,
   };
 }

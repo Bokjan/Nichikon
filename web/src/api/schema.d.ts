@@ -32,7 +32,8 @@ export interface paths {
         put?: never;
         /**
          * Change the password
-         * @description Ends all other sessions of the user, and replaces the one of this browser by a new one.
+         * @description Ends all other sessions of the user, and replaces the one of this browser by a new one. Withdraws all
+         *     invitations that the user has issued.
          */
         post: operations["change_password"];
         delete?: never;
@@ -240,7 +241,7 @@ export interface paths {
         /**
          * Set a new password with a link
          * @description Uses the link up, ends all sessions of the user, and logs this browser in. A session that it had
-         *     before ends, as with a login.
+         *     before ends, as with a login. Withdraws all invitations that the user has issued.
          */
         post: operations["complete_reset"];
         delete?: never;
@@ -477,7 +478,9 @@ export interface paths {
         /**
          * Invite somebody to see a home
          * @description Only for its owner. The answer is the only place where the token of the link can be read. It works once
-         *     and for seven days. A home can be shared with 20 people, and open invitations count.
+         *     and for seven days. A home can be shared with 20 people, and open invitations count. In 30 days, a user
+         *     who is no administrator can bring in 20 new users, together with everybody whom these have invited. Open
+         *     invitations count here as well.
          */
         post: operations["invite_to_site"];
         delete?: never;
@@ -722,6 +725,16 @@ export interface components {
         Account: {
             /** @description May invite users to this server. Gives no access to other people's sites. */
             is_admin: boolean;
+            /**
+             * Format: date-time
+             * @description When the present password was set.
+             */
+            password_set_at: string;
+            /**
+             * @description Whether that was done with a link of an administrator. If the user knows nothing of it, somebody else
+             *     has been in the account.
+             */
+            password_set_with_link: boolean;
             username: string;
         };
         /**
@@ -922,7 +935,7 @@ export interface components {
          * @description What went wrong, for programs. The codes stay the same, so clients can rely on them.
          * @enum {string}
          */
-        ErrorCode: "invalid_request" | "unauthenticated" | "invalid_credentials" | "wrong_password" | "password_too_short" | "password_too_long" | "password_too_simple" | "password_invalid_characters" | "invalid_link" | "not_owner" | "not_admin" | "invalid_username" | "username_taken" | "already_member" | "other_user" | "too_many_invitations" | "owner_cannot_leave" | "invalid_name" | "invalid_timezone" | "name_taken" | "too_many_sites" | "too_many_collectors" | "device_changed" | "device_elsewhere" | "forbidden_origin" | "not_found" | "method_not_allowed" | "request_too_large" | "unsupported_media_type" | "too_many_attempts" | "too_many_streams" | "internal" | "unavailable";
+        ErrorCode: "invalid_request" | "unauthenticated" | "invalid_credentials" | "wrong_password" | "password_too_short" | "password_too_long" | "password_too_simple" | "password_invalid_characters" | "invalid_link" | "not_owner" | "not_admin" | "invalid_username" | "username_taken" | "already_member" | "other_user" | "too_many_invitations" | "too_many_new_users" | "owner_cannot_leave" | "invalid_name" | "invalid_timezone" | "name_taken" | "too_many_sites" | "too_many_collectors" | "device_changed" | "device_elsewhere" | "forbidden_origin" | "not_found" | "method_not_allowed" | "request_too_large" | "unsupported_media_type" | "too_many_attempts" | "too_many_streams" | "internal" | "unavailable";
         /** @description When the battery will be empty or full if it goes on as in the last 15 minutes. */
         Estimate: {
             kind: components["schemas"]["EstimateKind"];
@@ -1134,6 +1147,12 @@ export interface components {
             new_password: string;
             /** Format: password */
             token: string;
+        };
+        /** @description What a new password has changed. */
+        PasswordSet: {
+            account: components["schemas"]["Account"];
+            /** @description How many invitations of the user have been withdrawn that could still have been used. */
+            withdrawn_invitations: number;
         };
         /**
          * @description The highest power that was read, mostly every second. Of times for which there is only one reading a
@@ -1419,6 +1438,8 @@ export interface components {
             created_at: string;
             /** Format: int64 */
             id: number;
+            /** @description User name of the one whose invitation it was. `null` if the account was created with a command. */
+            invited_by: string | null;
             is_admin: boolean;
             username: string;
         };
@@ -1503,7 +1524,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Account"];
+                    "application/json": components["schemas"]["PasswordSet"];
                 };
             };
             /** @description `password_too_short`, `password_too_long`, `password_too_simple`, `password_invalid_characters` or `invalid_request` */
@@ -2342,7 +2363,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Account"];
+                    "application/json": components["schemas"]["PasswordSet"];
                 };
             };
             /** @description `password_too_short`, `password_too_long`, `password_too_simple`, `password_invalid_characters` or `invalid_request` */
@@ -3426,7 +3447,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `too_many_invitations` */
+            /** @description `too_many_invitations` or `too_many_new_users` */
             409: {
                 headers: {
                     [name: string]: unknown;

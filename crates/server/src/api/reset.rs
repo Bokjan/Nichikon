@@ -10,7 +10,7 @@ use tracing::warn;
 use utoipa::ToSchema;
 
 use super::{
-    account::{Account, SetCookie},
+    account::{PasswordSet, SetCookie},
     error::{ApiError, ErrorBody, ErrorCode},
     session::{self, Permission},
 };
@@ -72,13 +72,13 @@ pub async fn lookup_reset(
 /// Set a new password with a link
 ///
 /// Uses the link up, ends all sessions of the user, and logs this browser in. A session that it had
-/// before ends, as with a login.
+/// before ends, as with a login. Withdraws all invitations that the user has issued.
 #[utoipa::path(
     post,
     path = "/password-resets/complete",
     request_body = PasswordReset,
     responses(
-        (status = 200, description = "Changed and logged in", body = Account, headers(
+        (status = 200, description = "Changed and logged in", body = PasswordSet, headers(
             ("Set-Cookie" = String, description = "The session")
         )),
         (status = 400, description = "`password_too_short`, `password_too_long`, `password_too_simple`, `password_invalid_characters` or `invalid_request`", body = ErrorBody),
@@ -95,7 +95,7 @@ pub async fn complete_reset(
     State(app): State<AppState>,
     headers: HeaderMap,
     Json(reset): Json<PasswordReset>,
-) -> Result<(SetCookie, Json<Account>), ApiError> {
+) -> Result<(SetCookie, Json<PasswordSet>), ApiError> {
     accounts::check_password(&reset.new_password)?;
     // Before the hash, so that only those with a valid link can have one calculated. Nobody can guess
     // 256 bits, so the attempts are not counted.
@@ -108,11 +108,8 @@ pub async fn complete_reset(
 
     let replaced = app.cookies.read(&headers);
     let permission = Permission::Link { token, replaced };
-    let (session, account) = session::set_password(&app, user, new, permission).await?;
-    Ok((
-        [(header::SET_COOKIE, app.cookies.set(&session))],
-        Json(account),
-    ))
+    let (session, set) = session::set_password(&app, user, new, permission).await?;
+    Ok(([(header::SET_COOKIE, app.cookies.set(&session))], Json(set)))
 }
 
 async fn find_reset(app: &AppState, token: &str) -> Result<(LinkToken, UserId, String), ApiError> {

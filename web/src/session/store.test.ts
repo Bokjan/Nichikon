@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setVisibility } from '../test/page';
-import { FakeServer, failure, json, later } from '../test/server';
+import { accountOf, FakeServer, failure, json, later, passwordSetOf } from '../test/server';
 import type { Session } from './session';
 import { SessionStore } from './store';
 
@@ -38,7 +38,8 @@ function session(): Session {
   return state.session;
 }
 
-const account = (username: string) => json({ username, is_admin: false });
+const account = (username: string) => json(accountOf(username));
+const changed = () => json(passwordSetOf(accountOf('alice')));
 
 describe('a check', () => {
   it('is not replaced by the next one, which waits for it', async () => {
@@ -162,7 +163,7 @@ describe('a new password', () => {
     expect(old.signal.aborted).toBe(true);
     expect(session()).not.toBe(old);
     expect(session().account.username).toBe('alice');
-    expect(session().hasNewPassword).toBe(true);
+    expect(session().newPassword).not.toBeNull();
   });
 
   it.each([
@@ -178,7 +179,7 @@ describe('a new password', () => {
     await settle();
     expect(session()).toBe(old);
     expect(old.signal.aborted).toBe(false);
-    expect(session().hasNewPassword).toBe(false);
+    expect(session().newPassword).toBeNull();
     expect(checks()).toBe(before);
   });
 
@@ -203,7 +204,7 @@ describe('a new password', () => {
     await old.api.GET('/api/v1/sites');
     await settle();
     expect(session()).toBe(old);
-    answer.answer(account('alice'));
+    answer.answer(changed());
     await done;
     await settle();
     expect(session()).not.toBe(old);
@@ -223,17 +224,17 @@ describe('a new password', () => {
     await expect(change()).rejects.toMatchObject({ code: 'unauthenticated' });
     await settle();
     expect(session().account.username).toBe('bob');
-    expect(session().hasNewPassword).toBe(false);
+    expect(session().newPassword).toBeNull();
   });
 
   it('is not told to the next user', async () => {
     await start('alice');
     await change();
-    expect(session().hasNewPassword).toBe(true);
+    expect(session().newPassword).not.toBeNull();
     server.user = 'bob';
     await store.check();
     expect(session().account.username).toBe('bob');
-    expect(session().hasNewPassword).toBe(false);
+    expect(session().newPassword).toBeNull();
   });
 
   it('is told to the other tabs, which stay as they are', async () => {
@@ -261,7 +262,7 @@ describe('a new password', () => {
     await reset();
     expect(session().account.username).toBe('alice');
     expect(old.signal.aborted).toBe(true);
-    expect(session().hasNewPassword).toBe(false);
+    expect(session().newPassword).toBeNull();
   });
 });
 
@@ -293,9 +294,9 @@ describe('while a new password is on its way', () => {
     }
     expect(server.requests.filter((name) => name.startsWith('POST'))).toEqual([PASSWORD]);
     expect(server.aborted).toEqual([]);
-    answer.answer(account('alice'));
+    answer.answer(changed());
     await first;
-    expect(session().hasNewPassword).toBe(true);
+    expect(session().newPassword).not.toBeNull();
     // Now there is room for the next one.
     server.overrides.clear();
     await change('Second-password');
@@ -303,7 +304,7 @@ describe('while a new password is on its way', () => {
   });
 
   it.each([
-    ['changed', () => account('alice')],
+    ['changed', changed],
     ['uncertain', () => failure(503, 'unavailable')],
   ])('a logout waits for it: %s', async (newPassword, response) => {
     const old = session();
@@ -330,7 +331,7 @@ describe('while a new password is on its way', () => {
       server.user = 'bob';
       return new Response(null, { status: 204 });
     });
-    answer.answer(account('alice'));
+    answer.answer(changed());
     await logout;
     await settle();
     expect(session().account.username).toBe('bob');

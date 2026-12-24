@@ -15,7 +15,13 @@
 //! locked, in the order of their numbers. The clean-up ([`delete_expired`]) locks no users, and never
 //! waits for a session.
 //!
-//! An invitation (`api::invitations`) only adds the session of a user who is new, whom nobody else can know.
+//! A new password also withdraws the invitations of the user, so that nobody who has been in the account
+//! keeps a way in. Whoever issues one locks the row of the user as well, and looks after that whether the
+//! session is still there.
+//!
+//! Whoever accepts an invitation (`api::invitations`) locks it, and then the session that the browser had. So
+//! a new password takes the invitations before the sessions. The session that is added is that of a user who
+//! is new, whom nobody else can know.
 
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -30,11 +36,11 @@ use tracing::{info, warn};
 
 use super::{
     access,
-    account::Account,
+    account::{Account, PasswordSet},
     attempts::Name,
     error::{ApiError, ErrorCode},
 };
-use crate::{LinkToken, UserId, resets, server::AppState, token::SessionToken};
+use crate::{LinkToken, UserId, invitations, resets, server::AppState, token::SessionToken};
 
 /// Name of the cookie. The prefix makes browsers insist on `Secure`, on `Path=/` and on having no
 /// `Domain`, so that no other host of the same domain can set it.
@@ -185,7 +191,8 @@ async fn find(
     now: Timestamp,
 ) -> sqlx::Result<Option<Session>> {
     let row = sqlx::query!(
-        "SELECT u.id, u.username, u.is_admin, s.last_used_at
+        "SELECT u.id, u.username, u.is_admin, u.password_set_at, u.password_set_with_link,
+                s.last_used_at
          FROM sessions s JOIN users u ON u.id = s.user_id
          WHERE s.token_hash = $1 AND s.last_used_at > $2",
         &token.hash(),
@@ -198,6 +205,8 @@ async fn find(
         account: Account {
             username: row.username,
             is_admin: row.is_admin,
+            password_set_at: row.password_set_at.into(),
+            password_set_with_link: row.password_set_with_link,
         },
         last_used_at: row.last_used_at.to_jiff(),
     }))
@@ -296,8 +305,8 @@ pub enum Permission {
     },
 }
 
-/// Sets a new password, ends all sessions of the user, and starts a new one for the browser that has
-/// asked for it. All of it or nothing.
+/// Sets a new password, ends all sessions of the user, withdraws their invitations, and starts a new session
+/// for the browser that has asked for it. All of it or nothing.
 ///
 /// This is the only way to change a password. Whoever could do so has shown who they are, so the failures
 /// that have been counted for the user are forgotten.
@@ -306,7 +315,7 @@ pub async fn set_password(
     user: UserId,
     password_hash: String,
     permission: Permission,
-) -> Result<(SessionToken, Account), ApiError> {
+) -> Result<(SessionToken, PasswordSet), ApiError> {
     let (pool, now) = (app.pool.clone(), app.clock.now());
     let with_link = matches!(permission, Permission::Link { .. });
     let (logins, changes) = (app.attempts.clone(), app.password_attempts.clone());
@@ -329,9 +338,13 @@ pub async fn set_password(
         // Without the permission, it is rolled back.
         let account = sqlx::query_as!(
             Account,
-            "UPDATE users SET password_hash = $2 WHERE id = $1 RETURNING username, is_admin",
+            "UPDATE users
+             SET password_hash = $2, password_set_at = $3, password_set_with_link = $4 WHERE id = $1
+             RETURNING username, is_admin, password_set_at, password_set_with_link",
             user.0,
-            password_hash
+            password_hash,
+            now.to_sqlx(),
+            with_link
         )
         .fetch_optional(&mut *tx)
         .await?;
@@ -348,16 +361,26 @@ pub async fn set_password(
         };
         let account = account.filter(|_| is_valid).ok_or(refusal)?;
         resets::withdraw(&mut *tx, user).await?;
+        let withdrawn_invitations = invitations::withdraw_all(&mut *tx, user, now).await?;
         sqlx::query!("DELETE FROM sessions WHERE user_id = $1", user.0)
             .execute(&mut *tx)
             .await?;
         let (token, logged_out) = start(&mut tx, user, now, replaced).await?;
         tx.commit().await?;
-        info!(user = user.0, with_link, "password changed");
+        info!(
+            user = user.0,
+            with_link,
+            invitations = withdrawn_invitations,
+            "password changed"
+        );
         changes.succeeded(Name::of(user));
         logins.succeeded(Name::new(&account.username));
         let logged_out = [Some(user), logged_out].into_iter().flatten();
-        Ok(((token, account), logged_out))
+        let set = PasswordSet {
+            account,
+            withdrawn_invitations,
+        };
+        Ok(((token, set), logged_out))
     })
     .await
 }

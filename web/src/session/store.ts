@@ -1,4 +1,4 @@
-import { type Account, createApi, take } from '../api/client';
+import { type Account, createApi, type PasswordSet, take } from '../api/client';
 import { ApiError } from '../api/errors';
 import { Session } from './session';
 
@@ -169,8 +169,8 @@ export class SessionStore {
     await this.#change(async (api) => {
       const body = { current_password, new_password };
       try {
-        const account = await take(api.POST('/api/v1/account/password', { body }));
-        this.#enter(account, true);
+        const set = await take(api.POST('/api/v1/account/password', { body }));
+        this.#enter(set.account, set);
       } catch (error) {
         if (!(error instanceof ApiError) || error.code !== 'unauthenticated') throw error;
         // Another tab may have a new cookie by now, for example after using a link.
@@ -186,14 +186,19 @@ export class SessionStore {
   }
 
   /**
-   * Sets a password with the token of a link, and logs in as the user for whom it is. Throws an
-   * {@link ApiError} if it fails, and whoever is logged in stays so.
+   * Sets a password with the token of a link, and logs in as the user for whom it is. Returns how many
+   * invitations of that user have been withdrawn. Throws an {@link ApiError} if it fails, and whoever is
+   * logged in stays so.
    */
-  async resetPassword(token: string, new_password: string): Promise<void> {
+  async resetPassword(token: string, new_password: string): Promise<number> {
+    let withdrawn = 0;
     await this.#change(async (api) => {
       const body = { token, new_password };
-      this.#enter(await take(api.POST('/api/v1/password-resets/complete', { body })));
+      const set = await take(api.POST('/api/v1/password-resets/complete', { body }));
+      withdrawn = set.withdrawn_invitations;
+      this.#enter(set.account);
     });
+    return withdrawn;
   }
 
   /**
@@ -273,12 +278,12 @@ export class SessionStore {
     if (this.#state.kind === 'in') this.#state.session.end();
   }
 
-  #enter(account: Account, hasNewPassword = false): void {
+  #enter(account: Account, newPassword: PasswordSet | null = null): void {
     // It would be shown for a moment before the logout.
     if (this.#isLogoutWaiting()) return;
     this.#endSession();
     const onExpired = (refused: Session) => this.#hearRefusal(refused);
-    const session = new Session(account, onExpired, hasNewPassword);
+    const session = new Session(account, onExpired, newPassword);
     this.#set({ kind: 'in', session });
   }
 

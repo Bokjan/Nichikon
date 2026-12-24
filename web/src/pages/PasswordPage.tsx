@@ -12,7 +12,9 @@ export function PasswordPage() {
   return (
     <div className={styles.page}>
       <Heading title="パスワードの変更" className={styles.title} />
-      <p>変更すると、他の端末はすべてログアウトします。この端末はログインしたままです。</p>
+      <p>
+        変更すると、他の端末はすべてログアウトし、使われていない招待リンクも取り消されます。この端末はログインしたままです。
+      </p>
       <PasswordForm
         username={account.username}
         needsCurrent

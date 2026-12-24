@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT count(*) AS \"count!\" FROM invitations\n                   WHERE site_id IS NULL AND issued_by = $1 AND expires_at > $2",
+  "query": "SELECT count(*) AS \"count!\" FROM valid_invitations\n                   WHERE site_id IS NULL AND issued_by = $1 AND expires_at > $2",
   "describe": {
     "columns": [
       {
@@ -20,5 +20,5 @@
       null
     ]
   },
-  "hash": "eb8932dd32fde3a9de0d3a92fe87bd2300553b34240fceee8fec936f1a9e5bfa"
+  "hash": "9e21abcf6d7d39a5877cc405ea77a127c91b75b5e28acbb13a6abe455e8bb5ec"
 }

@@ -254,7 +254,9 @@ async fn admin(database_url: &str, command: AdminCommand) -> anyhow::Result<()> 
         AdminCommand::List => {
             for user in list_users(&pool).await? {
                 let admin = if user.is_admin { ", admin" } else { "" };
-                println!("user {}: {}{admin}", user.id, user.username);
+                let inviter = user.invited_by.map(|name| format!(", invited by {name}"));
+                let inviter = inviter.unwrap_or_default();
+                println!("user {}: {}{admin}{inviter}", user.id, user.username);
             }
             for site in list_sites(&pool).await? {
                 let refused = match (site.refused_device_site, site.has_device) {

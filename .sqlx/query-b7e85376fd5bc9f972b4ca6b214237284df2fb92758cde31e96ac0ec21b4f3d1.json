@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO users (username, password_hash, is_admin) VALUES ($1, $2, $3)\n         ON CONFLICT DO NOTHING RETURNING id",
+  "query": "SELECT id FROM sites WHERE id = $1 FOR KEY SHARE",
   "describe": {
     "columns": [
       {
@@ -9,7 +9,7 @@
         "type_info": "Int8",
         "origin": {
           "Table": {
-            "table": "users",
+            "table": "sites",
             "name": "id"
           }
         }
@@ -17,14 +17,12 @@
     ],
     "parameters": {
       "Left": [
-        "Text",
-        "Text",
-        "Bool"
+        "Int8"
       ]
     },
     "nullable": [
       false
     ]
   },
-  "hash": "bff224ab2775ba9ba38489970e91b732dd8d78fa0c94de85ad376f1d78e256f0"
+  "hash": "b7e85376fd5bc9f972b4ca6b214237284df2fb92758cde31e96ac0ec21b4f3d1"
 }

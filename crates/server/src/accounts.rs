@@ -236,7 +236,7 @@ pub async fn create_user(
 ) -> Result<UserId, CreateUserError> {
     let username = check_new_user(username, password)?;
     let hash = hash_password(password).map_err(CreateUserError::Hash)?;
-    insert_user(pool, &username, &hash, is_admin).await
+    insert_user(pool, &username, &hash, is_admin, None, Timestamp::now()).await
 }
 
 /// Whether there can be a user with this name and password. Returns the name as it is stored.
@@ -249,19 +249,34 @@ pub(crate) fn check_new_user(username: &str, password: &str) -> Result<String, C
     Ok(username)
 }
 
+/// Whether there is a user with this name, as it is stored. It saves a hash, but does not reserve the name.
+pub(crate) async fn is_taken(pool: &PgPool, username: &str) -> sqlx::Result<bool> {
+    sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT FROM users WHERE username = $1) AS "is_taken!""#,
+        username
+    )
+    .fetch_one(pool)
+    .await
+}
+
 /// Adds a user with a name from [`check_new_user`] and the hash of the password.
 pub(crate) async fn insert_user(
     connection: impl PgExecutor<'_>,
     username: &str,
     password_hash: &str,
     is_admin: bool,
+    invited_by: Option<UserId>,
+    now: Timestamp,
 ) -> Result<UserId, CreateUserError> {
     let id = sqlx::query_scalar!(
-        "INSERT INTO users (username, password_hash, is_admin) VALUES ($1, $2, $3)
+        "INSERT INTO users (username, password_hash, is_admin, invited_by, created_at, password_set_at)
+         VALUES ($1, $2, $3, $4, $5, $5)
          ON CONFLICT DO NOTHING RETURNING id",
         username,
         password_hash,
-        is_admin
+        is_admin,
+        invited_by.map(|user| user.0),
+        now.to_sqlx()
     )
     .fetch_optional(connection)
     .await?;
@@ -279,6 +294,8 @@ pub(crate) struct Credentials {
     pub username: String,
     pub is_admin: bool,
     pub password_hash: String,
+    pub password_set_at: Timestamp,
+    pub password_set_with_link: bool,
 }
 
 /// Finds a user by the name in lower case.
@@ -292,7 +309,8 @@ pub(crate) async fn credentials(
     }
     sqlx::query_as!(
         Credentials,
-        "SELECT id, username, is_admin, password_hash FROM users WHERE username = $1",
+        "SELECT id, username, is_admin, password_hash, password_set_at, password_set_with_link
+         FROM users WHERE username = $1",
         username
     )
     .fetch_optional(pool)
@@ -751,6 +769,8 @@ pub struct UserInfo {
     pub username: String,
     pub is_admin: bool,
     pub created_at: Timestamp,
+    /// Name of the user whose invitation it was. `None` for those that were created with a command.
+    pub invited_by: Option<String>,
 }
 
 /// A site, for listing.
@@ -783,14 +803,18 @@ pub struct CollectorInfo {
 
 /// All users.
 pub async fn list_users(pool: &PgPool) -> sqlx::Result<Vec<UserInfo>> {
-    let rows = sqlx::query!("SELECT id, username, is_admin, created_at FROM users ORDER BY id")
-        .fetch_all(pool)
-        .await?;
+    let rows = sqlx::query!(
+        r#"SELECT u.id, u.username, u.is_admin, u.created_at, i.username AS "invited_by?"
+           FROM users u LEFT JOIN users i ON i.id = u.invited_by ORDER BY u.id"#
+    )
+    .fetch_all(pool)
+    .await?;
     let users = rows.into_iter().map(|row| UserInfo {
         id: row.id,
         username: row.username,
         is_admin: row.is_admin,
         created_at: row.created_at.into(),
+        invited_by: row.invited_by,
     });
     Ok(users.collect())
 }

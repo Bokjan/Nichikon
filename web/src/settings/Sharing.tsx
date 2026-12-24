@@ -126,7 +126,8 @@ function Viewers({ site, viewers, invitations }: ViewersProps) {
               >
                 <p>
                   {person(username)}は、「{site.name}
-                  」を見られなくなります。開いている画面も、すぐに見られなくなります。もう一度見せるには、招待し直してください。
+                  」を見られなくなります。開いている画面も、{withUnit(1, '分')}
+                  以内に見られなくなります。もう一度見せるには、招待し直してください。
                 </p>
                 {invitations.length > 0 && (
                   <p>

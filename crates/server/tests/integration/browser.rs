@@ -5,6 +5,7 @@ use std::time::Duration;
 use http_body_util::BodyExt as _;
 use hyper::{HeaderMap, Request, body::Incoming, client::conn::http1, http::request::Builder};
 use hyper_util::rt::TokioIo;
+use jiff::{SignedDuration, Timestamp};
 use nichikon_server::{
     SiteId, UserId,
     accounts::{create_collector, create_site, create_user},
@@ -56,6 +57,23 @@ pub fn request(method: &str, path: &str, cookie: &str, body: Option<Value>) -> R
     }
     let body = body.map(|body| body.to_string()).unwrap_or_default();
     request.body(body).unwrap()
+}
+
+/// Asserts what is told about a user who is logged in. The password was set at about `time`.
+pub fn assert_account(
+    account: &Value,
+    username: &str,
+    is_admin: bool,
+    with_link: bool,
+    time: Timestamp,
+) {
+    let set_at = &account["password_set_at"];
+    // Exactly this, so that nothing is added without a thought.
+    let expected = json!({"username": username, "is_admin": is_admin, "password_set_at": set_at,
+                          "password_set_with_link": with_link});
+    assert_eq!(account, &expected);
+    let set_at: Timestamp = set_at.as_str().unwrap().parse().unwrap();
+    assert!(set_at.duration_since(time).abs() < SignedDuration::from_mins(5));
 }
 
 impl TestServer {

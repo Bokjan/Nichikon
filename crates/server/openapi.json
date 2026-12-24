@@ -60,7 +60,7 @@
     "/api/v1/account/password": {
       "post": {
         "summary": "Change the password",
-        "description": "Ends all other sessions of the user, and replaces the one of this browser by a new one.",
+        "description": "Ends all other sessions of the user, and replaces the one of this browser by a new one. Withdraws all\ninvitations that the user has issued.",
         "operationId": "change_password",
         "requestBody": {
           "content": {
@@ -86,7 +86,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Account"
+                  "$ref": "#/components/schemas/PasswordSet"
                 }
               }
             }
@@ -1050,7 +1050,7 @@
     "/api/v1/password-resets/complete": {
       "post": {
         "summary": "Set a new password with a link",
-        "description": "Uses the link up, ends all sessions of the user, and logs this browser in. A session that it had\nbefore ends, as with a login.",
+        "description": "Uses the link up, ends all sessions of the user, and logs this browser in. A session that it had\nbefore ends, as with a login. Withdraws all invitations that the user has issued.",
         "operationId": "complete_reset",
         "requestBody": {
           "content": {
@@ -1076,7 +1076,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Account"
+                  "$ref": "#/components/schemas/PasswordSet"
                 }
               }
             }
@@ -2304,7 +2304,7 @@
       },
       "post": {
         "summary": "Invite somebody to see a home",
-        "description": "Only for its owner. The answer is the only place where the token of the link can be read. It works once\nand for seven days. A home can be shared with 20 people, and open invitations count.",
+        "description": "Only for its owner. The answer is the only place where the token of the link can be read. It works once\nand for seven days. A home can be shared with 20 people, and open invitations count. In 30 days, a user\nwho is no administrator can bring in 20 new users, together with everybody whom these have invited. Open\ninvitations count here as well.",
         "operationId": "invite_to_site",
         "parameters": [
           {
@@ -2380,7 +2380,7 @@
             }
           },
           "409": {
-            "description": "`too_many_invitations`",
+            "description": "`too_many_invitations` or `too_many_new_users`",
             "content": {
               "application/json": {
                 "schema": {
@@ -3305,12 +3305,23 @@
         "description": "The logged-in user.",
         "required": [
           "username",
-          "is_admin"
+          "is_admin",
+          "password_set_at",
+          "password_set_with_link"
         ],
         "properties": {
           "is_admin": {
             "type": "boolean",
             "description": "May invite users to this server. Gives no access to other people's sites."
+          },
+          "password_set_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the present password was set."
+          },
+          "password_set_with_link": {
+            "type": "boolean",
+            "description": "Whether that was done with a link of an administrator. If the user knows nothing of it, somebody else\nhas been in the account."
           },
           "username": {
             "type": "string"
@@ -3730,6 +3741,7 @@
           "already_member",
           "other_user",
           "too_many_invitations",
+          "too_many_new_users",
           "owner_cannot_leave",
           "invalid_name",
           "invalid_timezone",
@@ -4265,6 +4277,24 @@
           "token": {
             "type": "string",
             "format": "password"
+          }
+        }
+      },
+      "PasswordSet": {
+        "type": "object",
+        "description": "What a new password has changed.",
+        "required": [
+          "account",
+          "withdrawn_invitations"
+        ],
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/Account"
+          },
+          "withdrawn_invitations": {
+            "type": "integer",
+            "description": "How many invitations of the user have been withdrawn that could still have been used.",
+            "minimum": 0
           }
         }
       },
@@ -4985,7 +5015,8 @@
           "id",
           "username",
           "is_admin",
-          "created_at"
+          "created_at",
+          "invited_by"
         ],
         "properties": {
           "created_at": {
@@ -4995,6 +5026,13 @@
           "id": {
             "type": "integer",
             "format": "int64"
+          },
+          "invited_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "User name of the one whose invitation it was. `null` if the account was created with a command."
           },
           "is_admin": {
             "type": "boolean"

@@ -15,7 +15,7 @@ use sqlx::PgConnection;
 use tokio::time::{Instant, sleep, timeout};
 
 use crate::{
-    browser::{ACCOUNT, PASSWORD, SITES, request, site_path},
+    browser::{ACCOUNT, PASSWORD, SITES, assert_account, change_request, request, site_path},
     common::{Answer, Log, PATIENCE, TestServer, at, with_server},
 };
 
@@ -38,6 +38,14 @@ impl TestServer {
         answer.assert_common_headers();
         let token = answer.body["token"].as_str().unwrap();
         (answer.body["id"].as_i64().unwrap(), token.to_owned())
+    }
+
+    /// Issues one for somebody who may not be allowed to, or at another time, and returns its token.
+    async fn issue_as(&self, scope: Scope, issuer: UserId, time: Timestamp) -> String {
+        let mut tx = self.pool.begin().await.unwrap();
+        let issued = invitations::issue(&mut tx, scope, issuer, None, time).await;
+        tx.commit().await.unwrap();
+        issued.unwrap().token.expose().to_owned()
     }
 
     async fn invite(&self, site: SiteId, cookie: &str) -> String {
@@ -169,15 +177,27 @@ async fn somebody_without_an_account_gets_to_see_a_home() {
             }
 
             let answer = server.sign_up(token, "", "Bob", NEW).await;
-            let expected = json!({"account": {"username": "bob", "is_admin": false},
-                                  "site_id": home.site.0});
-            assert_eq!((answer.status, &answer.body), (200, &expected));
+            assert_eq!(
+                (answer.status, &answer.body["site_id"]),
+                (200, &json!(home.site.0))
+            );
+            assert_account(&answer.body["account"], "bob", false, false, now);
             answer.assert_common_headers();
             let bob = answer.cookie().0;
+            assert_eq!(server.get(ACCOUNT, &bob).await.body, answer.body["account"]);
             let shared = json!({"id": home.site.0, "name": "Home", "timezone": "Asia/Tokyo",
                                 "role": "viewer", "shared_by": "alice"});
             let sites = server.get(SITES, &bob).await.body;
             assert_eq!(sites, json!({"sites": [shared]}));
+            let current = server.get(&site_path(home.site, "current"), &bob).await;
+            assert_eq!(current.body["site"], shared);
+            // To the owner, it is not shared by anybody.
+            let sites = server.get(SITES, &alice).await.body;
+            let own = json!({"id": home.site.0, "name": "Home", "timezone": "Asia/Tokyo",
+                             "role": "owner", "shared_by": null});
+            assert_eq!(sites, json!({"sites": [own]}));
+            let current = server.get(&site_path(home.site, "current"), &alice).await;
+            assert_eq!(current.body["site"], own);
             assert_eq!(server.login("bob", NEW).await.status, 200);
 
             // Once, and it is gone from the list. Whether it was used is not told.
@@ -214,9 +234,17 @@ async fn somebody_with_an_account_joins_with_it() {
             let answer = server.lookup_invitation(&token, &bob).await;
             assert_eq!(answer.body["already_member"], false);
             let answer = server.join(&token, &bob, "Bob").await;
-            let expected = json!({"account": {"username": "bob", "is_admin": false},
-                                  "site_id": home.site.0});
-            assert_eq!((answer.status, &answer.body), (200, &expected));
+            assert_eq!(
+                (answer.status, &answer.body["site_id"]),
+                (200, &json!(home.site.0))
+            );
+            assert_account(
+                &answer.body["account"],
+                "bob",
+                false,
+                false,
+                Timestamp::now(),
+            );
             assert_eq!(answer.header("set-cookie"), None, "the session goes on");
             assert_eq!(server.viewers(home.site, &alice).await.len(), 1);
 
@@ -258,9 +286,17 @@ async fn an_invitation_to_the_server_gives_an_account_and_nothing_else() {
             answer.assert_error(409, "already_member");
 
             let answer = server.sign_up(&token, "", "bob", NEW).await;
-            let expected = json!({"account": {"username": "bob", "is_admin": false},
-                                  "site_id": null});
-            assert_eq!((answer.status, &answer.body), (200, &expected));
+            assert_eq!(
+                (answer.status, &answer.body["site_id"]),
+                (200, &Value::Null)
+            );
+            assert_account(
+                &answer.body["account"],
+                "bob",
+                false,
+                false,
+                Timestamp::now(),
+            );
             let bob = answer.cookie().0;
             assert_eq!(server.get(SITES, &bob).await.body, json!({"sites": []}));
             let answer = server.get(USERS, &bob).await;
@@ -295,10 +331,7 @@ async fn invitations_that_do_not_work_all_look_the_same() {
             server.user("bob").await;
             let bob = server.cookie("bob").await;
             let site = Scope::Site(home.site);
-            let issue = async |scope, issuer, time| {
-                let issued = invitations::issue(&server.pool, scope, issuer, None, time).await;
-                issued.unwrap().token.expose().to_owned()
-            };
+            let issue = async |scope, issuer, time| server.issue_as(scope, issuer, time).await;
             let week = SignedDuration::from_hours(7 * 24);
             let used = issue(site, UserId(owner), now).await;
             assert_eq!(server.join(&used, &bob, "bob").await.status, 200);
@@ -343,6 +376,13 @@ async fn invitations_that_do_not_work_all_look_the_same() {
             };
             assert_useless(&useless).await;
             // From now on, both issuers are just users.
+            let lists = async |home_cookie, server_cookie| {
+                let of_home = server.notes(&path, home_cookie).await.len();
+                (of_home, server.notes(TO_SERVER, server_cookie).await.len())
+            };
+            let (dave, _) = (server.user("dave").await, server.admin("second").await);
+            let second = server.cookie("second").await;
+            assert_eq!(lists(&alice, &second).await, (1, 1));
             server
                 .execute(
                     "UPDATE site_members SET role = 'viewer' WHERE user_id = $1",
@@ -353,6 +393,15 @@ async fn invitations_that_do_not_work_all_look_the_same() {
                 .execute("UPDATE users SET is_admin = false WHERE id = $1", admin.0)
                 .await;
             assert_useless(&valid).await;
+            // Nor are they shown to those who are responsible now.
+            server
+                .execute(
+                    "INSERT INTO site_members (site_id, user_id, role) SELECT id, $1, 'owner' FROM sites",
+                    dave.0,
+                )
+                .await;
+            let dave = server.cookie("dave").await;
+            assert_eq!(lists(&dave, &second).await, (0, 0));
         },
     )
     .await;
@@ -467,7 +516,7 @@ async fn an_invitation_that_is_withdrawn_while_it_is_used_does_not_count() {
 
 /// Without a free turn, every hash is refused, so the answers tell for whom one would be calculated.
 #[tokio::test]
-async fn only_a_valid_invitation_costs_a_hash() {
+async fn only_a_valid_invitation_and_a_free_name_cost_a_hash() {
     with_server(
         |config| {
             config.login.hashes = 0;
@@ -475,19 +524,76 @@ async fn only_a_valid_invitation_costs_a_hash() {
         },
         async |server| {
             let admin = server.admin("admin").await;
-            let issued =
-                invitations::issue(&server.pool, Scope::Server, admin, None, Timestamp::now());
-            let token = issued.await.unwrap().token;
+            let token = server
+                .issue_as(Scope::Server, admin, Timestamp::now())
+                .await;
             let unknown = LinkToken::generate().unwrap();
             let answer = server.sign_up(unknown.expose(), "", "bob", NEW).await;
             answer.assert_error(404, "invalid_link");
-            let answer = server.sign_up(token.expose(), "", "bob", "Shrt-1").await;
+            let answer = server.sign_up(&token, "", "bob", "Shrt-1").await;
             answer.assert_error(400, "password_too_short");
-            let answer = server.sign_up(token.expose(), "", "bob", NEW).await;
+            let answer = server.sign_up(&token, "", "Admin", NEW).await;
+            answer.assert_error(409, "username_taken");
+            let answer = server.sign_up(&token, "", "bob", NEW).await;
             answer.assert_error(503, "unavailable");
         },
     )
     .await;
+}
+
+#[tokio::test]
+async fn a_name_can_be_taken_while_the_hash_is_calculated() {
+    with_server(
+        |_| {},
+        async |server| {
+            let (home, alice) = server.home("alice", "Asia/Tokyo").await;
+            let token = server.invite(home.site, &alice).await;
+            let outside = hold_invitations(server).await;
+            let other = async {
+                server.wait_for_locks(1).await;
+                server.user("bob").await;
+                end(outside, "ROLLBACK").await;
+            };
+            let (answer, ()) = tokio::join!(server.sign_up(&token, "", "bob", NEW), other);
+            answer.assert_error(409, "username_taken");
+            assert_eq!(server.login("bob", PASSWORD).await.status, 200);
+            assert_eq!(server.lookup_invitation(&token, "").await.status, 200);
+        },
+    )
+    .await;
+}
+
+/// Whoever deletes a home or a user locks that first, and then what belongs to it. There is no way to do so
+/// yet.
+#[tokio::test]
+async fn an_invitation_does_not_block_the_end_of_its_home_or_its_issuer() {
+    for (lock, delete) in [
+        (
+            "BEGIN; SELECT FROM sites FOR UPDATE",
+            "DELETE FROM sites; COMMIT",
+        ),
+        (
+            "BEGIN; SELECT FROM users WHERE username = 'alice' FOR UPDATE",
+            "DELETE FROM users WHERE username = 'alice'; COMMIT",
+        ),
+    ] {
+        with_server(
+            |_| {},
+            async |server| {
+                let (home, alice) = server.home("alice", "Asia/Tokyo").await;
+                let token = server.invite(home.site, &alice).await;
+                let mut outside = server.outside().await;
+                sqlx::raw_sql(lock).execute(&mut outside).await.unwrap();
+                let go = async {
+                    server.wait_for_locks(1).await;
+                    end(outside, delete).await;
+                };
+                let (answer, ()) = tokio::join!(server.sign_up(&token, "", "bob", NEW), go);
+                answer.assert_error(404, "invalid_link");
+            },
+        )
+        .await;
+    }
 }
 
 /// Between two tabs: the page shows a user who has just logged out.
@@ -569,9 +675,11 @@ async fn a_home_can_be_shared_with_twenty_people() {
                     .await,
             );
             let site = Scope::Site(home.site);
-            invitations::issue(&server.pool, site, owner, None, long_ago)
-                .await
-                .unwrap();
+            server.issue_as(site, owner, long_ago).await;
+            // Neither does that of somebody who does not own the home any more. It is not in the list, so
+            // nobody could withdraw it.
+            let former = server.user("former").await;
+            server.issue_as(site, former, Timestamp::now()).await;
 
             let path = site_path(home.site, "invitations");
             let invite = || server.send("POST", &path, &alice, Some(json!({"note": null})));
@@ -609,6 +717,11 @@ async fn every_administrator_can_have_twenty_open_invitations() {
             let admin = server.admin("admin").await;
             server.admin("second").await;
             let (cookie, second) = (server.cookie("admin").await, server.cookie("second").await);
+            // Nobody can use these any more.
+            let long_ago = Timestamp::now() - SignedDuration::from_hours(200);
+            for _ in 0..3 {
+                server.issue_as(Scope::Server, admin, long_ago).await;
+            }
             server
                 .execute(
                     "INSERT INTO invitations (issued_by, token_hash, created_at, expires_at)
@@ -625,6 +738,302 @@ async fn every_administrator_can_have_twenty_open_invitations() {
                 .await
                 .assert_error(409, "too_many_invitations");
             assert_eq!(invite(&second).await.status, 201);
+        },
+    )
+    .await;
+}
+
+/// Bob was invited by alice, and has a home himself by now. What he does counts for her as well: otherwise
+/// each new account could bring in as many again.
+#[tokio::test]
+async fn one_user_and_their_guests_can_bring_in_twenty_new_users_in_thirty_days() {
+    with_server(
+        |_| {},
+        async |server| {
+            let admin = server.admin("admin").await;
+            let own = create_site(&server.pool, "admin", "Own", "Asia/Tokyo").await;
+            let own = own.unwrap();
+            let admin_cookie = server.cookie("admin").await;
+            let (alices, alice) = server.home("alice", "Asia/Tokyo").await;
+            let (carols, carol) = server.home("carol", "Asia/Tokyo").await;
+            // What an administrator has done does not make these two one.
+            server
+                .execute(
+                    "UPDATE users SET invited_by = $1 WHERE username IN ('alice', 'carol')",
+                    admin.0,
+                )
+                .await;
+            let token = server.invite(alices.site, &alice).await;
+            let answer = server.sign_up(&token, "", "bob", NEW).await;
+            let bob_cookie = answer.cookie().0;
+            let bob = server.number("SELECT max(id) FROM users").await;
+            let bobs = create_site(&server.pool, "bob", "Home", "Asia/Tokyo").await;
+            let bobs = bobs.unwrap();
+            // Nobody can use these any more.
+            let long_ago = Timestamp::now() - SignedDuration::from_hours(200);
+            for _ in 0..3 {
+                server
+                    .issue_as(Scope::Site(bobs), UserId(bob), long_ago)
+                    .await;
+            }
+            // 16 that count, and 5 that were longer ago. With bob, that makes 17.
+            server
+                .execute(
+                    "INSERT INTO users (username, password_hash, invited_by, created_at)
+                     SELECT 'user' || n, '', $1,
+                            now() - CASE WHEN n <= 16 THEN interval '29 days' ELSE interval '31 days' END
+                     FROM generate_series(1, 21) n",
+                    bob,
+                )
+                .await;
+            // Somebody who has become an administrator since, with guests who do not count.
+            server
+                .execute(
+                    "WITH chief AS (
+                         INSERT INTO users (username, password_hash, is_admin, invited_by, created_at)
+                         VALUES ('chief', '', true, $1, now() - interval '31 days') RETURNING id
+                     )
+                     INSERT INTO users (username, password_hash, invited_by)
+                     SELECT 'staff' || n, '', id FROM chief, generate_series(1, 5) n",
+                    bob,
+                )
+                .await;
+            let invite = |site, cookie| {
+                let path = site_path(site, "invitations");
+                async move { server.send("POST", &path, cookie, Some(json!({}))).await }
+            };
+            // Whoever is removed still has the account.
+            let answer = server.remove(alices.site, &alice, UserId(bob)).await;
+            assert_eq!(answer.status, 204);
+
+            let mut issued = Vec::new();
+            for (site, cookie) in [
+                (alices.site, &alice),
+                (bobs, &bob_cookie),
+                (alices.site, &alice),
+            ] {
+                let answer = invite(site, cookie).await;
+                assert_eq!(answer.status, 201);
+                issued.push(answer.body);
+            }
+            for (site, cookie) in [(alices.site, &alice), (bobs, &bob_cookie)] {
+                let answer = invite(site, cookie).await;
+                answer.assert_error(409, "too_many_new_users");
+            }
+            assert_eq!(invite(carols.site, &carol).await.status, 201, "not hers");
+
+            // Whoever has been invited meets no limit, and the place stays taken.
+            let token = issued[0]["token"].as_str().unwrap();
+            assert_eq!(server.sign_up(token, "", "dave", NEW).await.status, 200);
+            let answer = invite(alices.site, &alice).await;
+            answer.assert_error(409, "too_many_new_users");
+            // Somebody who has an account already is not a new user.
+            let token = issued[1]["token"].as_str().unwrap();
+            assert_eq!(server.join(token, &carol, "carol").await.status, 200);
+            assert_eq!(invite(bobs, &bob_cookie).await.status, 201);
+            let open = format!("invitations/{}", issued[2]["id"]);
+            let open = site_path(alices.site, &open);
+            assert_eq!(server.send("DELETE", &open, &alice, None).await.status, 204);
+            assert_eq!(invite(alices.site, &alice).await.status, 201);
+            let answer = invite(alices.site, &alice).await;
+            answer.assert_error(409, "too_many_new_users");
+
+            // Administrators are not limited: neither at the server nor in a home of theirs.
+            server
+                .execute(
+                    "INSERT INTO users (username, password_hash, invited_by)
+                     SELECT 'guest' || n, '', $1 FROM generate_series(1, 30) n",
+                    admin.0,
+                )
+                .await;
+            assert_eq!(invite(own, &admin_cookie).await.status, 201);
+            server.invite_at(TO_SERVER, &admin_cookie).await;
+            assert_eq!(invite(carols.site, &carol).await.status, 201);
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn two_users_do_not_both_get_the_last_place_for_a_new_user() {
+    with_server(
+        |_| {},
+        async |server| {
+            let (alices, alice) = server.home("alice", "Asia/Tokyo").await;
+            let (bobs, bob) = server.home("bob", "Asia/Tokyo").await;
+            sqlx::raw_sql(
+                "UPDATE users SET invited_by = (SELECT id FROM users WHERE username = 'alice')
+                 WHERE username = 'bob';
+                 INSERT INTO users (username, password_hash, invited_by)
+                 SELECT 'user' || n, '', id FROM users, generate_series(1, 18) n
+                 WHERE username = 'alice'",
+            )
+            .execute(&server.pool)
+            .await
+            .unwrap();
+            let mut outside = server.outside().await;
+            // Only this one, so that both have to wait for the same.
+            sqlx::raw_sql("BEGIN; SELECT FROM users WHERE username = 'alice' FOR NO KEY UPDATE")
+                .execute(&mut outside)
+                .await
+                .unwrap();
+            let go = async {
+                server.wait_for_locks(2).await;
+                end(outside, "ROLLBACK").await;
+            };
+            let paths = [alices.site, bobs.site].map(|site| site_path(site, "invitations"));
+            let (first, second, ()) = tokio::join!(
+                server.send("POST", &paths[0], &alice, Some(json!({}))),
+                server.send("POST", &paths[1], &bob, Some(json!({}))),
+                go
+            );
+            let (won, lost) = if first.status == 201 {
+                (first, second)
+            } else {
+                (second, first)
+            };
+            assert_eq!(won.status, 201);
+            lost.assert_error(409, "too_many_new_users");
+        },
+    )
+    .await;
+}
+
+/// Two owners could otherwise both get the last place of a home.
+#[tokio::test]
+async fn an_invitation_waits_for_another_one_to_the_same_home() {
+    with_server(
+        |_| {},
+        async |server| {
+            let (home, alice) = server.home("alice", "Asia/Tokyo").await;
+            let mut outside = server.outside().await;
+            sqlx::raw_sql("BEGIN; SELECT FROM sites FOR NO KEY UPDATE")
+                .execute(&mut outside)
+                .await
+                .unwrap();
+            let go = async {
+                server.wait_for_locks(1).await;
+                end(outside, "ROLLBACK").await;
+            };
+            tokio::join!(server.invite(home.site, &alice), go);
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn a_new_password_withdraws_all_invitations_of_the_user() {
+    with_server(
+        |_| {},
+        async |server| {
+            // An administrator, so that there are both kinds.
+            let alice = server.admin("alice").await;
+            let site = create_site(&server.pool, "alice", "Home", "Asia/Tokyo").await;
+            let site = site.unwrap();
+            let bob = server.user("bob").await;
+            server.add_viewer(site, bob).await;
+            let (carols, carol) = server.home("carol", "Asia/Tokyo").await;
+            let others = server.invite(carols.site, &carol).await;
+            let cookie = server.cookie("alice").await;
+            let long_ago = Timestamp::now() - SignedDuration::from_hours(200);
+
+            let change = async |cookie: &str| {
+                let answer = server.request(change_request(cookie, PASSWORD, NEW)).await;
+                (answer.cookie().0, answer.body)
+            };
+            let with_link = async |_: &str| {
+                let link = resets::issue(&server.pool, alice, Timestamp::now()).await;
+                let body = json!({"token": link.unwrap().0.expose(), "new_password": NEW});
+                let path = "/api/v1/password-resets/complete";
+                let answer = server.send("POST", path, "", Some(body)).await;
+                (answer.cookie().0, answer.body)
+            };
+            let withdrawn = async |cookie: &str| {
+                let tokens = [
+                    server.invite(site, cookie).await,
+                    server.invite_at(TO_SERVER, cookie).await.1,
+                ];
+                server.issue_as(Scope::Site(site), alice, long_ago).await;
+                tokens
+            };
+            let assert_withdrawn = async |tokens: &[String], cookie: &str, body: &Value| {
+                assert_eq!(body["withdrawn_invitations"], 2, "without the expired one");
+                for token in tokens {
+                    let answer = server.lookup_invitation(token, "").await;
+                    answer.assert_error(404, "invalid_link");
+                }
+                let path = site_path(site, "invitations");
+                assert!(server.notes(&path, cookie).await.is_empty());
+                assert_eq!(server.lookup_invitation(&others, "").await.status, 200);
+                assert_eq!(server.number(COUNT_INVITATIONS).await, 1);
+                // They stay, and it is up to the user to remove them.
+                assert_eq!(server.viewers(site, cookie).await.len(), 1);
+            };
+            let tokens = withdrawn(&cookie).await;
+            let (cookie, body) = change(&cookie).await;
+            assert_withdrawn(&tokens, &cookie, &body).await;
+            let tokens = withdrawn(&cookie).await;
+            let (cookie, body) = with_link(&cookie).await;
+            assert_withdrawn(&tokens, &cookie, &body).await;
+        },
+    )
+    .await;
+}
+
+/// What the change of a password looks like from here: the row of the user is locked, and the session is gone
+/// afterwards.
+#[tokio::test]
+async fn no_invitation_is_issued_with_a_session_that_has_just_ended() {
+    with_server(
+        |_| {},
+        async |server| {
+            let (home, alice) = server.home("alice", "Asia/Tokyo").await;
+            let mut outside = server.outside().await;
+            sqlx::raw_sql("BEGIN; SELECT FROM users FOR NO KEY UPDATE")
+                .execute(&mut outside)
+                .await
+                .unwrap();
+            let change = async {
+                server.wait_for_locks(1).await;
+                end(outside, "DELETE FROM sessions; COMMIT").await;
+            };
+            let path = site_path(home.site, "invitations");
+            let invite = server.send("POST", &path, &alice, Some(json!({})));
+            let (answer, ()) = tokio::join!(invite, change);
+            answer.assert_error(401, "unauthenticated");
+            assert_eq!(server.number(COUNT_INVITATIONS).await, 0);
+        },
+    )
+    .await;
+}
+
+/// Alice opens her own link and creates a second account, just when her password is changed. Both have to do
+/// with the invitation and with her session.
+#[tokio::test]
+async fn an_invitation_and_a_new_password_do_not_block_each_other() {
+    with_server(
+        |_| {},
+        async |server| {
+            let (home, browser) = server.home("alice", "Asia/Tokyo").await;
+            let phone = server.cookie("alice").await;
+            let token = server.invite(home.site, &browser).await;
+            let mut outside = server.outside().await;
+            sqlx::raw_sql("BEGIN; SELECT FROM sessions FOR UPDATE")
+                .execute(&mut outside)
+                .await
+                .unwrap();
+            let sign_up = async {
+                server.wait_for_locks(1).await;
+                server.sign_up(&token, &browser, "bob", NEW).await
+            };
+            let go = async {
+                server.wait_for_locks(2).await;
+                end(outside, "ROLLBACK").await;
+            };
+            let change = server.request(change_request(&phone, PASSWORD, NEW));
+            let (changed, signed_up, ()) = tokio::join!(change, sign_up, go);
+            assert_eq!(changed.status, 200, "{:?}", changed.body);
+            signed_up.assert_error(404, "invalid_link");
         },
     )
     .await;
@@ -959,7 +1368,7 @@ async fn administrators_see_users_and_nothing_of_their_homes() {
     with_server(
         |_| {},
         async |server| {
-            let (home, _) = server.home("alice", "Asia/Tokyo").await;
+            let (home, alice) = server.home("alice", "Asia/Tokyo").await;
             let admin = server.admin("admin").await;
             let cookie = server.cookie("admin").await;
             let answer = server.get(USERS, &cookie).await;
@@ -972,7 +1381,11 @@ async fn administrators_see_users_and_nothing_of_their_homes() {
                 // Exactly these, so that nothing is added without a thought.
                 let mut fields: Vec<_> = user.as_object().unwrap().keys().collect();
                 fields.sort();
-                assert_eq!(fields, ["created_at", "id", "is_admin", "username"]);
+                assert_eq!(
+                    fields,
+                    ["created_at", "id", "invited_by", "is_admin", "username"]
+                );
+                assert_eq!(user["invited_by"], Value::Null, "created by a command");
                 assert_eq!(
                     (&user["username"], &user["is_admin"]),
                     (&json!(name), &json!(is_admin))
@@ -985,14 +1398,23 @@ async fn administrators_see_users_and_nothing_of_their_homes() {
             assert_eq!(users[1]["id"], admin.0);
             let answer = server.get(&site_path(home.site, "current"), &cookie).await;
             answer.assert_error(404, "not_found");
+
+            // Who has brought in whom, also from the home of somebody else.
+            let (_, token) = server.invite_at(TO_SERVER, &cookie).await;
+            server.sign_up(&token, "", "bob", NEW).await;
+            let token = server.invite(home.site, &alice).await;
+            server.sign_up(&token, "", "carol", NEW).await;
+            let users = server.get(USERS, &cookie).await.body;
+            let inviter = |index: usize| users["users"][index]["invited_by"].clone();
+            assert_eq!([inviter(2), inviter(3)], [json!("admin"), json!("alice")]);
         },
     )
     .await;
 }
 
-/// The link is the only way for an administrator into an account, and it does not go unnoticed.
+/// The link is the only way for an administrator into an account, and it leaves traces.
 #[tokio::test]
-async fn a_link_for_a_new_password_does_not_go_unnoticed() {
+async fn a_link_for_a_new_password_leaves_traces() {
     with_server(
         |_| {},
         async |server| {
@@ -1045,8 +1467,7 @@ async fn expired_invitations_are_deleted_by_the_clock_of_the_server() {
             let admin = server.admin("admin").await;
             for hours in [7 * 24 - 1, 7 * 24] {
                 let time = now - SignedDuration::from_hours(hours);
-                let issued = invitations::issue(&server.pool, Scope::Server, admin, None, time);
-                issued.await.unwrap();
+                server.issue_as(Scope::Server, admin, time).await;
             }
             let deleted = async {
                 while server.number(COUNT_INVITATIONS).await == 2 {
@@ -1056,6 +1477,43 @@ async fn expired_invitations_are_deleted_by_the_clock_of_the_server() {
             timeout(PATIENCE, deleted).await.expect("one is deleted");
             sleep(Duration::from_millis(300)).await;
             assert_eq!(server.number(COUNT_INVITATIONS).await, 1);
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn the_clean_up_does_not_wait_for_an_invitation_that_is_being_deleted() {
+    with_server(
+        |config| config.maintenance_interval = Duration::from_millis(100),
+        async |server| {
+            let admin = server.admin("admin").await;
+            let mut outside = server.outside().await;
+            sqlx::raw_sql("BEGIN").execute(&mut outside).await.unwrap();
+            // Nobody else sees them before they are locked.
+            sqlx::query(
+                "INSERT INTO invitations (issued_by, token_hash, created_at, expires_at)
+                 SELECT $1, sha256(convert_to(n::text, 'UTF8')), now(), now() - interval '1 day'
+                 FROM generate_series(1, 2) n",
+            )
+            .bind(admin.0)
+            .execute(&mut outside)
+            .await
+            .unwrap();
+            let query =
+                "COMMIT; BEGIN; SELECT FROM invitations WHERE token_hash = sha256('1') FOR UPDATE";
+            sqlx::raw_sql(query).execute(&mut outside).await.unwrap();
+            let down_to = async |count| {
+                let going = async {
+                    while server.number(COUNT_INVITATIONS).await > count {
+                        sleep(Duration::from_millis(20)).await;
+                    }
+                };
+                timeout(PATIENCE, going).await.expect("they are deleted");
+            };
+            down_to(1).await;
+            end(outside, "ROLLBACK").await;
+            down_to(0).await;
         },
     )
     .await;
@@ -1119,6 +1577,9 @@ async fn no_link_no_name_and_no_note_gets_into_the_log() {
                 .cookie()
                 .0;
             server.leave(home.site, &bob).await;
+            let again = server.invite(home.site, &alice).await;
+            let answer = server.join(&again, &bob, "bob-viewer").await;
+            assert_eq!(answer.status, 200);
             let (id, to_server) = server.invite_at(TO_SERVER, &admin).await;
             let open = format!("{TO_SERVER}/{id}");
             server.send("DELETE", &open, &admin, None).await;
@@ -1130,6 +1591,7 @@ async fn no_link_no_name_and_no_note_gets_into_the_log() {
             for expected in [
                 "invitation issued",
                 "account created with an invitation",
+                "invitation accepted",
                 "sharing ended",
                 "invitation withdrawn",
                 "link for a new password issued",
@@ -1139,6 +1601,7 @@ async fn no_link_no_name_and_no_note_gets_into_the_log() {
             let cookie = bob.split_once('=').unwrap().1;
             for secret in [
                 token,
+                &again,
                 &to_server,
                 reset,
                 cookie,

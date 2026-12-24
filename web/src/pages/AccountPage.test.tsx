@@ -1,8 +1,16 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SessionStore } from '../session/store';
 import { heading, openApp } from '../test/app';
-import { FakeServer, failure, json, later } from '../test/server';
+import {
+  accountOf,
+  FakeServer,
+  failure,
+  json,
+  later,
+  PARENTS,
+  passwordSetOf,
+} from '../test/server';
 
 const CHANGE = 'POST /api/v1/account/password';
 const OTHERS = 'DELETE /api/v1/account/sessions';
@@ -75,6 +83,56 @@ describe('the account', () => {
     await user.click(screen.getByRole('button', { name: 'この端末をログアウト' }));
     await heading('ログイン');
     expect(server.user).toBeNull();
+  });
+});
+
+describe('the password', () => {
+  const section = () =>
+    screen.getByRole('heading', { name: 'パスワード' }).parentElement as HTMLElement;
+
+  it('has a date, and nothing more if the user has set it', async () => {
+    vi.stubEnv('TZ', 'Asia/Tokyo');
+    openApp('/account');
+    await heading('アカウント');
+    expect(section().textContent).toMatch(/最後の設定：2026年12月1日（火） 20:15/);
+    expect(section().textContent).not.toMatch(/再設定リンク|可能性/);
+    expect(within(section()).getAllByRole('link')).toHaveLength(1);
+  });
+
+  it('may have been set by somebody else if that was done with a link', async () => {
+    server.withLink.add('alice');
+    openApp('/account');
+    await heading('アカウント');
+    expect(section().textContent).toMatch(/管理者が作った再設定リンクで/);
+    expect(section().textContent).toMatch(/ほかの人がこのアカウントに入った可能性/);
+    // Only the own home. That of somebody else is not for the user to look after.
+    const links = within(section()).getAllByRole('link');
+    expect(links.map((link) => link.textContent)).toEqual([
+      '「自宅」の共有を確かめる',
+      'パスワードを変更',
+    ]);
+  });
+
+  it('has nothing to do with sharing for somebody without a home', async () => {
+    server.withLink.add('alice');
+    server.users.alice = { password: 'secret', sites: [PARENTS] };
+    openApp('/account');
+    await heading('アカウント');
+    expect(section().textContent).toMatch(/再設定リンクで/);
+    expect(section().textContent).not.toMatch(/共有/);
+  });
+
+  it.each([
+    [0, 'パスワードを変更しました。他の端末はログアウトしました。'],
+    [3, /ログアウトしました。使われていない招待リンク 3 件を取り消しました/],
+  ])('says after a change that %i invitations are gone', async (count, text) => {
+    server.withdrawn = count;
+    server.withLink.add('alice');
+    const { fill } = await openForm();
+    await fill(['secret', 'Another-password', 'Another-password']);
+    await heading('アカウント');
+    expect(document.activeElement).toBe(screen.getByText(text));
+    expect(section().textContent).not.toMatch(/再設定リンク/);
   });
 });
 
@@ -276,7 +334,7 @@ describe('the form for a new password', () => {
     expect(server.count(CHANGE)).toBe(1);
     // Nor does it look as if it had worked.
     expect(button.isConnected && button.disabled).toBe(true);
-    answer.answer(json({ username: 'alice', is_admin: false }));
+    answer.answer(json(passwordSetOf(accountOf('alice'))));
     await heading('アカウント');
   });
 
@@ -304,7 +362,7 @@ describe('the form for a new password', () => {
     await waitFor(() => expect(alert()).toMatch(/今回の内容は送っていません/));
     expect(server.count(CHANGE)).toBe(1);
     expect(screen.queryByText(/パスワードを変更しました/)).toBeNull();
-    answer.answer(json({ username: 'alice', is_admin: false }));
+    answer.answer(json(passwordSetOf(accountOf('alice'))));
     await screen.findByText(/パスワードを変更しました/);
   });
 
@@ -318,7 +376,7 @@ describe('the form for a new password', () => {
       within(screen.getByRole('dialog')).getByRole('button', { name: 'ログアウト' }),
     );
     expect(screen.getByRole('status').textContent).toMatch(/終わるのを待って、ログアウトします/);
-    answer.answer(json({ username: 'alice', is_admin: false }));
+    answer.answer(json(passwordSetOf(accountOf('alice'))));
     await heading('ログイン');
     expect(path()).toBe('/login');
     expect(screen.getByText(/パスワードを変更して、ログアウトしました/)).toBeDefined();

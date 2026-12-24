@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { createApi, take } from '../api/client';
 import { ApiError } from '../api/errors';
-import { messageFor } from '../api/messages';
+import { messageFor, withdrawnText } from '../api/messages';
 import { useSessionState, useStore } from '../session/context';
 import { Card } from './Card';
 import styles from './Form.module.css';
@@ -24,7 +24,8 @@ export function ResetPage() {
 type LinkState =
   | { readonly kind: 'asking' | 'invalid' }
   | { readonly kind: 'failed'; readonly error: unknown }
-  | { readonly kind: 'valid' | 'done'; readonly username: string };
+  | { readonly kind: 'valid'; readonly username: string }
+  | { readonly kind: 'done'; readonly username: string; readonly withdrawn: number };
 
 const isInvalid = (error: unknown) => error instanceof ApiError && error.code === 'invalid_link';
 
@@ -91,8 +92,8 @@ function ResetLink({ token }: { token: string }) {
             doubt="設定できたかどうかは分かりません。もう一度お試しください。"
             save={async (next) => {
               try {
-                await store.resetPassword(token, next);
-                setLink({ kind: 'done', username: link.username });
+                const withdrawn = await store.resetPassword(token, next);
+                setLink({ kind: 'done', username: link.username, withdrawn });
               } catch (error) {
                 if (!isInvalid(error)) throw error;
                 setLink({ kind: 'invalid' });
@@ -108,9 +109,18 @@ function ResetLink({ token }: { token: string }) {
     case 'done':
       return (
         <Card key="done" title="パスワードを設定しました">
-          <p>{link.username}&nbsp;としてログインしました。他の端末はログアウトしました。</p>
+          <p>
+            {link.username}&nbsp;としてログインしました。他の端末はログアウトしました。
+            {withdrawnText(link.withdrawn)}
+          </p>
           <Link to="/" replace className={styles.submit}>
             画面を開く
+          </Link>
+          <p>
+            忘れたのではなく、ほかの人に知られたかもしれないときは、「アカウント」の画面で、家を共有している相手も確かめてください。
+          </p>
+          <Link to="/account" replace className={styles.leave}>
+            「アカウント」を開く
           </Link>
         </Card>
       );

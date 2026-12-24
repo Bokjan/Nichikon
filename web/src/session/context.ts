@@ -1,4 +1,5 @@
 import { createContext, use, useEffect, useState, useSyncExternalStore } from 'react';
+import type { PasswordSet } from '../api/client';
 import type { Session } from './session';
 import type { SessionState, SessionStore } from './store';
 
@@ -17,16 +18,16 @@ export function useSessionState(): SessionState {
 }
 
 /**
- * Whether the user has just changed the password. Stays the same for as long as the screen is shown that
- * asks for it, and is over after that.
+ * What has come of a new password, if the user has just changed it. Stays the same for as long as the screen
+ * is shown that asks for it, and is over after that.
  */
-export function useHasNewPassword(): boolean {
+export function useNewPassword(): PasswordSet | null {
   const session = useSession();
-  const [hasNewPassword] = useState(session.hasNewPassword);
+  const [newPassword] = useState(session.newPassword);
   useEffect(() => {
-    session.hasNewPassword = false;
+    session.newPassword = null;
   }, [session]);
-  return hasNewPassword;
+  return newPassword;
 }
 
 /** The session of the logged-in user. Only for what is shown after the login. */

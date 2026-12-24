@@ -1,8 +1,9 @@
 //! Links with which users who have forgotten their password set a new one.
 //!
-//! An administrator has a link issued, on the page for administrators or with a command, and passes it on. It works once and for a day, and a new one for
-//! the same user replaces it. Setting a password in any way deletes it too (`api::session::set_password`),
-//! because it could otherwise undo that for as long as it is valid.
+//! An administrator has a link issued, on the page for administrators or with a command, and passes it on.
+//! It works once and for a day, and a new one for the same user replaces it. Setting a password in any way
+//! deletes it too (`api::session::set_password`), because it could otherwise undo that for as long as it is
+//! valid.
 
 use std::fmt;
 

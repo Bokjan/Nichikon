@@ -18,7 +18,7 @@ use super::{
     sites::NOBODY,
 };
 use crate::{
-    LinkToken, SiteId, UserId, accounts,
+    LinkToken, SiteId, accounts,
     invitations::{self, Found, Open, Scope},
     server::AppState,
     token::SessionToken,
@@ -152,7 +152,9 @@ pub async fn list_site_invitations(
 /// Invite somebody to see a home
 ///
 /// Only for its owner. The answer is the only place where the token of the link can be read. It works once
-/// and for seven days. A home can be shared with 20 people, and open invitations count.
+/// and for seven days. A home can be shared with 20 people, and open invitations count. In 30 days, a user
+/// who is no administrator can bring in 20 new users, together with everybody whom these have invited. Open
+/// invitations count here as well.
 #[utoipa::path(
     post,
     path = "/sites/{id}/invitations",
@@ -164,7 +166,7 @@ pub async fn list_site_invitations(
         (status = 401, description = "`unauthenticated`", body = ErrorBody),
         (status = 403, description = "`not_owner` or `forbidden_origin`", body = ErrorBody),
         (status = 404, description = "`not_found`, also if the user may not see the site", body = ErrorBody),
-        (status = 409, description = "`too_many_invitations`", body = ErrorBody),
+        (status = 409, description = "`too_many_invitations` or `too_many_new_users`", body = ErrorBody),
         (status = 413, description = "`request_too_large`", body = ErrorBody),
         (status = 415, description = "`unsupported_media_type`", body = ErrorBody),
         (status = 500, description = "`internal`", body = ErrorBody),
@@ -176,7 +178,7 @@ pub async fn invite_to_site(
     OwnerAccess(access): OwnerAccess,
     Json(new): Json<NewInvitation>,
 ) -> Result<(StatusCode, Json<IssuedInvitation>), ApiError> {
-    issue(&app, Scope::Site(access.site), access.user.id, new).await
+    issue(&app, Scope::Site(access.site), access.user, new).await
 }
 
 /// Withdraw an invitation to see a home
@@ -286,6 +288,9 @@ pub async fn accept_invitation(
         // Before the hash, so that only those with a valid link can have one calculated. Nobody can
         // guess 256 bits, so the attempts are not counted.
         let (token, _) = find(&app, &token).await?;
+        if accounts::is_taken(&app.pool, &username).await? {
+            return Err(ErrorCode::UsernameTaken.into());
+        }
         let Some(turn) = app.passwords.turn().await else {
             warn!("invitation not accepted: too many at the same time");
             return Err(ErrorCode::Unavailable.into());
@@ -317,9 +322,10 @@ async fn join_as_new(
     access::change(app, async move {
         let mut tx = pool.begin().await?;
         // Without a commit, it is rolled back, and the invitation stays.
-        let scope = invitations::take(&mut tx, &token, now).await?;
-        let scope = scope.ok_or(ErrorCode::InvalidLink)?;
-        let user = accounts::insert_user(&mut *tx, &username, &password_hash, false).await?;
+        let invitation = invitations::take(&mut tx, &token, now).await?;
+        let Found { scope, issuer, .. } = invitation.ok_or(ErrorCode::InvalidLink)?;
+        let (hash, inviter) = (&password_hash, Some(issuer));
+        let user = accounts::insert_user(&mut *tx, &username, hash, false, inviter, now).await?;
         let site_id = match scope {
             Scope::Server => None,
             Scope::Site(site) => {
@@ -331,12 +337,15 @@ async fn join_as_new(
         tx.commit().await?;
         info!(
             user = user.0,
+            by = issuer.0,
             site = site_id,
             "account created with an invitation"
         );
         let account = Account {
             username,
             is_admin: false,
+            password_set_at: now,
+            password_set_with_link: false,
         };
         Ok(((session, Accepted { account, site_id }), logged_out))
     })
@@ -349,8 +358,8 @@ async fn join(app: &AppState, token: LinkToken, user: CurrentUser) -> Result<Acc
     access::change(app, async move {
         let mut tx = pool.begin().await?;
         // Without a commit, it is rolled back, and the invitation stays.
-        let scope = invitations::take(&mut tx, &token, now).await?;
-        let Scope::Site(site) = scope.ok_or(ErrorCode::InvalidLink)? else {
+        let invitation = invitations::take(&mut tx, &token, now).await?;
+        let Scope::Site(site) = invitation.ok_or(ErrorCode::InvalidLink)?.scope else {
             return Err(ErrorCode::AlreadyMember.into());
         };
         // Another tab may just have logged out.
@@ -387,15 +396,22 @@ pub async fn list(app: &AppState, scope: Scope) -> Result<Json<Invitations>, Api
 pub async fn issue(
     app: &AppState,
     scope: Scope,
-    issuer: UserId,
+    issuer: CurrentUser,
     new: NewInvitation,
 ) -> Result<(StatusCode, Json<IssuedInvitation>), ApiError> {
     let (pool, now) = (app.pool.clone(), app.clock.now());
     let issued = access::change(app, async move {
-        let issued = invitations::issue(&pool, scope, issuer, new.note.as_deref(), now);
+        let mut tx = pool.begin().await?;
+        let issued = invitations::issue(&mut tx, scope, issuer.id, new.note.as_deref(), now);
         let issued = issued.await?;
+        // A new password may just have ended the session and withdrawn all invitations. This one would be
+        // left over. Without a commit, it is rolled back.
+        if !session::is_valid(&mut *tx, &issuer.session, now).await? {
+            return Err(ErrorCode::Unauthenticated.into());
+        }
+        tx.commit().await?;
         info!(
-            user = issuer.0,
+            user = issuer.id.0,
             site = number_of(scope),
             invitation = issued.id,
             "invitation issued"

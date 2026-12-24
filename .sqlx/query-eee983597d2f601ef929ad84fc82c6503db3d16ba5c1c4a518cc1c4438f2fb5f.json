@@ -1,16 +1,16 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE users SET password_hash = $2 WHERE id = $1 RETURNING username, is_admin",
+  "query": "SELECT id, is_admin FROM users WHERE id IN ($1, $2) ORDER BY id FOR NO KEY UPDATE",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "username",
-        "type_info": "Text",
+        "name": "id",
+        "type_info": "Int8",
         "origin": {
           "Table": {
             "table": "users",
-            "name": "username"
+            "name": "id"
           }
         }
       },
@@ -29,7 +29,7 @@
     "parameters": {
       "Left": [
         "Int8",
-        "Text"
+        "Int8"
       ]
     },
     "nullable": [
@@ -37,5 +37,5 @@
       false
     ]
   },
-  "hash": "a249528803f9e0dfa65ff231c4e5be94593f32e6be7806382782b4b420501241"
+  "hash": "eee983597d2f601ef929ad84fc82c6503db3d16ba5c1c4a518cc1c4438f2fb5f"
 }

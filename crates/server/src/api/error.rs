@@ -52,6 +52,9 @@ pub enum ErrorCode {
     OtherUser,
     /// There are as many invitations as are allowed. For a home, those who can see it count too.
     TooManyInvitations,
+    /// The user, and those whom they have invited, have brought in as many new users lately as are allowed.
+    /// Invitations that have not been used count too.
+    TooManyNewUsers,
     /// Owners stay. Nobody could manage the home without them.
     OwnerCannotLeave,
     /// A name or a note is empty or too long, or has a line break or another character that is not for names.
@@ -118,6 +121,7 @@ impl ErrorCode {
             | Self::AlreadyMember
             | Self::OtherUser
             | Self::TooManyInvitations
+            | Self::TooManyNewUsers
             | Self::OwnerCannotLeave => StatusCode::CONFLICT,
             Self::MethodNotAllowed => StatusCode::METHOD_NOT_ALLOWED,
             Self::RequestTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
@@ -227,6 +231,7 @@ impl From<invitations::IssueError> for ApiError {
         match error {
             invitations::IssueError::InvalidNote => ErrorCode::InvalidName.into(),
             invitations::IssueError::TooMany => ErrorCode::TooManyInvitations.into(),
+            invitations::IssueError::TooManyNewUsers => ErrorCode::TooManyNewUsers.into(),
             // Deleted since the access was checked.
             invitations::IssueError::Gone => ErrorCode::NotFound.into(),
             invitations::IssueError::Database(error) => error.into(),

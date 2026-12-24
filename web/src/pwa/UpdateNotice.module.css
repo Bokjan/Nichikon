@@ -1,6 +1,6 @@
 /*
  * At the bottom of what can be seen, and at the end of the page. So nothing moves away under the finger of
- * somebody who is filling in a form.
+ * somebody who is filling in a form, and everything can be scrolled to above it.
  */
 @media (min-height: 35em) {
   .place {

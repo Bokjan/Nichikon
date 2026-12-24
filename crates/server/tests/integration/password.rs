@@ -13,7 +13,8 @@ use tokio::time::{Instant, sleep, timeout};
 
 use crate::{
     browser::{
-        ACCOUNT, CHANGE, PASSWORD, SITES, change_request, get, login_request, post, site_path,
+        ACCOUNT, CHANGE, PASSWORD, SITES, assert_account, change_request, get, login_request, post,
+        site_path,
     },
     common::{Answer, Log, PATIENCE, TestServer, at, run_server, with_database_url, with_server},
 };
@@ -103,8 +104,15 @@ async fn a_new_password_logs_out_all_other_browsers() {
             let link = server.link(alice).await;
 
             let answer = server.change(&pc, PASSWORD, NEW).await;
-            let account = json!({"username": "alice", "is_admin": true});
-            assert_eq!((answer.status, &answer.body), (200, &account));
+            assert_eq!(answer.status, 200);
+            assert_eq!(answer.body["withdrawn_invitations"], 0);
+            assert_account(
+                &answer.body["account"],
+                "alice",
+                true,
+                false,
+                Timestamp::now(),
+            );
             answer.assert_common_headers();
             let (cookie, attributes) = answer.cookie();
             assert_eq!(
@@ -650,18 +658,30 @@ async fn a_link_sets_a_new_password_once() {
             let mut events = server.watch(home.site, &pc).await;
             events.expect("state").await;
 
+            let long_ago = async || {
+                sqlx::raw_sql(
+                    "UPDATE users SET password_set_at = '2020-01-01' WHERE username = 'alice'",
+                )
+                .execute(&server.pool)
+                .await
+                .unwrap();
+            };
+            long_ago().await;
             let answer = server.complete(&link, NEW).await;
-            let account = json!({"username": "alice", "is_admin": false});
-            assert_eq!((answer.status, &answer.body), (200, &account));
+            assert_eq!(answer.status, 200);
+            let account = &answer.body["account"];
+            assert_account(account, "alice", false, true, Timestamp::now());
             answer.assert_common_headers();
             let cookie = answer.cookie().0;
             events.end().await;
-            assert!(server.is_logged_in(&cookie).await);
+            assert_eq!(&server.get(ACCOUNT, &cookie).await.body, account);
             assert!(!server.is_logged_in(&pc).await);
-            assert!(server.is_logged_in(&bob).await, "somebody else");
+            let other = server.get(ACCOUNT, &bob).await.body;
+            assert_account(&other, "bob", false, false, Timestamp::now());
+            // Nobody else is told that there was a link.
             let old = server.login("alice", PASSWORD).await;
             old.assert_error(401, "invalid_credentials");
-            assert_eq!(server.login("alice", NEW).await.status, 200);
+            assert_eq!(&server.login("alice", NEW).await.body, account);
 
             server.lookup(&link).await.assert_error(404, "invalid_link");
             let again = server.complete(&link, "A-third-password").await;
@@ -669,7 +689,10 @@ async fn a_link_sets_a_new_password_once() {
             assert_eq!(again.header("set-cookie"), None);
             assert_eq!(server.count("password_resets").await, 0);
             assert!(server.is_logged_in(&cookie).await);
-            assert_eq!(server.change(&cookie, NEW, PASSWORD).await.status, 200);
+            long_ago().await;
+            let answer = server.change(&cookie, NEW, PASSWORD).await;
+            let account = &answer.body["account"];
+            assert_account(account, "alice", false, false, Timestamp::now());
         },
     )
     .await;
@@ -1076,10 +1099,11 @@ async fn the_administrator_issues_links_on_the_command_line() {
     with_database_url(async |url| {
         let database = url.clone();
         let test = async |server: &TestServer| {
-            server.user("alice").await;
-            let run = |user: &str| {
+            let alice = server.user("alice").await;
+            let run = |command: &[&str]| {
                 let output = Command::new(env!("CARGO_BIN_EXE_nichikon-server"))
-                    .args(["admin", "reset-password", user])
+                    .arg("admin")
+                    .args(command)
                     .env("DATABASE_URL", &database)
                     .output()
                     .unwrap();
@@ -1092,7 +1116,7 @@ async fn the_administrator_issues_links_on_the_command_line() {
             };
             let mut tokens = Vec::new();
             for name in ["Alice", "alice"] {
-                let (success, link, notes) = run(name);
+                let (success, link, notes) = run(&["reset-password", name]);
                 assert!(success, "{notes}");
                 let token = link.trim_end().strip_prefix("/password-reset#").unwrap();
                 assert!(!notes.contains(token));
@@ -1102,9 +1126,25 @@ async fn the_administrator_issues_links_on_the_command_line() {
             replaced.assert_error(404, "invalid_link");
             assert_eq!(server.complete(&tokens[1], NEW).await.status, 200);
 
-            let (success, link, notes) = run("nobody");
+            let (success, link, notes) = run(&["reset-password", "nobody"]);
             assert!(!success && link.is_empty());
             assert!(notes.contains("no user with this name"), "{notes}");
+
+            // The list says who has brought in whom.
+            let bob = server.user("bob").await;
+            sqlx::query("UPDATE users SET invited_by = $1 WHERE id = $2")
+                .bind(alice.0)
+                .bind(bob.0)
+                .execute(&server.pool)
+                .await
+                .unwrap();
+            let (success, list, notes) = run(&["list"]);
+            assert!(success, "{notes}");
+            let expected = format!(
+                "user {}: alice\nuser {}: bob, invited by alice\n",
+                alice.0, bob.0
+            );
+            assert_eq!(list, expected);
         };
         run_server(url, |_| {}, test).await;
     })

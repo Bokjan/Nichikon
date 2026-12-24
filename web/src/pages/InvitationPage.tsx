@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { createApi, type InvitationDetails, take } from '../api/client';
 import { ApiError, isTemporary } from '../api/errors';
@@ -50,6 +50,9 @@ function InvitationLink({ token, session }: { token: string; session: Session | 
   const [isDoubtful, setDoubtful] = useState(false);
   // The answer depends on who is logged in.
   const user = session?.id ?? 0;
+  /** Why the page has changed instead of doing what `user` wanted. */
+  const [refusal, setRefusal] = useState({ text: '', user: 0 });
+  const reason = refusal.text && refusal.user !== user && <Reason text={refusal.text} />;
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: another attempt or another user asks again
   useEffect(() => {
@@ -73,6 +76,7 @@ function InvitationLink({ token, session }: { token: string; session: Session | 
 
   /** Runs what uses the invitation up. Throws if the reason can be corrected in the form. */
   const accept = async (action: () => Promise<string>) => {
+    setRefusal({ text: '', user });
     try {
       navigate(await action(), { replace: true });
     } catch (error) {
@@ -82,8 +86,11 @@ function InvitationLink({ token, session }: { token: string; session: Session | 
       }
       const code = error instanceof ApiError ? error.code : null;
       // The page shows somebody who is not logged in any more, or a home that has been added elsewhere.
-      if (code === 'other_user' || code === 'unauthenticated') void store.check();
-      else if (code === 'already_member') askAgain();
+      if (code === 'other_user' || code === 'unauthenticated') {
+        // The form that shows errors goes away with the user to whom it belongs.
+        setRefusal({ text: `${messageFor(error)}招待はまだ使われていません。`, user });
+        void store.check();
+      } else if (code === 'already_member') askAgain();
       if (isTemporary(error)) {
         setDoubtful(true);
         // The new account may even be logged in.
@@ -137,6 +144,7 @@ function InvitationLink({ token, session }: { token: string; session: Session | 
         return (
           <Newcomer
             details={details}
+            reason={reason}
             signUp={(username, password) =>
               accept(async () => {
                 const site = await store.signUp(token, username, password);
@@ -146,11 +154,14 @@ function InvitationLink({ token, session }: { token: string; session: Session | 
           />
         );
       }
-      if (details.already_member) return <Member session={session} details={details} />;
+      if (details.already_member) {
+        return <Member session={session} details={details} reason={reason} />;
+      }
       return (
         <Join
           session={session}
           details={details}
+          reason={reason}
           join={() =>
             accept(async () => {
               const { username } = session.account;
@@ -165,6 +176,20 @@ function InvitationLink({ token, session }: { token: string; session: Session | 
       );
     }
   }
+}
+
+/**
+ * Above everything else, since a button for somebody else may be where the last one was. Gets the focus, so
+ * that screen readers read it.
+ */
+function Reason({ text }: { text: string }) {
+  const message = useRef<HTMLParagraphElement>(null);
+  useEffect(() => message.current?.focus(), []);
+  return (
+    <p ref={message} tabIndex={-1} className={styles.reason}>
+      {text}
+    </p>
+  );
 }
 
 /** Who invites to what. */
@@ -190,11 +215,12 @@ const titleOf = ({ site_name }: InvitationDetails) =>
 
 interface NewcomerProps {
   details: InvitationDetails;
+  reason: ReactNode;
   signUp: (username: string, password: string) => Promise<void>;
 }
 
 /** Nobody is logged in: they create an account, or log in with the one that they have. */
-function Newcomer({ details, signUp }: NewcomerProps) {
+function Newcomer({ details, reason, signUp }: NewcomerProps) {
   const [hasAccount, setHasAccount] = useState(false);
   const isForSite = details.site_name !== null;
   if (hasAccount) {
@@ -210,7 +236,16 @@ function Newcomer({ details, signUp }: NewcomerProps) {
   }
   return (
     <Card key="new" title={titleOf(details)}>
+      {reason}
       <Invitation details={details} />
+      {!isForSite && (
+        <div>
+          <p>すでにアカウントがあれば、この招待は要りません。</p>
+          <Link to="/login" className={styles.leave}>
+            アカウントを持っている人はログイン
+          </Link>
+        </div>
+      )}
       {/* Before the form, so that nobody creates a second account because they have not seen it. */}
       {isForSite && (
         <button type="button" className={styles.other} onClick={() => setHasAccount(true)}>
@@ -235,13 +270,15 @@ function Newcomer({ details, signUp }: NewcomerProps) {
 interface UserProps {
   session: Session;
   details: InvitationDetails;
+  reason: ReactNode;
 }
 
 /** Adds the home for the user who is logged in. */
-function Join({ session, details, join }: UserProps & { join: () => Promise<void> }) {
+function Join({ session, details, reason, join }: UserProps & { join: () => Promise<void> }) {
   const { run, isPending, error } = useAction();
   return (
     <Card key="join" title={titleOf(details)}>
+      {reason}
       <Invitation details={details} />
       <p>
         {session.account.username}&nbsp;としてログインしています。追加すると、
@@ -273,11 +310,12 @@ function Join({ session, details, join }: UserProps & { join: () => Promise<void
 }
 
 /** The user who is logged in has nothing to gain: often the owner, who has a look at the link. */
-function Member({ session, details }: UserProps) {
+function Member({ session, details, reason }: UserProps) {
   const navigate = useNavigate();
   const { username } = session.account;
   return (
     <Card key="member" title={titleOf(details)}>
+      {reason}
       <p>
         {username}&nbsp;としてログインしています。
         {details.site_name === null

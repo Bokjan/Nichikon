@@ -1,7 +1,7 @@
 import { act, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { heading, openApp } from '../test/app';
-import { FakeServer, failure, json, later } from '../test/server';
+import { accountOf, FakeServer, failure, json, later, passwordSetOf } from '../test/server';
 
 const ACCOUNT = 'GET /api/v1/account';
 const LOOKUP = 'POST /api/v1/password-resets/lookup';
@@ -77,6 +77,7 @@ describe('a link', () => {
     const done = await heading(DONE);
     expect(document.activeElement).toBe(done);
     expect(screen.getByText(/alice としてログインしました/)).toBeDefined();
+    expect(screen.queryByText(/招待リンク/)).toBeNull();
     expect(server.users.alice?.password).toBe('Another-password');
     expect(store.getState().kind).toBe('in');
     await user.click(screen.getByRole('link', { name: '画面を開く' }));
@@ -84,7 +85,20 @@ describe('a link', () => {
     expect(path()).toBe('/sites/1');
     // Nothing of a change that the user has asked for here.
     const state = store.getState();
-    expect(state.kind === 'in' && state.session.hasNewPassword).toBe(false);
+    expect(state.kind === 'in' && state.session.newPassword).toBeNull();
+  });
+
+  it('says what has become of invitations, and leads to where to look further', async () => {
+    server.withdrawn = 2;
+    const { user } = openApp(LINK);
+    await heading(FORM);
+    await fill(user);
+    await heading(DONE);
+    expect(screen.getByText(/招待リンク 2 件を取り消しました/)).toBeDefined();
+    await user.click(screen.getByRole('link', { name: '「アカウント」を開く' }));
+    await heading('アカウント');
+    const own = screen.getByRole('link', { name: '「自宅」の共有を確かめる' });
+    expect(own.getAttribute('href')).toBe('/sites/1/settings');
   });
 
   it.each([LINK, '/password-reset', '/password-reset#'])(
@@ -159,7 +173,7 @@ describe('the form', () => {
     expect(server.count(COMPLETE)).toBe(1);
     // Nor does it look as if it had worked.
     expect(button.isConnected && button.disabled).toBe(true);
-    answer.answer(json({ username: 'alice', is_admin: false }));
+    answer.answer(json(passwordSetOf(accountOf('alice'))));
     await heading(DONE);
   });
 });

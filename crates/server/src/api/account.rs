@@ -5,6 +5,7 @@ use axum::{
     extract::State,
     http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header},
 };
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 use utoipa::ToSchema;
@@ -32,6 +33,21 @@ pub struct Account {
     pub username: String,
     /// May invite users to this server. Gives no access to other people's sites.
     pub is_admin: bool,
+    /// When the present password was set.
+    #[schema(value_type = String, format = DateTime)]
+    pub password_set_at: Timestamp,
+    /// Whether that was done with a link of an administrator. If the user knows nothing of it, somebody else
+    /// has been in the account.
+    pub password_set_with_link: bool,
+}
+
+/// What a new password has changed.
+#[derive(Serialize, ToSchema)]
+pub struct PasswordSet {
+    pub account: Account,
+    /// How many invitations of the user have been withdrawn that could still have been used.
+    #[schema(minimum = 0)]
+    pub withdrawn_invitations: usize,
 }
 
 /// The present password and the one that replaces it.
@@ -111,6 +127,8 @@ pub async fn login(
     let account = Account {
         username: user.username,
         is_admin: user.is_admin,
+        password_set_at: user.password_set_at,
+        password_set_with_link: user.password_set_with_link,
     };
     Ok((
         [(header::SET_COOKIE, app.cookies.set(&token))],
@@ -164,13 +182,14 @@ pub async fn get_account(user: CurrentUser) -> Json<Account> {
 
 /// Change the password
 ///
-/// Ends all other sessions of the user, and replaces the one of this browser by a new one.
+/// Ends all other sessions of the user, and replaces the one of this browser by a new one. Withdraws all
+/// invitations that the user has issued.
 #[utoipa::path(
     post,
     path = "/account/password",
     request_body = PasswordChange,
     responses(
-        (status = 200, description = "Changed", body = Account, headers(
+        (status = 200, description = "Changed", body = PasswordSet, headers(
             ("Set-Cookie" = String, description = "The new session")
         )),
         (status = 400, description = "`password_too_short`, `password_too_long`, `password_too_simple`, `password_invalid_characters` or `invalid_request`", body = ErrorBody),
@@ -189,7 +208,7 @@ pub async fn change_password(
     State(app): State<AppState>,
     user: CurrentUser,
     Json(change): Json<PasswordChange>,
-) -> Result<(SetCookie, Json<Account>), ApiError> {
+) -> Result<(SetCookie, Json<PasswordSet>), ApiError> {
     accounts::check_password(&change.new_password)?;
     let name = Name::of(user.id);
     app.password_attempts.check(name)?;
@@ -212,11 +231,8 @@ pub async fn change_password(
     app.password_attempts.succeeded(name);
 
     let permission = Permission::Session(user.session);
-    let (token, account) = session::set_password(&app, user.id, new, permission).await?;
-    Ok((
-        [(header::SET_COOKIE, app.cookies.set(&token))],
-        Json(account),
-    ))
+    let (token, set) = session::set_password(&app, user.id, new, permission).await?;
+    Ok(([(header::SET_COOKIE, app.cookies.set(&token))], Json(set)))
 }
 
 /// Log out all other browsers
@@ -315,6 +331,8 @@ mod tests {
             account: Account {
                 username: "alice".to_owned(),
                 is_admin: false,
+                password_set_at: Timestamp::UNIX_EPOCH,
+                password_set_with_link: false,
             },
         };
         let request = PasswordChange {

@@ -115,6 +115,60 @@ describe('after an update of the server', () => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
+  /** jsdom knows no sizes. The places of what is on the screen are given by their distance from the top. */
+  const layOut = (height: number, places: (element: Element) => [number, number]) => {
+    vi.stubGlobal('innerHeight', 600);
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(height);
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: Element,
+    ) {
+      const [top, bottom] = places(this);
+      return { top, bottom } as DOMRect;
+    });
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    return scroll;
+  };
+  const room = () => document.documentElement.style.getPropertyValue('--notice');
+
+  it.each([
+    ['is brought back', [450, 500], 1],
+    ['stays where it is if it can be seen', [100, 150], 0],
+    ['stays where it is if it is further down', [650, 700], 0],
+  ])('the field with the focus %s', async (_, [top, bottom], count) => {
+    openApp('/account/password');
+    await heading('パスワードの変更');
+    screen.getByLabelText('現在のパスワード').focus();
+    const scroll = layOut(150, (element) =>
+      element.matches('input') ? [top as number, bottom as number] : [400, 550],
+    );
+    tell('two');
+    expect(notice()).not.toBeNull();
+    expect(scroll).toHaveBeenCalledTimes(count);
+    if (count > 0) expect(scroll).toHaveBeenCalledWith({ block: 'nearest' });
+    // What gets the focus later stops above it.
+    expect(room()).toBe('190px');
+    tell('one');
+    expect(room()).toBe('');
+  });
+
+  it('covers nothing if it would take most of a small screen', async () => {
+    openApp('/account/password');
+    await heading('パスワードの変更');
+    screen.getByLabelText('現在のパスワード').focus();
+    const scroll = layOut(241, () => [0, 600]);
+    const place = () => notice()?.closest('[role="status"]')?.className;
+    tell('two');
+    expect(place()).toBeFalsy();
+    expect(room()).toBe('0px');
+    expect(scroll).not.toHaveBeenCalled();
+    // The phone is turned, or the text made smaller.
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(240);
+    act(() => void window.dispatchEvent(new Event('resize')));
+    expect(place()).toBeTruthy();
+    expect(room()).toBe('280px');
+  });
+
   it('forgets it if the server goes back to the version of the page', async () => {
     openApp('/account');
     await heading('アカウント');

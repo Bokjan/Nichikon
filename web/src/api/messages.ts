@@ -21,6 +21,7 @@ const MESSAGES: Record<ErrorCode | ClientErrorCode, string> = {
   other_user:
     '別のタブで、ログインしているユーザーが替わりました。表示を確かめてから、もう一度お試しください。',
   too_many_invitations: `招待の上限（${withUnit(20, '人')}）に達しています。使われていない招待を取り消してください。家の共有では、すでに見られる人も数えます。`,
+  too_many_new_users: `新しい人を招待できるのは、${withUnit(30, '日間')}に ${withUnit(20, '人')}までです。使われていない招待と、あなたが招待した人からの招待も数えます。招待を取り消すか、日を改めてお試しください。`,
   owner_cannot_leave: '所有者は、自分の家から抜けられません。',
   invalid_name: `改行のない ${withUnit('1～50', '文字')}で入力してください。`,
   invalid_timezone: 'このタイムゾーンは使えません。別のものを選んでください。',
@@ -67,3 +68,9 @@ function waitText(seconds: number): string {
     ? withUnit(Math.max(seconds, 1), '秒')
     : withUnit(Math.ceil(seconds / 60), '分');
 }
+
+/** What a new password has done to invitations. Nothing if there were none. */
+export const withdrawnText = (invitations: number) =>
+  invitations === 0
+    ? ''
+    : `使われていない招待リンク ${withUnit(invitations, '件')}を取り消しました。必要なら作り直してください。`;

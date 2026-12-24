@@ -6,8 +6,16 @@ CREATE TABLE users (
     -- May invite new users to the server, and issue links for a new password. Gives no access to
     -- other people's sites.
     is_admin      boolean NOT NULL DEFAULT false,
-    created_at    timestamptz NOT NULL DEFAULT now()
+    created_at    timestamptz NOT NULL DEFAULT now(),
+    -- Who issued the invitation with which this account was created. NULL for those of the command.
+    invited_by    bigint REFERENCES users ON DELETE SET NULL,
+    -- When the present password was set, and whether that was done with a link of an administrator, who
+    -- could have used it as well. For the user only.
+    password_set_at        timestamptz NOT NULL DEFAULT now(),
+    password_set_with_link boolean NOT NULL DEFAULT false
 );
+
+CREATE INDEX users_invited_by ON users (invited_by);
 
 -- Logins of browsers.
 CREATE TABLE sessions (
@@ -68,6 +76,17 @@ CREATE TABLE invitations (
 
 CREATE INDEX invitations_site_id ON invitations (site_id);
 CREATE INDEX invitations_issued_by ON invitations (issued_by);
+
+-- Those whose issuer still owns the home or is still an administrator. Nothing else may be shown, counted
+-- or accepted. That they expire has to be checked as well, by the clock of the server.
+CREATE VIEW valid_invitations AS
+SELECT i.id, i.site_id, i.issued_by, i.note, i.token_hash, i.created_at, i.expires_at
+FROM invitations i
+WHERE CASE WHEN i.site_id IS NULL
+    THEN EXISTS (SELECT FROM users u WHERE u.id = i.issued_by AND u.is_admin)
+    ELSE EXISTS (SELECT FROM site_members m
+                 WHERE m.site_id = i.site_id AND m.user_id = i.issued_by AND m.role = 'owner')
+END;
 
 CREATE TABLE collectors (
     id              bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

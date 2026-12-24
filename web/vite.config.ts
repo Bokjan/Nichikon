@@ -30,5 +30,6 @@ export default defineConfig({
     css: { include: [/tokens\.css/] },
     restoreMocks: true,
     unstubGlobals: true,
+    unstubEnvs: true,
   },
 });

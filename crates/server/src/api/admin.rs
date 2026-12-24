@@ -1,8 +1,9 @@
 //! What administrators do for this server: its users, invitations to it, and links for a new password.
 //!
 //! Nothing here says anything about a home. But an administrator can get into any account with a link for a
-//! new password. It does not go unnoticed: the user is logged out everywhere, and the password that they
-//! know does not work any more.
+//! new password, and nothing prevents that. It leaves traces: the user is logged out everywhere, the
+//! password that they know does not work any more, and once they have another one, their account says that it
+//! was set with a link. Whoever does not wonder about these does not notice.
 
 use axum::{
     Json,
@@ -42,6 +43,9 @@ pub struct User {
     is_admin: bool,
     #[schema(value_type = String, format = DateTime)]
     created_at: Timestamp,
+    /// User name of the one whose invitation it was. `null` if the account was created with a command.
+    #[schema(required)]
+    invited_by: Option<String>,
 }
 
 impl From<UserInfo> for User {
@@ -51,6 +55,7 @@ impl From<UserInfo> for User {
             username: user.username,
             is_admin: user.is_admin,
             created_at: user.created_at,
+            invited_by: user.invited_by,
         }
     }
 }
@@ -169,7 +174,7 @@ pub async fn invite_to_server(
     AdminAccess(admin): AdminAccess,
     Json(new): Json<NewInvitation>,
 ) -> Result<(StatusCode, Json<IssuedInvitation>), ApiError> {
-    invitations::issue(&app, Scope::Server, admin.id, new).await
+    invitations::issue(&app, Scope::Server, admin, new).await
 }
 
 /// Withdraw an invitation to this server

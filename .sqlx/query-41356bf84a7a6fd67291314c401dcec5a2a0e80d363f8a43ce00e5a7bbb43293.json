@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT i.site_id, s.name AS \"site_name?\", u.username, i.expires_at\n           FROM invitations i JOIN users u ON u.id = i.issued_by LEFT JOIN sites s ON s.id = i.site_id\n           WHERE i.token_hash = $1 AND i.expires_at > $2\n             AND CASE WHEN i.site_id IS NULL THEN u.is_admin ELSE EXISTS (\n                     SELECT FROM site_members m\n                     WHERE m.site_id = i.site_id AND m.user_id = u.id AND m.role = 'owner'\n                 ) END",
+  "query": "SELECT i.site_id, s.name AS \"site_name?\", u.id AS issuer, u.username,\n                  i.expires_at AS \"expires_at!\"\n           FROM valid_invitations i JOIN users u ON u.id = i.issued_by\n                LEFT JOIN sites s ON s.id = i.site_id\n           WHERE i.token_hash = $1 AND i.expires_at > $2",
   "describe": {
     "columns": [
       {
@@ -9,7 +9,7 @@
         "type_info": "Int8",
         "origin": {
           "Table": {
-            "table": "invitations",
+            "table": "valid_invitations",
             "name": "site_id"
           }
         }
@@ -27,6 +27,17 @@
       },
       {
         "ordinal": 2,
+        "name": "issuer",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
         "name": "username",
         "type_info": "Text",
         "origin": {
@@ -37,12 +48,12 @@
         }
       },
       {
-        "ordinal": 3,
-        "name": "expires_at",
+        "ordinal": 4,
+        "name": "expires_at!",
         "type_info": "Timestamptz",
         "origin": {
           "Table": {
-            "table": "invitations",
+            "table": "valid_invitations",
             "name": "expires_at"
           }
         }
@@ -58,8 +69,9 @@
       true,
       true,
       false,
-      false
+      false,
+      true
     ]
   },
-  "hash": "3493eb516a9ace10228e1f57b0ff75d9158f32c2f8a976d09aff93a5331789ba"
+  "hash": "41356bf84a7a6fd67291314c401dcec5a2a0e80d363f8a43ce00e5a7bbb43293"
 }

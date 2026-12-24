@@ -17,7 +17,7 @@ use tokio::{
 };
 
 use crate::{
-    browser::{ACCOUNT, LOGIN, LOGOUT, PASSWORD, SITES, get, login_request, post},
+    browser::{ACCOUNT, LOGIN, LOGOUT, PASSWORD, SITES, assert_account, get, login_request, post},
     common::{Log, PATIENCE, at, with_server},
 };
 
@@ -55,9 +55,10 @@ async fn a_user_logs_in_and_out() {
             create_user(&server.pool, "Alice", PASSWORD, true)
                 .await
                 .unwrap();
-            let alice = json!({"username": "alice", "is_admin": true});
             let answer = server.login("ALICE", PASSWORD).await;
-            assert_eq!((answer.status, &answer.body), (200, &alice));
+            assert_eq!(answer.status, 200);
+            let alice = answer.body.clone();
+            assert_account(&alice, "alice", true, false, Timestamp::now());
             answer.assert_common_headers();
             let (cookie, attributes) = answer.cookie();
             let value = cookie.strip_prefix("__Host-nichikon_session=").unwrap();

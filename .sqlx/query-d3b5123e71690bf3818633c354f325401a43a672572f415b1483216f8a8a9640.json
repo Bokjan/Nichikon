@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, username, is_admin, password_hash FROM users WHERE username = $1",
+  "query": "SELECT id, username, is_admin, password_hash, password_set_at, password_set_with_link\n         FROM users WHERE username = $1",
   "describe": {
     "columns": [
       {
@@ -46,6 +46,28 @@
             "name": "password_hash"
           }
         }
+      },
+      {
+        "ordinal": 4,
+        "name": "password_set_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "password_set_at"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "password_set_with_link",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "password_set_with_link"
+          }
+        }
       }
     ],
     "parameters": {
@@ -57,8 +79,10 @@
       false,
       false,
       false,
+      false,
+      false,
       false
     ]
   },
-  "hash": "bc6ecd603e7b4f82cff54ee71f771a687d3cf3b49c544492da363522721f9d63"
+  "hash": "d3b5123e71690bf3818633c354f325401a43a672572f415b1483216f8a8a9640"
 }

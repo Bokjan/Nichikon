@@ -15,6 +15,7 @@ export type LiveState = components['schemas']['LiveState'];
 export type Member = components['schemas']['Member'];
 export type NewInvitation = components['schemas']['NewInvitation'];
 export type IssuedInvitation = components['schemas']['IssuedInvitation'];
+export type PasswordSet = components['schemas']['PasswordSet'];
 export type Periods = components['schemas']['Periods'];
 export type Power = components['schemas']['Power'];
 export type Reading = components['schemas']['Reading'];

@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT (SELECT count(*) FROM site_members\n                           WHERE site_id = $1 AND role = 'viewer')\n                        + (SELECT count(*) FROM valid_invitations\n                           WHERE site_id = $1 AND expires_at > $2) AS \"count!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "5d7f7c3cf1f1abda6a61414da39910719d1868c2bfcc62603b5ce09cf1df6880"
+}

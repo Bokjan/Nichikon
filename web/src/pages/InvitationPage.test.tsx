@@ -90,6 +90,48 @@ describe('somebody without an account', () => {
     await heading('家を追加');
   });
 
+  it('is told that an account needs no invitation to the server', async () => {
+    server.invited.set(TOKEN, { invited_by: 'admin', site: null });
+    const { user } = openApp(LINK);
+    await heading('Nichikon への招待');
+    expect(screen.getByText(/アカウントがあれば、この招待は要りません/)).toBeDefined();
+    await user.click(screen.getByRole('link', { name: 'アカウントを持っている人はログイン' }));
+    await heading('ログイン');
+    expect(server.invited.size).toBe(1);
+  });
+
+  it('is not told so about a home, for which it takes both', async () => {
+    openApp(LINK);
+    await heading(TITLE);
+    expect(screen.queryByText(/この招待は要りません/)).toBeNull();
+  });
+
+  it('does not come back to the used link with the button of the browser', async () => {
+    const { user, go, back, path } = openApp('/login');
+    await heading('ログイン');
+    act(() => void go(LINK));
+    await heading(TITLE);
+    await fill(user);
+    await heading('山の家');
+    act(() => back());
+    // From there, to the first home, since somebody is logged in now.
+    await waitFor(() => expect(path()).not.toBe('/invitation'));
+    await heading('山の家');
+  });
+
+  it('may be logged in already if the answer was lost', async () => {
+    const { user, store } = openApp(LINK);
+    await heading(TITLE);
+    server.overrides.set(ACCEPT, () => {
+      server.users.dave = { password: PASSWORD, sites: [{ ...SITE, role: 'viewer' }] };
+      server.user = 'dave';
+      return failure(503, 'unavailable');
+    });
+    await fill(user);
+    await screen.findByText(/dave としてログインしています/);
+    expect(store.getState().kind).toBe('in');
+  });
+
   it.each([
     ['', PASSWORD, /ユーザー名を入力/, 'ユーザー名'],
     ['あ', PASSWORD, /半角の英数字/, 'ユーザー名'],
@@ -233,6 +275,11 @@ describe('somebody with an account', () => {
     server.user = 'alice';
     await user.click(button('この家を追加'));
     await screen.findByText(/alice としてログインしています/);
+    // Said above the page for the other one, whose button is where the last one was.
+    const reason = screen.getByText(/ユーザーが替わりました.*招待はまだ使われていません/);
+    await waitFor(() => expect(document.activeElement).toBe(reason));
+    const place = reason.compareDocumentPosition(button('この家を追加'));
+    expect(place).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(server.users.alice?.sites).toEqual([HOME, PARENTS]);
     expect(server.users.bob?.sites).toHaveLength(1);
     await user.click(button('この家を追加'));
@@ -262,7 +309,18 @@ describe('somebody with an account', () => {
     server.user = null;
     await user.click(button('この家を追加'));
     await screen.findByRole('heading', { name: 'アカウントを作る' });
+    expect(screen.getByText(/もう一度ログインしてください.*まだ使われていません/)).toBeDefined();
     expect(server.invited.size).toBe(1);
+  });
+
+  it('is told if the home has been added elsewhere meanwhile', async () => {
+    server.user = 'bob';
+    const { user } = openApp(LINK);
+    await heading(TITLE);
+    server.users.bob?.sites.push({ ...SITE, role: 'viewer' });
+    await user.click(button('この家を追加'));
+    await screen.findByText(/もう見られます。招待はまだ使われていない/);
+    expect(screen.queryByRole('button', { name: 'この家を追加' })).toBeNull();
   });
 
   it('learns that an answer which was lost may have been a success', async () => {
