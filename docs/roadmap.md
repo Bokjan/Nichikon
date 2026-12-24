@@ -1,193 +1,95 @@
-# 進行計画
+# Roadmap
 
-2026-12-24 時点
+What is still to be done. As of 2026-12-24.
 
-[設計書](design.md)は「どう動くか、なぜそうするか」を、この文書は「何をどの順に作るか、どこまで終わったか、何をもって終わりとするか」を書く。仕様は設計書を参照し、ここでは繰り返さない。
+Done are the reference of the device, collector, server and rollups (stages 0 and 1), login, API and 「現在」 (2a), 「履歴」 (2b), and accounts, homes, sharing, administration and the installable app (3). With the deployment (4), the first version is complete.
 
-## 1. 現在の状況
+## Deployment
 
-| 段階 | 内容 | 状態 |
+- Docker images for server and collector, an example for compose, instructions for the installation, and an example for a daily backup. The plan is in [architecture.md](architecture.md#deployment).
+- Show the command for Docker when a home is added. At present it is the one that runs the collector directly.
+- **To be decided first**: which reverse proxy is used and, depending on that, how to limit logins for each IP address.
+
+It is done when somebody can install both parts on a new Raspberry Pi and a new server by following the instructions.
+
+Deploying earlier without Docker would start the real history sooner. It needs the same decisions and a reverse proxy, because the login needs HTTPS. From the first deployment on, [migrations can only be added](development.md#sql-and-migrations).
+
+## Checks on the real device
+
+The numbers are those of the [open questions](device-protocol.md#12-open-questions), which say how to decide. Those without a number are compared with the vendor's app.
+
+| Check | No. | Matters for |
 |---|---|---|
-| 0 | プロトコル資料、数値の照合 | 完了 |
-| 1 | `collector`、受付、保存、集約、模擬機器 | 完了 |
-| 2a | ログイン、API、「現在」の画面、リアルタイムの配信 | 完了 |
-| 2b | 「履歴」の画面 | 完了（純正アプリの値との比較だけは、実際の履歴がたまってから） |
-| 3 | アカウント、家、共有、PWA | 完了（実際のスマートフォンでの確認だけは、HTTPS で公開してから） |
-| 4 | Docker によるデプロイ | 未着手 |
+| 「現在」 by day while generating, charging, discharging and selling: values, names, direction of the arrows | – | Flows, totals and curves of today |
+| Values while selling, sold energy | 2, 4 | Everything about selling, self-consumption |
+| PCS `E0` with an empty battery and while charging from the grid | 6 | Energy used by the house |
+| Properties that are not updated in standby | 7 | Flows, energy |
+| Energy that can still be charged and discharged, compared with the display | 9 | Remaining time |
+| Solar `D1` during restraint | 16 | Marks for restraint |
+| Fault code (`89`) during a fault | 17 | Marks for faults, notifications |
+| `F5` while a large load such as a kettle is switched on and off. Stop the collector and run `tools/nichicon_el.py watch -i 1`. Is there a single value far above the load, or a negative one, right after switching? | – | [Highest power](data.md#power-within-a-minute) |
+| The device while it is read every second for a long time: slow or missing answers, the vendor's app. If there is trouble, make the interval longer in the server | – | Everything |
 
-ここまでが第 1 期。その後は 7 章を参照。
+## Checks after publishing
 
-## 2. 進め方
+So far, everything was checked without HTTPS on a computer. This needs the deployment:
 
-- 番号の付いた手順を 1 つずつ終わらせる。1 つの手順は 1 人（または 1 つのエージェント）が実装し、書いていない別の人が確認する。
-- 動作にはテストを付ける。ログインと権限、電力量の計算、データの保存、切断からの復旧については、その動作を取り除くとテストが失敗することも確かめる。配置や見た目は、画面を見て確かめる。
-- 設計を変えたときは、同じ変更の中で設計書も直す。
-
-## 3. 段階 2a：ログイン、API、「現在」
-
-| # | 手順 | 状態 |
-|---|---|---|
-| 1 | ログイン、ログアウト、セッション、CSRF 対策、総当たりの制限、家の一覧、OpenAPI の出力 | 完了 |
-| 2 | データの API：`current`、`live`（SSE）、`power`、`energy` | 完了 |
-| 3 | `web` の土台：Vite のプロジェクト、OpenAPI からの型の生成、ログイン、家の切り替え、スマートフォンと PC の配置 | 完了 |
-| 4 | 「現在」の画面 | 完了 |
-| 5 | 模擬機器ですべての状態を確認し、実機でも短時間確認する | 完了 |
-
-- **手順 2**：`server` は最新の測定値をメモリにも持つ。開いたばかりの画面に、保存済みの古い値を先に見せないため。`live` の接続は最長 5 分で切り、ブラウザに接続し直させる（設計書 6 章）。
-- **手順 3**：`web` のファイルは、ビルドのオプションで `server` の実行ファイルに埋め込む。「現在」には、最新の値を文字だけで表示する。接続の管理は手順 4 でもそのまま使う（設計書 10 章の「サーバーとの接続」）。
-- **手順 4**：グラフの部品は `web/src/charts` に分け、段階 2b でも使う。
-- **手順 5**：実機では、日中にしか見られない状態（発電、充電、放電、売電）の確認が残る（8 章）。
-
-**完了条件**：画面を開くと数秒以内に更新が始まり、閉じるか背面に回すと、操作なしで配信が終わる。当初は、見ている間だけ機器を約 2 秒ごとに読み、閉じると 1 分ごとに戻ることを条件とし、そのとおりに完了した。今は、見ている人がいなくても 1 秒ごとに読み続ける（段階 2b の手順「1 秒ごとの測定」）。
-
-## 4. 段階 2b：「履歴」
-
-純正アプリの履歴と同じことができるだけでなく、比較と分析まで広げる。画面と計算の定義は設計書 10 章、データの階層は 8.3 にある。
-
-データの階層は次のように使う。階層は `server` が選ぶ。古い日は粗くなるだけで、空にはならない。
-
-| 階層 | 保存期間 | 「履歴」での用途 |
-|---|---|---|
-| 1 分 | 90 日 | 1 日の細かい曲線、拡大表示 |
-| 15 分 | 3 年 | 週。90 日より前の日 |
-| 1 時間、1 日 | 無期限 | 月、年、全期間。3 年より前の日 |
-
-| # | 手順 | 内容 | 状態 |
-|---|---|---|---|
-| 1 | データと API | 1 分データに異常コード（`89`）を加える。集約に運転モード、異常の件数とコード、空の件数、最大電力を加える。期間の合計、データがある最初の日、出力抑制、異常、運転モード、欠測の期間を返す API。開発用に数年分の履歴を作る手段 | 完了 |
-| 2 | 日、週 | 発電と消費、買電と売電、充電と放電、残量のグラフを縦に並べ、時間軸をそろえる。1 時間ごとの表。前後への移動、日付の選択、URL への日付の反映。グラフの拡大（「現在」の今日の推移も） | 完了 |
-| － | 1 秒ごとの測定 | 機器を常に 1 秒ごとに読み、1 分ごとの電力の平均、最小、最大を残す。短い負荷がグラフと最大電力に表れるようにする（設計書 6 章） | 完了 |
-| 3 | 月、年、全期間 | 1 日、1 か月、1 年ごとの棒グラフ、合計、表。棒、名前、表の行からその日、月、年への移動 | 完了 |
-| 4a | 比較と印 | 前の期間や前年の同じ期間との重ね合わせと差。運転モード、異常、出力抑制、欠測の印 | 完了 |
-| 4b | 「詳しく」 | 日付 × 時刻のヒートマップ、平均的な一日、発電と消費の内訳、蓄電池、最大電力 | 完了 |
-
-- **手順 1**：先にしたのは、運転モードと異常が 90 日、異常コードが 30 日で失われていたため。最初のデプロイまでは、元のマイグレーションを書き換えられる。API の規則は設計書 9 章に、架空の履歴の使い方は 10 章の「開発環境」にある（`scripts/dev-stack.sh --history`）。
-- **手順 2**：描き方と操作の決まりは設計書 10 章の「履歴」にある。期間の種類ごとの規則は `web/src/history/period.ts` の `KINDS` にある。
-- **手順 3**：`power` は日と週だけで取得する（31 日までのため）。月、年、全期間は `energy` と `summary` だけで描き、測定を始めた日は `extent` と `expected_samples` から求める。`server` は変えていない。
-- **手順 4a**：比べる相手と、比べられるかどうかの判断は `web/src/history/compare.ts`、印は `history/events.ts`、棒の縦軸は `history/fit.ts` にある。`server` は変えていない。比べる値は、日は 1 時間ごと、ほかは 1 日ごとの `energy` の和（`compare.ts` の `sideOf`）。比較で増える取得は、日と週が 2 件、月が 1 件、年が 3 件で、圧縮後に合わせて 1～12 kB、年は約 24 kB。前へ移るときは、相手だった期間のデータをそのまま使う。
-- **手順 4b**：項目は `web/src/history/details/` にある。1 時間ごとの値をどこまで信じるかは `knownHours.ts` の 1 か所で決め、ヒートマップ（`heat.ts`）と平均的な一日（`average.ts`）が同じ判断を使う。`server` には、放電可能容量を `energy` の各項目に、効率を示せない理由を `summary` に加えた。マイグレーションはない。
-- **見やすさを保つ**：上に合計、中央に主なグラフ、残りは「詳しく」にまとめる。スマートフォンでは項目ごとに折りたたむ。
-
-**完了条件**
-
-- 模擬データで、どの階層の日付も表示できる。各階層の境目をまたぐ期間も含む。
-- （残り）日、月、年の値が、純正アプリの履歴と表示の丸めの範囲で一致する。比べられるのは、収集を始めた後の、欠測のない期間だけ。月は丸 1 か月、年はそろった月の合計で確かめる。
-
-2 つ目の条件には実際の履歴が要るため、手順 4b が終わった後も、データがたまるまで確認が残る。残っていても段階 3 は始める。
-
-## 5. 段階 3：アカウント、家、共有、PWA
-
-| # | 手順 | 内容 | 状態 |
-|---|---|---|---|
-| 1 | アカウント | パスワードの変更（ほかの端末はログアウトする）、ほかの端末のログアウト、1 回限りの再設定リンク | 完了 |
-| 2 | 家と `collector` | 家を追加する案内、名称の変更、認証情報の発行と失効、`collector` と機器の状態、機器の交換。製造番号は所有者だけに見せる | 完了 |
-| 3 | 招待と共有 | 利用招待、家への招待、未使用の招待の一覧と取り消し、共有の解除、家からの退出。閲覧できなくなった人の開いている画面は、その場で切る | 完了 |
-| 4 | 管理者 | ユーザーの一覧、利用招待の発行と取り消し、再設定リンクの発行 | 完了 |
-| 5 | PWA | ホーム画面への追加、オフラインでも開く画面の枠。古い値を現在の値のように見せない | 完了 |
-| 6 | 権限の総点検 | 設計書 4.2 の表に沿って、すべてのユーザーとすべての API の組み合わせを自動テストで確かめる | 完了 |
-
-- **手順 1**：仕様は設計書 4.4 と 10 章の「アカウント」にある。
-- **手順 2**：仕様は設計書 4.1、4.4、4.5 と、10 章の「家を追加するときの案内」「家の設定」にある。
-- **手順 3 と 4**：仕様は設計書 4.3、4.6 と、10 章の「招待と共有」「サーバーの管理」にある。処理は `invitations.rs`、API は `api/invitations.rs`、`api/members.rs`、`api/admin.rs`、画面は `InvitationPage.tsx`、`settings/Sharing.tsx`、`AdminPage.tsx`。
-- **手順 5**：仕様は設計書 10 章の「ホーム画面への追加と、接続がないとき」にある。実際のスマートフォンでの確認は、HTTPS で公開した後に行う（8 章）。`server` を動かしたまま画面だけを新旧入れ替えた確認は、パソコンの Chrome で済んでいる。
-- **手順 6**：表とテストは `crates/server/tests/integration/permissions.rs`、画面は `web/src/permissions.test.tsx` にある（設計書 4.4 の「権限の表」）。見えてはいけないものが見えることはなかった。見つかったのは、管理者用の API が、文字として読めない番号（`%FF`）にだけ、404 ではなく 400 を返していたことだけ（直した）。確かめたのは、テストの `server` と、テスト用のブラウザ環境（jsdom）の中まで。公開した後に確かめることは 8 章にある。
-- Docker イメージができるまで（段階 4）、家を追加する案内には `collector` を直接実行するコマンドを示す。
-- 決めたこと：招待と再設定のトークンは URL の `#` より後に置く（設計書 4.3）。所有者は自分の家から退出できない。家とアカウントの削除は作らない。
-
-**完了条件**：各ユーザーに見える範囲が、設計書 4.2 の表のとおりになる。
-
-## 6. 段階 4：デプロイ
-
-`server` と `collector` の Docker イメージ、compose の例、導入手順、バックアップの例を用意する（設計書 10 章の「本番環境」）。
-
-**完了条件**：手順どおりに、新しい Raspberry Pi とサーバーへ導入できる。
-
-**未定**：`server` を置く公開サーバーの事業者とドメイン、IP アドレスごとのログインの制限（設計書 12 章）。
-
-**先に簡単な形でデプロイする案**：段階 2a の後に、Docker を使わない簡単な形で動かし始めることを検討する。その日から実際の履歴がたまり、段階 2b の値を純正アプリと比べられる。ただし、設計書 12 章の項目をその前に決める必要がある。ログインの Cookie は HTTPS を前提とするため（設計書 4.4）、簡単な形でも HTTPS のリバースプロキシは要る。また、デプロイした後は元のマイグレーションを書き換えられない。段階 2b に必要なテーブルの変更は、手順 1 で済ませた。
-
-## 7. 第 2 期の候補
-
-上から順に取り組む。どれも確定ではない。
-
-### 7.1 通知
-
-- **対象**：機器の異常、`collector` の切断、機器の無応答。短い途切れは通知せず、復旧は 1 回だけ知らせる。希望者には、前日のまとめを朝に送る。
-- **受け取る人**：端末で通知を許可した人。所有者は初めからすべて受け取り、閲覧者は自分で選ぶ。
-- **仕組み**：Web Push を使い、ネイティブアプリは作らない。iPhone ではホーム画面に追加した web アプリでしか受け取れないため、PWA（段階 3）と HTTPS が前提になる。配信はブラウザの提供元のサーバーを経由する。メールは外部サービスに頼らないために使わないが（設計書 10 章）、この点は通知では避けられない。ただし、契約や設定は要らず、内容は暗号化され、端末ごとに許可した人にしか届かない。`server` 自体の停止は、この仕組みでは知らせられない。
-- **「できごと」の一覧**：異常、切断、運転モードの切り替え、出力抑制を時刻順に並べる。運転モード、異常、出力抑制、欠測は、段階 2b から無期限の集約に残るため、過去の分も集約の細かさでさかのぼって作れる。切断は、後から再送されると集約に跡が残らない。一覧ができた時点から記録する。
-- 機器が自分から送る通知（INF）を使えば、異常により早く気付ける可能性がある（[プロトコル資料](protocol.md) 11 章の 8）。1 分ごとの読み出しで足りなければ検討する。
-
-### 7.2 電気料金
-
-- 時間帯別の単価、基本料金、売電の単価を登録する。それぞれに適用開始日を持たせ、料金改定の後も過去の計算を変えない。
-- 日ごと、月ごとの料金、売電収入、節約額を示す。
-- 毎月変わる燃料費調整額は手で入力する。再生可能エネルギー発電促進賦課金の単価も同じように登録する。請求額とは一致しないため、結果は「概算」と表示する。
-- 使用量に応じて単価が上がる段階制の料金にも対応する。
-- 無期限に残るのは 1 時間データのため、毎時 30 分に単価が変わる料金は、15 分データが残る 3 年分しか計算できない。
-
-### 7.3 分析と助言
-
-7.2 と、数か月分のデータが前提になる。
-
-- 別の運転モードや、安い時間帯の充電にしていたら、料金がいくらになっていたかを、その家のデータで計算する。
-- 発電量が普段より明らかに少ないことを知らせる。
-- 蓄電池の容量と効率の長期的な変化を示す。
-
-### 7.4 いつでもできる小さなもの
-
-- CSV 出力
-- 壁に掛けたタブレット向けの全画面表示
-- Home Assistant との連携
-
-### 7.5 予定しないもの
-
-| 内容 | 理由 |
+| Subject | What to check |
 |---|---|
-| 機器の制御 | 読み出し専用という方針を保つ。7.3 も助言だけにする |
-| ネイティブアプリ | Web Push で足りるかを先に確かめる |
-| V2H、他社製品への対応 | 手元で確かめられない |
-| 発電量の予測 | 外部の気象データが要り、家のおおよその位置が外部に伝わる |
+| Cookie | Is the cookie with `Secure` and `__Host-` stored and sent through the proxy? |
+| Requests from other sites | Are changes from the own pages accepted with the real host name? If the proxy changes `Host`, old browsers get 403 for every change |
+| Stream | Does the proxy hold back events? Does an open page end at once after a logout or the end of sharing? |
+| Collector | Does the proxy pass on WebSocket and `Authorization`, and also the 401 for a wrong credential? |
+| Logs | Is the log of the proxy free of cookies, `Authorization` and tokens of links? |
+| Vendor's app | Do the values of a day, a month and a year without gaps agree with it, within the rounding? This needs real history: a full month, and the total of full months for a year. It is the last open condition of 「履歴」 |
 
-## 8. 機会があれば実機で確かめること
+On real phones, which need HTTPS for the installed app:
 
-手順と判定は[プロトコル資料](protocol.md) 11 章にある。番号はその表のもの。番号のない行は、純正アプリの表示と見比べる。
-
-| 内容 | 番号 | 影響するもの |
+| Subject | Phone | What to check |
 |---|---|---|
-| 日中の「現在」の画面：発電中、充電中、放電中、売電中の値、名称、矢印の向き | － | 電力の流れ、今日の合計と推移 |
-| 売電中の値、積算売電量 | 2、4 | 売電のすべての表示、自家消費率 |
-| 待機中に更新が止まるプロパティがあるか | 7 | 電力の流れ、電力量 |
-| 蓄電池が空のとき、系統から充電しているときの PCS の `E0` | 6 | 消費の計算 |
-| 残りの充電可能量、放電可能量と、画面の表示との関係 | 9 | 残量の目安 |
-| 電気ケトルなどの大きな負荷を入り切りする間の `F5`。`collector` を止めて `tools/nichicon_el.py watch` を 1 秒間隔で動かし、入れた直後と切った直後に、負荷よりはっきり大きい消費や負の消費が 1 回だけ現れないかを見る | － | 1 分の最大、最大電力（設計書 6.2） |
-| 1 秒ごとに読み続けたときの機器の様子：応答の遅れや欠け、純正アプリの動作。問題があれば `server` の設定で間隔を延ばす | － | すべての測定 |
-| 出力抑制中の値（太陽光発電 `D1`） | 16 | 出力抑制の印 |
-| 異常があるときのコード（`89`） | 17 | 異常の印、通知 |
+| Adding to the home screen | iPhone, Android | Do the instructions fit? They follow iOS 26 (「…」, 「共有」, 「その他」); is 「ウェブアプリとして開く」 on at first? Other browsers than Safari as well. Is the icon complete? |
+| Opening from there | iPhone, Android | Is one still logged in? Can the status bar be read in light and dark mode? Does the menu keep clear of the system's bar? |
+| Opening in airplane mode | iPhone, Android | Do name and reason appear at once, and does it go on by itself afterwards? |
+| Returning after hours | iPhone | Do old values never look like present ones, and do new ones come at once? |
+| Updating the server | iPhone, Android | Is a closed app new when it is opened? Does 「現在」 reload after 5 minutes without a touch? Does 「履歴」 only show a notice? |
+| Opening an invitation from a messenger | iPhone, Android | Does it open in the browser or the app? Can one join and return in both? |
+| 「ライセンス」 | iPhone | Can one return from there? |
 
-### 公開した後にしか確かめられないこと
+## Later
 
-段階 3 までの確認は、公開せずに、暗号化されていない接続で行った。次のものは、HTTPS で公開するか（段階 4）、データがたまるまで確かめられない。
+Candidates in this order. None is promised.
 
-| 内容 | 見ること |
+### 1. Notifications
+
+- For faults of the device, a collector that is disconnected, and a device that does not answer. Short interruptions are left out, and a recovery is told once. If wanted, a summary of the day before in the morning.
+- For whoever allows it on a device. Owners get everything at first, viewers choose.
+- With Web Push, which needs HTTPS and, on an iPhone, the installed app. The messages go through the servers of the browser vendors. That is the one exception to using no external service; it needs no contract, and the content is encrypted. An outage of the server itself cannot be told in this way.
+- With a list of events: faults, disconnections, changes of the mode, restraint. Most of them can be taken from the rollups for the past as well. Disconnections leave no trace there once the readings have been sent later, so they are recorded only from then on.
+- If one reading a minute is too slow for faults, the notifications of the device itself may help (question 8).
+
+### 2. Electricity costs
+
+- Prices by time of day, basic charge and selling price, each with the date from which it applies, so that a new price does not change the past. Also prices that rise with the amount used.
+- Costs, income and savings by day and month. The monthly fuel cost adjustment and the renewable energy surcharge are entered by hand, so the result is called an estimate.
+- Only hours are kept for ever. Prices that change at half past can only be calculated as long as there are 15-minute values, which is 3 years.
+
+### 3. Analysis and advice
+
+Needs the costs and some months of data.
+
+- What another mode, or charging at cheap times, would have cost.
+- A hint if clearly less is generated than usual.
+- Capacity and efficiency of the battery over the years.
+
+### 4. Small things, at any time
+
+CSV export, a full-screen view for a tablet on the wall, integration with Home Assistant.
+
+## Not planned
+
+| What | Why |
 |---|---|
-| HTTPS での Cookie | `Secure` と `__Host-` の付いた Cookie が、リバースプロキシを通して保存され、送られるか。開発中は、`localhost` を例外として扱うブラウザか、`Secure` を付けない設定で確かめている |
-| 他のサイトからの要求 | 自分の画面からの変更が、本当のホスト名で受け付けられるか。リバースプロキシが `Host` を書き換えると、`Sec-Fetch-Site` を送らない古いブラウザでは、すべての変更が 403 になる |
-| `live` の配信 | リバースプロキシがイベントをためず、共有の解除やログアウトで、開いている画面がその場で切れるか |
-| `collector` の接続 | リバースプロキシが WebSocket と `Authorization` を通し、誤ったトークンの 401 も届くか |
-| ログ | リバースプロキシのログに、Cookie、`Authorization`、招待や再設定のトークンが残らないか。`server` のログに残らないことは、テストで確かめている |
-| 純正アプリの値との比較 | 日、月の電力量と、「現在」の値と名称が合うか（4 章の完了条件と、上の表）。実際の履歴が要る |
-
-### HTTPS で公開した後に、スマートフォンで確かめること
-
-Service Worker とホーム画面への追加は HTTPS が前提のため、公開するまで実際のスマートフォンでは試せない。それまでは、パソコンの Chrome で確かめている。
-
-| 内容 | 端末 | 見ること |
-|---|---|---|
-| ホーム画面に追加する | iPhone、Android | 案内の手順どおりに進めるか。iOS は版によって違うため、iOS 26 の「…」、「共有」、「その他」の順と、「ウェブアプリとして開く」が初めからオンかを見る。Safari 以外のブラウザでも試す。アイコンが欠けないか |
-| ホーム画面から開く | iPhone、Android | ログインが引き継がれるか。ステータスバーの文字が、明るい画面とダークモードの両方で読めるか。下のメニューが操作部分に重ならないか |
-| 機内モードにして開く | iPhone、Android | 枠と理由がすぐに出るか。機内モードを切ると、自動で先へ進むか |
-| 開いたまま数時間おいて戻る | iPhone | 古い値が現在の値のように見えないか。すぐに新しい値になるか |
-| `server` を更新する | iPhone、Android | 閉じておいた画面は、開いたときに新しくなるか。「現在」を開いたままなら、5 分触らないと新しくなるか。「履歴」では知らせが出て、読んでいる途中に替わらないか |
-| 招待リンクを、メッセージのアプリから開く | iPhone、Android | どこで開くか（ブラウザか、追加したアプリか）。どちらでも参加でき、戻れるか |
-| 「ライセンス」を開く | iPhone | 元の画面に戻れるか |
+| Controlling the device | The project only reads. Advice stays advice |
+| Native apps | First see whether Web Push is enough |
+| V2H, devices of other vendors | Cannot be tested |
+| Forecast of the generation | Needs weather data from outside, which would tell somebody roughly where the home is |

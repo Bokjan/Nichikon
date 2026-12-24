@@ -1,0 +1,125 @@
+# Security
+
+What everybody may do, and the rules that protect it. The complete table of every endpoint and kind of user is `TABLE` in `crates/server/tests/integration/permissions.rs`, which is checked with real requests. The same for the addresses of the pages is in `web/src/permissions.test.tsx`.
+
+## Who may do what
+
+Permission is given for each home. There are no groups such as a family.
+
+| Role | May |
+|---|---|
+| Owner (`owner`) | See the home, change its settings, issue and revoke credentials of collectors, register and release the device, invite others and stop sharing |
+| Viewer (`viewer`) | See the present and the history, and leave the home |
+| Administrator | Invite users to the server, list the users, issue links for a new password. **Does not see anybody's home** |
+
+- Every user can add homes and owns them. An owner cannot leave, because nobody would be left to manage the home.
+- **Sharing is personal, one way, and is not passed on.** If C shares a home with A, B of the same family does not see it, and C does not see the home of A.
+- Only the owner knows with whom a home is shared. A viewer learns the name of the owner, but not that there are other viewers.
+- **The serial number and other details of the device are only for the owner.** Viewers get only the fields in the list of the permissions test, so a new field needs a decision there.
+- What exists stays hidden: whoever may not see a home gets 404, just as if it did not exist or the ID could not be read. A viewer who uses something for owners gets 403, since they know the home. IDs of credentials, devices, viewers and invitations are always looked up together with the home.
+
+**A new endpoint** takes one of the arguments that check permission (`crates/server/src/api/mod.rs` says which) and gets a line in `TABLE`. Tests fail if one is missing there or in `openapi.json`.
+
+### Limits
+
+Homes and accounts cannot be deleted, so nobody may be able to fill the database.
+
+| What | Limit |
+|---|---|
+| Homes that a user owns | 10, each with a different name |
+| Credentials of a home | 10 valid ones; about 10 revoked ones are kept for `admin list` |
+| Viewers of a home, including open invitations | 20 |
+| Open invitations to the server for each administrator | 20 |
+| New accounts through invitations to homes | 20 in 30 days for a user **and everybody whom they have invited, directly or not** |
+| Streams that a user has open | 20 |
+
+- The limit for new accounts is counted for the whole chain, since each new account could otherwise invite 20 more. An administrator starts a new chain and has no limit. So one person can use up the share of the others. That is accepted: an administrator can always help, and the message says so.
+- Open invitations count, so whoever has been invited never meets a limit.
+- Names of homes have 1 to 50 characters. They must not contain control characters or characters that change the direction of text, and must contain something visible. Two names of one owner that differ only in invisible characters count as equal, because nobody could tell the homes apart.
+
+## Sessions
+
+- The cookie contains 256 random bits, and the database only their SHA-256. A slow hash is not needed for a value of this length.
+- It is called `__Host-nichikon_session`, with `HttpOnly`, `Secure`, `SameSite=Strict` and `Path=/`. The prefix keeps other hosts of the same domain from setting it.
+- It ends 90 days after the last use. The use is written down, and the cookie sent again, at most once an hour.
+- **Every login creates a new session** and deletes the one that the browser had, so a cookie planted by somebody else is worth nothing afterwards.
+- `--insecure-cookies` is for development only: it removes `Secure` and the prefix.
+- **Lost permission takes effect at once**, also for open streams: after a logout, a new password, the end of sharing, or leaving a home. The change and the message to the streams are made in a task of their own, so a request that is broken off cannot leave one without the other. Changes by commands are noticed when a stream ends, after 5 minutes at most. A request that was already being answered may still finish within its 15 seconds. What an open page has already fetched disappears within a minute.
+
+The browser has rules too, because several tabs share one cookie:
+
+- Fetched data belongs to a login and is thrown away at the logout and with a 401. Tabs tell each other, and check who is logged in whenever they become visible. Nobody may see the data of the user before.
+- Login, logout, setting a password and creating an account all replace the cookie. **A tab sends only one of them at a time and never breaks it off**, since it would not be known which cookie is left. A logout waits for its turn and hides the page at once. Anything else is refused with a message, not dropped silently.
+- Running requests are cancelled before a login or logout, so that a late answer cannot bring the old cookie back.
+
+## Requests from other sites
+
+A request that changes something is accepted only if `Sec-Fetch-Site` is `same-origin` or `none`, or, without that header, if `Origin` has the same host and port as `Host`. With neither, it is not from a browser. This is the method of Go's `http.CrossOriginProtection`. It also applies to login and logout. Together with `SameSite=Strict`, bodies only as `application/json` and no CORS headers, no CSRF tokens are needed.
+
+The Content-Security-Policy only allows what comes from the server itself, without `'unsafe-inline'`. So `style` attributes in HTML do not work; styles set by scripts do.
+
+## Passwords
+
+- **8 to 1,024 characters, and at least 3 of 4 kinds**: upper case letters, lower case letters, digits, and the 32 ASCII symbols. Nothing else is allowed, such as spaces, accents or full-width characters. They cause an error and are never removed or converted silently.
+- The rule is the same everywhere and is decided by `check_password` in `crates/server/src/accounts.rs`. The web app checks it before sending. Both are tested with `crates/server/tests/passwords.json`, so they cannot drift apart. An old password that breaks the rule still works for logging in.
+- Hashed with argon2id. Each needs 19 MiB and one processor, so only 2 are calculated at a time. Whoever waits for more than 5 seconds gets 503.
+
+**Guessing**
+
+- After 10 failures in 15 minutes, a user name has to wait, also with the right password. Names that do not exist are treated the same, take the same time and get the same answer, so nobody learns which names exist. Somebody else can block a login in this way, but not a browser that is logged in.
+- Wrong present passwords when changing the password are counted separately, for each user. So neither can block the other.
+- Failures are only in memory, for up to 10,000 names. The names with the fewest failures are forgotten first, and those at the limit never.
+- **There is no limit for each IP address yet.** How the address is known depends on the reverse proxy, so this is part of the [deployment](roadmap.md#deployment). Until then, guessing with many names at once can slow down everybody's login.
+
+**A new password** ends all sessions of the user and starts a new one in this browser. It also withdraws every open invitation that the user has issued, their own link for a new password, and the links that they have issued as an administrator. Whoever got into an account must not keep a way back in.
+
+- Viewers and credentials of collectors stay. The server cannot know which of them the user wants, and measuring would stop until somebody has set up the collector again. The page tells the user to look through them after a link was used.
+- A login checks in the same transaction as the new session whether the password is still the one that was checked, and invitations and links check whether the session is still valid. Both lock the row of the user first, so nothing slips in beside a change.
+- A wrong present password gives 403. A 401 always means "not logged in".
+- Logging out all other devices needs no password, since it can do no harm. There is no list of sessions: neither browser nor IP address is stored, so nobody could tell them apart.
+
+## Links for invitations and new passwords
+
+| Link | Issued by | Valid | Effect |
+|---|---|---|---|
+| Invitation to the server | Administrator | 7 days, once | Create an account |
+| Invitation to a home | Its owner | 7 days, once | See the home, with a new or an existing account |
+| New password | Administrator, or `nichikon-server admin reset-password` | 24 hours, once | Set a password, log in. Only the newest link of a user works |
+
+- **The token stands behind the `#`**, which browsers do not send, so it does not get into the log of the server or a proxy. The page removes it from the address bar, keeps it only in memory, and sends it in the body. The database has only its hash.
+- Unknown, used, withdrawn and expired links all give `invalid_link`. Looking at one does not use it up, and neither does a failed attempt. There is no limit for attempts, because 256 random bits cannot be guessed, and a password is hashed only after the link has been found valid.
+- **A link works only as long as its issuer has the right to issue it**: as an owner, or as an administrator. One issued by command belongs to nobody and stays valid until it expires.
+- An issued link cannot be shown again, only withdrawn and replaced. If it has been used already, withdrawing gives 404, and the page must not say that it was withdrawn.
+- Issuing an invitation does not ask for the password again, because whoever joins appears in the list of the owner and can be removed at any time.
+- Accepting as a user who is logged in sends the name shown on the page. If somebody else has logged in meanwhile in another tab, it is refused (`other_user`).
+- The issuer can add a note to an invitation, to know later whom it was for. The invited person never sees it, but does see the name of the issuer and of the home.
+- After sharing has ended, an open invitation could still lead back, so the page points it out.
+- With a valid invitation, one can find out whether a user name is taken. This cannot be avoided when people choose their names, and is accepted.
+- Whoever has invited an account is recorded and shown to administrators, because owners can bring in people too.
+- The server does not know its public address and never makes a link from the `Host` header, which could be forged. The command prints only the path, and the pages use the address that the browser has open.
+
+## Administrators
+
+`nichikon-server admin create-user --admin` is the only way to become one. To take the right away, there is only SQL, because it is rarely needed. The right ends at once, and their open invitations and links stop working. They work again if the right is given back before they expire. Everybody whom they had invited then counts as one chain for the [limit of new accounts](#limits).
+
+```sql
+UPDATE users SET is_admin = false WHERE username = '<name in lower case>';
+```
+
+- The list of users shows names, the date of registration, and who invited whom. It does not show homes or the last use, which are private.
+- **An administrator can get into any account with a link for a new password.** Without e-mail, nothing can prevent this. The user notices only that all devices are logged out and the password does not work any more. Therefore the account page says when the password was set and whether that was done with a link, and what to do if it was not the user. The IDs of the administrator and the user are logged. Make only people administrators who are trusted with that.
+
+## Credentials of collectors
+
+- A credential belongs to one home. It can only send readings, never read any. It is `nkc_` and 256 random bits, is shown once, and is stored as a hash.
+- It can be revoked at any time, which ends its connection at once, also with the command. PostgreSQL passes the message on to the server, which also checks regularly in case one was lost.
+- **The command shown on the pages never contains the credential**; it asks for it. So it does not get into the history of the shell or the list of processes.
+- The collector refuses plain HTTP to another computer unless `--allow-insecure-server` is given, because everybody on the way could read the credential.
+
+## Identifiers and logs
+
+- The identification number (`83`) and the serial number (`8D`) identify a device. On the server they are stored only with the device, and the identification number of the last refused device with the home; never with readings, and never logged. What the collector keeps is in [collector.md](collector.md#which-device-belongs-to-a-home). The serial number is shown only to the owner. See also [device-protocol.md](device-protocol.md#6-recognising-the-device).
+- Never in logs, errors or addresses: passwords, tokens, cookies, `Authorization`, and user names of failed logins, because people type their password into the wrong field.
+- Details of internal errors are only in the log. Answers have a stable `code`, on which the pages rely, and never on a text.
+- Answers of the API are never cached (`no-store`). The request body is limited to 16 KiB, and an answer has to begin within 15 seconds.
+- **The device itself has no protection at all** in the home network. See [device-protocol.md](device-protocol.md#3-communication).

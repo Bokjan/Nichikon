@@ -5,7 +5,7 @@ use std::{collections::BTreeMap, time::Duration};
 use nichikon_protocol::*;
 use serde_json::{Value, json};
 
-/// The example in docs/design.md, section 7.
+/// The example in docs/collector.md, "Connection to the server".
 const DESIGN_EXAMPLE: &str = r#"{
   "type": "report",
   "seq": 1024,

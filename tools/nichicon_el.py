@@ -2,7 +2,7 @@
 """Reads a Nichicon storage system over ECHONET Lite, to check its values by hand.
 
 The collector only reads what it needs. This tool reads everything that the device offers, for the
-open questions in docs/protocol.md. It needs Python 3.8 or later and nothing else.
+open questions in docs/device-protocol.md. It needs Python 3.8 or later and nothing else.
 
 It only sends Get (0x62) and has no function to write or control anything (Set).
 
@@ -103,7 +103,7 @@ GRID = enum({0: "grid (reverse flow allowed)", 1: "stand-alone",
 ESS_MODE = enum({1: "selling mode", 2: "green mode", 3: "manual charging"})
 W, SIGNED_W, WH = uint(1, "W"), sint(1, "W"), uint(0.001, "kWh", 3)
 
-# Each property has one or more fields: name and decoder. See docs/protocol.md for the meaning.
+# Each property has one or more fields: name and decoder. See docs/device-protocol.md.
 POWER_FLOW = [("Grid power (+sell/-buy)", word(0, SIGNED_W)), ("House power", word(1, SIGNED_W)),
               ("Third value", word(2, SIGNED_W))]
 COMMON = {

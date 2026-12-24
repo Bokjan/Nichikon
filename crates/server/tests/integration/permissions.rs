@@ -1,4 +1,4 @@
-//! Who may do what: every endpoint of the API for every kind of user, as chapter 4 of `docs/design.md` has it.
+//! Who may do what: every endpoint of the API for every kind of user, as `docs/security.md` has it.
 //!
 //! [`TABLE`] is the rule. An endpoint that is missing there fails a test, and one that is missing in
 //! `openapi.json` fails one in `src/api/mod.rs`.

@@ -1,0 +1,119 @@
+# Data
+
+How raw values become what the pages show. The properties themselves, and how certain their meaning is, are in [device-protocol.md](device-protocol.md). The columns are documented in `migrations/`, the API in `crates/server/openapi.json`.
+
+## Where the values come from
+
+| Value | Source | What is known |
+|---|---|---|
+| Charge (%) | Battery `E4` | Same as in the vendor's app, checked only at a low charge |
+| Battery power | Battery `D3`. **Charging is positive** | Agrees with `F5` and, while charging, with the app. 0 in standby |
+| Generated power | Solar `E0` | Same as in the app |
+| Grid power, house power | PCS `F5`, first two values. **Selling is positive, buying negative** | Vendor specific. Agrees with the other values. Not checked while selling |
+| Bought and sold energy | PCS `F6`, first two values | Vendor specific. Bought energy agrees with the app. Sold energy is not checked |
+| Generated energy | Solar `E1` | Agrees with the integral of `E0` and with the app |
+| Charged and discharged energy | Battery `A8` and `A9` (AC) | Discharged energy agrees with the integral of `D3`, charged energy is about 5 % larger |
+| Output and input of the PCS | PCS `E3` and `E0` (AC) | Only for the energy used by the house. `E3` agrees with measurements. Of `E0` it is only known that it grows |
+| Capacity | Battery `A3` (AC) | What a full battery can deliver. Not compared with a display |
+| Energy that can still be charged and discharged | Battery `A4` and `A5` (AC) | Not compared with a display. `A5` = 0 means empty |
+| Operation mode | Battery `F0` | Vendor specific. Green mode, selling mode and manual charging are confirmed; anything else is an unknown mode |
+| Times of the mode | Battery `F8` | Vendor specific, confirmed for both automatic modes |
+| Output restraint | Solar `D1` | Not observed during restraint |
+| Fault, fault code | `88` and `89` of battery, solar and PCS | Only observed without a fault. `88` decides whether there is one. The code is the first `89` other than 0 in this order, and is only read once a minute. The vendor's code `86` stays in the raw values |
+| For comparison only | Battery `D8`, `D6`, PCS `E7`, solar `E3` | Stored, but not used for anything |
+
+- Power is in W and energy in Wh, both as whole numbers. Counters are cumulative.
+- **Missing is `null`, never 0.** Which codes mean "no data" is in [the device reference](device-protocol.md#10-values-that-mean-no-data).
+- **Only instance `01` of each class is used**, and the server logs a warning about others. If another object took the place of one that did not answer, its counter would look like a huge amount of energy.
+- The identification and serial numbers are never stored with readings. If they are in the raw values nevertheless, the server removes them.
+
+## Energy
+
+**Energy is the difference between counters, never the integral of power.** So readings that are missing do not change a total. The device has no counter for what the house uses, so this is calculated on the AC side of the PCS:
+
+> used = bought − sold + PCS output (`E3`) − PCS input (`E0`)
+
+- Losses between the PCS, the battery and the panels do not matter here, and the four counters come in one answer, so they are from the same moment. "generated + bought + discharged − sold − charged" is not used, because [measurements](device-protocol.md#93-generating-and-charging-by-day) showed about 5 % of the charged energy missing in it.
+- It is calculated from steps between readings that have all four counters, never from four finished amounts, which could cover different times.
+- The four counters are rounded separately, so the result can be off by a few Wh or slightly negative. The API returns it as it is, so that sums stay right, and only the pages show 0 instead.
+- For charged and discharged energy, the AC counters `A8` and `A9` are shown. Both seem to be converted from the DC side with a fixed efficiency (inferred), so an efficiency calculated from them only shows changes over time and must not be compared with other devices or a data sheet.
+
+**Steps.** Energy is added up from the steps between one reading and the next. The difference between the last values of two buckets would lose everything before a reset within them. A step belongs to the bucket in which it ends, with the end included. So the energy of a day is the difference between the counters at its two midnights.
+
+| What happens | What is done |
+|---|---|
+| A counter goes down | It was reset. Counting goes on from 0, and `resets` is marked. For the energy used by the house, the whole step is left out if one of its four counters was reset or made an impossible step |
+| A step is larger than 30 kW × time + 5 kWh | Impossible. The step is left out and `implausible` is marked. The next one starts from the new value |
+| A single reading does not fit between those before and after it, which fit each other and are at most 15 minutes apart | The reading is wrong and left out. Until the next reading has arrived, it is treated as a reset or an impossible step. Then the energy is calculated again. Two wrong ones in a row look like a reset |
+| Readings are missing | The energy of the whole gap is in the bucket in which readings start again, whose `gap_from` says since when. How it was spread over the gap is not known, so it is never divided up |
+| The device was replaced | The step from the old to the new device is not counted. The bucket with the first reading of the new one has `device_replaced`. What flowed in between is in no bucket. If the same device is registered again, counting just goes on |
+
+- **Late readings around a replacement**: everything up to the last reading that was stored before the new device was registered is from the old one. After that, until the registration, readings do not tell which device they are from, so a gap of 10 minutes or more counts as the replacement.
+- `energy_until` is the last moment up to which the energy is in the bucket. If a single counter was missing for some time, only the bucket in which it stopped shows that. Pages take a difference of up to 3 minutes for normal, because the newest reading is always a little old.
+- Some devices are said not to update everything in standby. Whether this one does is [open](device-protocol.md#12-open-questions).
+
+## Power within a minute
+
+Readings of every second are not stored. The server collects them in memory, and 3 seconds after the end of a minute it calculates the average, lowest and highest power of generation, house, grid and battery (`crates/server/src/minutes.rs`). Lowest and highest have a sign too.
+
+- The minute at `T` consists of the readings from `T` up to, but not including, `T` + 60 s, and is added to the stored reading of `T`. That one is stored at once and not only after the minute; otherwise a crash would lose it.
+- **At least half of the minute has to be known**, for each power separately. A reading speaks for the time until the next one, but not for longer than 5 seconds or the interval, whichever is longer. Every second has the same weight, even if two collectors were running for a part of the minute.
+- **Without an average, the power at the full minute takes its place**, and that of the lowest and highest as well. This is the case for readings sent later, after a crash, and with an interval of 60 seconds. It is the same in every query and rollup.
+- Times are those of the clock of the server. If the clock of the collector is wrong, the stored value beside an average is from up to a minute earlier or later.
+- A minute is kept for 5 minutes for whatever arrives late, and written again if there is more.
+- **The highest value is not corrected.** House and grid power are in one property and so from the same moment. No order of reading can invent a peak, and leaving out the highest value would remove real loads of a second or two. Whether the device itself is wrong for a moment is [still to be checked](roadmap.md#checks-on-the-real-device). Generation and battery come in other answers, so the four powers do not always add up while something changes.
+
+## Tiers
+
+| Tier | Content | Kept | Used for |
+|---|---|---|---|
+| Newest | Everything of the newest stored reading | Until the next one | The present, after a restart of the server |
+| Raw values | What was received, also properties that the server does not know. About 80 MB for a home in 30 days | 30 days | Decoding again after a correction, new values |
+| 1 minute | Everything at the full minute, and average, lowest and highest power. About 130,000 rows and 35 MB for a home in 90 days | 90 days | Curves of a day |
+| 15 minutes | Power, energy, charge, mode, marks | 3 years | Curves of a week, days older than 90 days |
+| 1 hour, 1 day | Energy, charge and marks. Hours also have the last charge and mode, and the highest power | For ever | Months, years, everything, heat map |
+
+The times can be set (`--retention-1m-days` and so on). `migrations/0003_rollups.sql` explains every column of the rollups.
+
+- **Whatever the history shows has to be in the hourly data**, because the finer tiers are deleted. So hours keep the number of readings with a fault, with restraint and with an empty battery, the last fault code, the last charge and the last mode. Days do not repeat what the hours can tell.
+- **Rollups** are calculated by a job that runs every 5 seconds. Whatever stores or changes a reading marks the 15-minute bucket, and the job goes on to the hour and the day. So late readings take the same way as new ones.
+- **Deleting** is dropping whole months (in UTC), so data stays up to a month longer. A month is not dropped as long as a rollup that needs it is missing. The last counters before it are kept in `energy_baselines`, so that the energy of a collector that was away for months is not lost.
+- Collectors can send readings of the last 7 days. This is much less than the 90 days of the minutes, so what is needed for calculating again is always there.
+- **Days and hours are those of the time zone of the home.** A day can have 23 or 25 hours. The time zone cannot be changed later, because the old rollups were cut by it and the finer data is gone.
+
+## What the API makes of it
+
+- **The server chooses the tier**: for `power`, minutes up to 2 days and 15 minutes up to 31 days. If data at the start of the period has been deleted, it takes the next coarser tier. An answer never mixes tiers, so old days are coarser, but never empty. `periods` uses the finer tiers for longer times, because its answers are short, and `summary` uses hours and days.
+- Whether data has been deleted is found out by looking at the oldest partition and whether there are hourly data before it. The settings cannot tell: months stay longer, and raising a limit does not bring data back.
+- **Hourly data has no average power.** It is the energy divided by the time in which it flowed, which is estimated from the number of readings and `gap_from`. If more than 3 minutes are missing or added, there is no value, because it would be the power of another time. The remaining error is about 5 %.
+- **3 minutes** is the general limit for what does not count as missing: about as long as a restart of the collector or a short interruption takes. It is `TOLERANCE` in `crates/server/src/api/tier.rs`, and the pages use the same value.
+- `periods` lists times of restraint, faults, modes and missing readings. In the coarser tiers, one reading with a fault or restraint marks the whole step, so that short faults do not vanish with age. A step counts as missing if it has less than half of its readings. If only empty steps counted, a long gap across two steps would not be seen. If every missing reading counted, a home with a bad connection would always have a gap. An hourly step can hide a gap of exactly 60 minutes. At most the newest 500 of each kind are returned, counted for each kind, so that frequent restraint does not hide a rare fault.
+- `expected_samples` starts with the first reading of a home; otherwise the day, month and year of the start would seem incomplete for ever.
+- **Highest power** is taken from the hours, so it stays the same when finer data is deleted. Only its time gets coarser.
+- **Formulas exist only once.** Self-sufficiency and self-consumption are calculated only in the web app (`web/src/energy/shares.ts`), because it needs them for parts of periods as well. The efficiency of the battery and whether a period is incomplete are calculated only by the server, which knows about replaced devices and the charge before the period.
+- Long answers of `power`, `energy`, `summary` and `periods` are compressed. A year by hours is 3.3 MB, compressed about 180 kB. Attacks on compression such as BREACH do not apply, since these answers contain no secret beside something that an attacker can choose. Other answers, which contain names, are not compressed, and the stream is not because events would be held back.
+- With five homes and ten years of data, answers take up to 50 ms on a Mac, and up to 0.2 s for a long period that was not read before.
+
+### The present
+
+- **The newest live reading comes from memory**; otherwise a page that was just opened would show a value up to a minute old.
+- **The server calculates the age of a value** (`age_s`), corrected by the clock difference from `hello`, and the page adds the time since then. So wrong clocks of collectors and browsers do not matter. An older reading never replaces a newer one, by the same corrected time.
+- **`connection`** is `connecting` for 10 seconds after a connection was lost, and for 60 seconds after the server was started if the collector had been connected before. Otherwise, every restart of the server would tell people to check their internet connection. 60 seconds is the [longest pause of a collector](collector.md#connection-to-the-server) and some time to connect.
+- The stream is registered before the present state is read. In the other order, a change in between would be lost.
+
+## Estimates and derived values
+
+Totals and main charts only show what follows directly from measurements and counters. Everything that needs an assumption is under 「詳しく」, and is 「－」 if the assumption does not hold. Shares are calculated from the totals of a period, never as an average of days.
+
+| Value | Calculation | Limits |
+|---|---|---|
+| Self-sufficiency (「自給率」) | (used − bought) ÷ used. Never below 0 %. None if nothing was used | Too low for a time in which bought energy was charged, too high when that is used. Matters less for longer periods |
+| Self-consumption (「自家消費率」) | (generated − sold) ÷ generated. None if nothing was generated, or if more was sold than generated | Assumes that only generated energy is sold. The battery declares that it cannot feed into the grid |
+| Time with an empty battery | Readings with `A5` = 0, a minute each | Too short if readings are missing |
+| Efficiency of the battery | (discharged + increase of the charge) ÷ charged. The increase is the difference in percent × capacity, from the last charge before the period | Only if at least 5 times the capacity was charged; otherwise rounding would matter too much. None after a reset, an impossible value or a replaced device |
+| Capacity | Highest `A3` of the period | Calculated by the device, not measured |
+| Average day | Average for each hour of the day | Only hours whose energy is completely known, and at least 5 days |
+| Time until empty or full (「約 4 時間で空」) | `A5` or `A4` ÷ average power of the last 15 minutes | None below 100 W, if the standard deviation is more than half of the average, or with fewer than 10 readings. Up to 24 hours for empty, but only 3 for full, because charging ends with the sun |
+| Incomplete period (「一部欠測」) | Fewer than 95 % of the expected readings | Concerns charge, highest power and time with an empty battery, not energy |
+
+The numbers 5 times, 5 days, 95 % and those for the remaining time are first guesses, to be adjusted with experience.
