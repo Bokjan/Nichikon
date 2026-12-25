@@ -115,7 +115,6 @@ export function HeatMap(props: Props) {
     <Overlay
       start={column / columns}
       end={(column + 1) / columns}
-      bottom={0}
       left={LEFT}
       side={side}
       row={{ top: `${(HEIGHT * (selected % rows)) / rows}rem`, height: `${HEIGHT / rows}rem` }}

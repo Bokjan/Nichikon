@@ -1,5 +1,5 @@
 import { type KeyboardEvent, type ReactNode, useRef } from 'react';
-import { Overlay, Surface } from './Surface';
+import { Cursor, Overlay, Surface } from './Surface';
 import { usePosition } from './usePosition';
 import { useReading } from './useReading';
 
@@ -75,19 +75,17 @@ export function BarProbe(props: BarProbeProps) {
     if (event.key !== 'Escape' || selected !== null) event.preventDefault();
   };
 
-  const overlay = selected !== null && (
-    <Overlay
-      start={selected / count}
-      end={(selected + 1) / count}
-      {...{ bottom, left }}
-      held={isHeld ? handlers : undefined}
-    >
+  const marked =
+    selected === null ? null : { start: selected / count, end: (selected + 1) / count, left };
+  const overlay = marked && selected !== null && (
+    <Overlay {...marked} held={isHeld ? handlers : undefined}>
       {readout(selected, isHeld)}
     </Overlay>
   );
   return (
     <Surface
       {...{ surface, label, help, overlay, isFilling }}
+      cursor={marked && <Cursor {...marked} bottom={bottom} />}
       range={{ min: first, max: last, now: said }}
       text={describe(said)}
       handlers={{ ...handlers, onKeyDown: press, onFocus: position.hold }}

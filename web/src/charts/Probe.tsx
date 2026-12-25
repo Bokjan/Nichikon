@@ -1,6 +1,6 @@
 import type { KeyboardEvent, ReactNode } from 'react';
 import { RoomFor } from './parts';
-import { Overlay, Surface } from './Surface';
+import { Cursor, Overlay, Surface } from './Surface';
 import { lengthOf, partOf, type Span, shortestSpan, spanAround, unlessWhole } from './span';
 import { useGestures } from './useGestures';
 import { usePosition } from './usePosition';
@@ -142,14 +142,20 @@ export function Probe(props: Props) {
 
   const start = selected === null ? 0 : partOf(view, startOf(selected));
   const end = selected === null || !isSpan ? start : partOf(view, startOf(selected + 1));
+  const marked =
+    selection !== null
+      ? {
+          start: partOf(view, selection.from),
+          end: partOf(view, selection.to),
+          kind: isTooShort ? ('short' as const) : ('selection' as const),
+        }
+      : selected !== null
+        ? { start, end }
+        : null;
   const overlay =
-    selection !== null ? (
-      <Overlay
-        {...{ bottom }}
-        start={partOf(view, selection.from)}
-        end={partOf(view, selection.to)}
-        kind={isTooShort ? 'short' : 'selection'}
-      >
+    marked &&
+    (selection !== null ? (
+      <Overlay {...marked}>
         {!isTooShort && (
           <>
             <RoomFor texts={[longestSpan]} />
@@ -158,11 +164,12 @@ export function Probe(props: Props) {
         )}
       </Overlay>
     ) : (
-      selected !== null && <Overlay {...{ start, end, bottom }}>{readout(selected)}</Overlay>
-    );
+      selected !== null && <Overlay {...marked}>{readout(selected)}</Overlay>
+    ));
   return (
     <Surface
       {...{ surface, label, overlay, isFilling }}
+      cursor={marked && <Cursor {...marked} bottom={bottom} />}
       help="矢印キーで時刻を選びます。「+」で拡大、「-」で縮小、「0」で全体を表示します。"
       // Where nothing has been measured yet, the position is after the last value.
       range={{

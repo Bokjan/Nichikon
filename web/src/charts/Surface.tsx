@@ -28,7 +28,9 @@ interface Props {
   leads?: boolean;
   /** Whether the charts take all of the height of what they are in, which has to be a column of a flexbox. */
   isFilling?: boolean | undefined;
-  /** The mark at what is selected, and what is written beside it. */
+  /** A {@link Cursor} at what is selected. Behind the charts, so that their legends cover it. */
+  cursor?: ReactNode;
+  /** What is written beside it. */
   overlay: ReactNode;
   /** The charts. */
   children: ReactNode;
@@ -44,10 +46,11 @@ interface Props {
  */
 export function Surface(props: Props) {
   const { surface, label, help, range, text, handlers, opens, leads, overlay, children } = props;
-  const { isFilling } = props;
+  const { isFilling, cursor } = props;
   const helpId = useId();
   return (
     <div className={styles.charts} data-filling={isFilling || undefined}>
+      {cursor}
       {children}
       <div
         ref={surface}
@@ -74,15 +77,34 @@ export function Surface(props: Props) {
 
 export type Side = 'left' | 'right';
 
-interface OverlayProps {
+interface Marked {
   /** Which part of the plots is marked, from 0 to 1. A line if both are the same. */
   start: number;
   end: number;
-  /** Room below the last chart, in rem, where the mark does not go. */
-  bottom: number;
   /** Room for the numbers beside the charts, in rem. */
   left?: number;
   kind?: 'selection' | 'short' | undefined;
+}
+
+interface CursorProps extends Marked {
+  /** Room below the last chart, in rem, where the mark does not go. */
+  bottom: number;
+}
+
+/** Marks a place in all of the charts below each other, but not in the legends between them. */
+export function Cursor({ start, end, bottom, left = PLOT.left, kind }: CursorProps) {
+  const { from, width } = visiblePart(start, end);
+  return (
+    <div
+      className={styles.cursor}
+      style={{ left: leftAt(from, left), width: widthOf(width, left), bottom: `${bottom}rem` }}
+      data-kind={kind}
+      aria-hidden="true"
+    />
+  );
+}
+
+interface OverlayProps extends Marked {
   /** If only a cell between the top and the bottom is marked: where it is there, for the style sheets. */
   row?: { readonly top: string; readonly height: string };
   /** On which side it is written, if not where there is more room. */
@@ -102,7 +124,6 @@ export const sideOf = (place: number): Side => (place > 0.5 ? 'left' : 'right');
 export function Overlay({
   start,
   end,
-  bottom,
   left = PLOT.left,
   kind,
   row,
@@ -123,14 +144,13 @@ export function Overlay({
       data-side={isLate ? 'left' : 'right'}
       aria-hidden="true"
     >
-      <div
-        className={styles.cursor}
-        style={{
-          ...{ left: leftAt(from, left), width: widthOf(width, left) },
-          ...(row ?? { bottom: `${bottom}rem` }),
-        }}
-        data-kind={row ? 'cell' : kind}
-      />
+      {row && (
+        <div
+          className={styles.cursor}
+          style={{ left: leftAt(from, left), width: widthOf(width, left), ...row }}
+          data-kind="cell"
+        />
+      )}
       {children && (
         <div className={styles.readout}>
           {children}

@@ -1,8 +1,11 @@
 .legend {
+  /* Above the line at the selected place, which would go through its text. */
+  position: relative;
   display: flex;
   align-items: center;
   gap: calc(12 * var(--px));
   /* The longest one has to fit beside its unit on a small phone, however large the text is. */
+  background: var(--card);
   font-size: min(0.8125rem, 5.7vw);
   white-space: nowrap;
 }

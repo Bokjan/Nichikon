@@ -38,7 +38,7 @@
   pointer-events: none;
 }
 
-/* A line, or as wide as the time of an average. */
+/* A line, or as wide as the time of an average. It lies behind the charts, whose canvases are transparent. */
 .cursor {
   position: absolute;
   top: 0;
