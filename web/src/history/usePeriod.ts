@@ -4,7 +4,7 @@ import type { EnergyItem, Extent, Periods, Power, Site, Summary } from '../api/c
 import { take } from '../api/client';
 import { isNotFound, isTemporary } from '../api/errors';
 import { patientDelay } from '../energy/today';
-import { type Fetched, OLD_MS, type Part, useUpdates } from '../energy/update';
+import { type Fetched, OLD_MS, type Part, SETTLED_AFTER_MS, useUpdates } from '../energy/update';
 import { startOf } from '../format';
 import { elapsedSince, now, type ServerClock } from '../live/clock';
 import { useSession } from '../session/context';
@@ -14,8 +14,6 @@ import { type Days, isSame, KINDS, type Kind, type Limits, type Period } from '.
 
 const MINUTE_MS = 60_000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
-/** So long after its end, the server has the last readings of a period and has added them up. */
-const SETTLED_AFTER_MS = 2 * MINUTE_MS;
 /**
  * A collector that was without a connection sends what it has kept, up to 7 days later. Before that,
  * a period is asked for again when somebody comes back to it, and after that, never.

@@ -9,7 +9,7 @@ import { Flow, type Large } from './Flow';
 import { useHighest } from './highest';
 import { LastDays } from './LastDays';
 import type { MoreProps } from './More';
-import { useRecent } from './recent';
+import { useFirstDay, useRecent } from './recent';
 import { Totals } from './Totals';
 import { useYesterday } from './yesterday';
 
@@ -28,8 +28,9 @@ export default function Dashboard({
 }: MoreProps) {
   const reading = live.reading?.value ?? null;
   const estimate = live.state?.estimate ?? null;
-  const recent = useRecent(site, date, today.energy, canFetch);
-  const yesterday = useYesterday(site, date, canFetch);
+  const firstDay = useFirstDay(site, date, canFetch);
+  const recent = useRecent(site, date, firstDay, today.energy, canFetch);
+  const yesterday = useYesterday(site, date, firstDay, canFetch);
   const highest = useHighest(today.power.value, isStale ? null : reading);
   const watts = reading?.pv_power_w ?? null;
   const large = useMemo(
@@ -69,8 +70,8 @@ export default function Dashboard({
       </div>
       <div className={styles.column}>
         <SelfSufficiency energy={today.energy} today={date} {...{ recent, site, isStale }} />
-        <LastDays recent={recent} site={site} />
-        <Month recent={recent} today={date} site={site} />
+        <LastDays {...{ recent, site, isStale }} />
+        <Month today={date} {...{ recent, site, isStale }} />
         <System live={live} isStale={isStale} />
       </div>
     </div>

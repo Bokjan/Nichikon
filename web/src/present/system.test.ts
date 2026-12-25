@@ -41,6 +41,16 @@ it('does not guess what is not known', () => {
   expect(values({ ...live(), state: null, reading: null })).toEqual(['－', '－', '－', '－']);
 });
 
+it('says nothing of the device any more when the rest has run out, shortly before the values are old', () => {
+  const gone = live({ grid: null, health_percent: null });
+  const words = (snapshot: LiveSnapshot) =>
+    systemOf(snapshot, false, true).map(({ value }) => value);
+  expect(words(gone)).toEqual(['接続中', '－', '－', '－']);
+  expect(words(live())).toEqual(['接続中', '正常', '連系中', '98%']);
+  // A device that never says the rest is there as long as its readings come.
+  expect(values(gone)).toEqual(['接続中', '正常', '－', '－']);
+});
+
 it.each([
   [{ device: 'not_found' }, '接続中', '応答なし'],
   [{ device: 'other_device_found' }, '接続中', '別の機器'],

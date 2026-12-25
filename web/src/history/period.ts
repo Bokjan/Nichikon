@@ -162,6 +162,10 @@ export interface Period {
 /** Some whole days: from the first one up to the day after the last one. */
 export type Days = Pick<Period, 'from' | 'to'>;
 
+/** Whether the first record of the home is within some days. Not as long as nobody knows when that was. */
+export const beginsIn = ({ from, to }: Days, firstDay: string | null): boolean =>
+  firstDay !== null && from <= firstDay && firstDay < to;
+
 export function periodOf(kind: Kind, date: string): Period {
   const from = KINDS[kind].from(date);
   return { kind, date, from, to: KINDS[kind].to(from) };

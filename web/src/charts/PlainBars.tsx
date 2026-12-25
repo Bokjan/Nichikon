@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import type { Scale } from './axis';
 import { missingIn } from './BarStack';
 import { CutBars } from './CutBars';
@@ -43,11 +44,14 @@ interface Props {
   height: number;
   /** What is selected of them, if they are to be read one by one. */
   selected?: number | null;
+  /** Which of them is not of now, although it looks like that. */
+  pale?: number | null;
   write: (value: number) => string;
 }
 
 /** A few bars without a canvas. They follow the size of the text, the width and, on paper, its colours. */
-export function PlainBars({ series, scale, first, height, selected = null, write }: Props) {
+export function PlainBars(props: Props) {
+  const { series, scale, first, height, selected = null, pale = null, write } = props;
   const count = Math.max(...series.map(({ values }) => values.length));
   const cuts = cutIn(series, scale);
   const [top, bottom] = [cuts.length > 0 ? CUT_HEIGHT : PLOT.top, NO_HOURS_HEIGHT];
@@ -66,6 +70,7 @@ export function PlainBars({ series, scale, first, height, selected = null, write
           // biome-ignore lint/suspicious/noArrayIndexKey: that is what they are
           key={index}
           className={styles.place}
+          data-pale={index === pale || undefined}
           style={{ left: leftAt(index / count), width: widthOf(1 / count), ...inPlot }}
         >
           {series.map((one) => {
@@ -76,10 +81,12 @@ export function PlainBars({ series, scale, first, height, selected = null, write
                 key={one.color}
                 className={styles.bar}
                 data-cut={value > limit || undefined}
-                style={{
-                  height: `${(Math.min(value, limit) / limit) * 100}%`,
-                  background: `var(${one.color})`,
-                }}
+                style={
+                  {
+                    height: `${(Math.min(value, limit) / limit) * 100}%`,
+                    '--color': `var(${one.color})`,
+                  } as CSSProperties
+                }
               />
             );
           })}

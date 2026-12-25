@@ -9,6 +9,9 @@ const MINUTE_MS = 60_000;
  */
 const AFTER_MINUTE_MS = 15_000;
 
+/** So long after the end of an hour, a day or more, the server has its last readings and has added them up. */
+export const SETTLED_AFTER_MS = 2 * MINUTE_MS;
+
 /** Something newer should have come twice by then. As for the readings, see `OLD_S`. */
 export const OLD_MS = 3 * MINUTE_MS;
 

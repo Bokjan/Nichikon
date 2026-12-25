@@ -30,7 +30,7 @@ import {
   sideOf,
 } from './compare';
 import { PeriodForm } from './PeriodBar';
-import { type Days, KINDS, type Limits, type Period, periodOf, titleOf } from './period';
+import { beginsIn, type Days, KINDS, type Limits, type Period, periodOf, titleOf } from './period';
 import type { ComparisonData, PeriodData } from './usePeriod';
 
 interface ChoiceProps {
@@ -227,7 +227,7 @@ function resultOf(
     const here = summary.value && { ...NOTHING_KNOWN, energy: summary.value.energy };
     return { compared: compareSides({ here, there: null }, names), part: null, problem: null };
   }
-  const isFirst = ({ from, to }: Days) => firstDay !== null && from <= firstDay && firstDay < to;
+  const isFirst = (days: Days) => beginsIn(days, firstDay);
   const [mine, theirs] = [days?.here ?? data.items, days?.there ?? items];
 
   /** The same rows without what is not known, so that nothing moves when it comes. */

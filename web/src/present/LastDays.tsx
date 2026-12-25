@@ -32,10 +32,12 @@ const HEIGHT = 5;
 interface Props {
   recent: RecentData;
   site: Site;
+  /** Today ends with the last reading, which was some time ago. */
+  isStale: boolean;
 }
 
 /** What was generated and used on each of the last days. */
-export const LastDays = memo(function LastDays({ recent, site }: Props) {
+export const LastDays = memo(function LastDays({ recent, site, isStale }: Props) {
   const { value, asOf, hasFailed } = recent;
   const hasBars = value?.week.some(({ item }) => hasEnergy(item)) ?? false;
   const failure = hasFailed ? `${TITLE}の値を取得できません。自動でもう一度試します。` : '';
@@ -51,7 +53,7 @@ export const LastDays = memo(function LastDays({ recent, site }: Props) {
         </div>
       </div>
       {value && hasBars ? (
-        <Bars rows={value.week} site={site} />
+        <Bars rows={value.week} site={site} isOld={isStale || asOf !== null} />
       ) : (
         <NoCharts
           text={value ? `${TITLE}の測定値はありません。` : failure}
@@ -63,7 +65,14 @@ export const LastDays = memo(function LastDays({ recent, site }: Props) {
   );
 });
 
-function Bars({ rows, site }: { rows: readonly Row[]; site: Site }) {
+interface BarsProps {
+  rows: readonly Row[];
+  site: Site;
+  /** Today is not up to now. */
+  isOld: boolean;
+}
+
+function Bars({ rows, site, isOld }: BarsProps) {
   const navigate = useNavigate();
   const count = rows.length;
   const first = rows.findIndex(({ isBefore }) => !isBefore);
@@ -136,7 +145,12 @@ function Bars({ rows, site }: { rows: readonly Row[]; site: Site }) {
         isFilling
       >
         {(selected) => (
-          <PlainBars {...{ series, scale, first, selected }} height={HEIGHT} write={writeKwh} />
+          <PlainBars
+            {...{ series, scale, first, selected }}
+            height={HEIGHT}
+            pale={isOld ? count - 1 : null}
+            write={writeKwh}
+          />
         )}
       </BarProbe>
       <ol className={styles.labels} aria-label={`${TITLE}の日`}>
@@ -154,7 +168,7 @@ function Bars({ rows, site }: { rows: readonly Row[]; site: Site }) {
                   to={address}
                   tabIndex={-1}
                   aria-label={`${label}の履歴を表示`}
-                  data-today={isToday(index) || undefined}
+                  data-today={(isToday(index) && !isOld) || undefined}
                 >
                   <span className={styles.name}>
                     {text}

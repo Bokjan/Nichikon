@@ -9,28 +9,24 @@ export interface Fact {
   /** Written smaller after the value, if there is one. */
   readonly unit?: string;
   readonly place?: Key['place'];
+  /** It is not of now, although the screen is about now. */
+  readonly isStale?: boolean;
 }
 
 interface Props {
   facts: readonly Fact[];
-  /** They are not of now, although the screen is about now. */
-  isStale?: boolean;
   /** Whether two of them fit beside each other. */
   canPair?: boolean;
 }
 
 /** Names with their values, one below the other, or in pairs where that would be too high. */
-export function Facts({ facts, isStale, canPair }: Props) {
+export function Facts({ facts, canPair }: Props) {
   return (
-    <dl
-      className={styles.facts}
-      data-stale={isStale || undefined}
-      data-pairs={canPair || undefined}
-    >
-      {facts.map(({ name, value, unit, place }) => {
+    <dl className={styles.facts} data-pairs={canPair || undefined}>
+      {facts.map(({ name, value, unit, place, isStale }) => {
         const Icon = place && PLACE_ICONS[place];
         return (
-          <div key={name} className={styles.fact}>
+          <div key={name} className={styles.fact} data-stale={isStale || undefined}>
             <dt style={place && ({ '--color': `var(--${place})` } as React.CSSProperties)}>
               {Icon && <Icon />}
               {name}

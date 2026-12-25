@@ -36,9 +36,17 @@
 .bar {
   width: min(33%, 1.25rem);
   border-radius: 0.25rem 0.25rem 0 0;
+  background: var(--color);
   /* Without the colours, nothing would be left of it, also on paper. */
   forced-color-adjust: none;
   print-color-adjust: exact;
+}
+
+/* As the bars of another period on a canvas. */
+.place[data-pale] > .bar {
+  border: 1px solid var(--color);
+  border-bottom: 0;
+  background: color-mix(in srgb, var(--color) 30%, transparent);
 }
 
 /* It goes on beyond the edge. */

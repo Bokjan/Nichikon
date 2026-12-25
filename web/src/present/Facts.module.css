@@ -42,15 +42,15 @@
   font-weight: 400;
 }
 
-.facts[data-stale] {
+.fact[data-stale] {
   color: var(--text-muted);
 }
 
-.facts[data-stale] dd {
+.fact[data-stale] dd {
   font-weight: 400;
 }
 
-.facts[data-stale] svg {
+.fact[data-stale] svg {
   color: inherit;
 }
 

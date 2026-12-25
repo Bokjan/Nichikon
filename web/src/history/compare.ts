@@ -4,6 +4,7 @@ import { AMOUNTS } from '../energy/columns';
 import { DOUBTS, type Doubt, doubtsOf } from '../energy/doubts';
 import { limitsOf, TOLERANCE_MS } from '../energy/power';
 import { selfConsumption, selfSufficiency } from '../energy/shares';
+import { SETTLED_AFTER_MS } from '../energy/update';
 import {
   addDays,
   addMonths,
@@ -281,9 +282,6 @@ function unknownIn(items: readonly EnergyItem[], of: (item: EnergyItem) => numbe
   return unknown + open;
 }
 
-/** The server has the last reading of an hour a little later. */
-const COUNTED_AFTER_MS = 2 * MINUTE_MS;
-
 /**
  * The hours of a day that were over when they were fetched, and those of the other day up to the same time. `here`
  * is the day that is not over.
@@ -295,7 +293,7 @@ export function sameHours(
   asked: number,
   timeZone: string,
 ): { here: EnergyItem[]; there: EnergyItem[]; text: string } | null {
-  const over = here.filter((item) => limitsOf(item).end + COUNTED_AFTER_MS <= asked);
+  const over = here.filter((item) => limitsOf(item).end + SETTLED_AFTER_MS <= asked);
   const last = over.at(-1);
   if (!last) return null;
   if (!knowsZone(timeZone)) {

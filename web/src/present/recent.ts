@@ -1,13 +1,14 @@
 import { useMemo } from 'react';
 import type { EnergyItem, Site } from '../api/client';
 import { limitsOf } from '../energy/power';
-import type { Part } from '../energy/update';
+import { OLD_MS, type Part } from '../energy/update';
 import { addDays, addMonths } from '../format';
 import { lengthInDays, type Side, sideOf } from '../history/compare';
 import { hasEnergy } from '../history/notes';
-import { type Days, type Period, periodOf } from '../history/period';
-import { hasBeginning, type Row, rowsOf } from '../history/rows';
-import { useDays } from '../history/usePeriod';
+import { beginsIn, type Days, type Period, periodOf } from '../history/period';
+import { type Row, rowsOf } from '../history/rows';
+import { useDays, useExtent } from '../history/usePeriod';
+import { useSession } from '../session/context';
 
 /** So many days have a bar, and today is the last one. */
 export const WEEK = 7;
@@ -29,17 +30,20 @@ export interface Recent {
   readonly month: Side | null;
   /** The first day of the month of which something is known. */
   readonly monthFrom: string;
+  /** Up to when all of that is, today included. */
+  readonly time: number;
 }
 
 /**
  * Makes them of the days that were fetched at `asked`. The totals of today are newer, and the same numbers must not
- * be on the screen with two values: so they take the place of its day.
+ * be on the screen with two values: so they take the place of its day. `firstDay` is that of the home.
  */
 export function recentOf(
   days: readonly EnergyItem[],
   asked: number,
   totals: Pick<Part<EnergyItem>, 'value' | 'time'>,
   today: string,
+  firstDay: string | null,
   timeZone: string,
 ): Recent {
   const { from, to, month, weekFrom } = daysFor(today);
@@ -49,24 +53,24 @@ export function recentOf(
   const now = isNewer ? time : asked;
   const items = isNewer ? [...days.slice(0, -1), value] : days;
 
-  const rows = rowsOf({ kind: 'month', date: today, from, to }, items, now, null, timeZone);
-  const isFirst = hasBeginning(items);
-  const first = items.findIndex((item) => item.has_data);
+  const rows = rowsOf({ kind: 'month', date: today, from, to }, items, now, firstDay, timeZone);
+  const indexOf = (date: string) => lengthInDays({ from, to: date });
   /** Some of the days as one, up to now and not to the end of today. */
-  const side = (start: number, end: number) => {
-    const some = items.slice(start, end).map((item) => untilNow(item, now));
-    const isBefore = isFirst && first >= end;
-    return isBefore ? null : sideOf(some, isFirst && first >= start);
+  const side = (some: Days) => {
+    if (firstDay !== null && firstDay >= some.to) return null;
+    const within = items.slice(indexOf(some.from), indexOf(some.to));
+    return sideOf(
+      within.map((item) => untilNow(item, now)),
+      beginsIn(some, firstDay),
+    );
   };
-  const [monthAt, weekAt, todayAt] = [month.from, weekFrom, today].map((date) =>
-    lengthInDays({ from, to: date }),
-  ) as [number, number, number];
-  const monthRows = rows.slice(monthAt);
+  const monthRows = rows.slice(indexOf(month.from));
   return {
-    week: rows.slice(weekAt),
-    yesterday: side(todayAt - 1, todayAt),
-    month: side(monthAt, items.length),
+    week: rows.slice(indexOf(weekFrom)),
+    yesterday: side({ from: addDays(today, -1), to: today }),
+    month: side({ from: month.from, to }),
     monthFrom: monthRows.find(({ isBefore }) => !isBefore)?.date ?? month.from,
+    time: now,
   };
 }
 
@@ -78,7 +82,7 @@ function untilNow(item: EnergyItem, now: number): EnergyItem {
 export interface RecentData {
   /** `null` as long as it is not there. */
   readonly value: Recent | null;
-  /** From when it is if that is too long ago, and whether it could not be fetched. */
+  /** Up to when today is in it if that is too long ago, and whether it could not be fetched. */
   readonly asOf: number | null;
   readonly hasFailed: boolean;
   /** The same month of the year before. `null` if there is nothing of that, and `undefined` until it is known. */
@@ -92,20 +96,34 @@ export interface RecentData {
 export function useRecent(
   site: Site,
   today: string,
+  firstDay: string | null,
   totals: Part<EnergyItem>,
   canFetch: boolean,
 ): RecentData {
+  const { clock } = useSession();
   const days = useMemo(() => daysFor(today), [today]);
-  const { value, time, asOf, hasFailed } = useDays(site, days, canFetch);
-  const before = useDays(site, periodOf('month', addMonths(days.month.from, -12)), canFetch).value;
+  const { value, time, hasFailed } = useDays(site, days, canFetch);
+  const yearAgo = useMemo(() => periodOf('month', addMonths(days.month.from, -12)), [days]);
+  const before = useDays(site, yearAgo, canFetch).value;
   const recent = useMemo(
-    () => value && time !== null && recentOf(value, time, totals, today, site.timezone),
-    [value, time, totals, today, site.timezone],
+    () => value && time !== null && recentOf(value, time, totals, today, firstDay, site.timezone),
+    [value, time, totals, today, firstDay, site.timezone],
   );
   const lastYear = useMemo(() => {
     if (before === null) return undefined;
-    const side = sideOf(before, hasBeginning(before));
+    const side = sideOf(before, beginsIn(yearAgo, firstDay));
     return side && hasEnergy(side.energy) ? side : null;
-  }, [before]);
+  }, [before, yearAgo, firstDay]);
+  // Today is only as new as its totals. What is over does not become old.
+  const asOf = recent && clock.now() - recent.time >= OLD_MS ? recent.time : null;
   return { value: recent || null, asOf, hasFailed, lastYear };
+}
+
+/**
+ * The first day of the home with data. Without any, that can only be today. `null` until it is known. A phone does not
+ * need it.
+ */
+export function useFirstDay(site: Site, today: string, canFetch: boolean): string | null {
+  const extent = useExtent(site, canFetch);
+  return extent && (extent.first_day ?? today);
 }

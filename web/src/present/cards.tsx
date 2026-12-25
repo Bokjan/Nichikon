@@ -7,13 +7,14 @@ import { formatEnergy, formatMinute, formatPercent, NONE, partsOf, withUnit } fr
 import { notesOnSide, type Side, sufficiencyOf } from '../history/compare';
 import { hasEnergy } from '../history/notes';
 import type { LiveSnapshot } from '../live/connection';
+import { useIsOlder } from '../live/useLive';
 import { Notes } from '../ui/Notes';
 import ui from '../ui/ui.module.css';
 import styles from './cards.module.css';
 import { type Fact, Facts } from './Facts';
 import { Ring } from './Ring';
 import type { RecentData } from './recent';
-import { systemOf } from './system';
+import { SILENT_S, systemOf } from './system';
 
 /** From when something is, if that is too long ago. */
 export const asOfText = (asOf: number, { timezone }: Site) =>
@@ -34,6 +35,8 @@ export const SelfSufficiency = memo(function SelfSufficiency(props: SufficiencyP
   const { energy, recent, today, site, isStale } = props;
   const share = energy.value && selfSufficiency(energy.value);
   const isOld = isStale || energy.asOf !== null;
+  // The other times are over.
+  const isMonthOld = isStale || recent.asOf !== null;
   const { yesterday, month } = recent.value ?? {};
   const { lastYear } = recent;
   const notes = [
@@ -50,7 +53,7 @@ export const SelfSufficiency = memo(function SelfSufficiency(props: SufficiencyP
     // Of what was before the first record, there is nothing to say.
     ...(yesterday === null ? [] : [fact('昨日', yesterday, hasNotes(yesterday))]),
     // What is to be known about this is said with its totals.
-    fact('今月', month, false),
+    { ...fact('今月', month, false), isStale: isMonthOld },
     ...(lastYear === null ? [] : [fact(lastYearName(today), lastYear, hasNotes(lastYear))]),
   ];
   return (
@@ -72,7 +75,7 @@ export const SelfSufficiency = memo(function SelfSufficiency(props: SufficiencyP
             </span>
           </p>
         </div>
-        <Facts facts={facts} isStale={recent.asOf !== null} />
+        <Facts facts={facts} />
       </div>
       <Notes notes={notes} sign="＊" summary={noticeText(notes, '値')} />
     </section>
@@ -89,15 +92,17 @@ interface MonthProps {
   recent: RecentData;
   today: string;
   site: Site;
+  /** It ends with the last reading, which was some time ago. */
+  isStale: boolean;
 }
 
 /** The totals of this month, today included. */
-export const Month = memo(function Month({ recent, today, site }: MonthProps) {
+export const Month = memo(function Month({ recent, today, site, isStale }: MonthProps) {
   const { value, asOf, hasFailed } = recent;
   const energy = value?.month?.energy;
   const notes = value?.month ? notesOnSide(value.month, '今月', true) : [];
   const facts = AMOUNTS.slice(0, 4).map(({ place, name, of }) => ({
-    ...{ place, name, unit: 'kWh' },
+    ...{ place, name, unit: 'kWh', isStale: isStale || asOf !== null },
     value: energy ? formatEnergy(of(energy)) : NONE,
   }));
   return (
@@ -116,7 +121,7 @@ export const Month = memo(function Month({ recent, today, site }: MonthProps) {
             .join('・')}
         </p>
       </div>
-      <Facts facts={facts} isStale={asOf !== null} canPair />
+      <Facts facts={facts} canPair />
       {hasFailed && (
         <p className={`${ui.remark} ${styles.failure}`}>
           今月の合計を取得できません。自動でもう一度試します。
@@ -141,6 +146,7 @@ interface SystemProps {
 
 /** Whether everything is as it should be, in a word each. If something is not, a band says more. */
 export function System({ live, isStale }: SystemProps) {
+  const isSilent = useIsOlder(live.reading, SILENT_S, live.status !== 'paused');
   return (
     <section aria-labelledby="system" className={ui.card}>
       <div className={ui.head}>
@@ -148,7 +154,7 @@ export function System({ live, isStale }: SystemProps) {
           システム
         </h2>
       </div>
-      <Facts facts={systemOf(live, isStale)} />
+      <Facts facts={systemOf(live, isStale, isSilent)} />
     </section>
   );
 }

@@ -3,8 +3,7 @@ import type { EnergyItem, Site } from '../api/client';
 import type { Part } from '../energy/update';
 import { addDays } from '../format';
 import { compareSides, type Difference, sameHours, sideOf } from '../history/compare';
-import { periodOf } from '../history/period';
-import { hasBeginning } from '../history/rows';
+import { beginsIn, periodOf } from '../history/period';
 import { useHours } from '../history/usePeriod';
 
 /** How much more or less today has than yesterday. */
@@ -26,22 +25,25 @@ const NOTHING: Versus = { differences: null, hours: null, notes: [] };
 export function versus(
   here: Pick<Part<EnergyItem[]>, 'value' | 'time' | 'hasFailed'>,
   there: Pick<Part<EnergyItem[]>, 'value' | 'hasFailed'>,
+  firstDay: string | null,
+  today: string,
   timeZone: string,
 ): Versus | null {
+  // There is no yesterday on the first day of a home.
+  if (firstDay !== null && firstDay >= today) return null;
   if (here.value === null || here.time === null || there.value === null) {
     const hasFailed = here.hasFailed || there.hasFailed;
     const note = '昨日と比べる値を取得できません。自動でもう一度試します。';
     return hasFailed ? { ...NOTHING, notes: [note] } : NOTHING;
   }
-  const isKnown = (items: readonly EnergyItem[]) => items.some((item) => item.has_data);
-  // Of a new home there may be nothing of today either, for a minute.
-  if (!isKnown(there.value) && (hasBeginning(here.value) || !isKnown(here.value))) return null;
+  // Without any reading yesterday, that may be the reason, and only the first day tells.
+  if (firstDay === null && !there.value.some((item) => item.has_data)) return NOTHING;
   const same = sameHours(here.value, there.value, here.time, timeZone);
   if (!same) return NOTHING;
   const { rows, notes } = compareSides(
     {
-      here: sideOf(same.here, hasBeginning(same.here)),
-      there: sideOf(same.there, hasBeginning(same.there)),
+      here: sideOf(same.here, false),
+      there: sideOf(same.there, beginsIn(periodOf('day', addDays(today, -1)), firstDay)),
     },
     { here: `今日（${same.text}）`, there: `昨日（${same.text}）` },
   );
@@ -49,8 +51,16 @@ export function versus(
 }
 
 /** The same for a home, renewed when another hour is over. */
-export function useYesterday(site: Site, today: string, canFetch: boolean): Versus | null {
+export function useYesterday(
+  site: Site,
+  today: string,
+  firstDay: string | null,
+  canFetch: boolean,
+): Versus | null {
   const here = useHours(site, periodOf('day', today), canFetch);
   const there = useHours(site, periodOf('day', addDays(today, -1)), canFetch);
-  return useMemo(() => versus(here, there, site.timezone), [here, there, site.timezone]);
+  return useMemo(
+    () => versus(here, there, firstDay, today, site.timezone),
+    [here, there, firstDay, today, site.timezone],
+  );
 }

@@ -24,8 +24,12 @@ const MINUTE = 60_000;
 const NOW = Date.parse('2026-12-24T04:30:00Z');
 const KNOWN: Partial<EnergyItem> = {
   ...{ pv_wh: 1000, house_wh: 2000, bought_wh: 500, sold_wh: 200 },
-  ...{ charged_wh: 300, discharged_wh: 400, has_data: true, samples: 60 },
+  ...{ charged_wh: 300, discharged_wh: 400, has_data: true },
 };
+/** As the server says it of an item in which nothing is missing: `gap_from` is only there after a gap. */
+const complete = (unit: string): Partial<EnergyItem> => ({
+  ...{ gap_from: null, samples: unit === 'hour' ? 60 : 1440 },
+});
 
 let server: FakeServer;
 /** Of the window, in em of the text size that the user has chosen. */
@@ -66,9 +70,7 @@ beforeEach(() => {
   server = new FakeServer();
   server.user = 'alice';
   server.energy = KNOWN;
-  server.items = (start) => ({
-    gap_from: new Date(Date.parse(start) - MINUTE).toISOString(),
-  });
+  server.items = (_, unit) => complete(unit);
 });
 
 /** Lets time pass. Answers arrive in several steps, each of which takes a moment. */
@@ -127,6 +129,7 @@ describe('what there is room for', () => {
     for (const name of CARDS) expect(card(name)).toBeNull();
     await passConnected(30 * MINUTE);
     expect(new Set(asked())).toEqual(new Set(['energy 2026-12-24 2026-12-25 day']));
+    expect(server.requests.filter((one) => /extent|summary|periods/.test(one))).toEqual([]);
     expect(screen.queryByRole('button', { name: '全画面で表示' })).toBeNull();
   });
 
@@ -269,7 +272,7 @@ describe('the dashboard', () => {
 describe('today beside yesterday', () => {
   it('is compared by the hours that are over', async () => {
     server.items = (start, unit) => ({
-      gap_from: new Date(Date.parse(start) - MINUTE).toISOString(),
+      ...complete(unit),
       ...(unit === 'hour' && start >= '2026-12-23T15' ? { pv_wh: 1100 } : {}),
     });
     await open();
@@ -281,9 +284,9 @@ describe('today beside yesterday', () => {
   it('is left out on the first day', async () => {
     server.items = (start, unit) => {
       const first = unit === 'hour' ? '2026-12-24T01' : '2026-12-23T15';
-      if (start < first) return EMPTY;
-      return { gap_from: start.startsWith(first) ? null : start };
+      return start < first ? EMPTY : complete(unit);
     };
+    server.extent = { first_day: '2026-12-24', last_day: '2026-12-24' };
     await open();
     expect(text('今日の合計')).not.toContain('昨日');
     expect(facts('自給率')).toEqual(['今月 75%']);
@@ -291,10 +294,39 @@ describe('today beside yesterday', () => {
     expect(text('今月')).not.toContain('1日～');
   });
 
+  it('is compared, without any note, if only some minutes are missing at the beginning', async () => {
+    // The first hour of both days, and the first day of the month.
+    const starts = ['2026-12-23T15', '2026-12-22T15', '2026-11-30T15'];
+    server.items = (start, unit) => ({
+      ...complete(unit),
+      ...(starts.some((one) => start.startsWith(one)) && { samples: unit === 'hour' ? 40 : 900 }),
+    });
+    await open();
+    expect(text('今日の合計')).toMatch(/充電0\.3 kWh.*昨日比 ±0\.0/);
+    for (const name of ['今日の合計', '自給率', '今月']) {
+      expect(text(name)).not.toMatch(/※|＊|途中から/);
+    }
+  });
+
+  it('says that it began in the course of yesterday or of the month', async () => {
+    server.items = (start, unit) => {
+      if (start < (unit === 'hour' ? '2026-12-23T02' : '2026-12-22T15')) return EMPTY;
+      const isFirst = start.startsWith(unit === 'hour' ? '2026-12-23T02' : '2026-12-22T15');
+      return { ...complete(unit), ...(isFirst && { samples: unit === 'hour' ? 30 : 750 }) };
+    };
+    server.extent = { first_day: '2026-12-23', last_day: '2026-12-24' };
+    await open();
+    expect(text('今日の合計')).toContain('昨日（0時～13時）は途中から測定を始めました。');
+    expect(text('今月')).toContain('今月は途中から測定を始めました。');
+    expect(text('今月')).toContain('12月23日～24日');
+  });
+
   it('says why it is missing', async () => {
     server.items = (start, unit) => {
       const isGap = unit === 'hour' && start >= '2026-12-23T01' && start < '2026-12-23T06';
-      return isGap ? EMPTY : { gap_from: new Date(Date.parse(start) - MINUTE).toISOString() };
+      const isAfter = unit === 'hour' && start.startsWith('2026-12-23T06');
+      if (isGap) return EMPTY;
+      return { ...complete(unit), ...(isAfter && { gap_from: '2026-12-23T01:00:00Z' }) };
     };
     await open();
     expect(text('今日の合計')).toContain('昨日比 －※');
@@ -317,7 +349,8 @@ describe('the new cards', () => {
   });
 
   it('leave out the year before if there was nothing', async () => {
-    server.items = (start) => (start < '2026-01-01' ? EMPTY : { gap_from: start });
+    server.items = (start, unit) => (start < '2026-01-01' ? EMPTY : complete(unit));
+    server.extent = { first_day: '2026-01-01', last_day: '2026-12-24' };
     await open();
     expect(facts('自給率')).toEqual(['昨日 75%', '今月 75%']);
   });
@@ -339,6 +372,38 @@ describe('the new cards', () => {
       '売電 4.8 kWh',
     ]);
     expect(text('今月')).toContain('12月1日～24日');
+  });
+
+  /** What does not have the look of something that is of now. */
+  const pale = () =>
+    ['自給率', '今月']
+      .flatMap((name) => within(card(name) as HTMLElement).getAllByRole('term'))
+      .filter((term) => term.closest('[data-stale]'))
+      .map((term) => term.textContent);
+  const isBarPale = () =>
+    [...(card('最近の7日間') as HTMLElement).querySelectorAll('[data-pale]')].length === 1;
+
+  it('are as old as the totals of today, although the days are fetched more seldom', async () => {
+    await open();
+    await passConnected(9 * MINUTE);
+    expect([pale(), isBarPale()]).toEqual([[], false]);
+    expect(text('今月')).not.toContain('時点');
+    // The server is gone.
+    await pass(5 * MINUTE);
+    expect(text('今日の合計')).toContain('13:39時点');
+    expect(text('今月')).toContain('13:39時点');
+    expect(text('最近の7日間')).toContain('13:39時点');
+    // The other times are over, and so are not old.
+    expect(pale()).toEqual(['今月', '発電', '消費', '買電', '売電']);
+    expect(isBarPale()).toBe(true);
+  });
+
+  it('are pale if the last reading is old, as the totals of today', async () => {
+    await open();
+    sendReading();
+    expect([pale().length, isBarPale()]).toEqual([0, false]);
+    send('state', { ...STATE, collector: { ...STATE.collector, connection: 'offline' } });
+    expect([pale().length, isBarPale()]).toEqual([5, true]);
   });
 
   it('say so if they cannot be fetched, and try again', async () => {
@@ -387,10 +452,12 @@ describe('the last days', () => {
 
   it('mark a day without values, and do not lead to one before the first record', async () => {
     server.items = (start, unit) => {
-      if (unit !== 'day') return {};
+      if (unit !== 'day') return complete(unit);
       if (start < '2026-12-19T15' || start.startsWith('2026-12-21')) return EMPTY;
-      return { gap_from: start < '2026-12-20' ? null : start };
+      const isAfter = start.startsWith('2026-12-22');
+      return { ...complete(unit), ...(isAfter && { gap_from: '2026-12-21T15:00:00Z' }) };
     };
+    server.extent = { first_day: '2026-12-20', last_day: '2026-12-24' };
     await open();
     expect(week().getAllByRole('link')).toHaveLength(5);
     const surface = week().getByRole('slider');

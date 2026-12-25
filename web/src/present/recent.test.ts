@@ -14,16 +14,15 @@ const KNOWN: Partial<EnergyItem> = {
   ...{ charged_wh: 0, discharged_wh: 0, has_data: true, samples: 1440 },
 };
 
-/** All days for a date, with what is different on some of them. */
+/** All days for a date as the server sends them, with what is different on some of them. */
 function days(today = TODAY, change: Record<string, Partial<EnergyItem>> = {}): EnergyItem[] {
   const items: EnergyItem[] = [];
   const { from, to } = daysFor(today);
   for (let date = from; date < to; date = addDays(date, 1)) {
-    const { start, end } = energyOf(date);
+    const { end } = energyOf(date);
     items.push(
       energyOf(date, {
         ...KNOWN,
-        gap_from: new Date(Date.parse(start) - 60_000).toISOString(),
         energy_until: date === today ? new Date(NOW).toISOString() : end,
         ...change[date],
       }),
@@ -34,7 +33,7 @@ function days(today = TODAY, change: Record<string, Partial<EnergyItem>> = {}): 
 const NO_DATA = energyOf(TODAY);
 /** Without any data up to a date, and measured from the middle of that on. */
 const newOn = (date: string) => {
-  const change: Record<string, Partial<EnergyItem>> = { [date]: { gap_from: null, samples: 720 } };
+  const change: Record<string, Partial<EnergyItem>> = { [date]: { samples: 720 } };
   const { from } = daysFor(TODAY);
   for (let day = from; day < date; day = addDays(day, 1)) {
     const { start, end, ...rest } = NO_DATA;
@@ -42,8 +41,14 @@ const newOn = (date: string) => {
   }
   return change;
 };
-const recent = (items: EnergyItem[], totals: Parameters<typeof recentOf>[2] = NONE) =>
-  recentOf(items, NOW, totals, TODAY, 'Asia/Tokyo');
+const FIRST = '2021-12-25';
+const recent = (
+  items: EnergyItem[],
+  {
+    totals = NONE,
+    first = FIRST,
+  }: { totals?: Parameters<typeof recentOf>[2]; first?: string } = {},
+) => recentOf(items, NOW, totals, TODAY, first, 'Asia/Tokyo');
 
 it('asks once for the last days and the month, which can begin before each other', () => {
   expect(daysFor('2026-12-10')).toMatchObject({ from: '2026-12-01', to: '2026-12-11' });
@@ -70,7 +75,7 @@ describe('the last days and the month', () => {
     expect([from, to]).toEqual(['2026-11-27', '2026-12-04']);
     const items = days('2026-12-03');
     const now = Date.parse('2026-12-03T03:00:00Z');
-    const result = recentOf(items, now, NONE, '2026-12-03', 'Asia/Tokyo');
+    const result = recentOf(items, now, NONE, '2026-12-03', FIRST, 'Asia/Tokyo');
     expect(result.month?.energy.house_wh).toBe(6000);
     expect(result.week).toHaveLength(7);
   });
@@ -78,27 +83,41 @@ describe('the last days and the month', () => {
   it('have the same values of today as its totals, if those are newer', () => {
     const items = days();
     const value = { ...(items.at(-1) as EnergyItem), house_wh: 2600, pv_wh: 1700 };
-    const later = { value, time: NOW + 60_000 };
-    expect(recent(items, later).month?.energy.house_wh).toBe(20_600);
-    expect(recent(items, later).week.at(-1)?.item.pv_wh).toBe(1700);
-    expect(recent(items, { value, time: NOW - 60_000 }).month?.energy.house_wh).toBe(20_000);
+    const later = recent(items, { totals: { value, time: NOW + 60_000 } });
+    expect(later.month?.energy.house_wh).toBe(20_600);
+    expect(later.week.at(-1)?.item.pv_wh).toBe(1700);
+    expect(later.time).toBe(NOW + 60_000);
+    const earlier = recent(items, { totals: { value, time: NOW - 60_000 } });
+    expect([earlier.month?.energy.house_wh, earlier.time]).toEqual([20_000, NOW]);
     // Just after midnight, those of the day before may still be there.
     const old = { value: { ...value, start: energyOf('2026-12-09').start }, time: NOW + 60_000 };
-    expect(recent(items, old).month?.energy.house_wh).toBe(20_000);
+    expect(recent(items, { totals: old }).month?.energy.house_wh).toBe(20_000);
   });
 
   it('begin with the first record of a new home', () => {
-    const { week, yesterday, month, monthFrom } = recent(days(TODAY, newOn('2026-12-08')));
+    const { week, yesterday, month, monthFrom } = recent(days(TODAY, newOn('2026-12-08')), {
+      first: '2026-12-08',
+    });
     expect(week.map(({ isBefore }) => isBefore)).toEqual([
       ...[true, true, true, true, false, false, false],
     ]);
     expect(monthFrom).toBe('2026-12-08');
     expect(yesterday).not.toBeNull();
     expect(month?.energy.house_wh).toBe(6000);
+    expect(month && notesOnSide(month, '今月')).toEqual(['今月は途中から測定を始めました。']);
+  });
+
+  it('do not begin with a day of which some hours are missing', () => {
+    const some = { '2026-12-01': { samples: 900 }, '2026-12-09': { samples: 900 } };
+    const { yesterday, month } = recent(days(TODAY, some));
+    expect(month && notesOnSide(month, '今月')).toEqual([]);
+    expect(yesterday && notesOnSide(yesterday, '昨日')).toEqual([]);
   });
 
   it('have no yesterday on its first day', () => {
-    const { yesterday, month, monthFrom } = recent(days(TODAY, newOn(TODAY)));
+    const { yesterday, month, monthFrom } = recent(days(TODAY, newOn(TODAY)), {
+      first: TODAY,
+    });
     expect(yesterday).toBeNull();
     expect(monthFrom).toBe(TODAY);
     expect(month?.energy.house_wh).toBe(2000);
