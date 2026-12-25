@@ -1,18 +1,17 @@
 import { useMemo } from 'react';
 import { useNavigate } from 'react-router';
-import type { EnergyItem, Site } from '../../api/client';
-import { energyScale, PERCENT_SCALE, type Scale } from '../../charts/axis';
+import type { Site } from '../../api/client';
 import { BarStack, type BarsOf } from '../../charts/BarStack';
 import { leftAt, PLOT, widthOf } from '../../charts/geometry';
 import { type Reading, Readout, roomFor } from '../../charts/parts';
 import { limitsOf } from '../../energy/power';
-import { formatEnergy, formatPercent, partsOf, withUnit } from '../../format';
+import { formatEnergy, partsOf, withUnit } from '../../format';
 import { useAddress } from '../address';
 import { levelOf } from '../Bars';
 import { KINDS, type Limits } from '../period';
 import { addressBehind, NAMES, rowsOf } from '../rows';
 import type { PeriodData } from '../usePeriod';
-import { capacityCourseOf, emptyTime, healthCourseOf, noEfficiencyText } from './capacity';
+import { type Changing, COURSES, emptyTime, noEfficiencyText } from './capacity';
 import styles from './Details.module.css';
 import { Fact, Loading, Partial } from './parts';
 
@@ -72,12 +71,11 @@ export function Battery({ data, limits, site }: Props) {
           about={`機器が計算した値です（期間内の最後）。${withUnit(100, '%')}は劣化がない状態です。`}
         />
       </dl>
-      {(period.kind === 'year' || period.kind === 'all') && data.items.value && (
-        <>
-          <Course quantity={CAPACITY} {...{ data, limits, site }} />
-          <Course quantity={HEALTH} {...{ data, limits, site }} />
-        </>
-      )}
+      {(period.kind === 'year' || period.kind === 'all') &&
+        data.items.value &&
+        COURSES.map((quantity) => (
+          <Course key={quantity.name} {...{ quantity, data, limits, site }} />
+        ))}
       <Partial isPartial={is_partial} />
     </>
   );
@@ -85,34 +83,8 @@ export function Battery({ data, limits, site }: Props) {
 
 const HEIGHT = 7;
 
-/** Something of the battery that changes slowly. */
-interface Quantity {
-  readonly name: string;
-  readonly unit: string;
-  /** How much of what is stored makes one unit. */
-  readonly factor: number;
-  readonly courseOf: (items: readonly EnergyItem[]) => ReturnType<typeof capacityCourseOf>;
-  /** From 0, so that a small loss does not look dramatic. */
-  readonly scaleOf: (values: readonly (number | null)[]) => Scale;
-  readonly textOf: (value: number | null) => string;
-}
-
-const CAPACITY: Quantity = {
-  ...{ name: '放電可能容量', unit: 'kWh', factor: 1000 },
-  courseOf: capacityCourseOf,
-  scaleOf: (values) => energyScale([values]),
-  textOf: (value) => withUnit(formatEnergy(value), 'kWh'),
-};
-
-const HEALTH: Quantity = {
-  ...{ name: '電池の健康度', unit: '%', factor: 1 },
-  courseOf: healthCourseOf,
-  scaleOf: () => PERCENT_SCALE,
-  textOf: (value) => withUnit(formatPercent(value), '%'),
-};
-
 /** What it was in each month of a year, or in each year. */
-function Course({ quantity, data, limits, site }: Props & { quantity: Quantity }) {
+function Course({ quantity, data, limits, site }: Props & { quantity: Changing }) {
   const { name, unit: measure, factor, courseOf, scaleOf, textOf } = quantity;
   const { period, items } = data;
   const addressOf = useAddress(site);

@@ -1,15 +1,13 @@
 import type { EnergyItem, Summary } from '../../api/client';
 import { AMOUNTS } from '../../energy/columns';
 import { TOLERANCE_MS } from '../../energy/power';
-import { selfSufficiency } from '../../energy/shares';
 import { formatDay, formatEnergy, NONE, partsOf, withUnit } from '../../format';
 import { isWhole, notesOnSide, partialText, type Side, sideOf, sufficiencyOf } from '../compare';
 import { LEAST_DAYS } from '../details/average';
-import { longText } from '../details/capacity';
 import { shareText, sourceOf } from '../details/split';
 import { COUNTED, type Unusual } from '../events';
 import { hasEnergy } from '../notes';
-import { type Days, KINDS, type Period } from '../period';
+import { beginsIn, type Days, KINDS, type Period } from '../period';
 import type { Row } from '../rows';
 
 /*
@@ -23,21 +21,16 @@ const kwh = (value: number | null) => withUnit(formatEnergy(value), 'kWh');
 const isNone = (value: number) => Number(formatEnergy(value)) === 0;
 
 /** The days of a month or a year as one, and what is not known at its limits. */
-export function wholeOf(days: readonly EnergyItem[], { from, to }: Days, firstDay: string | null) {
-  return sideOf(days, firstDay !== null && from <= firstDay && firstDay < to);
-}
+export const wholeOf = (items: readonly EnergyItem[], days: Days, firstDay: string | null) =>
+  sideOf(items, beginsIn(days, firstDay));
 
 /** How one speaks of the time a year before: 「前年の11月」, 「前年」. */
 export const yearAgoName = ({ kind, from }: Period) =>
   kind === 'month' ? `前年の${withUnit(partsOf(from).month, '月')}` : '前年';
 
 /** 「12月24日（木）」 if the first record was after the start of the period, and `null` otherwise. */
-export function beginningOf(
-  whole: Side,
-  { from, to }: Days,
-  firstDay: string | null,
-): string | null {
-  if (firstDay === null || firstDay < from || firstDay >= to) return null;
+export function beginningOf(whole: Side, days: Days, firstDay: string | null): string | null {
+  if (firstDay === null || !beginsIn(days, firstDay)) return null;
   return whole.late > TOLERANCE_MS ? formatDay(firstDay) : null;
 }
 
@@ -74,13 +67,14 @@ export function conclusionOf({ period, energy, whole, yearAgo, beginning }: Know
     };
   }
   /** What is said of the time a year ago is only right beside something of the same length. */
-  const share = isAll && yearAgo && isWhole(yearAgo) ? sufficiencyOf(yearAgo) : null;
+  const isAlike = isAll && yearAgo !== null && isWhole(yearAgo) && sufficiencyOf(yearAgo) !== null;
+  const share = isAlike ? ownOf(yearAgo.energy) : null;
   const more = [
     ...(share === null
       ? []
-      : [`${yearAgoName(period)}の自給率は${withUnit(shareText(share), 'でした。')}`]),
-    // Of a beginning, the sentence itself speaks.
-    ...(isAll || beginning !== null
+      : [`${yearAgoName(period)}の自給率は${withUnit(share.share, 'でした。')}`]),
+    // Of a beginning, the sentence itself speaks, but not of anything else.
+    ...(isAll || (beginning !== null && isWhole({ ...whole, late: 0 }))
       ? []
       : ['電力量は実際と異なることがあります。理由は「電力量」の＊にあります。']),
   ];
@@ -180,13 +174,17 @@ export const isKnown = ({ item, marks, isBefore, isOpen }: Row) =>
 /** From this share on, a day has a mark. Discharging always takes a little from the grid, so 100 % is rare. */
 export const MOSTLY_PERCENT = 90;
 
-/** 「自給率」 of a day or a month, as it is shown everywhere else, without its unit. */
-export const shareOf = ({ item }: Row): number | null => {
-  const share = selfSufficiency(item);
-  return share === null ? null : Math.round(share);
-};
+/**
+ * 「自給率」 of some time. All of a report has it from here, so that nothing is 「99%以上」 in one place and 100% in
+ * another. `null` if it is not known or if nothing was used.
+ */
+export const ownOf = (energy: EnergyItem) => sourceOf(energy).parts?.own ?? null;
 
-export const isMostlyOwn = (row: Row) => (shareOf(row) ?? 0) >= MOSTLY_PERCENT;
+/** The same of a day or a month, in percent. */
+export const shareOf = ({ item }: Row): number | null => ownOf(item)?.percent ?? null;
+
+/** As it is shown. */
+export const isMostlyOwn = (row: Row) => Math.round(shareOf(row) ?? 0) >= MOSTLY_PERCENT;
 
 export interface Highest {
   readonly text: string;
@@ -205,10 +203,8 @@ export function highestAmount(rows: readonly Row[], of: (item: EnergyItem) => nu
 const kwhText = (text: string) => withUnit(text, 'kWh');
 
 /** The highest or the lowest self-sufficiency among some rows. */
-export function extremeShare(rows: readonly Row[], sign: 1 | -1) {
-  const found = extreme(rows, shareOf, String, sign);
-  return found && { ...found, text: withUnit(found.text, '%') };
-}
+export const extremeShare = (rows: readonly Row[], sign: 1 | -1) =>
+  extreme(rows, shareOf, shareText, sign);
 
 function extreme(
   rows: readonly Row[],
@@ -243,44 +239,26 @@ export function leftOutText(rows: readonly Row[], unit: 'day' | 'month'): string
   return `電力量が正確に分からない${unit === 'day' ? '日' : '月'}（${text}）は除いています。`;
 }
 
-/** For how many minutes there is no reading. */
-export const missingMinutes = ({ energy, expected_samples }: Summary) =>
+/** For how many minutes there is no reading, single ones included. */
+const missingMinutes = ({ energy, expected_samples }: Summary) =>
   Math.max(expected_samples - energy.samples, 0);
 
-const TOLERATED = TOLERANCE_MS / MINUTE_MS;
-
-/** How long nothing was measured, `null` if that was not long enough to matter. */
-export function missingText(summary: Summary): string | null {
-  const minutes = missingMinutes(summary);
-  return minutes > TOLERATED ? longText(minutes) : null;
-}
-
-/** The days or months in which more than a moment is missing, but not what was before the first record. */
-export const lacksReadings = ({ item, isBefore, marks }: Row): boolean => {
-  if (isBefore || marks.includes('lacks_start')) return false;
-  const length = (Date.parse(item.end) - Date.parse(item.start)) / MINUTE_MS;
-  return length - item.samples > TOLERATED;
-};
-
 /**
- * That there was no fault, no restraint and no time without the grid, as far as that is known. `null` if there was all
- * of it. If anything is missing, or from before the first record, this is only about what was measured.
+ * That there was no fault and no restraint. `null` if there were both. If anything is missing, or from before the first
+ * record, this is only about what was measured.
  *
- * Whether the grid was there is only counted if the device says so. Readings from before that was read have neither
- * this nor the state of health, so without that nothing is said.
+ * Nothing is said about times without the grid: the server counts them, but not for how long the device did not say.
  */
 export function absentText(
   all: readonly Unusual[],
   summary: Summary,
-  rows: readonly Row[],
   isNew: boolean,
 ): string | null {
-  const knowsGrid = rows.every(({ item }) => !item.has_data || item.health_last !== null);
-  const names = (['fault', 'restraint', 'islanded'] as const)
-    .filter((kind) => all.every((one) => one.kind !== kind) && (kind !== 'islanded' || knowsGrid))
+  const names = (['fault', 'restraint'] as const)
+    .filter((kind) => all.every((one) => one.kind !== kind))
     .map((kind) => COUNTED[kind]);
   if (names.length === 0 || summary.energy.samples === 0) return null;
-  const isAll = missingText(summary) === null && !isNew;
+  const isAll = missingMinutes(summary) <= TOLERANCE_MS / MINUTE_MS && !isNew;
   return `${isAll ? '' : '測定できた時間内では、'}${names.join('、')}はありませんでした。`;
 }
 

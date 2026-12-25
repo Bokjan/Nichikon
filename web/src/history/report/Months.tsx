@@ -1,12 +1,12 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
-import { energyScale, PERCENT_SCALE } from '../../charts/axis';
 import { leftAt, widthOf } from '../../charts/geometry';
 import { PlainBars } from '../../charts/PlainBars';
 import { Legend } from '../../charts/parts';
 import { formatEnergy, formatMonth, NONE, partsOf, withUnit } from '../../format';
+import { JOINER } from '../../noBreak';
 import ui from '../../ui/ui.module.css';
-import { capacityCourseOf, healthCourseOf } from '../details/capacity';
+import { COURSES } from '../details/capacity';
 import { MARKS } from '../notes';
 import { PAIR, pairOf, writeKwh } from '../pair';
 import { periodOf } from '../period';
@@ -15,7 +15,7 @@ import charts from './Charts.module.css';
 import type { Content } from './content';
 import styles from './Report.module.css';
 import { hasReport, reportAddress } from './reportPeriod';
-import { shareOf } from './statements';
+import { ownOf } from './statements';
 
 /** What was generated and used in each month of a year, and how much of that was not bought. */
 export function Months({ site, limits, rows }: Content) {
@@ -27,10 +27,7 @@ export function Months({ site, limits, rows }: Content) {
   const notes = rows.flatMap(({ date, marks }) =>
     marks.map((mark) => `${NAMES.month.short(date ?? '')}：${MARKS[mark]}`),
   );
-  const shareText = (row: Row) => {
-    const share = isMissing(row) ? null : shareOf(row);
-    return share === null ? NONE : String(share);
-  };
+  const shareText = (row: Row) => (isMissing(row) ? null : ownOf(row.item))?.share ?? NONE;
   return (
     <section aria-labelledby="months" className={ui.card} data-wide>
       <div className={ui.head}>
@@ -73,7 +70,9 @@ export function Months({ site, limits, rows }: Content) {
         自給率（%）
       </p>
       <div aria-hidden="true">
-        <Places rows={rows}>{(row) => <span>{row.isBefore ? '' : shareText(row)}</span>}</Places>
+        <Places rows={rows}>
+          {(row) => <span>{row.isBefore ? '' : <Narrow share={shareText(row)} />}</span>}
+        </Places>
       </div>
       {notes.map((note) => (
         <p key={note} className={styles.note}>
@@ -104,7 +103,7 @@ export function Months({ site, limits, rows }: Content) {
                   {PAIR.map(({ name, of }) => (
                     <td key={name}>{withUnit(formatEnergy(of(row.item)), 'kWh')}</td>
                   ))}
-                  <td>{withUnit(shareText(row), '%')}</td>
+                  <td>{shareText(row)}</td>
                 </tr>
               ))}
           </tbody>
@@ -113,6 +112,17 @@ export function Months({ site, limits, rows }: Content) {
     </section>
   );
 }
+
+/** 「99%以上」 without its unit, which is above all of them, and with what is after that below the number. */
+const Narrow = ({ share }: { share: string }) => {
+  const [number, more] = share.replace(JOINER, '').split('%');
+  return (
+    <>
+      {number}
+      {more && <span className={charts.limit}>{more}</span>}
+    </>
+  );
+};
 
 /** In rem. */
 const [BARS, COURSE] = [11, 5];
@@ -133,25 +143,6 @@ function Places({ rows, children }: { rows: readonly Row[]; children: (row: Row)
   );
 }
 
-const COURSES = [
-  {
-    name: '放電可能容量の推移',
-    unit: 'kWh',
-    courseOf: capacityCourseOf,
-    factor: 1000,
-    scaleOf: (values: readonly (number | null)[]) => energyScale([values]),
-    textOf: (value: number | null) => withUnit(formatEnergy(value), 'kWh'),
-  },
-  {
-    name: '電池の健康度の推移',
-    unit: '%',
-    courseOf: healthCourseOf,
-    factor: 1,
-    scaleOf: () => PERCENT_SCALE,
-    textOf: (value: number | null) => withUnit(value ?? NONE, '%'),
-  },
-] as const;
-
 /** How the battery has changed in a year, if anybody can see that in the numbers. */
 export function Course({ rows }: { rows: readonly Row[] }) {
   const all = COURSES.flatMap(({ courseOf, textOf, ...rest }) => {
@@ -169,7 +160,7 @@ export function Course({ rows }: { rows: readonly Row[] }) {
         return (
           <div key={name}>
             <h3>
-              {name}（{unit}）
+              {name}の推移（{unit}）
             </h3>
             <div className={charts.bars} aria-hidden="true">
               <PlainBars

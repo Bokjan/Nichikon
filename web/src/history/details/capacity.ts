@@ -1,5 +1,6 @@
 import type { EnergyItem, Summary } from '../../api/client';
-import { withUnit } from '../../format';
+import { energyScale, PERCENT_SCALE, type Scale } from '../../charts/axis';
+import { formatEnergy, formatPercent, withUnit } from '../../format';
 import { durationText } from '../events';
 import { shareText } from './split';
 
@@ -80,3 +81,31 @@ function courseOf(items: readonly EnergyItem[], read: (item: EnergyItem) => numb
     hasOther: items.slice(first, last + 1).some((item) => item.device_replaced),
   };
 }
+
+/** Something of the battery that changes slowly. */
+export interface Changing {
+  readonly name: string;
+  readonly unit: string;
+  /** How much of what is stored makes one unit. */
+  readonly factor: number;
+  readonly courseOf: (items: readonly EnergyItem[]) => ReturnType<typeof courseOf>;
+  /** From 0, so that a small loss does not look dramatic. */
+  readonly scaleOf: (values: readonly (number | null)[]) => Scale;
+  readonly textOf: (value: number | null) => string;
+}
+
+/** The same in the history and in the report of a year. */
+export const COURSES: readonly Changing[] = [
+  {
+    ...{ name: '放電可能容量', unit: 'kWh', factor: 1000 },
+    courseOf: capacityCourseOf,
+    scaleOf: (values) => energyScale([values]),
+    textOf: (value) => withUnit(formatEnergy(value), 'kWh'),
+  },
+  {
+    ...{ name: '電池の健康度', unit: '%', factor: 1 },
+    courseOf: healthCourseOf,
+    scaleOf: () => PERCENT_SCALE,
+    textOf: (value) => withUnit(formatPercent(value), '%'),
+  },
+];

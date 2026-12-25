@@ -134,7 +134,36 @@ describe('the report of a month', () => {
     const events = await region('出来事');
     await waitFor(() => expect(text(events)).toContain('異常（コード101）9日合計1時間30分'));
     expect(linkTo(events, '9日')).toBe('/sites/1/history/day/2026-11-09');
-    expect(text(events)).toContain('出力抑制、自立運転はありませんでした。');
+    expect(text(events)).toContain('出力抑制はありませんでした。');
+  });
+
+  it('lists the times without readings that the server names, and their total', async () => {
+    const missing = (start: string, end: string) =>
+      ({ kind: 'missing', mode: null, code: null, start, end }) as const;
+    // One minute is missing on each day.
+    server.items = (_, unit) => ({ samples: (MINUTES[unit] ?? 0) - 1 });
+    server.energy = { ...server.energy, samples: 43_170 };
+    openApp(NOVEMBER);
+    await waitFor(async () => expect(text(await region('出来事'))).toContain('ありませんでした'));
+    expect(text(await region('出来事'))).not.toContain('測定の途切れ');
+    cleanup();
+    server.events = {
+      periods: [
+        missing('2026-11-08T20:00:00Z', '2026-11-08T21:10:00Z'),
+        missing('2026-11-19T03:00:00Z', '2026-11-19T03:20:00Z'),
+      ],
+      truncated: [],
+    };
+    openApp(NOVEMBER);
+    const events = await region('出来事');
+    await waitFor(() => expect(text(events)).toContain('測定の途切れ9日19日合計1時間30分'));
+    cleanup();
+    // The older ones are not among them, and nor would they be in the total.
+    server.events = { ...server.events, truncated: ['missing'] };
+    openApp(NOVEMBER);
+    const some = await region('出来事');
+    await waitFor(() => expect(text(some)).toContain('測定の途切れ9日19日'));
+    expect(text(some)).not.toContain('合計');
   });
 
   it('says how often a full battery that was', async () => {
@@ -245,6 +274,18 @@ describe('the report of a year', () => {
     expect(text(records)).toContain('最も買電した月6.0 kWh9月');
     expect(text(records)).toContain('自給率が最も高い月95%5月');
     expect(text(records)).toContain('自給率が最も低い月25%9月');
+  });
+
+  it('has no share of 100% beside a conclusion of less', async () => {
+    server.energy = { ...server.energy, bought_wh: 60 };
+    openApp(YEAR);
+    expect(text(await region('まとめ'))).toContain('使った電気の99%以上を');
+    const months = await region('毎月の発電と消費');
+    const [, january] = within(months).getAllByRole('row');
+    expect(text(january as HTMLElement)).toBe('1月10.0 kWh8.0 kWh99%以上');
+    // The unit is above the numbers.
+    expect(text(months)).toContain('自給率（%）99以上');
+    expect(text(await region('この年の記録'))).toContain('自給率が最も高い月99%以上');
   });
 
   it('has the course of the battery only if it has changed', async () => {

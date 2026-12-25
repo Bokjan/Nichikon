@@ -313,6 +313,18 @@ export function unusualIn(events: Events, rows: readonly Row[]): Unusual[] {
   return [...modes, ...counted.filter(({ minutes }) => minutes !== 0)];
 }
 
+/**
+ * For how long nothing was measured, and in which rows, but without single readings that are missing. These would be in
+ * the total although no day has enough of them to be named. `null` if there was no such time.
+ */
+export function missingIn({ missing }: Events): Pick<Unusual, 'minutes' | 'isMeant'> | null {
+  if (missing.length === 0) return null;
+  return {
+    minutes: missing.reduce((sum, { start, end }) => sum + end - start, 0) / MINUTE_MS,
+    isMeant: ({ item }) => missing.some((time) => isWithin(time, limitsOf(item))),
+  };
+}
+
 /** What is counted by its readings, by its name. */
 export const COUNTED = { fault: '異常', islanded: ISLANDED, restraint: '出力抑制' } as const;
 

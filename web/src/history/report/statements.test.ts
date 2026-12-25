@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { EnergyItem, Periods } from '../../api/client';
 import { addDays } from '../../format';
 import { energyOf, summaryOf } from '../../test/server';
-import { eventsOf, unusualIn } from '../events';
+import { eventsOf, missingIn, unusualIn } from '../events';
 import { type Period, periodOf } from '../period';
 import { type Row, rowsOf } from '../rows';
 import {
@@ -14,10 +14,8 @@ import {
   highestAmount,
   isKnown,
   isMostlyOwn,
-  lacksReadings,
   leftOutText,
   measuredText,
-  missingText,
   tooFewText,
   wholeOf,
   yearAgoName,
@@ -90,6 +88,15 @@ describe('the conclusion', () => {
     );
   });
 
+  it('has the same share as the days and months, also of a year ago', () => {
+    const change: Change = () => ({ bought_wh: 32 });
+    expect(conclude({ days: change, ago: change })).toEqual([
+      '使った電気の99%以上を、買わずにまかないました。',
+      '消費240.0 kWhのうち、買電は1.0 kWhでした。',
+      '前年の11月の自給率は99%以上でした。',
+    ]);
+  });
+
   it('has another sentence if nothing was bought, or all', () => {
     expect(conclude({ days: () => ({ bought_wh: 0 }) })).toEqual([
       '使った電気のすべてを、買わずにまかないました。',
@@ -134,6 +141,15 @@ describe('the conclusion', () => {
       '使った電気の75%を、買わずにまかないました。',
       '11月24日（火）からの消費56.0 kWhのうち、買電は14.0 kWhでした。',
     ]);
+  });
+
+  it('says so if there is something else than the late beginning', () => {
+    const first = '2026-11-10';
+    const days: Change = (date) =>
+      date < first ? null : date === '2026-11-20' ? { device_replaced: true, samples: 600 } : {};
+    expect(conclude({ days, first })[2]).toBe(
+      '電力量は実際と異なることがあります。理由は「電力量」の＊にあります。',
+    );
   });
 
   it('is from the whole month if the first record was at its start', () => {
@@ -237,6 +253,15 @@ describe('records', () => {
     ).toBeNull();
   });
 
+  it('do not take nearly all of a share for all of it, unless nothing was bought as it is shown', () => {
+    const best = (bought_wh: number) =>
+      extremeShare(
+        rows(() => ({ bought_wh })),
+        1,
+      )?.text;
+    expect([best(60), best(40)]).toEqual([...['99%以上', '100%']]);
+  });
+
   it('do not count what was before the first record as left out', () => {
     const all = rows((date) => (date < '2026-11-20' ? null : {}), '2026-11-20');
     expect(leftOutText(all, 'day')).toBeNull();
@@ -275,25 +300,26 @@ describe('what did not happen', () => {
     const rows = rowsIn(NOVEMBER, days, first);
     const all = unusualIn(eventsOf({ periods }, LATER), rows);
     const summary = summaryOf(whole.energy, { expected_samples: 30 * DAY_MINUTES });
-    return absentText(all, summary, rows, NOVEMBER.from < first);
+    return absentText(all, summary, beginningOf(whole, NOVEMBER, first) !== null);
   };
 
   it('is said if everything was measured', () => {
-    expect(absent(() => ({}))).toBe('異常、出力抑制、自立運転はありませんでした。');
-    expect(absent(() => ({ faulty: 3 }))).toBe('出力抑制、自立運転はありませんでした。');
-    expect(absent(() => ({ faulty: 3, restrained: 1, islanded: 1 }))).toBeNull();
+    expect(absent(() => ({}))).toBe('異常、出力抑制はありませんでした。');
+    expect(absent(() => ({ faulty: 3 }))).toBe('出力抑制はありませんでした。');
+    expect(absent(() => ({ faulty: 3, restrained: 1 }))).toBeNull();
   });
 
   it('is only about what was measured if anything is missing', () => {
-    const text = '測定できた時間内では、異常、出力抑制、自立運転はありませんでした。';
+    const text = '測定できた時間内では、異常、出力抑制はありませんでした。';
     expect(absent((date) => (date === '2026-11-05' ? null : {}))).toBe(text);
     expect(absent((date) => (date < '2026-11-24' ? null : {}), [], '2026-11-24')).toBe(text);
+    // Nothing is missing if the first record was at the very beginning.
+    expect(absent(() => ({}), [], '2026-11-01')).toBe('異常、出力抑制はありませんでした。');
   });
 
-  it('says nothing about the grid if the device did not', () => {
-    expect(absent((date) => (date < '2026-11-10' ? { health_last: null } : {}))).toBe(
-      '異常、出力抑制はありませんでした。',
-    );
+  it('is not said about the grid, of which nobody knows for how long the device said nothing', () => {
+    // Its state of health is known, but that is another property.
+    expect(absent(() => ({ islanded: 0, health_last: 95 }))).not.toContain('自立運転');
   });
 });
 
@@ -301,29 +327,33 @@ describe('missing readings', () => {
   const summary = (samples: number) =>
     summaryOf(energyOf('2026-11-01', { samples }), { expected_samples: 43_200 });
 
-  it('are counted if they are more than a moment', () => {
-    expect(missingText(summary(43_198))).toBeNull();
-    expect(missingText(summary(43_000))).toBe('3時間20分');
-    expect(missingText(summary(43_300))).toBeNull();
+  const missing = (...times: [start: string, end: string][]) => {
+    const periods = times.map(([start, end]) => ({
+      ...{ kind: 'missing', mode: null, code: null, start, end },
+    })) as Periods['periods'];
+    const found = missingIn(eventsOf({ periods }, LATER));
+    const rows = rowsIn(
+      NOVEMBER,
+      // Two minutes are missing on each day, of which the server does not speak.
+      daysOf(NOVEMBER, () => ({ samples: 1438 })),
+    );
+    return found && [found.minutes, rows.filter(found.isMeant).map(({ date }) => date)];
+  };
+
+  it('are those times that the server lists, and not all of single minutes', () => {
+    expect(missing()).toBeNull();
+    expect(missing(['2026-11-19T20:00:00Z', '2026-11-19T23:20:00Z'])).toEqual([
+      ...[200, ['2026-11-20']],
+    ]);
   });
 
-  it('are found on their days, but not before the first record', () => {
-    const days = daysOf(NOVEMBER, (date) => {
-      if (date < '2026-11-10') return null;
-      return date === '2026-11-20' ? { samples: 1000 } : {};
-    });
-    const rows = rowsIn(NOVEMBER, days, '2026-11-10');
-    expect(rows.filter(lacksReadings).map(({ date }) => date)).toEqual(['2026-11-20']);
-  });
-
-  it('are none on a day that is an hour shorter, because the clock was changed', () => {
-    const march = periodOf('month', '2026-03-01');
-    const day = {
-      ...energyOf('2026-03-29', KNOWN),
-      ...{ start: '2026-03-28T23:00:00Z', end: '2026-03-29T22:00:00Z', samples: 23 * 60 },
-    };
-    const [row] = rowsOf(march, [day], LATER, FIRST, 'Europe/Berlin');
-    expect(row && lacksReadings(row)).toBe(false);
+  it('are on each day that they touch', () => {
+    expect(
+      missing(
+        ['2026-11-04T14:00:00Z', '2026-11-04T16:00:00Z'],
+        ['2026-11-09T14:00:00Z', '2026-11-09T15:00:00Z'],
+      ),
+    ).toEqual([180, ['2026-11-04', '2026-11-05', '2026-11-09']]);
   });
 
   it('are left over from the part that was measured', () => {

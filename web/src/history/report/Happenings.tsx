@@ -3,23 +3,25 @@ import { Link } from 'react-router';
 import ui from '../../ui/ui.module.css';
 import { longText } from '../details/capacity';
 import { lackingIn } from '../EventNotes';
-import { eventsOf, unusualIn } from '../events';
+import { eventsOf, missingIn, unusualIn } from '../events';
 import { addressOf } from '../period';
 import { type Row, runsOf } from '../rows';
 import { type Content, choiceOf } from './content';
 import facts from './Facts.module.css';
 import { NotesBelow } from './parts';
-import { absentText, lacksReadings, missingText } from './statements';
+import { absentText, beginningOf } from './statements';
 
 /** What was different from usual, and on which days or in which months. */
-export function Happenings({ data, site, limits, period, summary, rows }: Content) {
+export function Happenings({ data, site, limits, period, summary, rows, whole }: Content) {
   const { value, time, hasFailed } = data.events;
   const unit = period.kind === 'month' ? 'day' : 'month';
   const events = value && time !== null ? eventsOf(value, time) : null;
   const all = events ? unusualIn(events, rows) : [];
-  const isNew = limits.first !== null && period.from < limits.first;
-  const missing = missingText(summary);
-  const absent = events && absentText(all, summary, rows, isNew);
+  const missing = events && missingIn(events);
+  const absent =
+    events && absentText(all, summary, beginningOf(whole, period, limits.first) !== null);
+  // Of the newest ones alone, the total would be too small.
+  const isAllMissing = !value?.truncated.includes('missing');
   const when = (isMeant: (row: Row) => boolean) =>
     runsOf(rows, unit, isMeant).map(({ name, first }) => (
       <Link key={name} to={addressOf(site.id, choiceOf(first.date ?? '', unit))}>
@@ -44,8 +46,11 @@ export function Happenings({ data, site, limits, period, summary, rows }: Conten
           </Happening>
         ))}
         {missing !== null && (
-          <Happening name="測定の途切れ" length={`合計${missing}`}>
-            {when(lacksReadings)}
+          <Happening
+            name="測定の途切れ"
+            length={isAllMissing ? longLength(missing.minutes ?? 0) : null}
+          >
+            {when(missing.isMeant)}
           </Happening>
         )}
       </dl>
