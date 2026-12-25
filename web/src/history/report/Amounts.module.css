@@ -1,0 +1,135 @@
+.amounts {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.amounts :is(th, td) {
+  padding: 0.42rem 0.25rem;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.amounts thead :is(th, td) {
+  padding-block: 0;
+  color: var(--text-muted);
+  font-size: var(--type-small);
+  font-weight: 400;
+}
+
+.amounts thead a {
+  display: inline-block;
+  padding-block: 0.7rem;
+}
+
+@media print {
+  .amounts :is(th, td) {
+    padding-block: 0.3rem;
+  }
+
+  .amounts thead a {
+    padding-block: 0;
+  }
+}
+
+.amounts tbody tr + tr > * {
+  border-top: 1px solid var(--border);
+}
+
+.amounts tbody th {
+  font-weight: 400;
+  text-align: left;
+}
+
+.amounts tbody svg {
+  width: 1.15em;
+  height: 1.15em;
+  margin-right: 0.4rem;
+  color: var(--color);
+  vertical-align: -0.2em;
+}
+
+.amounts tbody td {
+  color: var(--text-muted);
+}
+
+.amounts tbody th + td {
+  color: var(--text);
+  font-size: var(--type-large);
+  font-weight: 600;
+}
+
+.divided + .divided {
+  margin-top: 1rem;
+}
+
+.divided h3 {
+  margin: 0;
+  font-size: var(--type-medium);
+  font-weight: 400;
+}
+
+.divided strong {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.parts {
+  display: flex;
+  gap: calc(2 * var(--px));
+  height: 1.75rem;
+  margin: 0.3rem 0 0.5rem;
+}
+
+@media print {
+  .parts {
+    height: 1.4rem;
+  }
+}
+
+.parts > span {
+  flex-basis: 0;
+  min-width: calc(3 * var(--px));
+  background: var(--color);
+  forced-color-adjust: none;
+  print-color-adjust: exact;
+}
+
+.parts > :first-child {
+  border-top-left-radius: calc(6 * var(--px));
+  border-bottom-left-radius: calc(6 * var(--px));
+}
+
+.parts > :last-child {
+  border-top-right-radius: calc(6 * var(--px));
+  border-bottom-right-radius: calc(6 * var(--px));
+}
+
+.keys > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 4.2em;
+  gap: 0 0.5rem;
+  font-size: var(--type-medium);
+  font-variant-numeric: tabular-nums;
+}
+
+.keys dd {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.keys dd:last-child {
+  font-weight: 600;
+}
+
+.keys dt::before {
+  display: inline-block;
+  width: 0.75em;
+  height: 0.75em;
+  margin-right: 0.45em;
+  border-radius: calc(3 * var(--px));
+  background: var(--color);
+  forced-color-adjust: none;
+  print-color-adjust: exact;
+  content: "";
+}

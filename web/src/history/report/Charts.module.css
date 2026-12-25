@@ -1,0 +1,119 @@
+.legend {
+  font-size: var(--type-small);
+}
+
+.legend > span::before {
+  display: inline-block;
+  width: 0.75em;
+  height: 0.75em;
+  margin-right: 0.45em;
+  border-radius: calc(3 * var(--px));
+  background: var(--color);
+  forced-color-adjust: none;
+  print-color-adjust: exact;
+  content: "";
+}
+
+.chart {
+  position: relative;
+  height: 13rem;
+}
+
+@media print {
+  .chart {
+    height: 10rem;
+  }
+}
+
+.chart > svg {
+  position: absolute;
+  overflow: visible;
+  forced-color-adjust: none;
+}
+
+.line {
+  fill: none;
+  stroke: var(--color);
+  stroke-width: 2.5;
+  vector-effect: non-scaling-stroke;
+}
+
+.area {
+  fill: var(--color);
+  opacity: 0.15;
+}
+
+.tick {
+  position: absolute;
+  bottom: 0;
+  color: var(--text-muted);
+  font-size: var(--type-tiny);
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+
+.bars {
+  display: grid;
+}
+
+.places {
+  position: relative;
+  height: 1.75rem;
+  font-size: min(var(--type-tiny), 3.6cqi);
+  font-variant-numeric: tabular-nums;
+}
+
+.places > li {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+
+.places > li > * {
+  display: grid;
+  place-content: center;
+  height: 100%;
+  border-radius: var(--radius-small);
+  white-space: nowrap;
+}
+
+.name {
+  position: relative;
+}
+
+/* 「10月」 to 「12月」 would touch each other. */
+@container (max-width: 26rem) {
+  .unit {
+    display: none;
+  }
+}
+
+.mark {
+  position: absolute;
+  top: -0.375rem;
+  left: 100%;
+  font-size: 0.625rem;
+}
+
+.caption {
+  color: var(--text-muted);
+  font-size: var(--type-tiny);
+}
+
+.courses {
+  display: grid;
+  gap: 1rem 2.5rem;
+  margin-top: 1rem;
+}
+
+@container (min-width: 45rem) {
+  .courses {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.courses h3 {
+  margin: 0;
+  font-size: var(--type-medium);
+  font-weight: 400;
+}

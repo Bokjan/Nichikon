@@ -28,6 +28,10 @@ const HistoryPage = lazy(async () => ({
   default: (await import('./pages/HistoryPage')).HistoryPage,
 }));
 
+const ReportPage = lazy(async () => ({
+  default: (await import('./pages/ReportPage')).ReportPage,
+}));
+
 /** Has to be inside of a router. */
 export function App({ store }: { store: SessionStore }) {
   useEffect(() => store.start(), [store]);
@@ -63,6 +67,14 @@ function Screens() {
             element={
               <Suspense fallback={<Waiting />}>
                 <HistoryPage />
+              </Suspense>
+            }
+          />
+          <Route
+            path="/sites/:id/history/report/:period"
+            element={
+              <Suspense fallback={<Waiting />}>
+                <ReportPage />
               </Suspense>
             }
           />

@@ -63,6 +63,11 @@ const PAGES: [
   ],
   ['/sites/1', LOGIN, ofSite('自宅', '自宅')],
   ['/sites/1/history', LOGIN, ofSite('自宅の履歴', '自宅の履歴')],
+  ...['2026年11月', '2025年'].map((name): (typeof PAGES)[number] => [
+    `/sites/1/history/report/${name === '2025年' ? '2025' : '2026-11'}`,
+    LOGIN,
+    ofSite(`${name}のレポート`, `${name}のレポート`),
+  ]),
   ['/sites/1/settings', LOGIN, ofSite('自宅の設定', NOT_OWNER)],
   ['/sites/1/settings/setup', LOGIN, ofSite('自宅の準備', NOT_OWNER)],
   ['/account', LOGIN, 'アカウント'],
@@ -146,9 +151,15 @@ async function settle() {
 }
 
 it('covers every address of the program', () => {
-  const routes = [...app.matchAll(/<Route\s+path="([^"]+)"/g)].map(([, path = '']) =>
-    path === '*' ? '/nothing' : path.replace(':id', '1').replace(/\/:.*/, ''),
-  );
+  const routes = [...app.matchAll(/<Route\s+path="([^"]+)"/g)].flatMap(([, path = '']) => {
+    if (path === '*') return '/nothing';
+    const ofSite = path.replace(':id', '1');
+    // A month and a year look different.
+    if (ofSite.endsWith('/report/:period')) {
+      return ['2026-11', '2025'].map((period) => ofSite.replace(':period', period));
+    }
+    return ofSite.replace(/\/:.*/, '');
+  });
   expect(routes.length).toBeGreaterThan(9);
   const covered = PAGES.map(([path]) => path);
   expect([...routes, '/', RESET_PAGE, INVITATION_PAGE].sort()).toEqual(covered.sort());
@@ -158,6 +169,8 @@ describe.each(roles)('%s', (role) => {
   beforeEach(() => enter(role));
 
   it.each(PAGES)('gets the right screen at %s', async (path, nobody, headings) => {
+    // Without any, there is no report.
+    server.energy = { has_data: true };
     openApp(path);
     const others = (role: Exclude<Role, 'nobody'>) =>
       typeof headings === 'string' ? headings : headings[role];

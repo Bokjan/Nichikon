@@ -4,6 +4,8 @@ import { useParams } from 'react-router';
 import type { Site } from '../api/client';
 import { useHomeDate } from '../energy/today';
 import { formatMoment, formatTime, sideBySide } from '../format';
+import { NewReports } from '../history/report/ReportLinks';
+import { useNewReports } from '../history/report/useReport';
 import { useFullView } from '../layout/fullView';
 import { ChevronDownIcon } from '../layout/icons';
 import { useSites } from '../layout/Layout';
@@ -92,6 +94,7 @@ function Screen({ site, live }: { site: Site; live: LiveSnapshot }) {
   const hasBand = notice !== null || reading?.fault === true || isIslanded;
   const layout = usePresentLayout({ hasMenu: !isFull, hasBand });
   const { date } = useHomeDate(site, minute, canFetch && layout !== 'narrow');
+  const reports = <NewReports site={site} reports={useNewReports(site, date, canFetch)} />;
   const lastReading = reading && formatMoment(reading.ts, site.timezone, minute);
   // When the collector has just come back, new values are only a moment away.
   const isPast = isStale && (notice !== null || live.state?.collector.connection === 'connecting');
@@ -128,9 +131,11 @@ function Screen({ site, live }: { site: Site; live: LiveSnapshot }) {
           lastReading={isStale ? lastReading : null}
           isHidden={notice !== null}
         />
+        {layout === 'dashboard' && reports}
         {layout === 'dashboard' && <Clock site={site} minute={minute} />}
         {layout !== 'narrow' && <FullViewButtons />}
       </div>
+      {layout !== 'dashboard' && reports}
       <Notice
         kind={isReason ? 'info' : 'warning'}
         text={notice && noticeText(notice, site.role)}

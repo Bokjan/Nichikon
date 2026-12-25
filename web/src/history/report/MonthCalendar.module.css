@@ -1,0 +1,137 @@
+.calendar {
+  border-spacing: calc(4 * var(--px));
+  /* So that only the cells have something between them. */
+  margin: calc(-4 * var(--px));
+  width: calc(100% + 8 * var(--px));
+  table-layout: fixed;
+  font-variant-numeric: tabular-nums;
+}
+
+.calendar :is(th, td) {
+  padding: 0;
+  text-align: center;
+}
+
+.calendar th {
+  color: var(--text-muted);
+  font-size: var(--type-tiny);
+  font-weight: 400;
+}
+
+.day {
+  display: grid;
+  align-content: center;
+  min-height: max(var(--target), 3.1rem);
+  padding: 0.2rem 0;
+  border-radius: calc(6 * var(--px));
+  font-size: var(--type-body);
+  line-height: 1.25;
+  forced-color-adjust: none;
+  print-color-adjust: exact;
+}
+
+span.day {
+  align-content: start;
+  color: var(--text-muted);
+  font-size: 0.6875rem;
+}
+
+.calendar a.day {
+  text-decoration: none;
+}
+
+.date {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35em;
+  font-size: 0.6875rem;
+}
+
+.dot {
+  display: inline-block;
+  flex: none;
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 50%;
+  background: currentcolor;
+  forced-color-adjust: none;
+  print-color-adjust: exact;
+}
+
+.key {
+  margin-right: 0.35em;
+}
+
+.day[data-step] {
+  color: var(--on-solar-few);
+}
+
+.day[data-step="0"] {
+  background: var(--solar-0);
+}
+
+.day[data-step="1"] {
+  background: var(--solar-1);
+}
+
+.day[data-step="2"] {
+  background: var(--solar-2);
+}
+
+.day[data-step="3"] {
+  background: var(--solar-3);
+}
+
+.day[data-step="4"] {
+  background: var(--solar-4);
+  color: var(--on-solar-some);
+}
+
+.day[data-step="5"] {
+  background: var(--solar-5);
+  color: var(--on-solar-much);
+}
+
+.day[data-step="6"] {
+  background: var(--solar-6);
+  color: var(--on-solar-much);
+}
+
+/* Not one of these amounts. The number on it has to be read, so the lines are faint. */
+.day[data-unsure],
+.unsure {
+  background: repeating-linear-gradient(
+      135deg,
+      var(--border) 0 1px,
+      transparent 1px calc(6 * var(--px))
+    )
+    var(--surface);
+  print-color-adjust: exact;
+}
+
+.unsure {
+  display: inline-block;
+  width: 1.5em;
+  height: 0.9em;
+  margin-right: 0.4em;
+  border-radius: calc(3 * var(--px));
+  vertical-align: -0.05em;
+  forced-color-adjust: none;
+}
+
+@media (hover: hover) {
+  .calendar a.day:hover {
+    box-shadow: 0 0 0 calc(2 * var(--px)) var(--text-muted);
+  }
+}
+
+.calendar a.day:active {
+  box-shadow: 0 0 0 calc(2 * var(--px)) var(--text);
+}
+
+@media print {
+  .day {
+    min-height: 2.5rem;
+  }
+}

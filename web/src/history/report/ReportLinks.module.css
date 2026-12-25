@@ -1,0 +1,71 @@
+.button {
+  text-decoration: none;
+}
+
+/* The last one in its card, up to the edges of that. */
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: calc(48 * var(--px));
+  margin: calc(12 * var(--px)) calc(-1 * var(--pad)) calc(-1 * var(--pad));
+  padding: 0 var(--pad);
+  border-top: 1px solid var(--border);
+  border-radius: 0 0 calc(var(--radius-card) - 1px) calc(var(--radius-card) - 1px);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.row > svg {
+  color: var(--text-muted);
+}
+
+.row:active {
+  background: var(--surface-active);
+}
+
+.row:focus-visible {
+  outline-offset: calc(-3 * var(--px));
+}
+
+.line {
+  display: flex;
+  align-items: flex-start;
+  gap: calc(8 * var(--px));
+  min-height: var(--target);
+  color: var(--text-muted);
+  font-size: var(--type-small);
+}
+
+/* Beside the first one, also if there are two below each other. */
+.line > svg {
+  flex: none;
+  height: var(--target);
+}
+
+.line > span {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1rem;
+}
+
+.line a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+  color: inherit;
+  text-decoration-line: underline;
+  text-decoration-color: var(--border-control);
+  text-underline-offset: calc(3 * var(--px));
+  white-space: nowrap;
+}
+
+@media (hover: hover) {
+  .row:hover {
+    background: var(--surface);
+  }
+
+  .line a:hover {
+    color: var(--text);
+  }
+}

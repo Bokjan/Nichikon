@@ -16,6 +16,23 @@
     calc(16 * var(--px) + var(--safe-bottom)) calc(var(--gutter) + var(--safe-left));
 }
 
+/* On paper there is nowhere to go. */
+@media print {
+  .layout {
+    display: block;
+    min-height: 0;
+  }
+
+  .layout > :not(.main) {
+    display: none;
+  }
+
+  .main {
+    max-width: none;
+    padding: 0;
+  }
+}
+
 /* Only visible while it has the focus. */
 .skip {
   position: fixed;

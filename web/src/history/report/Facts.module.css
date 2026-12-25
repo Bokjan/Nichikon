@@ -1,0 +1,90 @@
+.facts > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 1rem;
+  padding: 0.28rem 0;
+}
+
+.facts dt,
+.happenings dt {
+  color: var(--text-muted);
+  font-size: var(--type-medium);
+}
+
+.facts dd {
+  margin-left: auto;
+  text-align: right;
+}
+
+.facts strong {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.about {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0 0.6em;
+  color: var(--text-muted);
+  font-size: var(--type-small);
+  font-variant-numeric: tabular-nums;
+}
+
+@container (min-width: 45rem) {
+  .battery {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 2.5rem;
+  }
+}
+
+.facts strong:not(:last-child) {
+  margin-right: 0.5rem;
+}
+
+/* The days begin below each other, unless there is no room beside the names. */
+.happenings > div {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 0 1rem;
+  align-items: baseline;
+  padding: 0.28rem 0;
+}
+
+@container (max-width: 21rem) {
+  .happenings > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.happenings dd {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.5rem;
+  align-items: baseline;
+  font-size: var(--type-medium);
+  font-variant-numeric: tabular-nums;
+}
+
+.runs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0 0.75em;
+}
+
+.absent {
+  margin-top: 0.25rem;
+  color: var(--text-muted);
+  font-size: var(--type-medium);
+}
+
+/* So that a month usually fits on one page. */
+@media print {
+  .facts > div,
+  .happenings > div {
+    padding-block: 0.12rem;
+  }
+}

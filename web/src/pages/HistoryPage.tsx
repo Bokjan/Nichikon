@@ -14,6 +14,7 @@ import { NO_DETAILS } from '../history/details/state';
 import { Section } from '../history/Frame';
 import { PeriodBar } from '../history/PeriodBar';
 import { addressOf, type Choice, KINDS, periodOf, readChoice, titleOf } from '../history/period';
+import { ReportButton, ReportRow } from '../history/report/ReportLinks';
 import { Rows } from '../history/Table';
 import { Totals } from '../history/Totals';
 import { useExtent, usePeriod } from '../history/usePeriod';
@@ -134,6 +135,7 @@ function Screen({ site, choice, today, minute, isVisible }: ScreenProps) {
       <PeriodBar {...{ site, choice, period, limits }} shown={shown.period}>
         {/* Without anything to show, only the room for it is there, so that the page stays where it is. */}
         <div className={styles.controls} data-none={hasNothing || undefined}>
+          <ReportButton {...{ site, limits }} data={shown} />
           <CompareSelect {...{ period, limits }} chosen={compare} choose={chooseCompare} />
           <Segments
             className={styles.views}
@@ -162,6 +164,7 @@ function Screen({ site, choice, today, minute, isVisible }: ScreenProps) {
           <div className={ui.card}>
             <Totals data={shown} {...{ firstDay, site }} />
             <Comparison data={shown} {...{ firstDay, site }} />
+            <ReportRow {...{ site, limits }} data={shown} />
           </div>
           <div className={`${ui.card} ${styles.charts}`}>
             <Section
