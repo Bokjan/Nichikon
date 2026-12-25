@@ -226,7 +226,7 @@ async fn read_arp_table() -> io::Result<Vec<Ipv4Addr>> {
     Ok(Vec::new())
 }
 
-/// Lines look like `10.0.0.1  0x1  0x2  a4:00:00:00:00:01  *  eth0`; flags 0 marks a failed lookup.
+/// Lines look like `192.0.2.1  0x1  0x2  a4:00:00:00:00:01  *  eth0`; flags 0 marks a failed lookup.
 #[cfg(any(target_os = "linux", test))]
 fn parse_proc_arp(text: &str) -> Vec<Ipv4Addr> {
     text.lines()
