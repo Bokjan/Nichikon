@@ -114,7 +114,16 @@ export interface Scale {
 }
 
 const INTERVALS_KW = [0.5, 1, 2, 5, 10, 20, 50, 100];
-const INTERVALS_KWH = [1, 10, 100, 1000, 10_000].flatMap((unit) => [unit, 2 * unit, 5 * unit]);
+const INTERVALS_KWH: readonly number[] = [1, 10, 100, 1000, 10_000].flatMap((unit) => [
+  unit,
+  2 * unit,
+  5 * unit,
+]);
+/** For the energy of an hour: as much as so many kW all of the time, and mostly less than one. */
+export const INTERVALS_OF_HOUR: readonly number[] = INTERVALS_KW;
+
+/** One of the two directions of something that goes both ways: above 0 or below it. */
+export type Side = 'up' | 'down';
 
 type Values = readonly (number | null)[];
 
@@ -135,13 +144,21 @@ function upwards(most: number, intervals: readonly number[]): Scale {
 
 /**
  * An axis for something that goes both ways, with 0 in between and at most five lines besides. There
- * is always something of both sides, so that one sees that nothing went the other way.
+ * is always something of both sides, so that one sees that nothing went the other way. Unless only one
+ * `side` is wanted: then it ends at 0.
  */
-function bothWays(up: number, down: number, intervals: readonly number[]): Scale & { min: number } {
+function bothWays(
+  up: number,
+  down: number,
+  intervals: readonly number[],
+  side: Side | null,
+): Scale & { min: number } {
   const steps = (value: number, interval: number) => Math.max(Math.ceil(value / interval), 1);
-  const fits = (interval: number) => steps(up, interval) + steps(down, interval) <= 5;
-  const interval = intervals.find(fits) ?? 100_000;
-  return { interval, min: -steps(down, interval) * interval, max: steps(up, interval) * interval };
+  const above = (interval: number) => (side === 'down' ? 0 : steps(up, interval));
+  const below = (interval: number) => (side === 'up' ? 0 : steps(down, interval));
+  const interval = intervals.find((one) => above(one) + below(one) <= 5) ?? 100_000;
+  // Not the other way around, which would give a 0 with a sign.
+  return { interval, min: 0 - below(interval) * interval, max: above(interval) * interval };
 }
 
 /** For power in W, on an axis in kW that goes up to at least 1. */
@@ -150,19 +167,27 @@ export function powerScale(series: readonly Values[]): Scale {
 }
 
 /** For power that goes both ways, in W. */
-export function signedPowerScale(values: Values): Scale & { min: number } {
+export function signedPowerScale(
+  values: Values,
+  side: Side | null = null,
+): Scale & { min: number } {
   const down = values.map((value) => value && -value);
-  return bothWays(most([values], 0), most([down], 0), INTERVALS_KW);
+  return bothWays(most([values], 0), most([down], 0), INTERVALS_KW, side);
 }
 
 /** For energy in Wh, on an axis in kWh that goes up to at least 1. */
-export function energyScale(series: readonly Values[]): Scale {
-  return upwards(most(series, 1), INTERVALS_KWH);
+export function energyScale(series: readonly Values[], intervals = INTERVALS_KWH): Scale {
+  return upwards(most(series, 1), intervals);
 }
 
 /** For energy that went one way and energy that went the other way, both in Wh and neither negative. */
-export function signedEnergyScale(up: Values, down: Values): Scale & { min: number } {
-  return bothWays(most([up], 0), most([down], 0), INTERVALS_KWH);
+export function signedEnergyScale(
+  up: Values,
+  down: Values,
+  side: Side | null = null,
+  intervals = INTERVALS_KWH,
+): Scale & { min: number } {
+  return bothWays(most([up], 0), most([down], 0), intervals, side);
 }
 
 export const PERCENT_SCALE: Scale = { max: 100, interval: 50 };

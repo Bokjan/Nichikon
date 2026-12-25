@@ -7,6 +7,11 @@
   white-space: nowrap;
 }
 
+.legend > .key {
+  display: flex;
+  align-items: center;
+}
+
 /* With another key beside it. */
 .legend:has([data-pale]) {
   font-size: min(0.8125rem, 4.8vw);
@@ -16,8 +21,59 @@
 .key[data-pale] {
   flex: 0 1 auto;
   min-width: 1.5em;
+}
+
+.key[data-pale] > span {
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+fieldset.legend {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+/* Switches its line or its bars off. Above the surface that lies over the charts. */
+button.key {
+  position: relative;
+  z-index: 1;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* As large as a finger, into the room below the chart before and above the plot. A mouse needs that for the charts. */
+@media (pointer: coarse) {
+  button.key::after {
+    position: absolute;
+    inset: min(0px, (100% - var(--target)) / 2) -6px;
+    content: "";
+  }
+}
+
+button.key[aria-disabled] {
+  cursor: default;
+}
+
+@media (hover: hover) {
+  button.key:not([aria-disabled]):hover {
+    background: var(--surface-active);
+    box-shadow: 0 0 0 3px var(--surface-active);
+  }
+}
+
+/* Struck out, and with an empty mark: not only paler. */
+button.key[aria-pressed="false"] {
+  color: var(--text-muted);
+}
+
+button.key[aria-pressed="false"] > span {
+  text-decoration: line-through;
 }
 
 .unit {
@@ -27,6 +83,7 @@
 
 .key::before {
   display: inline-block;
+  flex: none;
   width: 14px;
   height: 3px;
   margin-right: 6px;
@@ -192,4 +249,10 @@
 .key[data-pale][data-bar]::before {
   border: 1px solid var(--color);
   background: color-mix(in srgb, var(--color) 30%, transparent);
+}
+
+/* The same for all of them. */
+button.key[aria-pressed="false"]:is([data-place], [data-pale][data-bar])::before {
+  border: 1px solid var(--border-control);
+  background: none;
 }

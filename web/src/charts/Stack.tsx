@@ -1,4 +1,5 @@
 import { lazy, Suspense, useMemo, useState } from 'react';
+import { isFlowing } from '../format';
 import type { Scale, Tick } from './axis';
 import { HOURS_HEIGHT, leftAt, NO_HOURS_HEIGHT, PLOT } from './geometry';
 import { Lanes, lanesHeight, Marks } from './Marks';
@@ -22,6 +23,7 @@ import {
 } from './parts';
 import styles from './Stack.module.css';
 import { partOf, type Span } from './span';
+import { type Switches, useOff, type Visible, visibleIn } from './switches';
 import type { Zoom } from './useZoom';
 
 const LineChart = lazy(() => import('./LineChart'));
@@ -35,12 +37,14 @@ export interface Chart {
   /** In rem, with the hours below it if it is the last one. */
   readonly height: number;
   readonly series: readonly Series[];
-  /** The scale that fits the steps from the first one up to the second one, which is not one of them. */
-  readonly scaleOf: (from: number, to: number) => Scale;
+  /** The scale that fits what is visible of the steps from the first one up to the second one, which is not one. */
+  readonly scaleOf: (from: number, to: number, visible: Visible) => Scale;
 }
 
 interface Props {
   charts: readonly Chart[];
+  /** Which of their keys are off. Without it, all of them are always on. */
+  switches?: Switches;
   /** Minutes on the time axis, which is the same for all of them. */
   length: number;
   zoom: Zoom;
@@ -88,20 +92,12 @@ interface Props {
 export function Stack(props: Props) {
   const { charts, length, zoom, stepMinutes, offset = 0, ticks, hasTickLines = false } = props;
   const { first, last, usual = last, timeOf, rowsAt, spanText, longestSpan } = props;
-  const { present, otherName } = props;
+  const { present, otherName, switches } = props;
   const { otherTimeOf = () => undefined, remarksAt = () => [], marks = [], lanes = [] } = props;
   const isSpan = charts.some(({ series }) => series.some(({ meaning }) => meaning === 'average'));
   const whole = useMemo(() => ({ from: 0, to: length }), [length]);
   const view = zoom.span ?? whole;
   const settled = zoom.settled ?? whole;
-  const fitting = useMemo(() => {
-    const [from, to] = [settled.from, settled.to].map((at) => (at - offset) / stepMinutes);
-    return charts.map(({ scaleOf }) =>
-      // A line also goes on to the next reading, which is outside. An average ends with its step.
-      scaleOf(Math.max(Math.floor(from ?? 0), 0), Math.ceil(to ?? 0) + (isSpan ? 0 : 1)),
-    );
-  }, [charts, settled, offset, stepMinutes, isSpan]);
-  const scales = useHeld(fitting, zoom.isMoving);
   const describe = (index: number) => {
     const values = rowsAt(index).map((row) => inWords(row, otherName));
     return [timeOf(index), ...values, ...remarksAt(index), otherTimeOf(index)]
@@ -155,29 +151,27 @@ export function Stack(props: Props) {
       }}
     >
       {(index) => [
-        ...charts.map((chart, position) => {
-          const hasHours = position === charts.length - 1;
-          const { series } = chart;
-          const scale = scales[position] ?? NO_SCALE;
-          const at = (part: number) =>
-            index === null ? null : partOf(view, offset + (index + part) * stepMinutes);
-          const minute = index === null ? null : offset + index * stepMinutes;
-          return (
-            <div key={chart.keys.map(({ name }) => name).join()}>
-              <Legend keys={chart.keys} unit={chart.unit} pale={chart.pale} />
-              <Plot
-                {...{ chart, scale, index, hasHours, at, minute, marks, view }}
-                isNamed={position === 0}
-                present={partOf(view, present)}
-              >
-                <LineChart
-                  {...{ series, scale, stepMinutes, offset, view, ticks, hasTickLines, hasHours }}
-                  height={chart.height}
-                />
-              </Plot>
-            </div>
-          );
-        }),
+        ...charts.map((chart, position) => (
+          <One
+            key={chart.keys.map(({ name }) => name).join()}
+            {...{
+              chart,
+              switches,
+              settled,
+              view,
+              offset,
+              stepMinutes,
+              isSpan,
+              ticks,
+              hasTickLines,
+            }}
+            {...{ index, marks }}
+            isMoving={zoom.isMoving}
+            hasHours={position === charts.length - 1}
+            isNamed={position === 0}
+            present={partOf(view, present)}
+          />
+        )),
         lanes.length > 0 && <Lanes key="lanes" {...{ lanes, view }} />,
       ]}
     </Probe>
@@ -187,8 +181,6 @@ export function Stack(props: Props) {
 /** An hour has 60 minutes, so with this, those of a day are not always the same ones of an hour. */
 const MOST_TIMES = 200;
 
-const NO_SCALE: Scale = { max: 1, interval: 1 };
-
 /** The value, or the one from before for as long as that is held. */
 function useHeld<T>(value: T, isHeld: boolean): T {
   const [held, setHeld] = useState(value);
@@ -197,8 +189,67 @@ function useHeld<T>(value: T, isHeld: boolean): T {
   return value;
 }
 
-interface PlotProps {
+interface OneProps {
   chart: Chart;
+  switches: Switches | undefined;
+  /** What is visible, and what was before a movement that is still going on. */
+  view: Span;
+  settled: Span;
+  isMoving: boolean;
+  offset: number;
+  stepMinutes: number;
+  isSpan: boolean;
+  ticks: readonly Tick[];
+  hasTickLines: boolean;
+  hasHours: boolean;
+  isNamed: boolean;
+  index: number | null;
+  marks: readonly Mark[];
+  present: number;
+}
+
+/** One of the charts, with its legend. What somebody switches off there concerns no other one. */
+function One(props: OneProps) {
+  const { chart, switches, view, settled, isMoving, offset, stepMinutes, isSpan } = props;
+  const { ticks, hasTickLines, hasHours, isNamed, index, marks, present } = props;
+  const { keys, pale, unit, height } = chart;
+  const off = useOff(chart, switches);
+  const visible = useMemo(() => visibleIn(chart, off), [chart, off]);
+  const fitting = useMemo(() => {
+    const [from = 0, to = 0] = [settled.from, settled.to].map((at) => (at - offset) / stepMinutes);
+    // A line also goes on to the next reading, which is outside. An average ends with its step.
+    const end = Math.ceil(to) + (isSpan ? 0 : 1);
+    return chart.scaleOf(Math.max(Math.floor(from), 0), end, visible);
+  }, [chart, visible, settled, offset, stepMinutes, isSpan]);
+  const scale = useHeld(fitting, isMoving);
+  const { series, side } = visible;
+  const at = (part: number) =>
+    index === null ? null : partOf(view, offset + (index + part) * stepMinutes);
+  const minute = index === null ? null : offset + index * stepMinutes;
+  return (
+    <div>
+      <Legend
+        {...{ keys, unit, pale, off }}
+        press={switches && ((id) => switches.press(chart, id))}
+      />
+      <Plot
+        {...{ series, side, height, scale, index, hasHours, isNamed, at, minute, marks, view }}
+        present={present}
+      >
+        <LineChart
+          {...{ series, scale, stepMinutes, offset, view, ticks, hasTickLines, hasHours, height }}
+        />
+      </Plot>
+    </div>
+  );
+}
+
+interface PlotProps {
+  /** Those that are visible, and the only direction that is, if there is another one. */
+  series: readonly Series[];
+  side: Visible['side'];
+  /** In rem. */
+  height: number;
   scale: Scale;
   hasHours: boolean;
   /** Whether the line at the present time has its name. */
@@ -219,8 +270,8 @@ interface PlotProps {
  * curve that does not reach that has stopped.
  */
 function Plot(props: PlotProps) {
-  const { chart, scale, hasHours, isNamed, index, at, minute, marks, view, present } = props;
-  const { height, series } = chart;
+  const { series, side, height, scale, hasHours, isNamed, index, at, minute, marks } = props;
+  const { view, present } = props;
   const bottom = hasHours ? HOURS_HEIGHT : NO_HOURS_HEIGHT;
   const inner = height - PLOT.top - bottom;
   const min = scale.min ?? 0;
@@ -241,6 +292,9 @@ function Plot(props: PlotProps) {
               : partOf(view, (own + PLACE[meaning]) * stepMinutes);
           // That of an average can be before or after what is visible, although some of its line is not.
           if (value === null || part === null || !isWithin(part)) return null;
+          // Of the line on the side that is off, nothing is to be seen either.
+          if (side !== null && isFlowing(value * 1000) && value > 0 !== (side === 'up'))
+            return null;
           return (
             <span
               key={`${color} ${isPale}`}

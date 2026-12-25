@@ -5,6 +5,7 @@ import { energyOf } from '../test/server';
 import { addressOf, type Kind, periodOf } from './period';
 import { addressBehind, isMissing, namesOf, rowsOf } from './rows';
 
+const TOKYO = 'Asia/Tokyo';
 const LATER = Date.parse('2026-12-24T03:00:00Z');
 const KNOWN = { pv_wh: 1, has_data: true, samples: 1e6 };
 /** Years from 2000 on, of which these have data. */
@@ -21,7 +22,9 @@ const years = (...known: number[]): EnergyItem[] =>
 
 describe('the rows of all of the time', () => {
   const names = (items: EnergyItem[]) =>
-    rowsOf(periodOf('all', '2026-12-24'), items, LATER, '2021-12-25').map(({ date }) => date);
+    rowsOf(periodOf('all', '2026-12-24'), items, LATER, '2021-12-25', TOKYO).map(
+      ({ date }) => date,
+    );
 
   it('begin with the first year with data, and leave out none after it', () => {
     expect(names(years(2021, 2022, 2025))).toEqual([
@@ -32,7 +35,7 @@ describe('the rows of all of the time', () => {
 
   it('know that the first one has no beginning', () => {
     const items = years(2021, 2022).map((item) => ({ ...item, samples: 5 }));
-    const rows = rowsOf(periodOf('all', '2026-12-24'), items, LATER, null);
+    const rows = rowsOf(periodOf('all', '2026-12-24'), items, LATER, null, TOKYO);
     expect(rows[0]?.marks).toContain('lacks_start');
     expect(rows[1]?.marks).not.toContain('lacks_start');
   });
@@ -41,7 +44,7 @@ describe('the rows of all of the time', () => {
 it('begin with the first day where nothing was before, and only there', () => {
   const day = energyOf('2026-12-01', { ...KNOWN, samples: 600, energy_until: '2026-12-01T15:00Z' });
   const marks = (firstDay: string | null) =>
-    rowsOf(periodOf('month', '2026-12-10'), [day], LATER, firstDay)[0]?.marks;
+    rowsOf(periodOf('month', '2026-12-10'), [day], LATER, firstDay, TOKYO)[0]?.marks;
   expect(marks('2026-12-01')).toEqual(['lacks_start']);
   expect(marks('2026-11-30')).toEqual([]);
   expect(marks(null)).toEqual([]);
@@ -55,6 +58,7 @@ describe('rows before the first record', () => {
       [{}, {}, { ...KNOWN, ...third }, {}].map((change) => energyOf('2026-12-01', change)),
       LATER,
       firstDay,
+      TOKYO,
     ).map(({ isBefore }) => isBefore);
 
   it('are not missing, but only those', () => {
@@ -76,7 +80,7 @@ describe('the names of rows', () => {
     const items = Array.from({ length: 9 }, (_, index) =>
       energyOf('2026-12-01', [0, 2, 3, 4, 8].includes(index) ? {} : KNOWN),
     );
-    const rows = rowsOf(periodOf('month', '2026-12-10'), items, LATER, '2021-12-25');
+    const rows = rowsOf(periodOf('month', '2026-12-10'), items, LATER, '2021-12-25', TOKYO);
     expect(namesOf(rows, 'day', isMissing)).toBe('1日、3日～5日、9日');
     expect(namesOf(rows, 'day', () => false)).toBe('');
     expect(namesOf(rows, 'day', () => true)).toBe('1日～9日');

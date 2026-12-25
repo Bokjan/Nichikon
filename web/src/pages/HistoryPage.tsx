@@ -3,6 +3,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react
 import { useLocation, useNavigate, useParams } from 'react-router';
 import type { Site } from '../api/client';
 import { messageFor } from '../api/messages';
+import { useSwitches } from '../charts/switches';
 import { useHomeDate } from '../energy/today';
 import { Absence, isAbsent } from '../history/Absence';
 import { BarCourse } from '../history/Bars';
@@ -10,12 +11,13 @@ import { Course } from '../history/Charts';
 import { CompareSelect, Comparison } from '../history/Comparison';
 import { type Compare, compareSearch, readCompare } from '../history/compare';
 import { NO_DETAILS } from '../history/details/state';
+import { Section } from '../history/Frame';
 import { PeriodBar } from '../history/PeriodBar';
 import { addressOf, type Choice, KINDS, periodOf, readChoice, titleOf } from '../history/period';
 import { Rows } from '../history/Table';
 import { Totals } from '../history/Totals';
 import { useExtent, usePeriod } from '../history/usePeriod';
-import { useShown } from '../history/useShown';
+import { type Quantity, useShown } from '../history/useShown';
 import { useSites } from '../layout/Layout';
 import { SharedMark } from '../layout/SiteLinks';
 import { findSite, rememberSite } from '../layout/sites';
@@ -81,10 +83,19 @@ const VIEWS = [
   { value: 'table', name: '表' },
 ] as const;
 
+const QUANTITIES = [
+  { value: 'power', name: '電力（kW）' },
+  { value: 'energy', name: '電力量（kWh）' },
+] as const;
+
 function Screen({ site, choice, today, minute, isVisible }: ScreenProps) {
   const queries = useQueryClient();
   const [view, setView] = useState<View>('charts');
+  const [quantity, setQuantity] = useState<Quantity>('power');
   const [details, setDetails] = useState(NO_DETAILS);
+  const switches = useSwitches();
+  // The average day has charts of the same amounts, which are not the same charts.
+  const detailSwitches = useSwitches();
   const { kind, date } = choice;
   const period = useMemo(() => periodOf(kind, date ?? today), [kind, date, today]);
   const compare = readCompare(useLocation().search);
@@ -99,7 +110,7 @@ function Screen({ site, choice, today, minute, isVisible }: ScreenProps) {
     limits,
     isVisible && period.from <= today,
   );
-  const { shown, picture } = useShown(data);
+  const { shown, picture } = useShown(data, quantity);
   useEffect(() => {
     if (!isMissing) rememberSite(site);
     // The list still has it, and would lead back here.
@@ -107,6 +118,7 @@ function Screen({ site, choice, today, minute, isVisible }: ScreenProps) {
   }, [isMissing, site, queries]);
   if (isMissing) return <SiteNotFoundPage />;
   const hasNothing = isAbsent(shown, extent, today);
+  const { hasPower } = KINDS[shown.period.kind];
 
   return (
     <>
@@ -152,16 +164,30 @@ function Screen({ site, choice, today, minute, isVisible }: ScreenProps) {
             <Comparison data={shown} {...{ firstDay, site }} />
           </div>
           <div className={`${ui.card} ${styles.charts}`}>
-            {KINDS[shown.period.kind].hasPower ? (
-              <Course
-                {...{ picture, site, today }}
-                data={shown}
-                now={minute}
-                canFetch={isVisible}
-              />
-            ) : (
-              <BarCourse {...{ picture, site, limits }} data={shown} />
-            )}
+            <Section
+              choice={
+                hasPower && (
+                  <Segments
+                    className={styles.quantities}
+                    legend="電力と電力量の切り替え"
+                    options={QUANTITIES}
+                    value={quantity}
+                    onChoose={setQuantity}
+                  />
+                )
+              }
+            >
+              {hasPower && quantity === 'power' ? (
+                <Course
+                  {...{ picture, site, today, switches }}
+                  data={shown}
+                  now={minute}
+                  canFetch={isVisible}
+                />
+              ) : (
+                <BarCourse {...{ picture, site, limits, switches }} data={shown} />
+              )}
+            </Section>
           </div>
           <div className={`${ui.card} ${styles.table}`}>
             <Rows data={shown} {...{ site, limits }} />
@@ -176,6 +202,7 @@ function Screen({ site, choice, today, minute, isVisible }: ScreenProps) {
                 {...{ site, limits }}
                 state={details}
                 change={setDetails}
+                switches={detailSwitches}
                 canFetch={isVisible}
               />
             </Suspense>

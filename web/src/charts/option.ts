@@ -1,7 +1,7 @@
 import type { BarSeriesOption, LineSeriesOption } from 'echarts/charts';
 import type { GridComponentOption } from 'echarts/components';
 import type { ComposeOption } from 'echarts/core';
-import type { Scale, Tick } from './axis';
+import type { Scale, Side, Tick } from './axis';
 import { limitOf } from './cut';
 import { HOURS_HEIGHT, NO_HOURS_HEIGHT, PLOT } from './geometry';
 import { colorAt, type Meaning, PLACE } from './meaning';
@@ -166,7 +166,7 @@ export interface BarSeries {
   /** One for each place on the axis, and none for those to come. Not negative. */
   readonly values: readonly (number | null)[];
   /** Above or below 0, for something that goes both ways. Without it, series are beside each other. */
-  readonly side?: 'up' | 'down';
+  readonly side?: Side;
   /**
    * Of another period, to compare with. It is a wide and pale bar behind the narrow one at the same place.
    * Then, each side of a chart has only one other series.
@@ -243,6 +243,8 @@ function heightsOf(series: BarSeries, scale: Scale) {
   return series.values.map((value) => {
     if (value !== null && value > limit)
       return { value: sign * limit, itemStyle: { borderRadius: 0 } };
+    // One without a height would still have its outline, which lies on top of the bar of the other direction.
+    if (value === 0 && series.isPale) return null;
     return value && sign * value;
   });
 }

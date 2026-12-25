@@ -41,8 +41,8 @@ interface Rules {
   readonly title: (from: string, to: string, first: string | null) => string;
   readonly unit: Unit;
   /**
-   * Whether it is shown as the course of the power, and otherwise as bars, one for each unit. The power is
-   * only fetched for these: the server gives it for 31 days at most.
+   * Whether the course of the power can be shown as well as the energy, which has a bar for each unit. The power
+   * is only fetched for these: the server gives it for 31 days at most.
    */
   readonly hasPower: boolean;
   /**

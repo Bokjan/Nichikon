@@ -4,7 +4,7 @@ import { limitsOf, TOLERANCE_MS } from '../energy/power';
 import { modeName, modeText } from '../energy/streams';
 import { dateIn, formatMinute, withUnit } from '../format';
 import { momentText, shortMomentText } from './notes';
-import type { Period } from './period';
+import { KINDS, type Period } from './period';
 import { namesOf, type Row } from './rows';
 
 type Event = Periods['periods'][number];
@@ -171,8 +171,10 @@ export function wordsOf(events: Events, { item }: Row, period: Period, timeZone:
   const changes = events.modes
     .slice(1)
     .filter((change) => start <= change.start && change.start < end);
+  const { unit } = KINDS[period.kind];
+  const isWithinDay = unit === 'hour' || unit === 'day';
   const when = (time: number) =>
-    period.kind === 'month' ? formatMinute(time, timeZone) : momentText(time, timeZone, period);
+    isWithinDay ? formatMinute(time, timeZone) : momentText(time, timeZone, period);
   return [
     ...(isRestrained(item) ? [`出力抑制：${durationText(restrainedIn([item]))}`] : []),
     ...(isFaulty(item)

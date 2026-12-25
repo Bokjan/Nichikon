@@ -1,7 +1,7 @@
 import { memo, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router';
 import type { EnergyItem, Periods, Site } from '../api/client';
-import { energyScale, signedEnergyScale } from '../charts/axis';
+import { energyScale, INTERVALS_OF_HOUR, signedEnergyScale } from '../charts/axis';
 import { BarStack, type BarsOf } from '../charts/BarStack';
 import { leftAt, PLOT, WIDE_LEFT, widthOf } from '../charts/geometry';
 import type { Series } from '../charts/option';
@@ -15,22 +15,35 @@ import {
   stackHeight,
   type Row as Value,
 } from '../charts/parts';
+import type { Switches, Visible } from '../charts/switches';
 import { AMOUNTS } from '../energy/columns';
 import { BOTH_WAYS } from '../energy/curves';
 import type { Part } from '../energy/update';
-import { formatEnergy, NONE, partsOf, tight, withUnit } from '../format';
+import { formatDay, formatEnergy, NONE, partsOf, tight, withUnit } from '../format';
 import ui from '../ui/ui.module.css';
 import { useAddress } from './address';
 import styles from './Bars.module.css';
 import { nameOf, paleName, yearText } from './compare';
 import { EventNotes, lackingIn } from './EventNotes';
-import { eventsOf, NO_EVENTS, notesOnBars, onBarAxis, wordsOf } from './events';
+import { eventsOf, NO_EVENTS, notesOnBars, notesOnTime, onBarAxis, wordsOf } from './events';
 import { Frame } from './Frame';
 import { fitting, type Weighed } from './fit';
 import { gapNotes } from './gaps';
+import { hoursOfDay } from './hours';
 import { hasEnergy, includesGap, MARKS } from './notes';
-import { dateOf, KINDS, type Limits, type Period } from './period';
-import { addressBehind, firstShown, isMissing, NAMES, namesOf, type Row, rowsOf } from './rows';
+import { dateOf, KINDS, type Limits, type Period, type Unit } from './period';
+import {
+  addressBehind,
+  firstShown,
+  fullNameOf,
+  isMissing,
+  NAMES,
+  type Named,
+  namesOf,
+  type Row,
+  rowsOf,
+  shortNameOf,
+} from './rows';
 import { type ComparisonData, hasOther, type PeriodData } from './usePeriod';
 
 /** Heights in rem. */
@@ -39,8 +52,15 @@ const HEIGHTS = [11, 8.5, 8.5] as const;
  * bars each. */
 const COMPARED_HEIGHTS = [8.5, 8.5, 8.5, 8.5] as const;
 
-/** What differs between days, months and years. */
+/** What differs between hours, days, months and years. */
 const UNITS = {
+  hour: {
+    each: withUnit(1, '時間'),
+    all: withUnit(1, '時間分'),
+    it: '時間',
+    page: 6,
+    left: PLOT.left,
+  },
   day: { each: withUnit(1, '日'), all: withUnit(1, '日分'), it: '日', page: 7, left: PLOT.left },
   month: {
     each: withUnit(1, 'か月'),
@@ -58,14 +78,18 @@ interface SectionProps {
   picture: PeriodData | null;
   site: Site;
   limits: Limits;
+  /** What is off in the legends. */
+  switches: Switches;
 }
 
-/** The energy of each day, month or year of a period as bars, or why they are not there. */
-export const BarCourse = memo(function BarCourse({ data, picture, site, limits }: SectionProps) {
+/** The energy of each hour, day, month or year of a period as bars, or why they are not there. */
+export const BarCourse = memo(function BarCourse(props: SectionProps) {
+  const { data, picture, site, limits, switches } = props;
   const { period, items } = data;
   const { value, asOf, hasFailed } = items;
   const drawn = value === null ? (hasFailed ? null : picture) : data;
-  const { each, it } = UNITS[unitOf(period)];
+  const { unit } = KINDS[period.kind];
+  const { each, it } = UNITS[unit];
   const height = stackHeight(hasOther(data) ? COMPARED_HEIGHTS : HEIGHTS);
   return (
     <Frame
@@ -73,8 +97,15 @@ export const BarCourse = memo(function BarCourse({ data, picture, site, limits }
       remark={`${each}ごと`}
       bar={
         <p className={styles.hint}>
-          <span className={styles.mouse}>クリックでその{it}を表示</span>
-          <span className={styles.touch}>押すと、値とその{it}へのリンクを表示</span>
+          {unit === 'hour' ? (
+            // An hour has no screen of its own. For the mouse, there is nothing to say.
+            <span className={styles.touch}>押すと値を表示</span>
+          ) : (
+            <>
+              <span className={styles.mouse}>クリックでその{it}を表示</span>
+              <span className={styles.touch}>押すと、値とその{it}へのリンクを表示</span>
+            </>
+          )}
         </p>
       }
       isPicture={value === null}
@@ -86,18 +117,12 @@ export const BarCourse = memo(function BarCourse({ data, picture, site, limits }
           asked={drawn.items.time}
           events={drawn.events}
           comparison={drawn.comparison}
-          {...{ height, site, limits }}
+          {...{ height, site, limits, switches }}
         />
       )}
     </Frame>
   );
 });
-
-function unitOf(period: Period) {
-  const { unit } = KINDS[period.kind];
-  // Those of a day are not drawn as bars.
-  return unit === 'hour' ? 'day' : unit;
-}
 
 interface Props {
   period: Period;
@@ -109,17 +134,20 @@ interface Props {
   height: number;
   site: Site;
   limits: Limits;
+  switches: Switches;
 }
 
 function Bars(props: Props) {
-  const { period, items, asked, comparison, height, site, limits } = props;
+  const { period, items, asked, comparison, height, site, limits, switches } = props;
   const { timezone: timeZone } = site;
   const addressOf = useAddress(site);
   const navigate = useNavigate();
-  const unit = unitOf(period);
+  const { unit } = KINDS[period.kind];
   const { it, page, left } = UNITS[unit];
-  const { full } = NAMES[unit];
-  const rows = rowsOf(period, items, asked, limits.first);
+  const rows = useMemo(
+    () => rowsOf(period, items, asked, limits.first, timeZone),
+    [period, items, asked, limits.first, timeZone],
+  );
   // Only something new may draw the bars again, and neither the finger that slides over them nor an answer
   // that says the same as the one before.
   const isOpen = rows.at(-1)?.isOpen ?? false;
@@ -129,17 +157,29 @@ function Bars(props: Props) {
   const otherAsked = comparison?.items?.time ?? null;
   const otherRows = useMemo(
     () =>
-      other && others && otherAsked !== null ? rowsOf(other, others, otherAsked, limits.first) : [],
-    [other, others, otherAsked, limits.first],
+      other && others && otherAsked !== null
+        ? rowsOf(other, others, otherAsked, limits.first, timeZone)
+        : [],
+    [other, others, otherAsked, limits.first, timeZone],
   );
-  const dates = useMemo(() => datesOf(period, items), [period, items]);
+  const places = useMemo(() => placesOf(period, items, timeZone), [period, items, timeZone]);
+  const otherPlaces = useMemo(
+    () => (other && others ? placesOf(other, others, timeZone) : []),
+    [other, others, timeZone],
+  );
+  const pairs = useMemo(() => pairsOf(places, otherPlaces), [places, otherPlaces]);
+  const count = places.length;
+  // The other month can be longer, or shorter.
+  const lastPair = pairs.reduce<number>((last, at, index) => (at === null ? last : index), -1);
   const label = other && compare ? paleName(other, period, compare) : null;
   const charts = useMemo(() => {
     const shown = items.slice(firstShown(period, items));
-    if (label === null) return chartsOf(shown, isOpen);
-    // The other month can be longer.
-    return comparedChartsOf(shown, isOpen, (others ?? []).slice(0, dates.length), label);
-  }, [period, items, isOpen, label, others, dates]);
+    if (label === null) return chartsOf(shown, isOpen, unit);
+    const beside = pairs
+      .slice(0, lastPair + 1)
+      .map((index) => (index === null ? null : (others?.[index] ?? null)));
+    return comparedChartsOf(shown, isOpen, beside, label, unit);
+  }, [period, items, isOpen, label, others, pairs, lastPair, unit]);
   const marked = props.events?.value ?? null;
   const markedAt = props.events?.time ?? 0;
   const events = useMemo(
@@ -149,24 +189,24 @@ function Bars(props: Props) {
   const lanes = onBarAxis(events, rows);
   const otherName = other && compare ? nameOf(period.kind, compare) : undefined;
   const lines = useMemo(
-    () => (unit === 'day' ? dates.flatMap((date, index) => (isMonday(date) ? [index] : [])) : []),
-    [unit, dates],
+    () => places.flatMap((place, index) => (hasLine(place, index, unit) ? [index] : [])),
+    [unit, places],
   );
   if (!rows.some(({ item }) => hasEnergy(item))) {
     return <NoCharts text={`${KINDS[period.kind].self}の電力量は分かりません。`} height={height} />;
   }
-  const count = dates.length;
   const addressAt = (index: number) => {
-    const date = dates[index];
-    return date === undefined ? null : addressBehind(period, date, addressOf, limits);
+    const date = places[index]?.date ?? null;
+    return date === null ? null : addressBehind(period, date, addressOf, limits);
   };
-  const titleAt = (index: number) => {
-    const { isOpen = false } = rows[index] ?? {};
-    return `${full(dates[index] ?? '')}${isOpen ? '（途中）' : ''}`;
+  const nameAt = (index: number) => {
+    const place = places[index];
+    return place ? fullNameOf(place, unit) : '';
   };
+  const titleAt = (index: number) => `${nameAt(index)}${rows[index]?.isOpen ? '（途中）' : ''}`;
   /** What the other period has at the same place. */
   const otherAt = (index: number) => {
-    const row = otherRows[index];
+    const row = otherRows[pairs[index] ?? -1];
     return row && hasEnergy(row.item) ? row : undefined;
   };
   const valuesAt = (index: number): Value[] => {
@@ -183,12 +223,22 @@ function Bars(props: Props) {
   };
   const otherTimeAt = (index: number) => {
     if (!other || !others) return undefined;
-    const date = dateOf(other, index);
-    if (date >= other.to) return `${otherName}に${dayNumber(dates[index])}はありません。`;
-    const year = unit === 'day' ? yearText(date, dates[index] ?? '') : '';
+    const place = places[index];
+    const theirs = otherPlaces[pairs[index] ?? -1];
+    if (!place) return undefined;
+    if (!theirs) {
+      return `${otherName}に${place.hour?.from ?? shortNameOf(place, unit)}はありません。`;
+    }
+    // An hour does not say of which day it is.
+    const day = theirs.hour ? `${formatDay(other.from)} ` : '';
+    const year =
+      unit === 'hour' || unit === 'day'
+        ? yearText(theirs.date ?? other.from, place.date ?? period.from)
+        : '';
     // Beside a day that has only begun, all of another one looks like a lot.
     const all = rows[index]?.isOpen ? `（${UNITS[unit].all}）` : '';
-    return `${otherName}：${year}${full(date)}${otherAt(index) ? all : '（測定値なし）'}`;
+    const text = `${otherName}：${year}${day}${fullNameOf(theirs, unit)}`;
+    return `${text}${otherAt(index) ? all : '（測定値なし）'}`;
   };
   const canOpen = (index: number) => addressAt(index) !== null;
   const remarksAt = (index: number) => {
@@ -201,7 +251,7 @@ function Bars(props: Props) {
     return [...row.marks.map((mark) => `＊${MARKS[mark]}`), ...theirs, ...words];
   };
   // The days to come have something to compare with.
-  const last = others ? Math.max(Math.min(others.length, count), rows.length) - 1 : rows.length - 1;
+  const last = Math.max(lastPair, rows.length - 1);
   const readingAt = (index: number) => ({
     time: titleAt(index),
     rows: valuesAt(index),
@@ -215,7 +265,7 @@ function Bars(props: Props) {
         {label !== null && `${label}の値も並べて表示しています。`}
       </p>
       <BarStack
-        {...{ charts, count, lines, left, page, lanes, last }}
+        {...{ charts, switches, count, lines, left, page, lanes, last }}
         axis={`${period.kind} ${period.from}`}
         first={Math.max(
           rows.findIndex(({ isBefore }) => !isBefore),
@@ -224,7 +274,7 @@ function Bars(props: Props) {
         usual={rows.length - 1}
         present={rows.length < count ? rows.length : null}
         label={`${it}ごとの値`}
-        help={`矢印キーで${it}を選びます。Enter キーでその${it}を表示します。`}
+        help={`矢印キーで${it}を選びます。${unit === 'hour' ? '' : `Enter キーでその${it}を表示します。`}`}
         describe={(index) =>
           [
             titleAt(index),
@@ -256,10 +306,15 @@ function Bars(props: Props) {
         }}
         canOpen={canOpen}
       />
-      <Labels {...{ period, rows, dates, site, limits, left }} />
+      <Labels {...{ period, rows, places, site, limits, left }} />
       <Remarks {...{ period, rows }} />
       <EventNotes
-        notes={notesOnBars(events, rows, unit)}
+        // The same as below the curves, where there are some.
+        notes={
+          unit === 'hour' || KINDS[period.kind].hasPower
+            ? notesOnTime(events, items, period, timeZone)
+            : notesOnBars(events, rows, unit)
+        }
         // The remarks say on which days.
         hasMissing={false}
         truncated={marked?.truncated ?? []}
@@ -269,17 +324,18 @@ function Bars(props: Props) {
   );
 }
 
-/** 「31日」 */
-const dayNumber = (date = '') => tight(partsOf(date).day, '日');
-
 type Values = readonly (number | null)[];
+/** `null` where another period has nothing at the same place. */
+type Items = readonly (EnergyItem | null)[];
 
 /** What the house uses is calculated, and can be negative by a few Wh. */
-const amountsOf = (items: readonly EnergyItem[], of: (item: EnergyItem) => number | null) =>
+const amountsOf = (items: Items, of: (item: EnergyItem) => number | null) =>
   items.map((item) => {
-    const value = of(item);
+    const value = item && of(item);
     return value === null ? null : Math.max(value, 0);
   });
+
+const areSummed = (items: Items) => items.map((item) => item !== null && includesGap(item));
 
 const inKwh = (values: Values) => values.map((value) => value && value / 1000);
 
@@ -315,8 +371,8 @@ const FLOWS = [
 }[];
 
 /** `isOpen` says that the last item is not over. */
-function chartsOf(items: readonly EnergyItem[], isOpen: boolean): BarsOf[] {
-  const isSummed = items.map(includesGap);
+function chartsOf(items: Items, isOpen: boolean, unit: Unit): BarsOf[] {
+  const isSummed = areSummed(items);
   const of = (get: (item: EnergyItem) => number | null): Weighed => ({
     ...{ values: amountsOf(items, get), isSummed, isOpen },
   });
@@ -329,24 +385,39 @@ function chartsOf(items: readonly EnergyItem[], isOpen: boolean): BarsOf[] {
         ...colors,
         values: inKwh(of(up).values),
       })),
-      scale: fitting(both, energyScale),
+      scaleOf: scaleOf(both, unit),
     },
-    ...others.map((flow, index) => bothWays(flow, HEIGHTS[index + 1] ?? 0, [{ items, isOpen }])),
+    ...others.map((flow, index) =>
+      bothWays(flow, HEIGHTS[index + 1] ?? 0, [{ items, isOpen }], unit),
+    ),
   ];
 }
 
+/** The steps of the axis are smaller for hours, which mostly have less than 1 kWh. */
+const stepsOf = (unit: Unit) => (unit === 'hour' ? INTERVALS_OF_HOUR : undefined);
+
+/** The scale for some lists that go up from 0, and of which only some may be visible. */
+const scaleOf =
+  (lists: readonly Weighed[], unit: Unit) =>
+  ({ has }: Visible) =>
+    fitting(
+      lists.filter((_, index) => has[index]),
+      (lists) => energyScale(lists, stepsOf(unit)),
+    );
+
 /** The items of a period that share a chart, with those of the other one after them. */
 interface Shown {
-  readonly items: readonly EnergyItem[];
+  readonly items: Items;
   readonly isOpen: boolean;
 }
 
 /** The charts with the bars of another period behind them, on the scale that fits both. */
 function comparedChartsOf(
-  items: readonly EnergyItem[],
+  items: Items,
   isOpen: boolean,
-  others: readonly EnergyItem[],
+  others: Items,
   name: string,
+  unit: Unit,
 ): BarsOf[] {
   const both = [
     { items, isOpen },
@@ -355,10 +426,10 @@ function comparedChartsOf(
   return FLOWS.map((flow, index) => {
     const height = COMPARED_HEIGHTS[index] ?? 0;
     const pale = { place: flow.place, name };
-    if ('down' in flow) return { ...bothWays(flow, height, both), pale };
+    if ('down' in flow) return { ...bothWays(flow, height, both, unit), pale };
     const lists = both.map(
       ({ items, isOpen }): Weighed => ({
-        ...{ values: amountsOf(items, flow.up), isSummed: items.map(includesGap), isOpen },
+        ...{ values: amountsOf(items, flow.up), isSummed: areSummed(items), isOpen },
       }),
     );
     return {
@@ -366,7 +437,7 @@ function comparedChartsOf(
       series: lists.map(({ values }, index) => ({
         ...{ ...flow.colors, values: inKwh(values), isPale: index > 0 },
       })),
-      scale: fitting(lists, energyScale),
+      scaleOf: scaleOf(lists, unit),
     };
   });
 }
@@ -374,10 +445,15 @@ function comparedChartsOf(
 type BothWays = Extract<(typeof FLOWS)[number], { down: unknown }>;
 
 /** A chart of what went one way above 0, and of what went the other way below. */
-function bothWays({ keys, colors, up, down }: BothWays, height: number, all: readonly Shown[]) {
+function bothWays(
+  { keys, colors, up, down }: BothWays,
+  height: number,
+  all: readonly Shown[],
+  unit: Unit,
+) {
   const { color, above = color, below = color }: Colors = colors;
   const sides = all.flatMap(({ items, isOpen }, index) => {
-    const isSummed = items.map(includesGap);
+    const isSummed = areSummed(items);
     const isPale = index > 0;
     return [
       { side: 'up' as const, values: amountsOf(items, up), isSummed, isOpen, isPale },
@@ -394,32 +470,59 @@ function bothWays({ keys, colors, up, down }: BothWays, height: number, all: rea
         ...(isPale && { isPale }),
       },
     })),
-    scale: fitting(sides, (lists) => {
-      const of = (wanted: 'up' | 'down') =>
-        lists.flatMap((values, index) => (sides[index]?.side === wanted ? values : []));
-      return signedEnergyScale(of('up'), of('down'));
-    }),
+    scaleOf: ({ has, side }: Visible) => {
+      const shown = sides.filter((_, index) => has[index]);
+      return fitting(shown, (lists) => {
+        const of = (wanted: 'up' | 'down') =>
+          lists.flatMap((values, index) => (shown[index]?.side === wanted ? values : []));
+        return signedEnergyScale(of('up'), of('down'), side, stepsOf(unit));
+      });
+    },
   };
 }
 
-/** The days, months or years on the axis, also those to come. Of all of the time, there are no others. */
-function datesOf(period: Period, items: readonly EnergyItem[]): string[] {
-  const dates: string[] = [];
+/** The hours, days, months or years on the axis, also those to come. Of all of the time, there are no others. */
+function placesOf(period: Period, items: readonly EnergyItem[], timeZone: string): Named[] {
+  if (KINDS[period.kind].unit === 'hour') {
+    return hoursOfDay(items, period.to, timeZone).map((hour) => ({ date: null, hour }));
+  }
+  const places: Named[] = [];
   for (let index = firstShown(period, items); ; index++) {
     const date = dateOf(period, index);
     const isOver = period.kind === 'all' ? index >= items.length : date >= period.to;
-    if (isOver) return dates;
-    dates.push(date);
+    if (isOver) return places;
+    places.push({ date, hour: null });
   }
 }
+
+/**
+ * Which place of another period belongs to each one, `null` if none does. The first day belongs to the first one,
+ * and so on. But hours belong together by the clock: on a day on which that is changed, one is missing or comes
+ * twice, and from then on, each one would be beside a wrong one.
+ */
+function pairsOf(places: readonly Named[], others: readonly Named[]): (number | null)[] {
+  return places.map(({ hour }, index) => {
+    const at = hour ? others.findIndex((other) => other.hour?.from === hour.from) : index;
+    return at in others ? at : null;
+  });
+}
+
+/** Where there is a line from the top to the bottom: each Monday, and at 6, 12 and 18 o'clock. */
+function hasLine({ date, hour }: Named, index: number, unit: Unit): boolean {
+  if (unit === 'hour') return index > 0 && isQuarter(hour?.clock ?? null);
+  return unit === 'day' && isMonday(date ?? '');
+}
+
+const isQuarter = (clock: number | null) => clock !== null && clock % 6 === 0;
 
 const isMonday = (date: string) => partsOf(date).weekday === 1;
 
 /** The bars in words, for those who cannot see them. */
-function summaryOf(rows: readonly Row[], unit: keyof typeof UNITS): string {
+function summaryOf(rows: readonly Row[], unit: Unit): string {
   const { each, it } = UNITS[unit];
   const shown = rows.filter(({ isBefore }) => !isBefore);
-  const name = (row: Row | undefined) => NAMES[unit].full(row?.date ?? '');
+  const name = (row: Row | undefined) => (row ? fullNameOf(row, unit) : '');
+  const [from, to] = [shown[0], shown.at(-1)];
   const isNothing = (wattHours: number | null) => Number(formatEnergy(wattHours)) === 0;
   const highest = AMOUNTS.map(({ name: what, of }) => {
     const known = shown.filter(({ item }) => of(item) !== null);
@@ -436,7 +539,7 @@ function summaryOf(rows: readonly Row[], unit: keyof typeof UNITS): string {
   const missing = namesOf(rows, unit, isMissing);
   const summed = namesOf(rows, unit, ({ item }) => includesGap(item));
   return [
-    `${withUnit(name(shown[0]), 'から')} ${withUnit(name(shown.at(-1)), 'まで')}の、${each}ごとの電力量。`,
+    `${withUnit(from?.hour?.from ?? name(from), 'から')} ${withUnit(to?.hour?.to ?? name(to), 'まで')}の、${each}ごとの電力量。`,
     ...highest,
     summed && `測定が途切れていた間の分を含む${it}（${summed}）は、最大の計算から除いています。`,
     missing && `測定値がない${it}があります（${missing}）。`,
@@ -446,31 +549,39 @@ function summaryOf(rows: readonly Row[], unit: keyof typeof UNITS): string {
 interface LabelsProps {
   period: Period;
   rows: readonly Row[];
-  dates: readonly string[];
+  places: readonly Named[];
   site: Site;
   limits: Limits;
   left: number;
 }
 
 /**
- * The days, months or years below the bars. Each leads to its own screen. Where there is no room for all,
- * only some of them are written, by their `data-level`. A mark says that there is something to know.
+ * The hours, days, months or years below the bars. Each leads to its own screen, except for an hour. Where there
+ * is no room for all, only some of them are written, by their `data-level`. A mark says that there is something
+ * to know.
  */
-function Labels({ period, rows, dates, site, limits, left }: LabelsProps) {
+function Labels({ period, rows, places, site, limits, left }: LabelsProps) {
   const addressOf = useAddress(site);
-  const unit = unitOf(period);
-  const count = dates.length;
+  const { unit } = KINDS[period.kind];
+  const count = places.length;
   return (
     <ol
       className={styles.labels}
-      data-unit={unit}
+      // The seven days of a week have room for their names everywhere.
+      data-unit={period.kind === 'week' ? 'weekday' : unit}
       aria-label={`${KINDS[period.kind].self}の${UNITS[unit].it}`}
+      // There is nothing to press, and the charts and the table say which hour it is.
+      aria-hidden={unit === 'hour' || undefined}
     >
-      {dates.map((date, index) => {
+      {places.map(({ date: from, hour }, index) => {
+        const date = from ?? '';
         const { day, month, year, weekdayName } = partsOf(date);
-        const address = addressBehind(period, date, addressOf, limits);
+        const address = from === null ? null : addressBehind(period, from, addressOf, limits);
         const { marks = [], isOpen = false } = rows[index] ?? {};
         const text = {
+          hour: hour !== null && hour.clock !== null && (
+            <span className={styles.number}>{tight(hour.clock, '時')}</span>
+          ),
           day: (
             <>
               <span className={styles.number}>
@@ -496,9 +607,9 @@ function Labels({ period, rows, dates, site, limits, left }: LabelsProps) {
         }[unit];
         return (
           <li
-            key={date}
+            key={hour?.from ?? date}
             style={{ left: leftAt(index / count, left), width: widthOf(1 / count, left) }}
-            data-level={levelOf(unit, date, index, count)}
+            data-level={hour ? hourLevel(hour.clock) : levelOf(unit, date, index, count)}
           >
             {(marks.length > 0 || isOpen) && (
               <span className={styles.mark} data-open={isOpen || undefined} aria-hidden="true">
@@ -506,7 +617,7 @@ function Labels({ period, rows, dates, site, limits, left }: LabelsProps) {
                 {isOpen && '途中'}
               </span>
             )}
-            {address !== null ? (
+            {address !== null && unit !== 'hour' ? (
               // The charts open the same with Enter. The keyboard would have to go through all of them.
               <Link to={address} tabIndex={-1} aria-label={`${NAMES[unit].full(date)}を表示`}>
                 {text}
@@ -521,17 +632,20 @@ function Labels({ period, rows, dates, site, limits, left }: LabelsProps) {
   );
 }
 
+/** The same as {@link levelOf}: at 0, 6, 12 and 18 o'clock always, and each third hour where there is some room. */
+function hourLevel(clock: number | null): 0 | 1 | 2 {
+  if (isQuarter(clock)) return 0;
+  return clock !== null && clock % 3 === 0 ? 1 : 2;
+}
+
 /** So many years fit beside each other on the smallest phones, and with large text, half of them. */
 const MOST_YEARS = 6;
 
 /** 0 if it is always written, 1 if it needs some room, and 2 if it needs much of it. */
-export function levelOf(
-  unit: keyof typeof UNITS,
-  date: string,
-  index: number,
-  count: number,
-): 0 | 1 | 2 {
+export function levelOf(unit: Unit, date: string, index: number, count: number): 0 | 1 | 2 {
   switch (unit) {
+    case 'hour':
+      return 0;
     case 'day':
       // Where the lines are.
       return isMonday(date) ? 0 : 2;
@@ -551,7 +665,7 @@ export function levelOf(
  * the totals. Only those of all of the time do not say that they have a beginning.
  */
 function Remarks({ period, rows }: { period: Period; rows: readonly Row[] }) {
-  const unit = unitOf(period);
+  const { unit } = KINDS[period.kind];
   const gaps = gapNotes(rows, unit, KINDS[period.kind].self, UNITS[unit].it);
   const begun = namesOf(rows, unit, ({ marks }) => marks.includes('lacks_start'));
   return (
@@ -578,7 +692,7 @@ function Remarks({ period, rows }: { period: Period; rows: readonly Row[] }) {
 }
 
 /** The amounts that are not known although others are, by the days on which that is so. */
-function unknownIn(rows: readonly Row[], unit: keyof typeof UNITS): Map<string, string[]> {
+function unknownIn(rows: readonly Row[], unit: Unit): Map<string, string[]> {
   const unknown = new Map<string, string[]>();
   for (const { name, of } of AMOUNTS) {
     const days = namesOf(rows, unit, ({ item }) => hasEnergy(item) && of(item) === null);

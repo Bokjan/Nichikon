@@ -3,9 +3,17 @@ import type { ComponentProps } from 'react';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BarStack, type BarsOf, missingIn } from './BarStack';
 import { PLOT } from './geometry';
+import type { Bars } from './option';
+import { useSwitches } from './switches';
 
-// jsdom has no canvas.
-vi.mock('./BarChart', () => ({ default: () => null }));
+// jsdom has no canvas. What a chart gets is all that is looked at here.
+const { drawn } = vi.hoisted(() => ({ drawn: [] as Bars[] }));
+vi.mock('./BarChart', () => ({
+  default: (bars: Bars) => {
+    drawn.push(bars);
+    return null;
+  },
+}));
 beforeAll(async () => {
   await import('./BarChart');
 });
@@ -17,7 +25,7 @@ const CHARTS: BarsOf[] = [
     unit: 'kWh',
     height: 9,
     series: [{ color: '--grid', values: [1, null, null, 0, 2] }],
-    scale: { max: 2, interval: 1 },
+    scaleOf: () => ({ max: 2, interval: 1 }),
     write: String,
   },
 ];
@@ -172,6 +180,25 @@ describe('a finger', () => {
     fireEvent.pointerDown(link() as Element, finger);
     fireEvent.blur(surface);
     expect(link()).not.toBeNull();
+  });
+
+  it('means the bars behind the values, once they stay there', async () => {
+    const surface = await show();
+    // Lies over them. Without it, the style sheet lets everything through.
+    const cover = () => document.querySelector('[class*=_cover_]');
+    const values = () => cover() as Element;
+    fireEvent.pointerMove(surface, { ...mouse, ...at(2.5) });
+    expect(shown()).toBe('読み 2');
+    expect(cover()).toBeNull();
+    tap(surface, 2.5);
+    tap(values(), 4.5);
+    expect(shown()).toBe('読み 4');
+    fireEvent.pointerDown(values(), { ...finger, ...at(4.5) });
+    fireEvent.pointerMove(values(), { ...finger, ...at(5.5) });
+    fireEvent.pointerUp(values(), { ...finger, ...at(5.5) });
+    expect(shown()).toBe('読み 5');
+    tap(values(), 5.5);
+    expect(shown()).toBeNull();
   });
 
   it('puts them away with a second tap on the same bar, or outside', async () => {
@@ -391,7 +418,7 @@ describe('what is not a bar', () => {
         { color: '--grid', values: up, side: 'up' },
         { color: '--grid', values: down, side: 'down' },
       ],
-      scale: { min: -1, max: 3, interval: 1 },
+      scaleOf: () => ({ min: -1, max: 3, interval: 1 }),
     },
   ];
 
@@ -451,7 +478,9 @@ describe('a bar that is cut off', () => {
   it('has its value below if it goes down', async () => {
     const [chart] = charts as [BarsOf];
     const series = [{ color: '--grid', values: [9], side: 'down' } as const];
-    await show({ charts: [{ ...chart, series, scale: { min: -2, max: 1, interval: 1 } }] });
+    await show({
+      charts: [{ ...chart, series, scaleOf: () => ({ min: -2, max: 1, interval: 1 }) }],
+    });
     const number = document.querySelector('[class*=_number_]');
     expect(number?.parentElement?.dataset.side).toBe('down');
   });
@@ -460,5 +489,81 @@ describe('a bar that is cut off', () => {
     const surface = await show({ charts });
     fireEvent.pointerMove(surface, { ...mouse, ...at(2.5) });
     expect(numbers().map(([, isCovered]) => isCovered)).toEqual([true, true]);
+  });
+});
+
+const SWITCHED: BarsOf[] = [
+  {
+    keys: [
+      { place: 'sold', name: '売電', side: 'up' },
+      { place: 'grid', name: '買電', side: 'down' },
+    ],
+    pale: { place: 'grid', name: '前月' },
+    unit: 'kWh',
+    height: 9,
+    series: [
+      { color: '--sold', values: [1, 2], side: 'up' },
+      { color: '--grid', values: [3, 9], side: 'down' },
+      { color: '--sold', values: [1, 1], side: 'up', isPale: true },
+      { color: '--grid', values: [1, 1], side: 'down', isPale: true },
+    ],
+    // The highest value of what is visible.
+    scaleOf: ({ has, side }) => ({
+      ...{ min: side === 'up' ? 0 : -4, max: side === 'down' ? 0 : 2, interval: 1 },
+      ...(has.filter(Boolean).length === 1 && { min: -10 }),
+    }),
+    write: String,
+  },
+];
+function Switched() {
+  return (
+    <BarStack
+      axis="month"
+      {...{ charts: SWITCHED, count: 10, first: 0, last: 1, lines: [], left: 3, present: null }}
+      switches={useSwitches()}
+      label="日ごとの値"
+      help="キー"
+      page={7}
+      describe={(index) => `値 ${index}`}
+      readout={(index) => `読み ${index}`}
+      open={open}
+      canOpen={() => true}
+    />
+  );
+}
+
+describe('the keys of a legend', () => {
+  const key = (name: string) => screen.getByRole('button', { name: `${name}を表示` });
+  const seen = () => {
+    const { series, scale } = drawn.at(-1) as Bars;
+    return [series.map(({ color, isPale }) => `${color}${isPale ? ' pale' : ''}`), scale.min];
+  };
+
+  beforeEach(async () => {
+    await act(async () => {
+      render(<Switched />);
+    });
+  });
+
+  it('take away their own bars, and the scale fits what is left', () => {
+    expect(seen()).toEqual([['--sold', '--grid', '--sold pale', '--grid pale'], -4]);
+    fireEvent.click(key('売電'));
+    expect(seen()).toEqual([['--grid', '--grid pale'], -4]);
+    // One value was cut off, and is not any more.
+    expect(document.querySelectorAll('[class*=_number_]')).toHaveLength(1);
+    fireEvent.click(key('前月'));
+    expect(seen()).toEqual([['--grid'], -10]);
+    expect(document.querySelectorAll('[class*=_number_]')).toHaveLength(0);
+    expect(key('買電').getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(key('買電'));
+    expect(seen()).toEqual([['--grid'], -10]);
+  });
+
+  it('select no bar and open none', () => {
+    fireEvent.pointerDown(key('売電'), { ...finger, ...at(1.5) });
+    fireEvent.pointerUp(key('売電'), { ...finger, ...at(1.5) });
+    fireEvent.click(key('売電'), { ...at(1.5), detail: 1 });
+    expect(shown()).toBeNull();
+    expect(open).not.toHaveBeenCalled();
   });
 });

@@ -1,5 +1,7 @@
+/* The legends in it, the surface and the values lie above each other, and all of them below the bars of the page. */
 .charts {
   position: relative;
+  isolation: isolate;
 }
 
 .surface {
@@ -23,6 +25,8 @@
 .overlay {
   position: absolute;
   inset: 0;
+  /* Above the keys of the legends, which are above the surface. */
+  z-index: 2;
   display: flex;
   align-items: flex-start;
   pointer-events: none;
@@ -83,6 +87,17 @@
   font-size: 0.8125rem;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+/* Takes the finger for the surface behind it, and has to treat it in the same way. Only a link lies above it. */
+.cover {
+  position: absolute;
+  inset: 0;
+  touch-action: pan-y pinch-zoom;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  pointer-events: auto;
 }
 
 /* Says that a span can be marked, or that a click leads somewhere. */

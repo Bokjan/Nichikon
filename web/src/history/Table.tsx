@@ -4,15 +4,7 @@ import type { EnergyItem, Power, Site } from '../api/client';
 import { AMOUNTS } from '../energy/columns';
 import { limitsOf, timeAt } from '../energy/power';
 import type { Part } from '../energy/update';
-import {
-  formatEnergy,
-  formatMinute,
-  formatPercent,
-  knowsZone,
-  partsOf,
-  tight,
-  withUnit,
-} from '../format';
+import { formatEnergy, formatPercent, partsOf, withUnit } from '../format';
 import ui from '../ui/ui.module.css';
 import { useAddress } from './address';
 import { MARKS, type Mark, shortMomentText } from './notes';
@@ -82,10 +74,9 @@ interface Props {
 function Table({ items, asked, power, period, site, limits }: Props) {
   const { unit } = KINDS[period.kind];
   const isByHour = unit === 'hour';
-  const rows = rowsOf(period, items, asked, limits.first);
+  const rows = rowsOf(period, items, asked, limits.first, site.timezone);
   // Numbered in the order in which they come.
   const used = [...new Set(rows.flatMap(({ marks }) => marks))];
-  const hours = isByHour ? hourNames(items, site.timezone) : [];
   // From 1000 kWh on, as in a year.
   const isLong = rows.some(({ item }) =>
     AMOUNTS.some(({ of }) => formatEnergy(of(item)).length > 5),
@@ -130,7 +121,7 @@ function Table({ items, asked, power, period, site, limits }: Props) {
             </tr>
           </thead>
           <tbody>
-            {rows.map(({ item, date, marks, isOpen }, index) => {
+            {rows.map(({ item, date, hour, marks, isOpen }) => {
               const { start, end } = limitsOf(item);
               const charge = isByHour
                 ? item.soc_last
@@ -141,7 +132,7 @@ function Table({ items, asked, power, period, site, limits }: Props) {
                 <tr key={item.start}>
                   <th scope="row">
                     {unit === 'hour' || date === null ? (
-                      hours[index]
+                      hour?.from
                     ) : (
                       <RowName {...{ unit, date, period, site, limits }} />
                     )}
@@ -228,16 +219,4 @@ function lastCharge(power: Power, start: number, end: number): number | null {
     if (time < end && charge !== null) return charge;
   }
   return null;
-}
-
-/** 0時, 1時, … One that comes twice, because the clocks go back, says so. */
-export function hourNames(items: readonly EnergyItem[], timeZone: string): string[] {
-  const times = items.map(({ start }) => formatMinute(start, timeZone));
-  // They are not those of the home, and marked as such.
-  if (!knowsZone(timeZone)) return times;
-  return times.map((time, index) => {
-    // Where the clocks change by half an hour, one also begins in the middle of an hour.
-    const name = time.endsWith(':00') ? tight(Number.parseInt(time, 10), '時') : time;
-    return times.indexOf(time) < index ? `${name}（${withUnit(2, '回目')}）` : name;
-  });
 }

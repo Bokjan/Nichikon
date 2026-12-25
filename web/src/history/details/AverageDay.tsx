@@ -5,6 +5,7 @@ import { BarStack, type BarsOf } from '../../charts/BarStack';
 import { leftAt, PLOT, widthOf } from '../../charts/geometry';
 import type { Color } from '../../charts/option';
 import { inWords, NoCharts, Readout, type Row, roomFor, stackHeight } from '../../charts/parts';
+import type { Switches } from '../../charts/switches';
 import { formatEnergy, tight, withUnit } from '../../format';
 import { KINDS, type Period } from '../period';
 import {
@@ -36,8 +37,15 @@ const SHOWN = [
   of: (item: EnergyItem) => number | null;
 }[];
 
+interface Props {
+  period: Period;
+  hours: DayHours;
+  /** What is off in the legends. */
+  switches: Switches;
+}
+
 /** What was usual at each hour of the clock, on weekdays and on weekends. */
-export function AverageDay({ period, hours }: { period: Period; hours: DayHours }) {
+export function AverageDay({ period, hours, switches }: Props) {
   const { places, isOver, hasFailed } = hours;
   const averages = useMemo(
     () =>
@@ -52,7 +60,7 @@ export function AverageDay({ period, hours }: { period: Period; hours: DayHours 
   const hasUnknown = places?.some((place) =>
     place.some(({ known }) => known === 'partly' || known === 'nothing'),
   );
-  return <Averages {...{ period, averages, isOver }} hasUnknown={hasUnknown === true} />;
+  return <Averages {...{ period, averages, isOver, switches }} hasUnknown={hasUnknown === true} />;
 }
 
 interface Pair {
@@ -79,9 +87,10 @@ interface AveragesProps {
   isOver: boolean;
   /** Whether there are hours that are left out. */
   hasUnknown: boolean;
+  switches: Switches;
 }
 
-function Averages({ period, averages, isOver, hasUnknown }: AveragesProps) {
+function Averages({ period, averages, isOver, hasUnknown, switches }: AveragesProps) {
   const charts = useMemo(() => averages.map(chartOf), [averages]);
   const [weekdays, weekends] = [
     mostOf(averages.map((pair) => pair.weekdays)),
@@ -118,7 +127,7 @@ function Averages({ period, averages, isOver, hasUnknown }: AveragesProps) {
       </p>
       <BarStack
         axis={`average ${period.kind} ${period.from}`}
-        charts={charts}
+        {...{ charts, switches }}
         count={HOURS}
         first={0}
         last={HOURS - 1}
@@ -167,7 +176,7 @@ function chartOf({ weekdays, weekends }: Pair, index: number): BarsOf {
       ...(hasWeekends ? [{ color, values: inKwh(weekends), isPale: true }] : []),
     ],
     // As much in an hour as so many kW all of the time, and mostly less than one.
-    scale: powerScale(all),
+    scaleOf: ({ has }) => powerScale(all.filter((_, index) => has[index])),
   };
 }
 

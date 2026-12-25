@@ -84,6 +84,11 @@ interface OverlayProps {
   row?: { readonly top: string; readonly height: string };
   /** On which side it is written, if not where there is more room. */
   side?: Side | null;
+  /**
+   * What the surface does with a finger, if this stays there: a finger on it means the charts behind it, and not
+   * the key of a legend that nobody can see. Without it, everything goes through.
+   */
+  held?: ComponentProps<'div'> | undefined;
   /** What is written beside it. */
   children: ReactNode;
 }
@@ -99,6 +104,7 @@ export function Overlay({
   kind,
   row,
   side,
+  held,
   children,
 }: OverlayProps) {
   // An average can have begun before what is visible.
@@ -122,7 +128,12 @@ export function Overlay({
         }}
         data-kind={row ? 'cell' : kind}
       />
-      {children && <div className={styles.readout}>{children}</div>}
+      {children && (
+        <div className={styles.readout}>
+          {children}
+          {held && <div className={styles.cover} {...held} />}
+        </div>
+      )}
     </div>
   );
 }

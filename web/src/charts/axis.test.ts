@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   dayStarts,
   energyScale,
+  INTERVALS_OF_HOUR,
   powerScale,
   signedEnergyScale,
   signedPowerScale,
@@ -177,6 +178,21 @@ it('has something of both directions around 0', () => {
   expect(scale(-2100, 100)).toEqual([-3, 1, 1]);
   expect(scale(-3000, 3000)).toEqual([-4, 4, 2]);
   expect(scale(-6000, 3000)).toEqual([-6, 4, 2]);
+});
+
+it('ends at 0 if only one direction is wanted, and fits what is there', () => {
+  const values = [-300, 4200, null];
+  expect(signedPowerScale(values, 'down')).toEqual({ min: -0.5, max: 0, interval: 0.5 });
+  expect(signedPowerScale(values, 'up')).toEqual({ min: 0, max: 5, interval: 1 });
+  expect(signedEnergyScale([12_500], [400], 'down')).toEqual({ min: -1, max: 0, interval: 1 });
+  expect(signedEnergyScale([12_500], [400], 'up')).toEqual({ min: 0, max: 15, interval: 5 });
+});
+
+it('has smaller steps for the energy of an hour', () => {
+  expect(energyScale([[300]], INTERVALS_OF_HOUR)).toEqual({ max: 1, interval: 0.5 });
+  expect(signedEnergyScale([300], [700], null, INTERVALS_OF_HOUR)).toEqual({
+    ...{ min: -1, max: 0.5, interval: 0.5 },
+  });
 });
 
 it('chooses round numbers for the energy, from a day up to all of the time', () => {

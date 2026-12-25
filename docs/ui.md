@@ -49,7 +49,7 @@ The web app is in Japanese only. Its everyday screens are 「現在」 (the pres
 
 ### Charts
 
-- Quantities with different units never share a chart with two axes. Charts below each other share the time axis. Opposites, such as sold and bought, are above and below the same zero line, without a minus sign and each in its own colour. A line along 0 has that of the grid or the battery.
+- Quantities with different units never share a chart with two axes. Charts below each other share the time axis. Opposites, such as sold and bought, are above and below the same zero line, without a minus sign and each in its own colour. A line along 0 has that of the grid or the battery, or that of the only direction that is shown.
 - Averages of 15 minutes and of hours are drawn as steps. A slanted line would show changes that were not measured. The charge is drawn at the end of its step, because it is the last value.
 - **Highest values**: the line is the average. For minutes, the highest value is added if it is at least 200 W and 10 % above the average; otherwise a kettle would seem small. For longer steps it is nearly always higher, so only the summary for screen readers has it.
 - **The charge** has its energy (`A5`) beside the percentage in the bubble, as measured and not calculated from the percentage. Beside another period there is no room for it.
@@ -57,6 +57,9 @@ The web app is in Japanese only. Its everyday screens are 「現在」 (the pres
 - **A bar after a gap is cut** if it contains the energy of the gap and is more than 1.5 times the scale of the normal bars, and has its value written beside it. Otherwise, one bar would make all others tiny. The energy is not divided among the days, because nobody knows when it flowed.
 - The charge is not shown for months and years: nearly every day goes from empty to full.
 - **Reading a value** works with the mouse, a finger, and the keyboard, for all charts of a period at once. A finger that just taps should not leave the page, so the bubble stays and has a link to the day. Moving up and down always scrolls the page. The bubble has the same width at all places of a chart, so that it does not jump: `roomFor` finds the widest texts.
+- **Power or energy**: a day and a week begin with the curves of the power, and can show bars of the energy for each hour or day instead. The choice stays for other periods until the history is left. Longer periods have only the bars. An hour has no screen of its own, so nothing about its bar may promise one.
+- **The keys of a legend are switches** if there are several. What is off keeps its place there with an empty mark and a line through its name, and the scale fits what is left. The last one stays on. A direction that is off is cut off at 0, since drawing it as 0 would be a value. The bubble and the summary keep all values. The choice belongs to its chart, stays for other dates and is not stored.
+- The keys lie above the slider, not in it, and fingers have more room than one sees. That reaches into the edge of the charts, but not into the keys beside them. A key behind a bubble cannot be pressed: there, a finger means the charts.
 - **Zoom** (days and weeks): drag with the mouse, two fingers on a phone or trackpad, or `+`, `-` and `0`. Totals and table stay those of the whole period. New values never move the visible part. While a finger moves, the vertical axis stays as it is. The shortest range is 15 minutes, or 6 values. Within a week, a range that lies within two calendar days loads the minutes.
 - Zoom, bubbles and the heat map are not those of ECharts. One bubble has to serve several charts, work with the keyboard, and let the page scroll, and the Content-Security-Policy forbids the default one. The heat map would need thousands of objects. Charts are drawn on a canvas, so they have to be drawn again when the colour scheme changes.
 - The chart code is loaded only when it is needed, since it is larger than the rest of the app.
@@ -77,6 +80,7 @@ The web app is in Japanese only. Its everyday screens are 「現在」 (the pres
 - Compared values are always sums of `energy`, by hours for a day and by days otherwise. Finished amounts would not say where something is missing.
 - The difference is that of the numbers shown, so that it can be checked. It is not coloured as good or bad: for sold and bought it would be the opposite, and for the house neither. A percentage is only added if the other value is at least 1 kWh, both lengths are the same within 1 %, and it is at most 200 %.
 - **If the energy of one side is incomplete, there is no difference** (「－※」), and a note with the same sign says why. This concerns a gap at the start or end, the first reading of the home within the period, a replaced device, and a reset during a gap, if more than 1 % of the period and more than 3 minutes are affected. A gap in the middle does not matter. If a single quantity is missing, only that one has no difference.
+- **Hours are compared by the clock**, not by their order. Where the clocks change, one has nothing beside it, and the bubble says so. Counted from midnight, all later ones would be beside a wrong hour.
 - The other period is paler and wider behind the present one, with an outline or a dashed line of enough contrast.
 
 ### 「詳しく」
@@ -165,5 +169,6 @@ Texts are short, polite (「です・ます」) and explain the technology only 
 | 消費 | What the house uses, in every place, also in the middle of the picture of the flows | – |
 | 発電, 買電, 売電, 充電, 放電, 残量 | Generated, bought, sold, charged, discharged, charge | – |
 | 直接使った分 | Generated energy that was neither charged nor sold. Together with 「充電」, it is what 「自家消費率」 counts | 自家消費 (has both), 直接消費 |
+| 電力, 電力量 | Power in kW, energy in kWh | – |
 | 自給率, 自家消費率 | Self-sufficiency, self-consumption | – |
 | グリーンモード, 売電モード, 蓄電池充電, その他のモード | Green mode, selling mode, manual charging, any other one. The first three are the names of the vendor's app | – |

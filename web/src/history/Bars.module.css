@@ -23,8 +23,10 @@
   }
 }
 
-/* Everything else that is beside the charts lets the finger through. */
+/* A finger on anything else beside the charts means the charts. */
 .behind {
+  position: relative;
+  z-index: 1;
   display: grid;
   align-items: center;
   min-height: var(--target);
@@ -68,8 +70,13 @@
   line-height: 1;
 }
 
-/* Wider than a day on a phone. After the present one, there is nothing in its way. */
-.labels[data-unit="day"] .mark[data-open] {
+/* There is nothing to press. */
+.labels[data-unit="hour"] {
+  height: 2.25rem;
+}
+
+/* Wider than an hour or a day on a phone. After the present one, there is nothing in its way. */
+.labels:is([data-unit="hour"], [data-unit="day"]) .mark[data-open] {
   left: 0;
   transform: none;
 }
@@ -121,6 +128,19 @@
   font-weight: 400;
 }
 
+/* Of 24 hours, all have room on a PC, each third one on most phones, and four everywhere. */
+@container (max-width: 51.99rem) {
+  .labels[data-unit="hour"] [data-level="2"] > .future {
+    display: none;
+  }
+}
+
+@container (max-width: 18.99rem) {
+  .labels[data-unit="hour"] [data-level="1"] > .future {
+    display: none;
+  }
+}
+
 /* Each of 31 days needs room for two digits, and each year for four of them. */
 @container (max-width: 45.99rem) {
   .labels[data-unit="day"] [data-level="2"] > :is(a, .future) {
@@ -131,11 +151,11 @@
     min-width: var(--target);
   }
 
-  .few {
+  .labels[data-unit="day"] .few {
     display: inline;
   }
 
-  .all {
+  .labels[data-unit="day"] .all {
     display: none;
   }
 }

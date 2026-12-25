@@ -14,6 +14,7 @@ import type { Series } from '../charts/option';
 import { type Key, NoCharts, stackHeight, type Row as Value } from '../charts/parts';
 import { type Chart, Stack } from '../charts/Stack';
 import { partOf, type Span } from '../charts/span';
+import type { Switches } from '../charts/switches';
 import { useZoom, type Zoom } from '../charts/useZoom';
 import { ZoomBar } from '../charts/ZoomBar';
 import { BOTH_WAYS, inKw, inSignedKw, meaningsOf, rowsAt } from '../energy/curves';
@@ -54,13 +55,15 @@ interface CourseProps {
   site: Site;
   now: number;
   today: string;
+  /** What is off in the legends. */
+  switches: Switches;
   /** Whether somebody is looking. */
   canFetch: boolean;
 }
 
 /** The course of the power in a day or a week, or why it is not there. */
 export const Course = memo(function Course(props: CourseProps) {
-  const { data, picture, site, now, today, canFetch } = props;
+  const { data, picture, site, now, today, switches, canFetch } = props;
   const { timezone: timeZone } = site;
   const { period } = data;
   const all = data.power ?? NO_PART;
@@ -116,7 +119,7 @@ export const Course = memo(function Course(props: CourseProps) {
           events={(power === null ? picture : data)?.events ?? null}
           comparison={(power === null ? picture : data)?.comparison ?? null}
           items={(power === null ? picture : data)?.items.value ?? null}
-          {...{ height, zoom, starts, period, site, now, today }}
+          {...{ height, zoom, switches, starts, period, site, now, today }}
         />
       )}
     </Frame>
@@ -166,6 +169,7 @@ interface Props {
   /** What the lines show: the same, or finer values of a part of it. */
   drawn: Power;
   zoom: Zoom;
+  switches: Switches;
   /** Where the days of a week begin. */
   starts: readonly number[];
   events: Part<Periods> | null;
@@ -239,6 +243,7 @@ function Charts(props: Props) {
       <p className={ui.hidden}>{summary}</p>
       <Stack
         {...{ charts, zoom, ticks, length, marks, lanes, offset }}
+        switches={props.switches}
         first={Math.min(...measured)}
         last={Math.max(...measured, lastOther)}
         usual={Math.max(...measured)}
@@ -354,9 +359,12 @@ function comparedChartsOf(
         { ...colors, values: inUnit(values), isArea: true, meaning: mine.power },
         ...behind(colors, others && inUnit(others), theirs?.power),
       ],
-      scaleOf: (from, to) => {
-        const all = [values.slice(from, to), others ? partOfOther(others, from, to) : []];
-        return isSigned ? signedPowerScale(all.flat()) : powerScale(all);
+      scaleOf: (from, to, { has: [hasMine, hasOther], side }) => {
+        const all = [
+          hasMine ? values.slice(from, to) : [],
+          hasOther && others ? partOfOther(others, from, to) : [],
+        ];
+        return isSigned ? signedPowerScale(all.flat(), side) : powerScale(all);
       },
     };
   });
@@ -409,22 +417,26 @@ function chartsOf(power: Power): Chart[] {
         { color: '--solar', values: inKw(pv_power_w), ...shape },
         { color: '--house', values: inKw(house_power_w), meaning: meaning.power },
       ],
-      scaleOf: (from, to) =>
-        powerScale([pv_power_w.slice(from, to), house_power_w.slice(from, to)]),
+      scaleOf: (from, to, { has }) =>
+        powerScale(
+          [pv_power_w, house_power_w]
+            .filter((_, index) => has[index])
+            .map((values) => values.slice(from, to)),
+        ),
     },
     {
       keys: BOTH_WAYS.grid.keys,
       unit: 'kW',
       height: HEIGHTS[1],
       series: [{ ...BOTH_WAYS.grid.colors, values: inSignedKw(grid_power_w), ...shape }],
-      scaleOf: (from, to) => signedPowerScale(grid_power_w.slice(from, to)),
+      scaleOf: (from, to, { side }) => signedPowerScale(grid_power_w.slice(from, to), side),
     },
     {
       keys: BOTH_WAYS.battery.keys,
       unit: 'kW',
       height: HEIGHTS[2],
       series: [{ ...BOTH_WAYS.battery.colors, values: inSignedKw(battery_power_w), ...shape }],
-      scaleOf: (from, to) => signedPowerScale(battery_power_w.slice(from, to)),
+      scaleOf: (from, to, { side }) => signedPowerScale(battery_power_w.slice(from, to), side),
     },
     chargeOf(power),
   ];

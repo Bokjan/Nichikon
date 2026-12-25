@@ -1,5 +1,6 @@
 import { memo, type ReactNode, useRef } from 'react';
 import type { Site } from '../../api/client';
+import type { Switches } from '../../charts/switches';
 import { ChevronDownIcon } from '../../layout/icons';
 import { useWide } from '../../layout/useWide';
 import ui from '../../ui/ui.module.css';
@@ -29,6 +30,8 @@ interface Props {
   limits: Limits;
   state: DetailsState;
   change: (state: DetailsState) => void;
+  /** What is off in the legends. */
+  switches: Switches;
   /** Whether somebody is looking. */
   canFetch: boolean;
 }
@@ -37,7 +40,8 @@ interface Props {
  * 「詳しく」: what goes beyond the totals and the charts. On a phone, everything is folded, and what only that needs
  * is not fetched before. On a wide screen, it is there, and fetched when one comes near it.
  */
-export default memo(function Details({ data, site, limits, state, change, canFetch }: Props) {
+export default memo(function Details(props: Props) {
+  const { data, site, limits, state, change, switches, canFetch } = props;
   const { period } = data;
   const isWide = useWide();
   const isOpen = (name: DetailName) => isWide || state.open.includes(name);
@@ -83,7 +87,7 @@ export default memo(function Details({ data, site, limits, state, change, canFet
               choose={(shown) => change({ ...state, shown })}
             />
           ))}
-        {hasHours && item('average', () => <AverageDay period={period} hours={byDay} />)}
+        {hasHours && item('average', () => <AverageDay {...{ period, switches }} hours={byDay} />)}
         {item('flows', () => (
           <Flows summary={data.summary} />
         ))}

@@ -1,6 +1,9 @@
 import { NONE, withUnit } from '../format';
+import ui from '../ui/ui.module.css';
+import type { Side } from './axis';
 import { leftAt, PLOT } from './geometry';
 import styles from './parts.module.css';
+import { type KeyId, PALE } from './switches';
 
 /** What charts below each other have in common, whether they consist of lines or of bars. */
 
@@ -11,6 +14,8 @@ import styles from './parts.module.css';
 export interface Key {
   readonly place: 'solar' | 'house' | 'grid' | 'sold' | 'battery' | 'discharged';
   readonly name: string;
+  /** Where it is in a chart that goes both ways. */
+  readonly side?: Side;
 }
 
 /** A value beside the selected time. */
@@ -62,23 +67,70 @@ interface LegendProps {
   isOfBars?: boolean;
   /** Something of another period, to compare with. */
   pale?: PaleKey | undefined;
+  /** Those that are switched off. */
+  off?: readonly KeyId[];
+  /** Switches one off or on. Without it, they are only to look at. */
+  press?: ((id: KeyId) => void) | undefined;
 }
 
-export function Legend({ keys, unit, isOfBars, pale }: LegendProps) {
+/**
+ * What the lines or bars of a chart stand for. If there are several, each is a button that hides or shows its own.
+ * They lie above the `Surface`, beside which they are in the page: a slider cannot have buttons in it.
+ */
+export function Legend({ keys, unit, isOfBars, pale, off = [], press }: LegendProps) {
+  const all = [
+    ...keys.map(({ place, name }) => ({ id: place as KeyId, place, name, isPale: undefined })),
+    ...(pale ? [{ id: PALE as KeyId, ...pale, isPale: true }] : []),
+  ];
+  const style = { height: `${LEGEND_HEIGHT}rem` };
+  const inUnit = (
+    <span className={styles.unit} aria-hidden="true">
+      （{unit}）
+    </span>
+  );
+  if (!press || all.length === 1) {
+    return (
+      <p className={styles.legend} style={style} aria-hidden="true">
+        {all.map(({ id, place, name, isPale }) => (
+          <span
+            key={id}
+            className={styles.key}
+            data-place={place}
+            data-bar={isOfBars}
+            data-pale={isPale}
+          >
+            <span>{name}</span>
+          </span>
+        ))}
+        {inUnit}
+      </p>
+    );
+  }
   return (
-    <p className={styles.legend} style={{ height: `${LEGEND_HEIGHT}rem` }} aria-hidden="true">
-      {keys.map(({ place, name }) => (
-        <span key={name} className={styles.key} data-place={place} data-bar={isOfBars}>
-          {name}
-        </span>
-      ))}
-      {pale && (
-        <span className={styles.key} data-place={pale.place} data-bar={isOfBars} data-pale>
-          {pale.name}
-        </span>
-      )}
-      <span className={styles.unit}>（{unit}）</span>
-    </p>
+    <fieldset className={styles.legend} style={style}>
+      <legend className={ui.hidden}>グラフに表示する項目</legend>
+      {all.map(({ id, place, name, isPale }) => {
+        const isOn = !off.includes(id);
+        return (
+          <button
+            key={id}
+            type="button"
+            className={styles.key}
+            data-place={place}
+            data-bar={isOfBars}
+            data-pale={isPale}
+            aria-label={`${name}を表示`}
+            aria-pressed={isOn}
+            // An empty chart would tell nothing.
+            aria-disabled={(isOn && off.length === all.length - 1) || undefined}
+            onClick={() => press(id)}
+          >
+            <span>{name}</span>
+          </button>
+        );
+      })}
+      {inUnit}
+    </fieldset>
   );
 }
 

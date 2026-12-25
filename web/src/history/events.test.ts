@@ -167,6 +167,7 @@ describe('below bars', () => {
       ),
       time('2026-12-24T12:00'),
       '2021-12-25',
+      TOKYO,
     );
   const some = rows({
     3: { restrained: 95 },

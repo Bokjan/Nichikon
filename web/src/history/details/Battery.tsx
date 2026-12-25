@@ -83,8 +83,8 @@ function Course({ data, limits, site }: Props) {
   const addressOf = useAddress(site);
   const navigate = useNavigate();
   const rows = useMemo(
-    () => rowsOf(period, items.value ?? [], items.time ?? 0, limits.first),
-    [period, items.value, items.time, limits.first],
+    () => rowsOf(period, items.value ?? [], items.time ?? 0, limits.first, site.timezone),
+    [period, items.value, items.time, limits.first, site.timezone],
   );
   const course = useMemo(() => capacitiesOf(rows.map(({ item }) => item)), [rows]);
   const charts = useMemo((): BarsOf[] => {
@@ -94,7 +94,7 @@ function Course({ data, limits, site }: Props) {
         keys: [{ place: 'battery', name: '放電可能容量' }],
         ...{ unit: 'kWh', height: HEIGHT, write: String },
         series: [{ color: '--battery', values: values.map((value) => value && value / 1000) }],
-        scale: energyScale([values]),
+        scaleOf: () => energyScale([values]),
       },
     ];
   }, [course]);

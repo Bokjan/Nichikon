@@ -2,6 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { isSame } from './period';
 import type { PeriodData } from './usePeriod';
 
+/** What the charts show: curves of the power, or bars of the energy. */
+export type Quantity = 'power' | 'energy';
+
 /**
  * How long the screen may stay as it is after another period has been chosen. Most answers come
  * earlier, so that everything changes at once, and only once.
@@ -16,7 +19,10 @@ export const HOLD_MS = 200;
  * `picture` is then the last period of the same kind of which there was something to draw. Its curves or bars
  * stay, faintly and without anything to read, so that the screen does not become empty and full again.
  */
-export function useShown(data: PeriodData): { shown: PeriodData; picture: PeriodData | null } {
+export function useShown(
+  data: PeriodData,
+  quantity: Quantity,
+): { shown: PeriodData; picture: PeriodData | null } {
   const [held, setHeld] = useState(data);
   const [picture, setPicture] = useState<PeriodData | null>(null);
   const latest = useRef(data);
@@ -33,13 +39,10 @@ export function useShown(data: PeriodData): { shown: PeriodData; picture: Period
   }, [isReady]);
 
   const shown = isReady ? data : held;
+  const drawnOf = ({ power, items }: PeriodData) =>
+    quantity === 'power' && power ? power.value : items.value;
   const drawn = drawnOf(shown);
   if (drawn !== null && (picture === null || drawnOf(picture) !== drawn)) setPicture(shown);
   const isOfKind = picture !== null && picture.period.kind === shown.period.kind;
   return { shown, picture: drawn === null && isOfKind ? picture : null };
-}
-
-/** What the charts show, whether as curves or as bars. */
-function drawnOf({ power, items }: PeriodData) {
-  return power ? power.value : items.value;
 }

@@ -1697,6 +1697,347 @@ describe('a period without data', () => {
   });
 });
 
+describe('the energy of a day and a week', () => {
+  const [POWER, ENERGY] = ['電力（kW）', '電力量（kWh）'];
+  const day = '/sites/1/history/day/2026-12-20';
+  /** An hour of that day in Japan. */
+  const at = (hour: number, minutes = 0) =>
+    new Date(Date.parse('2026-12-19T15:00:00Z') + (hour * 60 + minutes) * MINUTE).toISOString();
+  const NOTHING: Partial<EnergyItem> = {
+    ...{ pv_wh: null, house_wh: null, bought_wh: null, sold_wh: null },
+    ...{ charged_wh: null, discharged_wh: null, has_data: false, samples: 0 },
+  };
+  const isPressed = (name: string) => button(name).getAttribute('aria-pressed') === 'true';
+  const key = (name: string) => fireEvent.keyDown(screen.getByRole('slider'), { key: name });
+  /** What is written below the bars. */
+  const labels = () =>
+    [...document.querySelectorAll<HTMLElement>('ol[data-unit] > li')].map((label) => ({
+      text: text(label),
+      level: label.dataset.level,
+    }));
+
+  beforeEach(() => {
+    server.items = (_, unit) => (unit === 'hour' ? { samples: 60 } : {});
+  });
+
+  it('is behind the power, and nothing more is fetched for it', async () => {
+    await open(day);
+    expect([isPressed(POWER), isPressed(ENERGY)]).toEqual([true, false]);
+    expect([drawn.length, bars.length]).toEqual([4, 0]);
+    const asked = server.requests.length;
+    await press(ENERGY);
+    expect(document.activeElement).toBe(button(ENERGY));
+    expect(server.requests).toHaveLength(asked);
+    // The same three charts as for a month.
+    expect(bars.map(({ series }) => series.map(({ color }) => color))).toEqual([
+      ...[
+        ['--solar', '--house'],
+        ['--sold', '--grid'],
+        ['--battery', '--discharged'],
+      ],
+    ]);
+    expect(bars[0]?.series[0]?.values).toEqual(Array(24).fill(12.34));
+    expect(course()).toContain('1 時間ごと');
+    await press(POWER);
+    expect(drawn.length).toBeGreaterThan(4);
+  });
+
+  it('stays chosen for other dates and kinds, and is not kept any longer', async () => {
+    await open(day);
+    await press(ENERGY);
+    await press('前の日');
+    expect([isPressed(ENERGY), bars.at(-1)?.count]).toEqual([true, 24]);
+    await press('週');
+    expect([isPressed(ENERGY), bars.at(-1)?.count]).toEqual([true, 7]);
+    // Longer periods have nothing to choose.
+    await press('月');
+    expect(screen.queryByRole('button', { name: ENERGY })).toBeNull();
+    await press('日');
+    expect(isPressed(ENERGY)).toBe(true);
+    expect(address()).toBe('/sites/1/history/day/2026-12-19');
+    // Only the last home, as always.
+    expect(Object.keys(localStorage)).toEqual(['nichikon.site']);
+    cleanup();
+    await open(day);
+    expect(isPressed(POWER)).toBe(true);
+  });
+
+  it('has the hours, which lead nowhere', async () => {
+    await open(day);
+    await press(ENERGY);
+    expect(value()).toMatch(/^23時～24時、発電 12.3 kWh、/);
+    const slider = screen.getByRole('slider', { name: '時間ごとの値' });
+    key('Home');
+    key('Enter');
+    fireEvent.click(slider, { detail: 0 });
+    await pass(0);
+    expect(address()).toBe(day);
+    expect(value()).toMatch(/^0時～1時、/);
+    // The mouse has no hand there.
+    const width = 24 * 10 + (PLOT.left + PLOT.right) * 16;
+    vi.spyOn(slider, 'getBoundingClientRect').mockReturnValue({ left: 0, width } as DOMRect);
+    const mouse = { pointerType: 'mouse', isPrimary: true, clientX: PLOT.left * 16 + 35 };
+    fireEvent.pointerMove(slider, mouse);
+    expect(value()).toMatch(/^3時～4時、/);
+    expect(slider.hasAttribute('data-leads')).toBe(false);
+    // A finger leaves the values there, without a link.
+    fireEvent.pointerDown(slider, { ...mouse, pointerType: 'touch' });
+    fireEvent.pointerUp(slider, { ...mouse, pointerType: 'touch' });
+    expect(document.querySelector('[class*=_readout_]')).not.toBeNull();
+    expect(document.querySelector('[class*=_readout_] a')).toBeNull();
+    key('Home');
+    expect(document.querySelectorAll('ol[data-unit] a')).toHaveLength(0);
+    expect(course()).toContain('押すと値を表示');
+    expect(course()).not.toMatch(/リンク|クリック|Enter/);
+    // Six hours are a step for the keys.
+    key('PageUp');
+    expect(value()).toMatch(/^6時～7時、/);
+  });
+
+  it('has 0, 6, 12 and 18 o’clock below it in any case', async () => {
+    await open(day);
+    await press(ENERGY);
+    const always = labels().filter(({ level }) => level === '0');
+    expect(always.map(({ text }) => text)).toEqual(['0時', '6時', '12時', '18時']);
+    expect(labels()).toHaveLength(24);
+    expect(bars[0]?.lines).toEqual([6, 12, 18]);
+  });
+
+  it('has room for the hours to come, and marks the present one', async () => {
+    vi.setSystemTime(NOON + 20 * MINUTE);
+    await open();
+    await press(ENERGY);
+    expect([bars[0]?.count, bars[0]?.series[0]?.values.length]).toEqual([24, 13]);
+    expect(value()).toMatch(/^12時～13時（途中）、/);
+    expect(labels()[12]?.text).toBe('途中12時');
+    expect(labels()[13]?.text).toBe('13時');
+    expect(screen.getByText('今')).toBeDefined();
+  });
+
+  it('says which hours are missing, and which one has their energy', async () => {
+    server.items = (start) =>
+      ({
+        [at(3)]: { samples: 30, energy_until: at(3, 30) },
+        [at(4)]: NOTHING,
+        [at(5)]: NOTHING,
+        [at(6)]: { samples: 40, gap_from: at(3, 30) },
+      })[start] ?? { samples: 60 };
+    await open(day);
+    await press(ENERGY);
+    expect(bars[0]?.series[0]?.values.slice(3, 7)).toEqual([12.34, null, null, 12.34]);
+    expect(course()).toContain(
+      '3時～4時の途中から6時～7時の途中まで測定が途切れました。その間の分は6時～7時の分に含まれています。',
+    );
+    expect(course()).toContain('測定値がない時間があります（4時～6時）。');
+    key('Home');
+    for (let hour = 0; hour < 4; hour++) key('ArrowRight');
+    expect(value()).toBe('4時～5時、測定値がありません。');
+    expect(labels()[6]?.text).toBe('＊6時');
+  });
+
+  it('has the marks of the hours in which something was different', async () => {
+    server.events.periods = [
+      { kind: 'mode', mode: 'green', code: null, start: at(0), end: at(2) },
+      { kind: 'mode', mode: 'selling', code: null, start: at(2), end: at(4) },
+    ];
+    await open(day);
+    await press(ENERGY);
+    expect([...document.querySelectorAll('[class*=_lane_]')].map(text)).toEqual(['モード売電']);
+    key('Home');
+    for (let hour = 0; hour < 2; hour++) key('ArrowRight');
+    expect(value()).toContain('売電モード');
+  });
+
+  it('has the days of a week, each of which leads to its own screen', async () => {
+    await open('/sites/1/history/week/2026-12-16');
+    await press(ENERGY);
+    const days = within(screen.getByRole('list', { name: 'この週の日' }));
+    expect(days.getAllByRole('link')).toHaveLength(7);
+    expect(value()).toMatch(/^12月20日（日）、発電 12.3 kWh、/);
+    expect(course()).toContain('クリックでその日を表示');
+    key('Home');
+    key('Enter');
+    await pass(0);
+    expect(address()).toBe('/sites/1/history/day/2026-12-14');
+    // There, the hours are shown.
+    expect(bars.at(-1)?.count).toBe(24);
+  });
+
+  it('is compared hour by hour', async () => {
+    await open(`${day}?compare=previous`);
+    await press(ENERGY);
+    expect(bars.map(({ series }) => series.map(({ isPale }) => !!isPale))).toEqual([
+      ...[
+        [false, true],
+        [false, true],
+      ],
+      ...[
+        [false, false, true, true],
+        [false, false, true, true],
+      ],
+    ]);
+    expect(value()).toMatch(
+      /^23時～24時、発電 12.3 kWh（前日 12.3 kWh）、.*、前日：12月19日（土） 23時～24時$/,
+    );
+  });
+
+  it('is compared by the clock where the days are not equally long', async () => {
+    server.users.alice = {
+      password: '',
+      sites: [{ ...HOME, timezone: 'Europe/Berlin' }],
+    };
+    // The clocks go back in the night to the 25th of October. Each hour has its number as its energy.
+    const starts: Record<string, [string, number]> = {
+      '2026-10-24': ['2026-10-23T22:00:00Z', 24],
+      '2026-10-25': ['2026-10-24T22:00:00Z', 25],
+    };
+    server.overrides.set('GET /api/v1/sites/1/energy', () => {
+      const [start = '', count = 0] = starts[server.periods.at(-1)?.split(' ')[1] ?? ''] ?? [];
+      return json({
+        items: Array.from({ length: count }, (_, index) => {
+          const [from, to] = [index, index + 1].map((hour) =>
+            new Date(Date.parse(start) + hour * 60 * MINUTE).toISOString(),
+          ) as [string, string];
+          const known = { ...KNOWN, samples: 60, pv_wh: index * 1000, energy_until: to };
+          return { ...energyOf('2026-10-25', known), start: from, end: to };
+        }),
+      });
+    });
+    await open('/sites/1/history/day/2026-10-25?compare=previous');
+    await press(ENERGY);
+    const [own, other] = bars.at(-4)?.series.map(({ values }) => values) ?? [];
+    expect(own).toEqual(Array.from({ length: 25 }, (_, index) => index));
+    // The second 2時 has nothing beside it, and 3時 has 3時.
+    expect(other?.slice(0, 6)).toEqual([0, 1, 2, null, 3, 4]);
+    expect(other?.at(-1)).toBe(23);
+    key('Home');
+    for (let hour = 0; hour < 3; hour++) key('ArrowRight');
+    expect(value()).toMatch(/^2時（2 回目）～3時、.*、前日に2時（2 回目）はありません。$/);
+    cleanup();
+    // The other way around, one hour of the longer day has no place.
+    starts['2026-10-26'] = ['2026-10-25T23:00:00Z', 24];
+    await open('/sites/1/history/day/2026-10-26?compare=previous');
+    await press(ENERGY);
+    expect(bars.at(-4)?.series[1]?.values.slice(0, 5)).toEqual([0, 1, 2, 4, 5]);
+  });
+
+  it('is a picture of the day before while the next one is loading, without its values', async () => {
+    await open(day);
+    await press(ENERGY);
+    server.overrides.set('GET /api/v1/sites/1/energy', later().wait);
+    act(() => button('前の日').click());
+    await pass(HOLD_MS + 50);
+    expect(title()).toBe('2026年12月19日（土）');
+    expect(document.querySelector('[inert] [role=slider]')).not.toBeNull();
+    expect(screen.getAllByText('読み込んでいます…').length).toBeGreaterThan(0);
+  });
+
+  it('says so if it cannot be fetched, while the power is there', async () => {
+    server.overrides.set('GET /api/v1/sites/1/energy', () => failure(500, 'internal'));
+    await open(day);
+    expect(drawn).toHaveLength(4);
+    await press(ENERGY);
+    expect(course()).toContain('推移を取得できません');
+    server.overrides.clear();
+    await pass(MINUTE);
+    expect(bars).toHaveLength(3);
+    // And the other way around.
+    server.overrides.set('GET /api/v1/sites/1/power', () => failure(500, 'internal'));
+    await press('前の日');
+    expect(bars.at(-1)?.count).toBe(24);
+    expect(course()).not.toContain('推移を取得できません');
+    await press(POWER);
+    expect(course()).toContain('推移を取得できません');
+  });
+
+  it('says so if there are readings, but no energy', async () => {
+    server.energy = { ...NOTHING, has_data: true, samples: 60 };
+    server.items = () => ({});
+    await open(day);
+    await press(ENERGY);
+    expect(course()).toContain('この日の電力量は分かりません。');
+  });
+});
+
+describe('the keys of the legends', () => {
+  /** Those of the charts of the period, in the order of these. */
+  const keys = (name: string) =>
+    within(screen.getByRole('region', { name: '推移' })).getAllByRole('button', {
+      name: `${name}を表示`,
+    });
+  const isOn = (name: string, index = 0) =>
+    keys(name)[index]?.getAttribute('aria-pressed') === 'true';
+  const turn = async (name: string, index = 0) => {
+    fireEvent.click(keys(name)[index] as HTMLElement);
+    await pass(0);
+  };
+
+  it('hide a line, and the values stay', async () => {
+    await open('/sites/1/history/day/2026-12-20');
+    const said = value();
+    await turn('消費');
+    expect(drawn).toHaveLength(5);
+    expect(drawn.at(-1)?.series.map(({ color }) => color)).toEqual(['--solar']);
+    expect(value()).toBe(said);
+    await turn('上が売電');
+    const grid = drawn.at(-1);
+    // The highest of what was bought, and nothing above 0.
+    expect([grid?.scale.min, grid?.scale.max]).toEqual([-2.5, 0]);
+    expect(grid?.series[0]?.values).toEqual([-0.5, 1, null, -2.5]);
+    // The state of charge is alone in its chart.
+    expect(screen.queryByRole('button', { name: /残量/ })).toBeNull();
+  });
+
+  it('stay as they are for other dates, but not after all has gone', async () => {
+    await open('/sites/1/history/day/2026-12-20');
+    await turn('消費');
+    await press('前の日');
+    expect([isOn('発電'), isOn('消費')]).toEqual([true, false]);
+    expect(address()).toBe('/sites/1/history/day/2026-12-19');
+    // The bars are other charts.
+    await press('電力量（kWh）');
+    expect(isOn('消費')).toBe(true);
+    await turn('発電');
+    await press('月');
+    expect(isOn('発電')).toBe(false);
+    expect(bars.at(-1)?.series.length).toBeGreaterThan(0);
+    await press('日');
+    await press('電力（kW）');
+    expect([isOn('発電'), isOn('消費')]).toEqual([true, false]);
+    // Only the last home, as always.
+    expect(Object.keys(localStorage)).toEqual(['nichikon.site']);
+    cleanup();
+    await open('/sites/1/history/day/2026-12-20');
+    expect(isOn('消費')).toBe(true);
+  });
+
+  it('hide the other period in one chart', async () => {
+    await open('/sites/1/history/day/2026-12-20?compare=previous');
+    const PALE = '前日（12月19日）';
+    expect(keys(PALE)).toHaveLength(5);
+    await turn(PALE, 1);
+    expect(keys(PALE).map((key) => key.getAttribute('aria-pressed'))).toEqual([
+      ...['true', 'false', 'true', 'true', 'true'],
+    ]);
+    expect(drawn.at(-1)?.series.map(({ color, isPale }) => [color, !!isPale])).toEqual([
+      ['--house', false],
+    ]);
+    // It is still among the values.
+    expect(value()).toContain('（前日');
+  });
+
+  it('do not leave a chart empty when the comparison ends', async () => {
+    await open('/sites/1/history/day/2026-12-20?compare=previous');
+    await turn('消費');
+    expect(drawn.at(-1)?.series.map(({ isPale }) => !!isPale)).toEqual([true]);
+    drawn.length = 0;
+    compareWith('なし');
+    await pass(0);
+    expect([isOn('発電'), isOn('消費')]).toEqual([true, true]);
+    expect(drawn[0]?.series).toHaveLength(2);
+  });
+});
+
 describe('comparing', () => {
   const comparison = () => section('比較');
   const chosen = () => compareList().textContent;

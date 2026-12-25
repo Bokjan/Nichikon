@@ -1,6 +1,7 @@
 import type { EnergyItem } from '../api/client';
 import { limitsOf } from '../energy/power';
 import { formatDay, formatMonth, partsOf, tight } from '../format';
+import { type Hour, hoursOfItems } from './hours';
 import { hasEnergy, type Mark, marksOf } from './notes';
 import {
   BEHIND,
@@ -16,8 +17,9 @@ import {
 /** An hour, day, month or year of a period: a row of the table, and a bar of the charts. */
 export interface Row {
   readonly item: EnergyItem;
-  /** Its first day, which an hour does not have. */
+  /** Its first day. An hour has none, but is one by the clock. */
   readonly date: string | null;
+  readonly hour: Hour | null;
   readonly marks: readonly Mark[];
   /** Whether there was more to come when it was fetched. */
   readonly isOpen: boolean;
@@ -38,6 +40,7 @@ export function rowsOf(
   items: readonly EnergyItem[],
   asked: number,
   firstDay: string | null,
+  timeZone: string,
 ): Row[] {
   const { unit } = KINDS[period.kind];
   const isNew = firstDay !== null && period.from <= firstDay;
@@ -46,8 +49,10 @@ export function rowsOf(
   const hasNothingBefore = items[first]?.gap_from === null && !items[first]?.device_replaced;
   // As long as the first day is not known, what has no gap before it tells the same.
   const isFirst = isNew || (firstDay === null && hasNothingBefore);
+  const hours = unit === 'hour' ? hoursOfItems(items, timeZone) : [];
   const rows = items.map((item, index) => ({
     item,
+    hour: hours[index] ?? null,
     date: unit === 'hour' ? null : dateOf(period, index),
     marks: marks[index] ?? [],
     isOpen: asked < limitsOf(item).end,
@@ -71,27 +76,47 @@ export const NAMES: Record<
   },
 };
 
+/** What a row or a bar is about. */
+export type Named = Pick<Row, 'date' | 'hour'>;
+
+/** From where to where it goes, in short. Only hours have an end of their own: 「13時」 to 「14時」. */
+function limitNames({ date, hour }: Named, unit: Unit): { from: string; to: string } {
+  if (unit === 'hour') return hour ?? { from: '', to: '' };
+  const name = NAMES[unit].short(date ?? '');
+  return { from: name, to: name };
+}
+
+const inOne = ({ from, to }: { from: string; to: string }) =>
+  from === to ? from : `${from}～${to}`;
+
+/** 「3日」, 「13時～14時」 */
+export const shortNameOf = (row: Named, unit: Unit) => inOne(limitNames(row, unit));
+
+/** 「12月3日（木）」, 「13時～14時」 */
+export const fullNameOf = (row: Named, unit: Unit) =>
+  unit === 'hour' ? shortNameOf(row, unit) : NAMES[unit].full(row.date ?? '');
+
 /** 「3日、5日～8日」 of the rows for which something is true, up to `most` of them. Empty if there are none. */
 export function namesOf(
   rows: readonly Row[],
-  unit: Dated,
+  unit: Unit,
   isMeant: (row: Row) => boolean,
   most = Number.POSITIVE_INFINITY,
 ): string {
   const runs: { from: string; to: string }[] = [];
   let isRunning = false;
   for (const row of rows) {
-    if (row.date === null || !isMeant(row)) {
+    if (!isMeant(row)) {
       isRunning = false;
       continue;
     }
-    const name = NAMES[unit].short(row.date);
+    const { from, to } = limitNames(row, unit);
     const last = runs.at(-1);
-    if (isRunning && last) last.to = name;
-    else runs.push({ from: name, to: name });
+    if (isRunning && last) last.to = to;
+    else runs.push({ from, to });
     isRunning = true;
   }
-  const names = runs.map(({ from, to }) => (from === to ? from : `${from}～${to}`));
+  const names = runs.map(inOne);
   return `${names.slice(0, most).join('、')}${names.length > most ? 'など' : ''}`;
 }
 

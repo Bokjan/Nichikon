@@ -1,4 +1,4 @@
-import { type KeyboardEvent, lazy, type ReactNode, Suspense, useRef } from 'react';
+import { type KeyboardEvent, lazy, type ReactNode, Suspense, useMemo, useRef } from 'react';
 import type { Scale } from './axis';
 import styles from './BarStack.module.css';
 import { CutBars } from './CutBars';
@@ -9,6 +9,7 @@ import type { Lane } from './markTypes';
 import type { BarSeries } from './option';
 import { type Key, Legend, type PaleKey, PresentLine } from './parts';
 import { Overlay, Surface } from './Surface';
+import { type Switches, useOff, type Visible, visibleIn } from './switches';
 import { usePosition } from './usePosition';
 import { useReading } from './useReading';
 
@@ -24,8 +25,8 @@ export interface BarsOf {
   readonly height: number;
   /** As long as there is something to know: places that are still to come have no value. */
   readonly series: readonly BarSeries[];
-  /** Bars with a higher value are cut off, and have it written beside them. */
-  readonly scale: Scale;
+  /** The scale that fits what is visible. Bars with a higher value are cut off, and have it written beside them. */
+  readonly scaleOf: (visible: Visible) => Scale;
   readonly write: (value: number) => string;
 }
 
@@ -33,6 +34,8 @@ interface Props {
   /** What the axis stands for. What was selected is gone with it, while the canvases stay. */
   axis: string;
   charts: readonly BarsOf[];
+  /** Which of their keys are off. Without it, all of them are always on. */
+  switches?: Switches;
   /** How many places there are on the axis, which is the same for all charts. */
   count: number;
   /** The first one of which something can be known, and the last one. */
@@ -70,7 +73,7 @@ interface Props {
  */
 export function BarStack(props: Props) {
   const { axis, charts, count, first, last, lines, left, present, label, help, page } = props;
-  const { describe, readout, open, canOpen, usual = last, lanes = [] } = props;
+  const { describe, readout, open, canOpen, usual = last, lanes = [], switches } = props;
   const surface = useRef<HTMLDivElement>(null);
   const view = { from: 0, to: count };
   const position = usePosition({
@@ -113,6 +116,7 @@ export function BarStack(props: Props) {
       end={(selected + 1) / count}
       bottom={NO_HOURS_HEIGHT + lanesHeight(lanes)}
       left={left}
+      held={isHeld ? handlers : undefined}
     >
       {readout(selected, isHeld)}
     </Overlay>
@@ -129,7 +133,7 @@ export function BarStack(props: Props) {
       {charts.map((chart, index) => (
         <Chart
           key={chart.keys.map(({ name }) => name).join()}
-          {...{ chart, count, first, lines, left, present, selected }}
+          {...{ chart, switches, count, first, lines, left, present, selected }}
           isFirst={index === 0}
         />
       ))}
@@ -140,12 +144,20 @@ export function BarStack(props: Props) {
 
 interface ChartProps extends Pick<Props, 'count' | 'first' | 'lines' | 'left' | 'present'> {
   chart: BarsOf;
+  switches: Switches | undefined;
   selected: number | null;
   isFirst: boolean;
 }
 
-function Chart({ chart, count, first, lines, left, present, selected, isFirst }: ChartProps) {
-  const { keys, pale, unit, height, series, scale, write } = chart;
+function Chart(props: ChartProps) {
+  const { chart, switches, count, first, lines, left, present, selected, isFirst } = props;
+  const { keys, pale, unit, height, scaleOf, write } = chart;
+  const off = useOff(chart, switches);
+  // Only something new may draw it again, and not each place that is selected.
+  const { series, scale } = useMemo(() => {
+    const visible = visibleIn(chart, off);
+    return { series: visible.series, scale: scaleOf(visible) };
+  }, [chart, off, scaleOf]);
   const cuts = cutIn(series, scale);
   // The chart stays as high as it is, and its plot makes room for the values.
   const top = cuts.some(({ side }) => side === 'up') ? CUT_HEIGHT : PLOT.top;
@@ -153,7 +165,11 @@ function Chart({ chart, count, first, lines, left, present, selected, isFirst }:
   const zero = `${zeroAt(scale, height, top, bottom)}rem`;
   return (
     <div>
-      <Legend {...{ keys, unit, pale }} isOfBars />
+      <Legend
+        {...{ keys, unit, pale, off }}
+        isOfBars
+        press={switches && ((id) => switches.press(chart, id))}
+      />
       <div className={styles.plot} style={{ height: `${height}rem` }}>
         {missingIn(
           // Where only the other period has nothing, the values say so.

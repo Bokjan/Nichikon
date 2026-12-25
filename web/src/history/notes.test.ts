@@ -4,7 +4,6 @@ import { DOUBTS, type Doubt } from '../energy/doubts';
 import { energyOf, powerOf, summaryOf } from '../test/server';
 import { type Mark, marksOf, notesOn, shortMomentText } from './notes';
 import { type Kind, periodOf } from './period';
-import { hourNames } from './Table';
 
 const TOKYO = 'Asia/Tokyo';
 const DAY = '2026-12-10';
@@ -229,39 +228,5 @@ describe('the marks of the rows', () => {
 
   it('are where something could not be read', () => {
     expect(marks([{ resets: 1 }, { implausible: 1 }])).toEqual([['reset'], ['unreliable']]);
-  });
-});
-
-describe('the names of the hours', () => {
-  const names = (start: string, count: number, timeZone: string, minutes = 60) =>
-    hourNames(
-      Array.from({ length: count }, (_, index) => ({
-        ...energyOf(DAY),
-        start: new Date(Date.parse(start) + index * minutes * 60_000).toISOString(),
-      })),
-      timeZone,
-    );
-
-  it('are those of the home, on any day', () => {
-    expect(names('2026-12-09T15:00:00Z', 24, TOKYO).slice(-2)).toEqual(['22時', '23時']);
-    expect(names('2026-03-28T23:00:00Z', 4, 'Europe/Berlin')).toEqual(['0時', '1時', '3時', '4時']);
-    expect(names('2026-10-24T22:00:00Z', 5, 'Europe/Berlin')).toEqual([
-      '0時',
-      '1時',
-      '2時',
-      '2時（2 回目）',
-      '3時',
-    ]);
-  });
-
-  it('have minutes if they do not begin with an hour', () => {
-    expect(names('2026-04-04T14:30:00Z', 2, 'Australia/Lord_Howe', 30)).toEqual([
-      '1:30',
-      '1:30（2 回目）',
-    ]);
-  });
-
-  it('say that they are in UTC if this browser does not know better', () => {
-    expect(names('2026-12-09T15:00:00Z', 1, 'Mars/Olympus')).toEqual(['15:00 UTC']);
   });
 });

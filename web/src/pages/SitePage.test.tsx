@@ -563,6 +563,28 @@ describe('the totals and curves of today', () => {
     );
   });
 
+  it('have keys that hide a line, which stays so with new values', async () => {
+    await openConnected();
+    const key = (name: string) => screen.getByRole('button', { name: `${name}を表示` });
+    const slider = screen.getByRole('slider', { name: '時刻ごとの値' });
+    const said = slider.getAttribute('aria-valuetext');
+    drawn.length = 0;
+    fireEvent.click(key('消費'));
+    fireEvent.click(key('下が買電'));
+    expect(drawn.map(({ series, scale }) => [series.length, scale.min ?? 0, scale.max])).toEqual([
+      [1, 0, 1.5],
+      [1, 0, 1.5],
+    ]);
+    expect(key('発電').getAttribute('aria-disabled')).toBe('true');
+    expect(slider.getAttribute('aria-valuetext')).toBe(said);
+    server.power = { ...server.power, pv_power_w: [0, 1500, null, 900] };
+    await passConnected(75_000);
+    expect(key('消費').getAttribute('aria-pressed')).toBe('false');
+    expect(drawn.at(-1)?.series).toHaveLength(1);
+    // The state of charge has nothing beside it.
+    expect(screen.queryByRole('button', { name: /残量/ })).toBeNull();
+  });
+
   it('tell how high the power was within a minute', async () => {
     server.power = {
       ...server.power,

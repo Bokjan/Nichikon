@@ -1,8 +1,7 @@
 import { withUnit } from '../format';
 import { includesGap } from './notes';
-import { isMissing, NAMES, type Row } from './rows';
-
-type Unit = keyof typeof NAMES;
+import type { Unit } from './period';
+import { isMissing, type Row, shortNameOf } from './rows';
 
 /** Some time without measurements that is seen in the bars. */
 interface Gap {
@@ -67,7 +66,10 @@ export interface GapNote {
  * the end of the period is said beside the totals. `self` is how one speaks of the period.
  */
 export function gapNotes(rows: readonly Row[], unit: Unit, self: string, it: string): GapNote[] {
-  const nameOf = (index: number) => NAMES[unit].short(rows[index]?.date ?? '');
+  const nameOf = (index: number) => {
+    const row = rows[index];
+    return row ? shortNameOf(row, unit) : '';
+  };
   const gaps = gapsIn(rows).filter(
     ({ start, isOver, hasMissing }) => hasMissing || (isOver && start !== 'before'),
   );
@@ -83,7 +85,8 @@ export function gapNotes(rows: readonly Row[], unit: Unit, self: string, it: str
   return gaps.map(({ first, last, start, isOver, isCounted, hasMissing, hasReadings }) => {
     const from = {
       within: `${nameOf(first)}の途中から`,
-      at: `${nameOf(first)}から`,
+      // Of an hour, only its beginning.
+      at: `${rows[first]?.hour?.from ?? nameOf(first)}から`,
       before: `${self}より前から`,
     }[start];
     const isOngoing = !isOver && rows.at(-1)?.isOpen === true;

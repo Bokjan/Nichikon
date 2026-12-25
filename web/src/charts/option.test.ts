@@ -252,6 +252,20 @@ describe('bars', () => {
     expect(solar?.itemStyle.borderRadius).toEqual([4, 4, 0, 0]);
   });
 
+  it('have no outline of another period where that had nothing', () => {
+    const values = [2, 0, null];
+    const { series } = option({
+      series: [
+        { color: '--grid', values, side: 'down' },
+        { color: '--grid', values, side: 'down', isPale: true },
+      ],
+      scale: { min: -4, max: 4, interval: 1 },
+    });
+    const [own, pale] = (series as Drawn[]).map(({ data }) => data.slice(1));
+    expect(pale).toEqual([null, null]);
+    expect(own).not.toEqual(pale);
+  });
+
   it('go up and down from 0 at the same place', () => {
     const { series } = option({
       series: [

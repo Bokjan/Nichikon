@@ -26,7 +26,7 @@ function notes(
     const until = new Date(Math.min(Date.parse(at(day + 1)), asked)).toISOString();
     return energyOf(date, { ...FULL, energy_until: until, ...change });
   });
-  const rows = rowsOf(periodOf(kind, '2026-12-01'), items, asked, firstDay);
+  const rows = rowsOf(periodOf(kind, '2026-12-01'), items, asked, firstDay, 'Asia/Tokyo');
   return gapNotes(rows, 'day', 'この月', '日').map(({ text, hasMissing }) => [text, hasMissing]);
 }
 

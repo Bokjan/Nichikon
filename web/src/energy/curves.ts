@@ -30,15 +30,15 @@ export function inSignedKw(values: readonly (number | null)[]): (number | null)[
 export const BOTH_WAYS = {
   grid: {
     keys: [
-      { place: 'sold', name: '上が売電' },
-      { place: 'grid', name: '下が買電' },
+      { place: 'sold', name: '上が売電', side: 'up' },
+      { place: 'grid', name: '下が買電', side: 'down' },
     ],
     colors: { color: '--grid', above: '--sold' },
   },
   battery: {
     keys: [
-      { place: 'battery', name: '上が充電' },
-      { place: 'discharged', name: '下が放電' },
+      { place: 'battery', name: '上が充電', side: 'up' },
+      { place: 'discharged', name: '下が放電', side: 'down' },
     ],
     colors: { color: '--battery', below: '--discharged' },
   },

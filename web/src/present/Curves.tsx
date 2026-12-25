@@ -3,6 +3,7 @@ import type { Power, Site } from '../api/client';
 import { PERCENT_SCALE, powerScale, signedPowerScale, visibleTicks } from '../charts/axis';
 import { NoCharts, stackHeight } from '../charts/parts';
 import { type Chart, Stack } from '../charts/Stack';
+import { type Switches, useSwitches } from '../charts/switches';
 import { useZoom, type Zoom } from '../charts/useZoom';
 import { ZoomBar } from '../charts/ZoomBar';
 import { BOTH_WAYS, inKw, inSignedKw, meaningsOf, rowsAt } from '../energy/curves';
@@ -42,6 +43,7 @@ export const Curves = memo(function Curves({ power: part, site, now }: Props) {
   const { value: power, asOf, hasFailed } = part;
   // Ends with the day.
   const zoom = useZoom(power?.start ?? '');
+  const switches = useSwitches();
   const powerHeight = useWide() ? POWER_HEIGHT.wide : POWER_HEIGHT.narrow;
   /** With the hours below them. */
   const height = stackHeight([powerHeight, GRID_HEIGHT, CHARGE_HEIGHT]);
@@ -72,6 +74,7 @@ export const Curves = memo(function Curves({ power: part, site, now }: Props) {
             height={height}
             power={power}
             zoom={zoom}
+            switches={switches}
             timeZone={site.timezone}
             now={now}
           />
@@ -94,11 +97,13 @@ interface ChartsProps {
   height: number;
   power: Power;
   zoom: Zoom;
+  switches: Switches;
   timeZone: string;
   now: number;
 }
 
-function Charts({ powerHeight, height, power, zoom, timeZone, now }: ChartsProps) {
+function Charts(props: ChartsProps) {
+  const { powerHeight, height, power, zoom, switches, timeZone, now } = props;
   const { start, end } = limitsOf(power);
   const length = (end - start) / MINUTE_MS;
   // Only something new may draw the charts again, and not the finger that slides over them.
@@ -121,8 +126,12 @@ function Charts({ powerHeight, height, power, zoom, timeZone, now }: ChartsProps
           { color: '--solar', values: inKw(pv_power_w), isArea: true, meaning: meaning.power },
           { color: '--house', values: inKw(house_power_w), meaning: meaning.power },
         ],
-        scaleOf: (from, to) =>
-          powerScale([pv_power_w.slice(from, to), house_power_w.slice(from, to)]),
+        scaleOf: (from, to, { has }) =>
+          powerScale(
+            [pv_power_w, house_power_w]
+              .filter((_, index) => has[index])
+              .map((values) => values.slice(from, to)),
+          ),
       },
       {
         keys: BOTH_WAYS.grid.keys,
@@ -134,7 +143,7 @@ function Charts({ powerHeight, height, power, zoom, timeZone, now }: ChartsProps
             ...{ values: inSignedKw(grid_power_w), isArea: true, meaning: meaning.power },
           },
         ],
-        scaleOf: (from, to) => signedPowerScale(grid_power_w.slice(from, to)),
+        scaleOf: (from, to, { side }) => signedPowerScale(grid_power_w.slice(from, to), side),
       },
       {
         keys: [{ place: 'battery', name: '蓄電池の残量' }],
@@ -157,7 +166,7 @@ function Charts({ powerHeight, height, power, zoom, timeZone, now }: ChartsProps
     <>
       <p className={ui.hidden}>{summary}</p>
       <Stack
-        {...{ charts, zoom, ticks, length }}
+        {...{ charts, switches, zoom, ticks, length }}
         first={(timeAt(power, first) - start) / MINUTE_MS}
         last={(timeAt(power, last) - start) / MINUTE_MS}
         stepMinutes={power.step_s / 60}

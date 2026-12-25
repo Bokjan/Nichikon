@@ -31,7 +31,7 @@ export const Totals = memo(function Totals({ data, firstDay, site }: Props) {
   const when = (doubt: Doubt) => {
     const { unit } = KINDS[period.kind];
     if (unit === 'hour' || items.value === null || items.time === null) return null;
-    const rows = rowsOf(period, items.value, items.time, firstDay);
+    const rows = rowsOf(period, items.value, items.time, firstDay, timeZone);
     return namesOf(rows, unit, ({ marks }) => marks.includes(doubt), MOST_NAMES) || null;
   };
   const notes =
