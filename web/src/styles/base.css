@@ -24,6 +24,16 @@ html {
   text-size-adjust: 100%;
 }
 
+/*
+ * iOS moves the whole page when it is pulled beyond its end, and the bars with it. Only in the installed app, which
+ * has a button to reload: in a browser, pulling down does it.
+ */
+@media (display-mode: standalone) {
+  html {
+    overscroll-behavior-y: none;
+  }
+}
+
 /* What gets the focus must not be behind the bars at the top and at the bottom of a phone. */
 @media (max-width: 59.99em) {
   html {
