@@ -129,22 +129,38 @@
   white-space: nowrap;
 }
 
-/* The year is above the rest in both columns, so that the others share the room that is left. */
+/*
+ * On phones. The year is above the rest in both columns, so that the others share the room that is left: the names take
+ * no more than they need. Amounts of a year have four digits before the point.
+ */
 @container (max-width: 26rem) {
   .table .part {
     display: block;
   }
-}
 
-/* On phones, amounts of a year have four digits before the point, and need all of the width. */
-@container (max-width: 20.5rem) {
-  .table :is(th, td) {
-    padding-left: 5px;
+  .table :is(th, td):first-child {
+    width: 1%;
   }
 }
 
-/* With large text, the percentages are below. */
-@container (max-width: 19rem) {
+@container (min-width: 17.01rem) and (max-width: 26rem) {
+  .table tbody {
+    font-size: var(--type-medium);
+  }
+
+  .table :is(th, td):not(:first-child) {
+    padding-left: 10px;
+  }
+}
+
+@container (min-width: 20.01rem) and (max-width: 26rem) {
+  .percent {
+    min-width: 2.6rem;
+  }
+}
+
+/* On the smallest ones and with large text, the percentages are below. */
+@container (max-width: 20rem) {
   .percent {
     display: block;
     min-width: 0;
@@ -155,7 +171,7 @@
 @container (max-width: 17rem) {
   .table,
   .table thead > tr > * {
-    font-size: min(0.75rem, 6.2cqi);
+    font-size: min(0.75rem, 5.4cqi);
   }
 
   .table :is(th, td) {

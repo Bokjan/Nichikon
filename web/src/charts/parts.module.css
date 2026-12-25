@@ -14,18 +14,15 @@
 
 /* With another key beside it. */
 .legend:has([data-pale]) {
-  font-size: min(0.8125rem, 4.8vw);
+  container-type: inline-size;
+  font-size: min(0.8125rem, 4.3vw);
 }
 
-/* What does not fit is said beside the values as well. */
-.key[data-pale] {
-  flex: 0 1 auto;
-  min-width: 1.5em;
-}
-
-.key[data-pale] > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
+/* The longest date does not fit beside the other keys then, and a part of one tells nothing. */
+@container (max-width: 27.5rem) {
+  .when {
+    display: none;
+  }
 }
 
 fieldset.legend {

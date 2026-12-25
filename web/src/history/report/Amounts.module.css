@@ -10,6 +10,15 @@
   white-space: nowrap;
 }
 
+/* Its edges are those of the heading. */
+.amounts :is(th, td):first-child {
+  padding-left: 0;
+}
+
+.amounts :is(th, td):last-child {
+  padding-right: 0;
+}
+
 .amounts thead :is(th, td) {
   padding-block: 0;
   color: var(--text-muted);
@@ -135,16 +144,26 @@
 }
 
 /* Large text on a phone. All numbers have to fit beside each other. */
-@container (max-width: 15rem) {
+@container (max-width: 17.5rem) {
   .amounts :is(thead, tbody) :is(th, td) {
-    padding-inline: 0.1rem;
     font-size: 4.6cqi;
+  }
+
+  .amounts :is(th, td):not(:first-child) {
+    padding-left: 0.1rem;
+  }
+
+  .amounts :is(th, td):not(:last-child) {
+    padding-right: 0.1rem;
   }
 
   .amounts tbody th > svg {
     display: none;
   }
+}
 
+/* The names have a line of their own then. */
+@container (max-width: 15rem) {
   .keys > div {
     grid-template-columns: minmax(0, 1fr) auto;
   }

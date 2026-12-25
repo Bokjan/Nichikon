@@ -632,6 +632,6 @@ export function yearText(date: string, beside: string): string {
 export function paleName(other: Period, period: Period, compare: Compare): string {
   // Of a week, the beginning can be in the same year although it is that of the year before.
   const hasYear = compare === 'year' || yearText(other.from, period.from) !== '';
-  // Where there is little room, the end is cut off, and what is before the date tells enough.
+  // Where there is little room, the legend leaves out the date, and what is before it tells enough.
   return `${labelOf(other, period, compare)}（${dateText(other, hasYear)}）`;
 }

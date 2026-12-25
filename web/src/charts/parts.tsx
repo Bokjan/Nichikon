@@ -99,7 +99,7 @@ export function Legend({ keys, unit, isOfBars, pale, off = [], press }: LegendPr
             data-bar={isOfBars}
             data-pale={isPale}
           >
-            <span>{name}</span>
+            <KeyName name={name} />
           </span>
         ))}
         {inUnit}
@@ -125,7 +125,7 @@ export function Legend({ keys, unit, isOfBars, pale, off = [], press }: LegendPr
             aria-disabled={(isOn && off.length === all.length - 1) || undefined}
             onClick={() => press(id)}
           >
-            <span>{name}</span>
+            <KeyName name={name} />
           </button>
         );
       })}
@@ -133,6 +133,17 @@ export function Legend({ keys, unit, isOfBars, pale, off = [], press }: LegendPr
     </fieldset>
   );
 }
+
+/** Without the date of another period where there is little room. That is above the charts as well. */
+const KeyName = ({ name }: { name: string }) => {
+  const [short, ...date] = name.split(/(?=（)/);
+  return (
+    <span>
+      {short}
+      {date.length > 0 && <span className={styles.when}>{date}</span>}
+    </span>
+  );
+};
 
 interface PresentProps {
   /** Where it is, from 0 to 1. Outside of that, there is no line. */
