@@ -3,6 +3,7 @@
   position: absolute;
   height: calc(3 * var(--px));
   background: var(--card);
+  print-color-adjust: exact;
   transform: skewY(-12deg);
 }
 
@@ -53,6 +54,7 @@
   border-radius: calc(2 * var(--px));
   vertical-align: 0.05rem;
   forced-color-adjust: none;
+  print-color-adjust: exact;
 }
 
 @media (forced-colors: active) {

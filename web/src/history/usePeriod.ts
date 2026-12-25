@@ -20,7 +20,8 @@ const SETTLED_AFTER_MS = 2 * MINUTE_MS;
  * A collector that was without a connection sends what it has kept, up to 7 days later. Before that,
  * a period is asked for again when somebody comes back to it, and after that, never.
  */
-const FINAL_AFTER_MS = 8 * DAY_MS;
+export const FINAL_AFTER_DAYS = 8;
+const FINAL_AFTER_MS = FINAL_AFTER_DAYS * DAY_MS;
 const RECENT_FOR_MS = 5 * MINUTE_MS;
 /** Going back and forth between some days does not need the server. */
 const KEEP_MS = 30 * MINUTE_MS;
@@ -147,7 +148,7 @@ export function usePeriod(
   };
 }
 
-const isThere = ({ part }: Fetching) => part.value !== null || part.hasFailed;
+export const isThere = ({ part }: Fetching) => part.value !== null || part.hasFailed;
 
 /**
  * The same of another period. It is only an addition: whether it is there or not, the period itself is
@@ -221,7 +222,11 @@ interface Fetching {
 }
 
 /** Asks again each minute for those that are not over or have not arrived. */
-function useRenewal(canFetch: boolean, clock: ServerClock, parts: readonly Fetching[]): void {
+export function useRenewal(
+  canFetch: boolean,
+  clock: ServerClock,
+  parts: readonly Fetching[],
+): void {
   const latest = useRef(parts);
   useEffect(() => {
     latest.current = parts;
@@ -252,14 +257,14 @@ const POWER: Source<Power> = {
   endOf: (power) => power.end,
 };
 
-const SUMMARY: Source<Summary> = {
+export const SUMMARY: Source<Summary> = {
   name: 'summary',
   fetch: ({ api }, { id }, { from, to }) =>
     take(api.GET('/api/v1/sites/{id}/summary', { params: { path: { id }, query: { from, to } } })),
   endOf: (summary) => summary.energy.end,
 };
 
-const ITEMS: Source<EnergyItem[]> = {
+export const ITEMS: Source<EnergyItem[]> = {
   name: 'items',
   fetch: async ({ api }, { id }, { from, to }, kind) => {
     const query = { from, to, unit: KINDS[kind].unit };
@@ -276,7 +281,7 @@ const ITEMS: Source<EnergyItem[]> = {
  * All hours of a day, a month or a year. Only whole ones are used, so there is something new when the last one is
  * over: for a year, each answer has 180 kB.
  */
-const HOURS: Source<EnergyItem[]> = {
+export const HOURS: Source<EnergyItem[]> = {
   ...ITEMS,
   name: 'hours',
   nextAt: (items) => Date.parse(items.at(-1)?.end ?? '') + SETTLED_AFTER_MS || 0,
@@ -293,7 +298,7 @@ const DAYS: Source<EnergyItem[]> = {
 /** They do not say themselves when the time ends for which they were asked. */
 type Events = Periods & { readonly end: number };
 
-const EVENTS: Source<Events> = {
+export const EVENTS: Source<Events> = {
   name: 'periods',
   fetch: async ({ api }, { id, timezone }, { from, to }) => {
     const periods = await take(
@@ -310,7 +315,8 @@ function ageAtArrival<T>(source: Source<T>, { value, time }: Fetched<T>): number
   return end === undefined ? -1 : time - (typeof end === 'number' ? end : Date.parse(end));
 }
 
-function usePart<T>(
+/** Fetches something about some days, and keeps it. `kind` says into what they are divided. */
+export function usePart<T>(
   source: Source<T>,
   site: Site,
   days: Days,

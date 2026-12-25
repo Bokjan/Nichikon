@@ -1,0 +1,47 @@
+.plot {
+  position: relative;
+  flex: 1 0 auto;
+}
+
+/* As in the charts on a canvas. */
+.line {
+  position: absolute;
+  right: 1rem;
+  border-top: 1px solid var(--border);
+}
+
+.line[data-zero] {
+  border-color: var(--border-control);
+}
+
+.number {
+  position: absolute;
+  right: calc(100% + 0.5rem);
+  color: var(--text-muted);
+  font-size: var(--type-tiny);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  white-space: nowrap;
+  transform: translateY(-50%);
+}
+
+.place {
+  position: absolute;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: calc(2 * var(--px));
+}
+
+.bar {
+  width: min(33%, 1.25rem);
+  border-radius: 0.25rem 0.25rem 0 0;
+  /* Without the colours, nothing would be left of it, also on paper. */
+  forced-color-adjust: none;
+  print-color-adjust: exact;
+}
+
+/* It goes on beyond the edge. */
+.bar[data-cut] {
+  border-radius: 0;
+}

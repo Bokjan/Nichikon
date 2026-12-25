@@ -464,6 +464,9 @@ export function notesOnSide(side: Side, name: string, isAlone = false): string[]
   ].filter((note) => note !== null);
 }
 
+/** Whether the energy of some time is that of all of it, so that it can be compared with that of another time. */
+export const isWhole = (side: Side) => obstacles(side, '').length === 0;
+
 const UNKNOWN = {
   difference: NONE,
   percent: null,
@@ -532,7 +535,7 @@ function obstacles(side: Side, name: string, isHere = false): Reason[] {
 }
 
 /** Which amounts are not all of it. */
-function partialText(side: Side, name: string): string | null {
+export function partialText(side: Side, name: string): string | null {
   const some = partlyKnown(side);
   return some.length === 0 ? null : `${name}の${some.join('、')}は、一部の値が欠けています。`;
 }

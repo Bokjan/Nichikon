@@ -91,6 +91,7 @@ button.key[aria-pressed="false"] > span {
   background: var(--color);
   vertical-align: middle;
   forced-color-adjust: none;
+  print-color-adjust: exact;
   content: "";
 }
 

@@ -3,7 +3,7 @@ import type { EnergyItem } from '../api/client';
 import { addMonths } from '../format';
 import { energyOf } from '../test/server';
 import { addressOf, type Kind, periodOf } from './period';
-import { addressBehind, isMissing, namesOf, rowsOf } from './rows';
+import { addressBehind, isMissing, namesOf, rowsOf, runsOf } from './rows';
 
 const TOKYO = 'Asia/Tokyo';
 const LATER = Date.parse('2026-12-24T03:00:00Z');
@@ -86,6 +86,12 @@ describe('the names of rows', () => {
     expect(namesOf(rows, 'day', () => true)).toBe('1日～9日');
     expect(namesOf(rows, 'day', isMissing, 3)).toBe('1日、3日～5日、9日');
     expect(namesOf(rows, 'day', isMissing, 2)).toBe('1日、3日～5日など');
+    // Each of them leads to where it begins.
+    expect(runsOf(rows, 'day', isMissing).map(({ name, first }) => [name, first.date])).toEqual([
+      ['1日', '2026-12-01'],
+      ['3日～5日', '2026-12-03'],
+      ['9日', '2026-12-09'],
+    ]);
   });
 });
 

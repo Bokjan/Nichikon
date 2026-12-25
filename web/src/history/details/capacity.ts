@@ -23,6 +23,20 @@ export function emptyTime({ empty_minutes, energy, soc_min }: Summary) {
   };
 }
 
+/**
+ * How often a full battery would have delivered as much as was discharged. `null` if that is not known, and 0 if it is
+ * less than half of one.
+ */
+export function fullCharges({
+  discharged_wh,
+  discharge_capacity_wh,
+}: Pick<EnergyItem, 'discharged_wh' | 'discharge_capacity_wh'>): number | null {
+  if (discharged_wh === null || discharge_capacity_wh === null || discharge_capacity_wh <= 0) {
+    return null;
+  }
+  return Math.round(discharged_wh / discharge_capacity_wh);
+}
+
 /** Why there is no efficiency. Only in a period that goes on, more can still be charged. */
 export function noEfficiencyText(
   reason: NonNullable<Summary['no_efficiency']>,

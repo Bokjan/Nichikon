@@ -273,29 +273,64 @@ export function notesOnTime(
 
 const UNUSUAL = 'グリーンモード以外';
 
+/** Something that was different from usual, and in which rows. */
+export interface Unusual {
+  readonly kind: 'mode' | 'fault' | 'islanded' | 'restraint';
+  readonly name: string;
+  /** 「（コード101）」, or nothing. */
+  readonly about: string;
+  /** How long, `null` if that is not counted. */
+  readonly minutes: number | null;
+  readonly isMeant: (row: Row) => boolean;
+}
+
+/** Everything of some days, months or years that was different from usual. */
+export function unusualIn(events: Events, rows: readonly Row[]): Unusual[] {
+  const byMode = new Map<string, Time[]>();
+  for (const { start, end, mode } of unusual(events)) {
+    const name = modeText(mode) ?? '';
+    byMode.set(name, [...(byMode.get(name) ?? []), { start, end }]);
+  }
+  const modes = [...byMode].map(
+    ([name, times]): Unusual => ({
+      ...{ kind: 'mode', name, about: '', minutes: null },
+      isMeant: ({ item }) => times.some((time) => isWithin(time, limitsOf(item))),
+    }),
+  );
+  const items = rows.map(({ item }) => item);
+  const counted = (
+    [
+      { kind: 'fault', about: codeText(...codesIn(events, items)), minutesIn: faultyIn },
+      { kind: 'islanded', about: '', minutesIn: islandedIn },
+      { kind: 'restraint', about: '', minutesIn: restrainedIn },
+    ] as const
+  ).map(
+    ({ kind, about, minutesIn }): Unusual => ({
+      ...{ kind, name: COUNTED[kind], about, minutes: minutesIn(items) },
+      isMeant: ({ item }) => minutesIn([item]) > 0,
+    }),
+  );
+  return [...modes, ...counted.filter(({ minutes }) => minutes !== 0)];
+}
+
+/** What is counted by its readings, by its name. */
+export const COUNTED = { fault: '異常', islanded: ISLANDED, restraint: '出力抑制' } as const;
+
 /** The same for bars, by their names. */
 export function notesOnBars(
   events: Events,
   rows: readonly Row[],
   unit: 'day' | 'month' | 'year',
 ): string[] {
-  const byMode = new Map<string, Time[]>();
-  for (const { start, end, mode } of unusual(events)) {
-    const name = modeText(mode) ?? '';
-    byMode.set(name, [...(byMode.get(name) ?? []), { start, end }]);
-  }
-  const modes = [...byMode].map(([name, times]) => {
-    const isMeant = ({ item }: Row) => times.some((time) => isWithin(time, limitsOf(item)));
-    return `${name}（${namesOf(rows, unit, isMeant)}）`;
-  });
-  const items = rows.map(({ item }) => item);
-  const restrained = namesOf(rows, unit, ({ item }) => isRestrained(item));
-  const faulty = namesOf(rows, unit, ({ item }) => isFaulty(item));
-  const islanded = namesOf(rows, unit, ({ item }) => isIslanded(item));
+  const all = unusualIn(events, rows);
+  const when = ({ isMeant }: Unusual) => namesOf(rows, unit, isMeant);
+  const modes = all.filter(({ kind }) => kind === 'mode');
   return [
-    ...(modes.length > 0 ? [`${UNUSUAL}：${modes.join('、')}`] : []),
-    ...(faulty ? [`異常：${faulty}${codeText(...codesIn(events, items))}`] : []),
-    ...(islanded ? [`${ISLANDED}：${islanded}`] : []),
-    ...(restrained ? [`出力抑制：${restrained}`] : []),
+    ...(modes.length > 0
+      ? [`${UNUSUAL}：${modes.map((one) => `${one.name}（${when(one)}）`).join('、')}`]
+      : []),
+    ...all
+      .filter(({ kind }) => kind !== 'mode')
+      .map((one) => `${one.name}：${when(one)}${one.about}`),
   ];
 }

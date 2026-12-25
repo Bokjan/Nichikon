@@ -8,16 +8,18 @@ interface StepProps {
   label: string;
   /** `null` if there is nothing. The button stays, and with it the focus. */
   run: (() => void) | null;
+  /** Whether it stands alone, and not beside the name of what it changes. */
+  isAlone?: boolean;
   children: ReactNode;
 }
 
 /** Leads to what is before or after. */
-export function StepButton({ label, run, children }: StepProps) {
+export function StepButton({ label, run, isAlone = false, children }: StepProps) {
   return (
     <button
       type="button"
       className={ui.button}
-      data-bare
+      data-bare={!isAlone || undefined}
       aria-label={label}
       aria-disabled={run === null}
       onClick={() => run?.()}

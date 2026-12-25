@@ -6,4 +6,5 @@
     transparent 1px calc(6 * var(--px))
   );
   forced-color-adjust: none;
+  print-color-adjust: exact;
 }

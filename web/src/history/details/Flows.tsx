@@ -14,14 +14,16 @@ export function Flows({ summary }: { summary: Fetched<Summary> }) {
     <>
       <Generated split={destinationOf(energy)} />
       <Used split={sourceOf(energy)} />
-      <p className={styles.note}>
-        「直接使った分」は、充電がすべて太陽光によるものとした推定です。買電でも充電した期間は、実際より少なくなります。変換で失われた分も含まれます。「自給分」は、太陽光と蓄電池でまかなった分です。
-      </p>
+      <p className={styles.note}>{ABOUT_PARTS}</p>
     </>
   );
 }
 
-const PROBLEMS: Record<NonNullable<Destinations['problem']>, (name: string) => string> = {
+/** What the parts mean, and what they take for granted. */
+export const ABOUT_PARTS =
+  '「直接使った分」は、充電がすべて太陽光によるものとした推定です。買電でも充電した期間は、実際より少なくなります。変換で失われた分も含まれます。「自給分」は、太陽光と蓄電池でまかなった分です。';
+
+export const PROBLEMS: Record<NonNullable<Destinations['problem']>, (name: string) => string> = {
   unknown: (name) => `${name}の内訳は分かりません。`,
   nothing: (name) => `${name}はありませんでした。`,
   more_sold: () => '売電が発電を上回ったため、内訳を表示できません。',

@@ -44,6 +44,7 @@
   border: 1px solid transparent;
   border-radius: calc(999 * var(--px));
   background: var(--surface-active);
+  print-color-adjust: exact;
   color: var(--text);
   font-size: var(--type-tiny);
   font-weight: 600;

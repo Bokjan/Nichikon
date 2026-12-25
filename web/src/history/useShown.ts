@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { isSame } from './period';
+import { isSame, type Period } from './period';
 import type { PeriodData } from './usePeriod';
 
 /** What the charts show: curves of the power, or bars of the energy. */
@@ -10,6 +10,29 @@ export type Quantity = 'power' | 'energy';
  * earlier, so that everything changes at once, and only once.
  */
 export const HOLD_MS = 200;
+
+/**
+ * What is shown of a period while the next one is on its way: that one as soon as it is there, and until then, for
+ * a moment, the one before, with the title that belongs to it.
+ */
+export function useHeld<T extends { readonly period: Period; readonly isSettled: boolean }>(
+  data: T,
+): T {
+  const [held, setHeld] = useState(data);
+  const latest = useRef(data);
+  useEffect(() => {
+    latest.current = data;
+  }, [data]);
+
+  const isReady = data.isSettled || isSame(data.period, held.period);
+  if (isReady && held !== data) setHeld(data);
+  useEffect(() => {
+    if (isReady) return;
+    const timer = setTimeout(() => setHeld(latest.current), HOLD_MS);
+    return () => clearTimeout(timer);
+  }, [isReady]);
+  return isReady ? data : held;
+}
 
 /**
  * What to show of the period that has been chosen, `data`: everything at once when it is there. Until
@@ -23,22 +46,8 @@ export function useShown(
   data: PeriodData,
   quantity: Quantity,
 ): { shown: PeriodData; picture: PeriodData | null } {
-  const [held, setHeld] = useState(data);
+  const shown = useHeld(data);
   const [picture, setPicture] = useState<PeriodData | null>(null);
-  const latest = useRef(data);
-  useEffect(() => {
-    latest.current = data;
-  }, [data]);
-
-  const isReady = data.isSettled || isSame(data.period, held.period);
-  if (isReady && held !== data) setHeld(data);
-  useEffect(() => {
-    if (isReady) return;
-    const timer = setTimeout(() => setHeld(latest.current), HOLD_MS);
-    return () => clearTimeout(timer);
-  }, [isReady]);
-
-  const shown = isReady ? data : held;
   const drawnOf = ({ power, items }: PeriodData) =>
     quantity === 'power' && power ? power.value : items.value;
   const drawn = drawnOf(shown);

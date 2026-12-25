@@ -1,4 +1,5 @@
 import type { EnergyItem } from '../api/client';
+import type { Doubt } from '../energy/doubts';
 import { limitsOf } from '../energy/power';
 import { formatDay, formatMonth, partsOf, withUnit } from '../format';
 import { type Hour, hoursOfItems } from './hours';
@@ -101,14 +102,20 @@ export const shortNameOf = (row: Named, unit: Unit) => inOne(limitNames(row, uni
 export const fullNameOf = (row: Named, unit: Unit) =>
   unit === 'hour' ? shortNameOf(row, unit) : NAMES[unit].full(row.date ?? '');
 
-/** 「3日、5日～8日」 of the rows for which something is true, up to `most` of them. Empty if there are none. */
-export function namesOf(
+/** Some rows after each other. */
+export interface Run {
+  /** 「5日～8日」 */
+  readonly name: string;
+  readonly first: Row;
+}
+
+/** The rows for which something is true. Those that follow each other are one. */
+export function runsOf(
   rows: readonly Row[],
   unit: Unit,
   isMeant: (row: Row) => boolean,
-  most = Number.POSITIVE_INFINITY,
-): string {
-  const runs: { from: string; to: string }[] = [];
+): readonly Run[] {
+  const runs: { from: string; to: string; first: Row }[] = [];
   let isRunning = false;
   for (const row of rows) {
     if (!isMeant(row)) {
@@ -118,12 +125,29 @@ export function namesOf(
     const { from, to } = limitNames(row, unit);
     const last = runs.at(-1);
     if (isRunning && last) last.to = to;
-    else runs.push({ from, to });
+    else runs.push({ from, to, first: row });
     isRunning = true;
   }
-  const names = runs.map(inOne);
+  return runs.map((run) => ({ name: inOne(run), first: run.first }));
+}
+
+/** 「3日、5日～8日」 of the rows for which something is true, up to `most` of them. Empty if there are none. */
+export function namesOf(
+  rows: readonly Row[],
+  unit: Unit,
+  isMeant: (row: Row) => boolean,
+  most = Number.POSITIVE_INFINITY,
+): string {
+  const names = runsOf(rows, unit, isMeant).map(({ name }) => name);
   return `${names.slice(0, most).join('、')}${names.length > most ? 'など' : ''}`;
 }
+
+/** More days than that would make a note too long. */
+const MOST_NAMES = 3;
+
+/** Where something is that makes the totals wrong: 「3日、5日」. `null` if no row says so. */
+export const whereIn = (rows: readonly Row[], unit: Unit) => (doubt: Doubt) =>
+  namesOf(rows, unit, ({ marks }) => marks.includes(doubt), MOST_NAMES) || null;
 
 /** Whether there is no energy, although there could be some. */
 export const isMissing = ({ item, isBefore }: Row) => !isBefore && !hasEnergy(item);

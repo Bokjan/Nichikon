@@ -53,17 +53,22 @@ export function heatOf(
   const cells = Int8Array.from(places, (place, index) => {
     const value = values[index] ?? null;
     if (value === null) return isEmpty(place) ? EMPTY : UNKNOWN;
-    return isNothing(value) ? 0 : Math.min(Math.floor(value / size) + 1, STEPS);
+    return stepOf(value, size);
   });
   return { cells, size };
 }
+
+/** Which step of colour an amount has, from 0 for nothing up to {@link STEPS}. */
+export const stepOf = (value: number, size: number) =>
+  isNothing(value) ? 0 : Math.min(Math.floor(value / size) + 1, STEPS);
 
 /** Whether there is nothing that could be missing. */
 const isEmpty = (place: readonly Hour[]) =>
   place.every(({ known }) => known === 'open' || known === 'before');
 
-function sizeOf(values: number[]): number {
-  values.sort((a, b) => a - b);
+/** How much a step has to be for some amounts above nothing. */
+export function sizeOf(some: readonly number[]): number {
+  const values = [...some].sort((a, b) => a - b);
   const most = values[Math.ceil(values.length * WITHIN) - 1] ?? 0;
   return SIZES.find((size) => size * STEPS >= most) ?? (SIZES.at(-1) as number);
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { EnergyItem } from '../../api/client';
 import { energyOf, summaryOf } from '../../test/server';
-import { capacityCourseOf, emptyTime, healthCourseOf, longText } from './capacity';
+import { capacityCourseOf, emptyTime, fullCharges, healthCourseOf, longText } from './capacity';
 import { destinationOf, sourceOf } from './split';
 
 describe('the parts of an amount', () => {
@@ -167,6 +167,21 @@ describe('the time for which the battery was empty', () => {
   it('has no minutes if it is long', () => {
     expect(longText(599)).toBe('9時間59分');
     expect(longText(14_790)).toBe('247時間');
+  });
+});
+
+describe('how often a full battery was discharged', () => {
+  const times = (discharged_wh: number | null, discharge_capacity_wh: number | null) =>
+    fullCharges({ discharged_wh, discharge_capacity_wh });
+
+  it('is a whole number, which can be none', () => {
+    expect([times(180_700, 9500), times(4000, 9500), times(0, 9500)]).toEqual([19, 0, 0]);
+  });
+
+  it('is not known without the amount or the capacity', () => {
+    expect([times(null, 9500), times(180_700, null), times(180_700, 0)]).toEqual([
+      ...[null, null, null],
+    ]);
   });
 });
 

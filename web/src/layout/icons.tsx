@@ -50,6 +50,19 @@ export const HistoryIcon = () => (
   </Icon>
 );
 
+/** A sheet with some lines. */
+export const ReportIcon = () => (
+  <Icon>
+    <path d="M7 3h7l5 5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM14 3v5h5M9.5 13h6m-6 4h6" />
+  </Icon>
+);
+
+export const PrintIcon = () => (
+  <Icon>
+    <path d="M7 9V4h10v5M7 17H4V9h16v8h-3M7 14h10v6H7z" />
+  </Icon>
+);
+
 export const CheckIcon = () => (
   <Icon>
     <path d="m5 12 5 5 9-10" />

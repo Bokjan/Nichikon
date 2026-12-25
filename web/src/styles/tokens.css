@@ -30,9 +30,21 @@
    * How much of three of them there was, from nothing to a lot: the same hue in steps of lightness that are
    * at least 0.07 apart in OKLab. Nothing is next to the background, so in the dark it is the darkest one.
    */
-  --solar-shades: #fdece6 #fac9b8 #f5a182 #eb7446 #d14b01 #a33903 #722602;
+  --solar-0: #fdece6;
+  --solar-1: #fac9b8;
+  --solar-2: #f5a182;
+  --solar-3: #eb7446;
+  --solar-4: #d14b01;
+  --solar-5: #a33903;
+  --solar-6: #722602;
+  --solar-shades: var(--solar-0) var(--solar-1) var(--solar-2) var(--solar-3) var(--solar-4)
+    var(--solar-5) var(--solar-6);
   --grid-shades: #e7f1fe #bcd9fe #88bcfe #4f9dfc #087bea #005eb8 #004182;
   --house-shades: #f0eefd #d6cffb #baacfa #9f86f5 #8360e2 #6840c0 #492292;
+  /* What is written on those of the sun: up to the fourth one, on the fifth, and on the others. */
+  --on-solar-few: #000000;
+  --on-solar-some: #000000;
+  --on-solar-much: #ffffff;
 
   /* The page, the cards on it, and what is set off within a card. */
   --canvas: #eff1f4;
@@ -106,7 +118,8 @@
   --safe-left: env(safe-area-inset-left, 0px);
 }
 
-@media (prefers-color-scheme: dark) {
+/* Not on paper, whatever the screen has. */
+@media screen and (prefers-color-scheme: dark) {
   :root {
     --solar: #e76624;
     --grid: #5ca1f3;
@@ -115,9 +128,17 @@
     --discharged: #99e51c;
     --house: #7e55f0;
 
-    --solar-shades: #34231c #652d12 #943800 #be4c04 #e26729 #f5946b #fec6ae;
+    --solar-0: #34231c;
+    --solar-1: #652d12;
+    --solar-2: #943800;
+    --solar-3: #be4c04;
+    --solar-4: #e26729;
+    --solar-5: #f5946b;
+    --solar-6: #fec6ae;
     --grid-shades: #1d2936 #19406e #0d59a5 #1274d4 #3992f5 #78b5fe #b8d7fe;
     --house-shades: #272536 #40366b #5a47a1 #765dcf #917af0 #b0a2fe #d3cdff;
+    --on-solar-few: #ffffff;
+    --on-solar-much: #000000;
 
     /* Not the light one turned around: what is nearer is lighter here as well. */
     --canvas: #101214;
@@ -143,6 +164,12 @@
     --shadow-card: none;
     --shadow-thumb: none;
     --shadow-float: 0 4px 16px rgb(0 0 0 / 50%);
+  }
+}
+
+@media print {
+  :root {
+    color-scheme: light;
   }
 }
 

@@ -40,6 +40,14 @@ export function Peaks({ data, site }: Props) {
   );
 }
 
+/** 「～12:00」 after the time of its start, or nothing if the minute is known. */
+export function endOf({ at, step_s }: Peak, timeZone: string): string {
+  if (step_s <= 60) return '';
+  const end = formatMinute(Date.parse(at) + step_s * 1000, timeZone);
+  // An hour can end at midnight, which is no time before its start.
+  return `～${end === '0:00' ? '24:00' : end}`;
+}
+
 interface OneProps extends Props {
   name: string;
   peak: Peak | null;
@@ -59,10 +67,7 @@ function One({ name, peak, isNone, data, site }: OneProps) {
   }
   const { timezone } = site;
   const start = Date.parse(peak.at);
-  const end = formatMinute(start + peak.step_s * 1000, timezone);
-  const from = shortMomentText(start, timezone, data.period);
-  // An hour can end at midnight, which is no time before its start.
-  const time = peak.step_s > 60 ? `${from}～${end === '0:00' ? '24:00' : end}` : from;
+  const time = `${shortMomentText(start, timezone, data.period)}${endOf(peak, timezone)}`;
   const { kind } = data.period;
   return (
     <Fact

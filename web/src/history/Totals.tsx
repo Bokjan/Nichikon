@@ -8,11 +8,8 @@ import { selfConsumption, selfSufficiency } from '../energy/shares';
 import { withUnit } from '../format';
 import { hasEnergy, notesOn, shortMomentText } from './notes';
 import { KINDS } from './period';
-import { namesOf, rowsOf } from './rows';
+import { rowsOf, whereIn } from './rows';
 import { comparesAll, type PeriodData } from './usePeriod';
-
-/** More days than that would make a note too long. */
-const MOST_NAMES = 3;
 
 interface Props {
   data: PeriodData;
@@ -32,7 +29,7 @@ export const Totals = memo(function Totals({ data, firstDay, site }: Props) {
     const { unit } = KINDS[period.kind];
     if (unit === 'hour' || items.value === null || items.time === null) return null;
     const rows = rowsOf(period, items.value, items.time, firstDay, timeZone);
-    return namesOf(rows, unit, ({ marks }) => marks.includes(doubt), MOST_NAMES) || null;
+    return whereIn(rows, unit)(doubt);
   };
   const notes =
     summary && time !== null
