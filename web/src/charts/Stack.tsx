@@ -1,7 +1,7 @@
 import { lazy, Suspense, useMemo, useState } from 'react';
 import { isFlowing } from '../format';
 import type { Scale, Tick } from './axis';
-import { HOURS_HEIGHT, leftAt, NO_HOURS_HEIGHT, PLOT } from './geometry';
+import { HOURS_HEIGHT, leftAt, NO_HOURS_HEIGHT, PLOT, topAt } from './geometry';
 import { Lanes, lanesHeight, Marks } from './Marks';
 import type { Lane, Mark } from './markTypes';
 import { colorAt, PLACE } from './meaning';
@@ -34,7 +34,7 @@ export interface Chart {
   /** Lines of another period, to compare with. */
   readonly pale?: PaleKey;
   readonly unit: string;
-  /** In rem, with the hours below it if it is the last one. */
+  /** In rem, with the hours below it if it is the last one. In a stack that fills something, the least. */
   readonly height: number;
   readonly series: readonly Series[];
   /** The scale that fits what is visible of the steps from the first one up to the second one, which is not one. */
@@ -77,6 +77,8 @@ interface Props {
   longestSpan: string;
   /** The present time, in minutes since the start of the axis. It may be outside of it. */
   present: number;
+  /** Whether the charts share all of the height of what they are in, a column of a flexbox. */
+  isFilling?: boolean;
 }
 
 /**
@@ -92,7 +94,7 @@ interface Props {
 export function Stack(props: Props) {
   const { charts, length, zoom, stepMinutes, offset = 0, ticks, hasTickLines = false } = props;
   const { first, last, usual = last, timeOf, rowsAt, spanText, longestSpan } = props;
-  const { present, otherName, switches } = props;
+  const { present, otherName, switches, isFilling } = props;
   const { otherTimeOf = () => undefined, remarksAt = () => [], marks = [], lanes = [] } = props;
   const isSpan = charts.some(({ series }) => series.some(({ meaning }) => meaning === 'average'));
   const whole = useMemo(() => ({ from: 0, to: length }), [length]);
@@ -138,6 +140,7 @@ export function Stack(props: Props) {
         describe,
         spanText,
         longestSpan,
+        isFilling,
       }}
       bottom={HOURS_HEIGHT + lanesHeight(lanes)}
       readout={(index) => {
@@ -164,6 +167,7 @@ export function Stack(props: Props) {
               isSpan,
               ticks,
               hasTickLines,
+              isFilling,
             }}
             {...{ index, marks }}
             isMoving={zoom.isMoving}
@@ -206,12 +210,13 @@ interface OneProps {
   index: number | null;
   marks: readonly Mark[];
   present: number;
+  isFilling: boolean | undefined;
 }
 
 /** One of the charts, with its legend. What somebody switches off there concerns no other one. */
 function One(props: OneProps) {
   const { chart, switches, view, settled, isMoving, offset, stepMinutes, isSpan } = props;
-  const { ticks, hasTickLines, hasHours, isNamed, index, marks, present } = props;
+  const { ticks, hasTickLines, hasHours, isNamed, index, marks, present, isFilling } = props;
   const { keys, pale, unit, height } = chart;
   const off = useOff(chart, switches);
   const visible = useMemo(() => visibleIn(chart, off), [chart, off]);
@@ -227,17 +232,21 @@ function One(props: OneProps) {
     index === null ? null : partOf(view, offset + (index + part) * stepMinutes);
   const minute = index === null ? null : offset + index * stepMinutes;
   return (
-    <div>
+    <div
+      className={isFilling ? styles.filling : undefined}
+      // The higher ones get more of what is left.
+      style={isFilling ? { flexGrow: height } : undefined}
+    >
       <Legend
         {...{ keys, unit, pale, off }}
         press={switches && ((id) => switches.press(chart, id))}
       />
       <Plot
         {...{ series, side, height, scale, index, hasHours, isNamed, at, minute, marks, view }}
-        present={present}
+        {...{ present, isFilling }}
       >
         <LineChart
-          {...{ series, scale, stepMinutes, offset, view, ticks, hasTickLines, hasHours, height }}
+          {...{ series, scale, stepMinutes, offset, view, ticks, hasTickLines, hasHours }}
         />
       </Plot>
     </div>
@@ -262,6 +271,7 @@ interface PlotProps {
   marks: readonly Mark[];
   view: Span;
   present: number;
+  isFilling: boolean | undefined;
   children: React.ReactNode;
 }
 
@@ -271,14 +281,15 @@ interface PlotProps {
  */
 function Plot(props: PlotProps) {
   const { series, side, height, scale, hasHours, isNamed, index, at, minute, marks } = props;
-  const { view, present } = props;
+  const { view, present, isFilling } = props;
   const bottom = hasHours ? HOURS_HEIGHT : NO_HOURS_HEIGHT;
-  const inner = height - PLOT.top - bottom;
   const min = scale.min ?? 0;
   return (
-    <div className={styles.plot} style={{ height: `${height}rem` }}>
+    <div className={styles.plot} style={{ [isFilling ? 'minHeight' : 'height']: `${height}rem` }}>
       <Marks {...{ marks, view, bottom }} isFirst={isNamed} />
-      <Suspense>{props.children}</Suspense>
+      <div className={styles.picture}>
+        <Suspense>{props.children}</Suspense>
+      </div>
       <PresentLine {...{ present, bottom, isNamed }} />
       {index !== null &&
         series.map((one) => {
@@ -302,7 +313,7 @@ function Plot(props: PlotProps) {
               data-pale={isPale}
               style={{
                 left: leftAt(part),
-                top: `${PLOT.top + inner * (1 - (value - min) / (scale.max - min))}rem`,
+                top: topAt(1 - (value - min) / (scale.max - min), PLOT.top, bottom),
                 background: `var(${colorAt(one, value)})`,
               }}
             />

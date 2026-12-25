@@ -23,6 +23,11 @@ export function widthOf(part: number, left = PLOT.left): string {
   return `calc((100% - ${left + PLOT.right}rem) * ${part})`;
 }
 
+/** Where a height in a plot is from the top of its chart, from 0 at the top of the plot to 1 at the bottom. */
+export function topAt(part: number, top: number, bottom: number): string {
+  return `calc(${top}rem + (100% - ${top + bottom}rem) * ${part})`;
+}
+
 /** Where a position on the screen is in the plot of these charts, from 0 to 1, or outside of that. */
 export function partAt(charts: Element | null, x: number, left = PLOT.left): number {
   const box = charts?.getBoundingClientRect() ?? { left: 0, width: 1 };

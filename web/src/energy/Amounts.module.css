@@ -4,13 +4,13 @@
 
 /* Before the comparison in the same card. */
 .totals:not(:last-child) {
-  margin-bottom: 16px;
+  margin-bottom: calc(16 * var(--px));
 }
 
 .shares {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 16px;
+  gap: 0 calc(16 * var(--px));
   margin-left: auto;
 }
 
@@ -18,7 +18,7 @@
 @container (max-width: 32.49rem) {
   .shares[data-count="2"] {
     flex: 1 0 100%;
-    margin: 2px 0;
+    margin: calc(2 * var(--px)) 0;
   }
 }
 
@@ -47,7 +47,7 @@
 .tiles {
   display: grid;
   grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
-  gap: 8px;
+  gap: calc(8 * var(--px));
 }
 
 /* Only with large text on a small screen. */
@@ -95,9 +95,9 @@
 .tile {
   display: grid;
   align-content: start;
-  gap: 4px;
+  gap: calc(4 * var(--px));
   /* The same on every screen and at every width. */
-  padding: 12px 14px;
+  padding: calc(12 * var(--px)) calc(14 * var(--px));
   border-radius: var(--radius);
   background: var(--surface);
 }
@@ -105,7 +105,7 @@
 .tile dt {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: calc(6 * var(--px));
   color: var(--text-muted);
   font-size: var(--type-small);
   line-height: 1.4;
@@ -116,13 +116,13 @@
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 0 4px;
+  gap: 0 calc(4 * var(--px));
 }
 
 .tile svg {
   flex: none;
-  width: 18px;
-  height: 18px;
+  width: calc(18 * var(--px));
+  height: calc(18 * var(--px));
   color: var(--color);
   forced-color-adjust: none;
 }
@@ -167,7 +167,7 @@
 }
 
 .failure {
-  margin-top: 8px;
+  margin-top: calc(8 * var(--px));
 }
 
 .totals[data-stale] :is(.share, .tile) {

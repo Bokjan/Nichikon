@@ -73,9 +73,9 @@ it('has a dot on the line of another period where that has its value', async () 
   await show([]);
   const dots = [...document.querySelectorAll<HTMLElement>('[class*=_dot_]')];
   expect(dots.map(({ dataset, style }) => [dataset.pale, style.top])).toEqual([
-    [undefined, '5.75rem'],
+    [undefined, 'calc(75% - 1rem)'],
     // 2 of 4, which is that of the second ten minutes.
-    ['true', '4rem'],
+    ['true', 'calc(50% - 0.5rem)'],
   ]);
 });
 

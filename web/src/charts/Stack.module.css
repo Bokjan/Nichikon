@@ -2,21 +2,37 @@
   position: relative;
 }
 
+/* Out of the flow, since a height in percent counts for nothing within something that only grows. */
+.picture {
+  position: absolute;
+  inset: 0;
+}
+
+.filling {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+}
+
+.filling > .plot {
+  flex: 1 0 auto;
+}
+
 /* 8 px, and a ring that sets it off from the lines. */
 .dot {
   position: absolute;
-  width: 12px;
-  height: 12px;
-  margin: -6px 0 0 -6px;
-  border: 2px solid var(--card);
+  width: calc(12 * var(--px));
+  height: calc(12 * var(--px));
+  margin: calc(-6 * var(--px)) 0 0 calc(-6 * var(--px));
+  border: calc(2 * var(--px)) solid var(--card);
   border-radius: 50%;
   forced-color-adjust: none;
 }
 
 /* Smaller, for the line of another period. */
 .dot[data-pale] {
-  width: 8px;
-  height: 8px;
-  margin: -4px 0 0 -4px;
+  width: calc(8 * var(--px));
+  height: calc(8 * var(--px));
+  margin: calc(-4 * var(--px)) 0 0 calc(-4 * var(--px));
   border-width: 1px;
 }

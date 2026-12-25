@@ -2,11 +2,11 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: calc(8 * var(--px));
   min-width: var(--target);
   max-width: 100%;
   min-height: var(--target);
-  padding: 0 8px;
+  padding: 0 calc(8 * var(--px));
   border: 0;
   border-radius: var(--radius);
   background: none;
@@ -24,7 +24,7 @@
 
 .dialog {
   width: 100%;
-  max-width: 560px;
+  max-width: calc(560 * var(--px));
   max-height: 80dvh;
   /* At the bottom, and in the middle of wider screens. */
   margin: auto auto 0;
@@ -32,7 +32,7 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   border: 0;
-  border-radius: 16px 16px 0 0;
+  border-radius: calc(16 * var(--px)) calc(16 * var(--px)) 0 0;
   background: var(--card);
   color: var(--text);
 }
@@ -46,7 +46,7 @@
 @media (min-width: 60em) {
   .dialog {
     margin: auto;
-    border-radius: 16px;
+    border-radius: calc(16 * var(--px));
   }
 }
 
@@ -63,13 +63,13 @@
 .content {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
-  padding: 20px calc(12px + var(--safe-right)) calc(12px + var(--safe-bottom))
-    calc(12px + var(--safe-left));
+  gap: calc(12 * var(--px));
+  padding: calc(20 * var(--px)) calc(12 * var(--px) + var(--safe-right))
+    calc(12 * var(--px) + var(--safe-bottom)) calc(12 * var(--px) + var(--safe-left));
 }
 
 .title {
-  padding: 0 12px;
+  padding: 0 calc(12 * var(--px));
   font-size: var(--type-body);
 }
 
@@ -93,12 +93,12 @@
 
 /* As wide as the button or the fields above it. */
 .content:is([data-question], :has(> form), :has(table)) > .close {
-  margin: 0 12px 8px;
+  margin: 0 calc(12 * var(--px)) calc(8 * var(--px));
 }
 
 @keyframes rise {
   from {
-    transform: translateY(24px);
+    transform: translateY(calc(24 * var(--px)));
     opacity: 0;
   }
 }

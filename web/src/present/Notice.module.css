@@ -1,9 +1,9 @@
 .notice {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  gap: 10px;
-  margin-bottom: 16px;
-  padding: 12px 14px;
+  gap: calc(10 * var(--px));
+  margin-bottom: calc(16 * var(--px));
+  padding: calc(12 * var(--px)) calc(14 * var(--px));
   border: 1px solid;
   border-radius: var(--radius);
   font-size: 0.875rem;
@@ -40,7 +40,7 @@
 }
 
 .time {
-  margin-top: 4px;
+  margin-top: calc(4 * var(--px));
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }

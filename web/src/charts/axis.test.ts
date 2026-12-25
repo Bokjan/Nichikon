@@ -26,6 +26,15 @@ describe('the hours of a day', () => {
     ]);
   });
 
+  it('are closer to each other where there is room for more', () => {
+    const [start, end] = ['2026-12-23T15:00Z', '2026-12-24T15:00Z'].map(Date.parse) as [
+      number,
+      number,
+    ];
+    const ticks = visibleTicks(start, end, 'Asia/Tokyo', { from: 0, to: 1440 }, [], 8);
+    expect(ticks.map(({ at }) => at / 60)).toEqual([0, 3, 6, 9, 12, 15, 18, 21, 24]);
+  });
+
   it('come earlier when the clocks go forward, on a day of 23 hours', () => {
     expect(ticks('2026-03-28T23:00Z', '2026-03-29T22:00Z', 'Europe/Berlin')).toEqual([
       [0, '0時'],

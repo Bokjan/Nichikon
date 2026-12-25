@@ -279,10 +279,22 @@ export function Remarks({ texts }: { texts: readonly string[] }) {
   );
 }
 
+interface NoChartsProps {
+  text: string;
+  /** In rem. If they fill what they are in, the least. */
+  height: number;
+  isFilling?: boolean | undefined;
+}
+
 /** In place of charts, and as high as they are, so that nothing moves when they come. */
-export function NoCharts({ text, height }: { text: string; height: number }) {
+export function NoCharts({ text, height, isFilling }: NoChartsProps) {
   return (
-    <div className={styles.empty} style={{ height: `${height}rem` }}>
+    <div
+      className={styles.empty}
+      style={
+        isFilling ? { flex: '1 0 auto', minHeight: `${height}rem` } : { height: `${height}rem` }
+      }
+    >
       <p>{text}</p>
     </div>
   );

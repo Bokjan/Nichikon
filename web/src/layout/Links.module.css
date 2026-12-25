@@ -2,17 +2,17 @@
   display: grid;
   /* Long names are cut, and do not make it wider. */
   grid-template-columns: minmax(0, 1fr);
-  gap: 2px;
+  gap: calc(2 * var(--px));
 }
 
 .link,
 .home {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: calc(10 * var(--px));
   width: 100%;
   min-height: var(--target);
-  padding: 8px 12px;
+  padding: calc(8 * var(--px)) calc(12 * var(--px));
   border: 0;
   border-radius: var(--radius);
   background: none;
@@ -70,8 +70,8 @@
 
 /* The first letter of the name, with its middle and its text where those of the icons are. */
 .account {
-  gap: 6px;
-  padding-inline-start: 8px;
+  gap: calc(6 * var(--px));
+  padding-inline-start: calc(8 * var(--px));
 }
 
 .account .name {
@@ -98,7 +98,7 @@
   display: grid;
   grid-auto-columns: minmax(0, 1fr);
   grid-auto-flow: column;
-  gap: 8px;
+  gap: calc(8 * var(--px));
 }
 
 .tabs > li {
@@ -112,9 +112,9 @@
   align-content: center;
   gap: 1px;
   width: min(100%, 4.5rem);
-  min-height: 50px;
+  min-height: calc(50 * var(--px));
   margin-inline: auto;
-  padding-block: 6px;
+  padding-block: calc(6 * var(--px));
   border-radius: var(--radius);
   color: var(--text-muted);
   font-size: var(--type-tiny);
@@ -146,13 +146,13 @@
 
 /* Around it, the ring would leave the bar. */
 .tab:focus-visible {
-  outline-offset: -3px;
+  outline-offset: calc(-3 * var(--px));
 }
 
 /* Colours of a background are taken away there. */
 @media (forced-colors: active) {
   :is(.link, .tab)[aria-current]:not(:focus-visible) {
-    outline: 2px solid Highlight;
-    outline-offset: -2px;
+    outline: calc(2 * var(--px)) solid Highlight;
+    outline-offset: calc(-2 * var(--px));
   }
 }

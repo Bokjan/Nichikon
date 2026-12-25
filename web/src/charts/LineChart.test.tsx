@@ -63,7 +63,6 @@ beforeEach(() => {
 
 const lines: Lines = {
   series: [{ color: '--solar', values: [1, 2] }],
-  height: 10,
   stepMinutes: 1,
   view: { from: 0, to: 1440 },
   ticks: [{ at: 0, label: '0時' }],
@@ -96,6 +95,10 @@ it('follows the colour scheme, its size and the resolution', () => {
 
   resized();
   expect(charts[0]?.resize).toHaveBeenCalledTimes(1);
+  expect(charts[0]?.setOption, 'nothing in it depends on the width').toHaveBeenCalledTimes(2);
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(300);
+  resized();
+  expect(charts[0]?.setOption, 'where a colour changes is a height').toHaveBeenCalledTimes(3);
 
   vi.stubGlobal('devicePixelRatio', 3);
   change('resolution');

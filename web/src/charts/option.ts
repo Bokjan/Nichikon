@@ -38,8 +38,6 @@ export interface Lines {
   /** Those that are visible. */
   readonly ticks: readonly Tick[];
   readonly scale: Scale;
-  /** Of the chart, in rem. */
-  readonly height: number;
   /** Whether the hours are written below it. In a stack, only the last chart has them. */
   readonly hasHours: boolean;
   /** Whether there is a line at each of the ticks, from the top to the bottom. */
@@ -51,8 +49,11 @@ export interface Theme {
   readonly color: (name: string) => string;
   readonly font: string;
   readonly fontSize: number;
-  /** Pixels in a rem. */
+  /** Pixels in a rem, and in `--px`. */
   readonly rem: number;
+  readonly px: number;
+  /** Of the canvas, in pixels. */
+  readonly height: number;
 }
 
 /** Describes lines over some time for ECharts. */
@@ -101,7 +102,7 @@ export function lineOption(lines: Lines, theme: Theme): Option {
         one.stepMinutes === undefined
           ? toPoints(values, stepMinutes, meaning, offset)
           : toPoints(values, one.stepMinutes, meaning);
-      const width = isPale ? 1.5 : 2;
+      const width = (isPale ? 1.5 : 2) * theme.px;
       const color = colorOf(one, lines, theme, bottom, width);
       return {
         type: 'line',
@@ -132,14 +133,14 @@ export function lineOption(lines: Lines, theme: Theme): Option {
  */
 function colorOf(
   { color, above, below }: Series,
-  { scale: { min = 0, max }, height }: Lines,
+  { scale: { min = 0, max } }: Lines,
   theme: Theme,
   bottom: number,
   width: number,
 ) {
   if (!above && !below) return theme.color(color);
-  const zero = (PLOT.top + ((height - PLOT.top - bottom) * max) / (max - min)) * theme.rem;
-  const whole = height * theme.rem;
+  const { rem, height: whole } = theme;
+  const zero = PLOT.top * rem + ((whole - (PLOT.top + bottom) * rem) * max) / (max - min);
   const change = (zero + (above ? -width / 2 : width / 2)) / whole;
   const [upper, lower] = [theme.color(above ?? color), theme.color(below ?? color)];
   return {

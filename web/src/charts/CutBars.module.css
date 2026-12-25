@@ -1,7 +1,7 @@
 /* A slanted gap in the bar, as in a drawing of something that is longer than the paper. */
 .break {
   position: absolute;
-  height: 3px;
+  height: calc(3 * var(--px));
   background: var(--card);
   transform: skewY(-12deg);
 }
@@ -50,7 +50,7 @@
   width: 0.4rem;
   height: 0.4rem;
   margin-right: 0.2rem;
-  border-radius: 2px;
+  border-radius: calc(2 * var(--px));
   vertical-align: 0.05rem;
   forced-color-adjust: none;
 }

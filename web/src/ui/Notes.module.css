@@ -5,22 +5,22 @@
 }
 
 .note {
-  margin-top: 8px;
+  margin-top: calc(8 * var(--px));
 }
 
 /* Its line is as high as a finger needs, which would look like an empty one below it. */
 .notes {
-  margin: 2px 0 -8px;
+  margin: calc(2 * var(--px)) 0 calc(-8 * var(--px));
 }
 
 .notes summary {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: calc(4 * var(--px));
   width: fit-content;
   min-height: var(--target);
   /* Where it needs two lines, there is something left between them and the rest. */
-  padding: 4px 0;
+  padding: calc(4 * var(--px)) 0;
   list-style: none;
   cursor: pointer;
 }
@@ -37,7 +37,7 @@
 
 .notes summary svg {
   flex: none;
-  width: 16px;
+  width: calc(16 * var(--px));
 }
 
 .notes[open] summary svg {
@@ -46,6 +46,6 @@
 
 .notes ul {
   display: grid;
-  gap: 6px;
-  padding-bottom: 12px;
+  gap: calc(6 * var(--px));
+  padding-bottom: calc(12 * var(--px));
 }

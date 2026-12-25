@@ -8,10 +8,10 @@
     top: 0;
     display: flex;
     flex-direction: column;
-    gap: 20px;
+    gap: calc(20 * var(--px));
     height: 100dvh;
-    padding: calc(20px + var(--safe-top)) 12px calc(12px + var(--safe-bottom))
-      calc(12px + var(--safe-left));
+    padding: calc(20 * var(--px) + var(--safe-top)) calc(12 * var(--px))
+      calc(12 * var(--px) + var(--safe-bottom)) calc(12 * var(--px) + var(--safe-left));
     overflow-y: auto;
     border-right: 1px solid var(--border);
     background: var(--card);
@@ -21,14 +21,14 @@
 .brand {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 0 12px;
+  gap: calc(10 * var(--px));
+  padding: 0 calc(12 * var(--px));
   font-size: var(--type-large);
   font-weight: 700;
 }
 
 .title {
-  padding: 0 12px 4px;
+  padding: 0 calc(12 * var(--px)) calc(4 * var(--px));
   color: var(--text-muted);
   font-size: var(--type-small);
   font-weight: 600;
@@ -36,6 +36,6 @@
 
 .account {
   margin-top: auto;
-  padding-top: 8px;
+  padding-top: calc(8 * var(--px));
   border-top: 1px solid var(--border);
 }

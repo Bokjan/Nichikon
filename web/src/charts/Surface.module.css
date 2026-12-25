@@ -4,6 +4,12 @@
   isolation: isolate;
 }
 
+.charts[data-filling] {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+}
+
 .surface {
   position: absolute;
   inset: 0;
@@ -54,13 +60,13 @@
 /* One of many cells. It can be narrower than its frame. */
 .cursor[data-kind="cell"] {
   border: 0;
-  outline: 2px solid var(--text);
+  outline: calc(2 * var(--px)) solid var(--text);
   background: none;
 }
 
 /* Pushes the readout to the side of the line, but gives way before it would leave the screen. */
 .overlay::before {
-  flex: 0 1 calc(var(--at) + 10px);
+  flex: 0 1 calc(var(--at) + 10 * var(--px));
   content: "";
 }
 
@@ -69,7 +75,7 @@
 }
 
 .overlay[data-side="left"]::before {
-  flex-basis: calc(100% - var(--at) + 10px);
+  flex-basis: calc(100% - var(--at) + 10 * var(--px));
 }
 
 .readout {
@@ -78,12 +84,12 @@
   position: sticky;
   flex: none;
   max-width: 100%;
-  top: calc(var(--bar) + 8px);
-  padding: 6px 10px;
+  top: calc(var(--bar) + 8 * var(--px));
+  padding: calc(6 * var(--px)) calc(10 * var(--px));
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: calc(8 * var(--px));
   background: var(--card);
-  box-shadow: 0 2px 8px rgb(0 0 0 / 15%);
+  box-shadow: 0 calc(2 * var(--px)) calc(8 * var(--px)) rgb(0 0 0 / 15%);
   font-size: 0.8125rem;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;

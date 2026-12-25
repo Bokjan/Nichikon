@@ -26,6 +26,8 @@ interface Props {
    */
   opens?: boolean;
   leads?: boolean;
+  /** Whether the charts take all of the height of what they are in, which has to be a column of a flexbox. */
+  isFilling?: boolean | undefined;
   /** The mark at what is selected, and what is written beside it. */
   overlay: ReactNode;
   /** The charts. */
@@ -42,9 +44,10 @@ interface Props {
  */
 export function Surface(props: Props) {
   const { surface, label, help, range, text, handlers, opens, leads, overlay, children } = props;
+  const { isFilling } = props;
   const helpId = useId();
   return (
-    <div className={styles.charts}>
+    <div className={styles.charts} data-filling={isFilling || undefined}>
       {children}
       <div
         ref={surface}

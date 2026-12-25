@@ -662,15 +662,7 @@ describe('the totals and curves of today', () => {
     ]);
   });
 
-  it.each([
-    [false, 11],
-    [true, 14],
-  ])('have dots on the lines at the selected time (wide: %s)', async (isWide, height) => {
-    vi.stubGlobal('matchMedia', (query: string) => ({
-      matches: isWide && query.includes('min-width'),
-      addEventListener: () => {},
-      removeEventListener: () => {},
-    }));
+  it('have dots on the lines at the selected time', async () => {
     server.power = {
       pv_power_w: [2000, ...new Array(719).fill(0), 1500],
       house_power_w: [...new Array(720).fill(0), null],
@@ -681,12 +673,13 @@ describe('the totals and curves of today', () => {
     const dots = [...document.querySelectorAll<HTMLElement>('[style*="background"]')].map(
       ({ style }) => [style.background, style.left, style.top],
     );
-    // Noon, in the middle between margins of 2.125 and 1 rem. The second plot is 5.25 rem high. Both are below 0.5 rem.
+    // Noon, in the middle between margins of 2.125 and 1 rem. Above the plots are 0.5 rem, and below them as much, or
+    // 1.5 rem with the hours.
     const noon = 'calc(50% + 0.5625rem)';
     expect(dots).toEqual([
       // Of at most 2 kW.
-      ['var(--solar)', noon, `${0.5 + height * (1 - 1.5 / 2)}rem`],
-      ['var(--battery)', noon, `${0.5 + 5.25 * 0.75}rem`],
+      ['var(--solar)', noon, 'calc(25% + 0.25rem)'],
+      ['var(--battery)', noon, 'calc(75% - 1rem)'],
     ]);
   });
 

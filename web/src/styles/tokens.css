@@ -9,6 +9,13 @@
  * be told apart, also with the common forms of colour blindness: at least 9 in OKLab x 100, where 8
  * is enough, and 18 for everybody else, where 15 is enough.
  */
+/* With a type, so that a canvas can read how long it is. Without it, it would get the formula. */
+@property --px {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 1px;
+}
+
 :root {
   color-scheme: light dark;
 
@@ -72,19 +79,25 @@
   --type-large: 1.125rem;
   --type-title: 1.5rem;
 
+  /*
+   * A pixel for distances and small shapes. They do not follow the text size of the user, but they grow with
+   * everything else on a dashboard, so everything that can be on that one counts in these.
+   */
+  --px: 1px;
+
   /* Large enough for a finger. */
-  --target: 44px;
+  --target: calc(44 * var(--px));
   /* Of a card, of what is in it, and of what is in that. */
-  --radius-card: 14px;
-  --radius: 10px;
-  --radius-small: 7px;
+  --radius-card: calc(14 * var(--px));
+  --radius: calc(10 * var(--px));
+  --radius-small: calc(7 * var(--px));
   /* Beside the cards, between them, and within them. */
-  --gutter: 12px;
-  --gap: 12px;
-  --pad: 16px;
+  --gutter: calc(12 * var(--px));
+  --gap: calc(12 * var(--px));
+  --pad: calc(16 * var(--px));
 
   /* How high the bar at the top is, with a name in large letters. A wide screen has none. */
-  --bar: calc(max(var(--target), 1.8rem) + 8px + var(--safe-top));
+  --bar: calc(max(var(--target), 1.8rem) + 8 * var(--px) + var(--safe-top));
 
   /* What the screen of a phone covers: its notch, its corners and the bar at the bottom. */
   --safe-top: env(safe-area-inset-top, 0px);
@@ -136,14 +149,14 @@
 /* The smallest phones, and large text on others. */
 @media (max-width: 22.5em) {
   :root {
-    --gutter: 8px;
-    --pad: 12px;
+    --gutter: calc(8 * var(--px));
+    --pad: calc(12 * var(--px));
   }
 }
 
 @media (min-width: 60em) {
   :root {
     --bar: 0px;
-    --gap: 16px;
+    --gap: calc(16 * var(--px));
   }
 }

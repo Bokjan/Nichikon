@@ -2,10 +2,10 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 12px;
+  gap: calc(4 * var(--px)) calc(12 * var(--px));
   /* As on the screens of the settings. */
-  padding-inline: 4px;
-  margin-bottom: 12px;
+  padding-inline: calc(4 * var(--px));
+  margin-bottom: calc(12 * var(--px));
 }
 
 .title {
@@ -17,7 +17,7 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 0 12px;
+  gap: 0 calc(12 * var(--px));
   min-height: 1.5rem;
   color: var(--text-muted);
   font-size: var(--type-small);
@@ -35,9 +35,9 @@
 
 .live::before {
   display: inline-block;
-  width: 8px;
-  height: 8px;
-  margin-right: 6px;
+  width: calc(8 * var(--px));
+  height: calc(8 * var(--px));
+  margin-right: calc(6 * var(--px));
   border-radius: 50%;
   background: currentcolor;
   forced-color-adjust: none;
@@ -76,7 +76,7 @@
 .flow {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: calc(4 * var(--px));
   container-type: inline-size;
 }
 
@@ -114,7 +114,7 @@
 /* The flow is as high as what is to its right, less the battery below it. */
 @media (min-width: 60em) {
   .head {
-    margin-bottom: 16px;
+    margin-bottom: calc(16 * var(--px));
   }
 
   .status {

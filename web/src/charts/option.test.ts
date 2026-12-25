@@ -26,7 +26,7 @@ it('takes its colours from the style sheets and does not join over gaps', () => 
   const option = lineOption(
     {
       series: [{ color: '--solar', values: [1, null, 0], isArea: true }],
-      ...{ stepMinutes: 1, height: 10 },
+      ...{ stepMinutes: 1 },
       view: { from: 0, to: 1380 },
       ticks: [
         { at: 0, label: '0時' },
@@ -35,7 +35,7 @@ it('takes its colours from the style sheets and does not join over gaps', () => 
       scale: { max: 6, interval: 2 },
       hasHours: true,
     },
-    { color: (name) => `[${name}]`, font: 'f', fontSize: 12, rem: 20 },
+    { color: (name) => `[${name}]`, font: 'f', fontSize: 12, rem: 20, px: 1, height: 200 },
   );
   const [series] = option.series as { lineStyle: { color: string }; connectNulls?: boolean }[];
   expect(series?.lineStyle.color).toBe('[--solar]');
@@ -69,7 +69,7 @@ it('goes both ways from 0, which stands out', () => {
   const option = lineOption(
     {
       series: [{ color: '--grid', values: [1], meaning: 'average' }],
-      ...{ stepMinutes: 60, height: 10 },
+      ...{ stepMinutes: 60 },
       view: { from: 0, to: 1440 },
       ticks: [
         { at: 0, label: '' },
@@ -79,7 +79,7 @@ it('goes both ways from 0, which stands out', () => {
       hasHours: false,
       hasTickLines: true,
     },
-    { color: (name) => name, font: 'f', fontSize: 12, rem: 16 },
+    { color: (name) => name, font: 'f', fontSize: 12, rem: 16, px: 1, height: 160 },
   );
   expect(option.yAxis).toMatchObject({
     min: -2,
@@ -105,9 +105,9 @@ it('has another colour on one side of 0, also in its area and in a dot', () => {
         series: [{ color: '--grid', ...sides, values: [2, null, 0, null, -1], isArea: true }],
         ...{ stepMinutes: 1, view: { from: 0, to: 5 }, ticks: [] },
         // 10 pixels in a rem: the plot goes from 5 to 95, and 0 is at 65.
-        ...{ scale: { min: -1, max: 2, interval: 1 }, hasHours: false, height: 10 },
+        ...{ scale: { min: -1, max: 2, interval: 1 }, hasHours: false },
       },
-      { color: (name) => name, font: 'f', fontSize: 12, rem: 10 },
+      { color: (name) => name, font: 'f', fontSize: 12, rem: 10, px: 1, height: 100 },
     );
     type Colored = { itemStyle: { color: string } };
     const [line] = series as {
@@ -161,9 +161,16 @@ it('draws only what is visible, and goes on to the next value on each side', () 
 
 it('has a line at the first and the last time, unless they are at the edges', () => {
   const edges = (from: number, to: number) => {
-    const theme = { color: (name: string) => name, font: 'f', fontSize: 12, rem: 16 };
+    const theme = {
+      color: (name: string) => name,
+      font: 'f',
+      fontSize: 12,
+      rem: 16,
+      px: 1,
+      height: 160,
+    };
     const lines = {
-      ...{ series: [], stepMinutes: 1, scale: { max: 1, interval: 1 }, hasHours: true, height: 10 },
+      ...{ series: [], stepMinutes: 1, scale: { max: 1, interval: 1 }, hasHours: true },
       ...{ view: { from, to }, hasTickLines: true },
       ticks: [60, 120].map((at) => ({ at, label: '' })),
     };
@@ -178,10 +185,17 @@ it('has a line at the first and the last time, unless they are at the edges', ()
 
 it('has a stronger line where a day begins, whether or not the first one is drawn', () => {
   const colors = (from: number) => {
-    const theme = { color: (name: string) => name, font: 'f', fontSize: 12, rem: 16 };
+    const theme = {
+      color: (name: string) => name,
+      font: 'f',
+      fontSize: 12,
+      rem: 16,
+      px: 1,
+      height: 160,
+    };
     const ticks = [720, 1440, 2160].map((at) => ({ at, label: '', isDay: at === 1440 }));
     const lines = {
-      ...{ series: [], stepMinutes: 1, scale: { max: 1, interval: 1 }, hasHours: true, height: 10 },
+      ...{ series: [], stepMinutes: 1, scale: { max: 1, interval: 1 }, hasHours: true },
       ...{ view: { from, to: 2200 }, ticks, hasTickLines: true },
     };
     const { splitLine } = lineOption(lines, theme).xAxis as {
@@ -209,9 +223,9 @@ it('draws a line of another period with its own steps, behind and with dashes', 
         { color: '--solar', values: [3, 4], meaning: 'average', isPale: true, stepMinutes: 15 },
       ],
       ...{ stepMinutes: 1, offset: 10, ticks: [], view: { from: 0, to: 60 } },
-      ...{ scale: { max: 4, interval: 1 }, hasHours: false, height: 10 },
+      ...{ scale: { max: 4, interval: 1 }, hasHours: false },
     },
-    { color: (name) => name, font: 'f', fontSize: 12, rem: 16 },
+    { color: (name) => name, font: 'f', fontSize: 12, rem: 16, px: 1, height: 160 },
   );
   const [line, pale] = series as { data: unknown[]; z?: number; lineStyle: { type?: unknown } }[];
   expect(line?.data).toEqual([
@@ -229,7 +243,14 @@ it('draws a line of another period with its own steps, behind and with dashes', 
 });
 
 describe('bars', () => {
-  const theme = { color: (name: string) => name, font: 'f', fontSize: 12, rem: 16 };
+  const theme = {
+    color: (name: string) => name,
+    font: 'f',
+    fontSize: 12,
+    rem: 16,
+    px: 1,
+    height: 160,
+  };
   const option = (change: Partial<Bars>) =>
     barOption(
       { series: [], count: 3, lines: [], scale: { max: 1, interval: 1 }, left: 2.75, ...change },

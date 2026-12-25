@@ -72,8 +72,9 @@ export function visibleTicks(
   timeZone: string,
   view: Span,
   days: readonly number[] = [],
+  most = MOST_STEPS,
 ): Tick[] {
-  const step = TIME_STEPS.find((step) => lengthOf(view) / step <= MOST_STEPS);
+  const step = TIME_STEPS.find((step) => lengthOf(view) / step <= most);
   if (step !== undefined) {
     const ticks = timeTicks(start, end, timeZone, view, step);
     return ticks.map((tick) => (days.includes(tick.at) ? { ...tick, isDay: true } : tick));

@@ -3,7 +3,7 @@
   flex: none;
   place-items: center;
   /* Grows with the letter, up to what fits beside the edge of a button. */
-  width: clamp(28px, 1.75rem, 40px);
+  width: clamp(28 * var(--px), 1.75rem, 40 * var(--px));
   aspect-ratio: 1;
   border: 1px solid transparent;
   border-radius: 50%;

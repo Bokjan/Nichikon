@@ -1,12 +1,12 @@
 import type { ReactNode } from 'react';
+import styles from './icons.module.css';
 
 /** Icons are decoration: what they stand for is always said in words as well. */
 function Icon({ children }: { children: ReactNode }) {
   return (
     <svg
       aria-hidden="true"
-      width="20"
-      height="20"
+      className={styles.icon}
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"

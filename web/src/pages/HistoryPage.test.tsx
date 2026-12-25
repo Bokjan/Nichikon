@@ -466,13 +466,14 @@ describe('what is shown', () => {
     expect(course()).not.toContain('平均');
     fireEvent.keyDown(screen.getByRole('slider'), { key: 'End' });
     const dots = [...document.querySelectorAll<HTMLElement>('[style*="background"]')];
-    expect(dots.map(({ style }) => Number.parseFloat(style.top))).toEqual([
-      0.5,
-      10.5,
-      // 2.5 kW below 0, of 1 above and 3 below it. The plot is 7.5 rem high.
-      0.5 + 7.5 * (3.5 / 4),
-      0.5 + 7.5,
-      0.5 + 5.25 * 0.58,
+    // How far down in the plot, in percent.
+    expect(dots.map(({ style }) => Number(/([\d.]+)%/.exec(style.top)?.[1] ?? 0))).toEqual([
+      0,
+      100,
+      // 2.5 kW below 0, of 1 above and 3 below it.
+      (100 * 3.5) / 4,
+      100,
+      58,
     ]);
     // What was discharged has a colour of its own, unlike what was bought.
     expect(dots.map(({ style }) => style.background)).toEqual(

@@ -3,7 +3,7 @@
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 12px;
+  gap: calc(12 * var(--px));
 }
 
 /* One line, or what the smallest phones need, from the beginning: the mode comes with the first reading. */
@@ -13,7 +13,7 @@
   align-content: flex-start;
   align-items: baseline;
   justify-content: space-between;
-  gap: 0 12px;
+  gap: 0 calc(12 * var(--px));
   min-height: 1.5rem;
   color: var(--text-muted);
   font-size: var(--type-tiny);
@@ -31,7 +31,7 @@
 .schedule {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 12px;
+  gap: 0 calc(12 * var(--px));
 }
 
 .schedule p {
@@ -65,7 +65,7 @@
   width: var(--node);
   height: var(--node);
   /* Where the system chooses the colours, this is all that is left of the area. */
-  border: 2px solid transparent;
+  border: calc(2 * var(--px)) solid transparent;
   border-radius: 50%;
   background: color-mix(in srgb, var(--color) var(--tint), var(--card));
   line-height: 1.2;
@@ -158,20 +158,20 @@
 .restraint {
   grid-area: 1 / 4 / 2 / 6;
   align-self: center;
-  padding-left: 8px;
+  padding-left: calc(8 * var(--px));
 }
 
 .line {
-  --head-length: calc(var(--thickness) * 0.5 + 8px);
-  --head-width: calc(var(--thickness) + 10px);
-  --stripes: -16px 0;
+  --head-length: calc(var(--thickness) * 0.5 + 8 * var(--px));
+  --head-width: calc(var(--thickness) + 10 * var(--px));
+  --stripes: calc(-16 * var(--px)) 0;
   --angle: 180deg;
   --sense: normal;
 
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 3px 0;
+  padding: calc(3 * var(--px)) 0;
   /* Without the colours, nothing would be left of it. */
   forced-color-adjust: none;
 }
@@ -181,12 +181,12 @@
 }
 
 .line[data-place="grid"] {
-  --stripes: 0 -16px;
+  --stripes: 0 calc(-16 * var(--px));
   --angle: 90deg;
 
   flex-direction: row;
   grid-area: 3 / 2;
-  padding: 0 3px;
+  padding: 0 calc(3 * var(--px));
 }
 
 .line[data-place="battery"] {
@@ -210,7 +210,7 @@
   flex: 1;
   width: var(--thickness);
   overflow: hidden;
-  border-radius: 2px;
+  border-radius: calc(2 * var(--px));
   background: var(--color);
 }
 
@@ -266,7 +266,11 @@
   .line[data-moving] .shaft::after {
     position: absolute;
     inset: var(--stripes);
-    background: repeating-linear-gradient(var(--angle), var(--card) 0 5px, transparent 5px 16px);
+    background: repeating-linear-gradient(
+      var(--angle),
+      var(--card) 0 calc(5 * var(--px)),
+      transparent calc(5 * var(--px)) calc(16 * var(--px))
+    );
     content: "";
     opacity: 0.5;
     animation: flow-y 1.2s linear infinite var(--sense);
@@ -279,13 +283,13 @@
 
 @keyframes flow-x {
   to {
-    transform: translateX(16px);
+    transform: translateX(calc(16 * var(--px)));
   }
 }
 
 @keyframes flow-y {
   to {
-    transform: translateY(16px);
+    transform: translateY(calc(16 * var(--px)));
   }
 }
 
@@ -295,7 +299,7 @@
 }
 
 .whole[data-stale] .node {
-  border: 2px dashed var(--border-control);
+  border: calc(2 * var(--px)) dashed var(--border-control);
   background: none;
 }
 
@@ -320,7 +324,7 @@
 
   .node {
     height: auto;
-    padding: 8px 0;
+    padding: calc(8 * var(--px)) 0;
     border-radius: 1.25rem;
   }
 
@@ -334,6 +338,6 @@
 
   .restraint {
     grid-area: 1 / 1 / 2 / 3;
-    padding: 0 8px 0 0;
+    padding: 0 calc(8 * var(--px)) 0 0;
   }
 }

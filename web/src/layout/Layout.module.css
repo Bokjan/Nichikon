@@ -10,19 +10,19 @@
   flex: 1 0 auto;
   width: 100%;
   /* Its content is not wider than 1200 px. Longer lines would only be harder to follow. */
-  max-width: calc(75rem + 64px + var(--safe-right));
+  max-width: calc(75rem + 64 * var(--px) + var(--safe-right));
   margin: 0 auto;
-  padding: 4px calc(var(--gutter) + var(--safe-right)) calc(16px + var(--safe-bottom))
-    calc(var(--gutter) + var(--safe-left));
+  padding: calc(4 * var(--px)) calc(var(--gutter) + var(--safe-right))
+    calc(16 * var(--px) + var(--safe-bottom)) calc(var(--gutter) + var(--safe-left));
 }
 
 /* Only visible while it has the focus. */
 .skip {
   position: fixed;
-  top: calc(8px + var(--safe-top));
-  left: calc(8px + var(--safe-left));
+  top: calc(8 * var(--px) + var(--safe-top));
+  left: calc(8 * var(--px) + var(--safe-left));
   z-index: 2;
-  padding: 10px 16px;
+  padding: calc(10 * var(--px)) calc(16 * var(--px));
   border-radius: var(--radius);
   background: var(--button);
   color: var(--button-text);
@@ -43,6 +43,7 @@
   }
 
   .main {
-    padding: 24px calc(32px + var(--safe-right)) calc(24px + var(--safe-bottom)) 32px;
+    padding: calc(24 * var(--px)) calc(32 * var(--px) + var(--safe-right))
+      calc(24 * var(--px) + var(--safe-bottom)) calc(32 * var(--px));
   }
 }

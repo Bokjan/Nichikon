@@ -34,6 +34,8 @@ interface Props {
   spanText: (span: Span) => string;
   /** The longest that this can say. */
   longestSpan: string;
+  /** Whether the charts take all of the height that there is. */
+  isFilling?: boolean | undefined;
   /** The charts, with the selected step if there is one. */
   children: (index: number | null) => ReactNode;
 }
@@ -76,7 +78,16 @@ function keyMinutes(key: string, visible: number): number | null {
 export function Probe(props: Props) {
   const { label, length, view, zoom, stepMinutes, offset = 0, first, last } = props;
   const { usual = last } = props;
-  const { isSpan = false, bottom, describe, readout, spanText, longestSpan, children } = props;
+  const {
+    isSpan = false,
+    bottom,
+    describe,
+    readout,
+    spanText,
+    longestSpan,
+    isFilling,
+    children,
+  } = props;
   const surface = zoom.charts;
   const position = usePosition({
     ...{ surface, view, offset, first, last, usual, isSpan },
@@ -151,7 +162,7 @@ export function Probe(props: Props) {
     );
   return (
     <Surface
-      {...{ surface, label, overlay }}
+      {...{ surface, label, overlay, isFilling }}
       help="矢印キーで時刻を選びます。「+」で拡大、「-」で縮小、「0」で全体を表示します。"
       // Where nothing has been measured yet, the position is after the last value.
       range={{

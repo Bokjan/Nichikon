@@ -20,7 +20,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0 8px;
+  gap: 0 calc(8 * var(--px));
 }
 
 .bar [data-hidden] {
@@ -46,9 +46,9 @@
 
 .reset {
   position: relative;
-  padding: 1px 8px;
+  padding: 1px calc(8 * var(--px));
   border: 1px solid var(--border-control);
-  border-radius: 8px;
+  border-radius: calc(8 * var(--px));
   background: none;
   white-space: nowrap;
 }
@@ -62,7 +62,7 @@
 /* Large enough for a finger. The line would look empty if the button itself were as high. */
 .reset::after {
   position: absolute;
-  inset: calc((100% - var(--target)) / 2) -8px;
+  inset: calc((100% - var(--target)) / 2) calc(-8 * var(--px));
   content: "";
 }
 

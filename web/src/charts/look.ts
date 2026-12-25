@@ -9,6 +9,8 @@ export function themeOf(element: HTMLElement): Theme {
     font: style.fontFamily,
     fontSize: Number.parseFloat(style.fontSize),
     rem: readRem(),
+    px: Number.parseFloat(style.getPropertyValue('--px')) || 1,
+    height: element.clientHeight,
   };
 }
 
