@@ -5,7 +5,10 @@ use std::{sync::Arc, time::Duration};
 use axum::{Json, extract::State};
 use jiff::{SignedDuration, Timestamp};
 use jiff_sqlx::ToSqlx as _;
-use nichikon_decoder::{ModeSchedule, OperatingState, OperationMode, OutputRestraint, TimeOfDay};
+use nichikon_decoder::{
+    GridConnection, Metrics, ModeSchedule, OperatingState, OperationMode, OutputRestraint,
+    TimeOfDay,
+};
 use serde::Serialize;
 use sqlx::PgPool;
 use tokio::time::Instant;
@@ -15,6 +18,7 @@ use super::{
     access::SiteAccess,
     error::{ApiError, ErrorBody},
     estimate::{self, Estimate, Situation, estimate},
+    tier::TOLERANCE,
 };
 use crate::{
     CollectorId, SiteId,
@@ -35,6 +39,54 @@ pub struct Current {
     /// `null` if nothing sensible can be said.
     #[schema(required)]
     estimate: Option<Estimate>,
+    #[serde(flatten)]
+    condition: Condition,
+}
+
+/// What the device is asked for only once a minute, so that the readings of every second do not have it.
+/// From the newest stored reading, and `null` once that is 3 minutes old.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, ToSchema)]
+pub struct Condition {
+    /// State of health of the battery in percent, as calculated by the device.
+    #[schema(required, maximum = 100)]
+    pub health_percent: Option<u8>,
+    #[schema(required)]
+    pub grid: Option<Grid>,
+}
+
+/// Whether the home is connected to the grid. `islanded`: it is supplied without the grid. The device does
+/// not say why, so this need not be a power cut.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Grid {
+    Connected,
+    Islanded,
+}
+
+impl From<GridConnection> for Grid {
+    fn from(connection: GridConnection) -> Self {
+        match connection.is_islanded() {
+            true => Self::Islanded,
+            false => Self::Connected,
+        }
+    }
+}
+
+impl Condition {
+    /// The condition that a stored reading of this age tells, and for how long it holds without another one.
+    fn new(metrics: &Metrics, age: SignedDuration) -> (Self, Option<Duration>) {
+        // Negative if the clock of the server has been set back. Then the age is not known.
+        let left = (!age.is_negative()).then(|| TOLERANCE - age);
+        let left = left.filter(SignedDuration::is_positive);
+        let Some(left) = left.and_then(|left| Duration::try_from(left).ok()) else {
+            return (Self::default(), None);
+        };
+        let condition = Self {
+            health_percent: metrics.health_percent,
+            grid: metrics.grid_connection.map(Into::into),
+        };
+        (condition, (condition != Self::default()).then_some(left))
+    }
 }
 
 /// The connection to the home. If a site has several collectors, this is about one that is
@@ -279,6 +331,7 @@ pub async fn get_current(
         collector: snapshot.collector,
         reading: snapshot.newest.map(|timed| Reading::new(&timed, &app.hub)),
         estimate: snapshot.estimate,
+        condition: snapshot.condition,
     }))
 }
 
@@ -288,14 +341,21 @@ pub struct Snapshot {
     pub collector: Collector,
     pub newest: Option<Arc<TimedReading>>,
     pub estimate: Option<Estimate>,
+    pub condition: Condition,
     /// When this has to be looked for again although nothing happens: a collector that is
-    /// connecting becomes one that is offline.
+    /// connecting becomes one that is offline, and a condition gets too old.
     pub expires_at: Option<Instant>,
 }
 
 pub async fn snapshot(app: &AppState, site: SiteId) -> sqlx::Result<Snapshot> {
-    let (collector, expires_at) = collector(app, site).await?;
-    let newest = newest(app, site).await?;
+    let (collector, connecting_until) = collector(app, site).await?;
+    let (stored, stored_age) = stored(app, site).await?.unzip();
+    let (condition, valid_for) = match (&stored, stored_age) {
+        (Some(stored), Some(age)) => Condition::new(&stored.reading.metrics, age),
+        _ => (Condition::default(), None),
+    };
+    let condition_until = valid_for.map(|left| Instant::now() + left);
+    let newest = newer(stored, app.hub.newest(site));
     let mut now = None;
     if let Some(newest) = &newest {
         let age = app.hub.age(newest);
@@ -312,26 +372,46 @@ pub async fn snapshot(app: &AppState, site: SiteId) -> sqlx::Result<Snapshot> {
         collector,
         newest,
         estimate: now,
-        expires_at,
+        condition,
+        expires_at: connecting_until.into_iter().chain(condition_until).min(),
     })
 }
 
+/// The newest reading that has been stored, and its age.
+async fn stored(
+    app: &AppState,
+    site: SiteId,
+) -> sqlx::Result<Option<(Arc<TimedReading>, SignedDuration)>> {
+    let latest = db::latest(&app.pool, site).await?;
+    Ok(latest.map(|latest| {
+        let age = app.clock.now().duration_since(latest.taken_at);
+        (Arc::new(app.hub.timed(latest.reading, age)), age)
+    }))
+}
+
 /// The newest reading, whether it has been stored or only shown.
+pub async fn newest(app: &AppState, site: SiteId) -> sqlx::Result<Option<Arc<TimedReading>>> {
+    let stored = stored(app, site).await?;
+    Ok(newer(
+        stored.map(|(stored, _)| stored),
+        app.hub.newest(site),
+    ))
+}
+
+/// The newer one of the reading in the database and that in the hub, which has to be asked for last: so it
+/// is never older than what the database had.
 ///
 /// The hub has the live ones, which are not stored. The database has the newest one from before the
 /// server was started, and also one that was too old to be shown when it arrived, after the
 /// connection had been lost for some time.
-pub async fn newest(app: &AppState, site: SiteId) -> sqlx::Result<Option<Arc<TimedReading>>> {
-    let stored = db::latest(&app.pool, site).await?.map(|latest| {
-        let age = app.clock.now().duration_since(latest.taken_at);
-        Arc::new(app.hub.timed(latest.reading, age))
-    });
-    // Asked for last, so that it is never older than what the database had.
-    let shown = app.hub.newest(site);
-    Ok(match (stored, shown) {
+fn newer(
+    stored: Option<Arc<TimedReading>>,
+    shown: Option<Arc<TimedReading>>,
+) -> Option<Arc<TimedReading>> {
+    match (stored, shown) {
         (Some(stored), Some(shown)) if stored.is_newer_than(&shown) => Some(stored),
         (stored, shown) => shown.or(stored),
-    })
+    }
 }
 
 /// Power of the battery in each of the last 15 minutes: its average, or if that is not known, the
@@ -496,6 +576,43 @@ mod tests {
             combined(&[connecting(5), Online, Offline]),
             (State::Online, None)
         );
+    }
+
+    #[test]
+    fn a_condition_holds_for_3_minutes() {
+        let metrics = Metrics {
+            health_percent: Some(99),
+            grid_connection: Some(GridConnection::Independent),
+            ..Metrics::default()
+        };
+        let told = Condition {
+            health_percent: Some(99),
+            grid: Some(Grid::Islanded),
+        };
+        let after = |seconds| Condition::new(&metrics, SignedDuration::from_secs(seconds));
+        let left = |seconds| Some(Duration::from_secs(seconds));
+        assert_eq!(after(0), (told, left(180)));
+        assert_eq!(after(179), (told, left(1)));
+        assert_eq!(after(180), (Condition::default(), None));
+        assert_eq!(after(100_000), (Condition::default(), None));
+        // The clock of the server has been set back.
+        assert_eq!(after(-1), (Condition::default(), None));
+
+        // One of the two is enough, and without both there is nothing to wait for.
+        let partly = Metrics {
+            grid_connection: Some(GridConnection::NoReverseFlow),
+            ..Metrics::default()
+        };
+        let connected = Condition {
+            health_percent: None,
+            grid: Some(Grid::Connected),
+        };
+        assert_eq!(
+            Condition::new(&partly, SignedDuration::ZERO),
+            (connected, left(180))
+        );
+        let nothing = Condition::new(&Metrics::default(), SignedDuration::ZERO);
+        assert_eq!(nothing, (Condition::default(), None));
     }
 
     #[test]

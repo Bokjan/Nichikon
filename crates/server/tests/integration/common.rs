@@ -20,9 +20,10 @@ use nichikon_protocol::{
     PROTOCOL_VERSION, RawValues, Reject, Report, Sample, ServerMessage, Status, SwitchDevice,
     properties::{
         BATTERY, BATTERY_CHARGEABLE, BATTERY_CHARGED_AC, BATTERY_DISCHARGE_CAPACITY,
-        BATTERY_DISCHARGEABLE, BATTERY_DISCHARGED_AC, BATTERY_MODE, BATTERY_POWER, BATTERY_SOC,
-        FAULT_CODE, FAULT_STATUS, PCS, PCS_ENERGY_IN, PCS_ENERGY_OUT, PCS_GRID_ENERGY,
-        PCS_POWER_FLOW, SOLAR, SOLAR_GENERATED, SOLAR_POWER, SOLAR_RESTRAINT,
+        BATTERY_DISCHARGEABLE, BATTERY_DISCHARGED_AC, BATTERY_HEALTH, BATTERY_MODE, BATTERY_POWER,
+        BATTERY_SOC, FAULT_CODE, FAULT_STATUS, PCS, PCS_ENERGY_IN, PCS_ENERGY_OUT,
+        PCS_GRID_CONNECTION, PCS_GRID_ENERGY, PCS_POWER_FLOW, SOLAR, SOLAR_GENERATED, SOLAR_POWER,
+        SOLAR_RESTRAINT,
     },
 };
 use nichikon_server::{
@@ -621,6 +622,9 @@ pub struct Values {
     pub fault_code: Option<u16>,
     pub dischargeable: Option<u32>,
     pub mode: Option<u8>,
+    pub health: Option<u8>,
+    /// The code of the PCS: 1 without the grid.
+    pub grid_connection: Option<u8>,
 }
 
 impl Default for Values {
@@ -644,6 +648,8 @@ impl Default for Values {
             fault_code: None,
             dischargeable: None,
             mode: None,
+            health: None,
+            grid_connection: None,
         }
     }
 }
@@ -696,6 +702,10 @@ impl Values {
         );
         battery.extend(self.mode.map(|code| (BATTERY_MODE, bytes(&[code]))));
         battery.extend(
+            self.health
+                .map(|percent| (BATTERY_HEALTH, bytes(&[percent]))),
+        );
+        battery.extend(
             self.fault_code
                 .map(|code| (FAULT_CODE, bytes(&code.to_be_bytes()))),
         );
@@ -706,6 +716,10 @@ impl Values {
         for (epc, wh) in [(PCS_ENERGY_IN, self.pcs_in), (PCS_ENERGY_OUT, self.pcs_out)] {
             pcs.extend(wh.map(|wh| (epc, bytes(&wh.to_be_bytes()))));
         }
+        pcs.extend(
+            self.grid_connection
+                .map(|code| (PCS_GRID_CONNECTION, bytes(&[code]))),
+        );
         if let Some(fault) = self.fault {
             battery.push((FAULT_STATUS, bytes(&[if fault { 0x41 } else { 0x42 }])));
             solar.push((FAULT_STATUS, bytes(&[0x42])));
@@ -871,6 +885,12 @@ impl Storage {
     /// order of time, for each of the three tiers.
     pub async fn faults_and_empty(&self) -> [Vec<(i32, i32, Option<i32>)>; 3] {
         self.rows("faulty, empty, fault_code_last").await
+    }
+
+    /// Readings without the grid and the last state of health of all buckets in order of time, for each of
+    /// the three tiers.
+    pub async fn islanded_and_health(&self) -> [Vec<(i32, Option<i16>)>; 3] {
+        self.rows("islanded, health_last").await
     }
 
     /// The last mode and the highest power generated and used in an hour.

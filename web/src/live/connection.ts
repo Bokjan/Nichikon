@@ -326,9 +326,10 @@ export class LiveConnection {
   }
 
   /** Shows at least what an ordinary request says, until the server accepts a stream again. */
-  #showCurrent({ collector, estimate, reading }: Current): void {
+  #showCurrent({ collector, estimate, health_percent, grid, reading }: Current): void {
     this.#missingSince = null;
-    this.#takeState({ collector, estimate }, { status: 'connecting', isLost: false });
+    const state = { collector, estimate, health_percent, grid };
+    this.#takeState(state, { status: 'connecting', isLost: false });
     if (reading && !this.#isOlder(reading)) this.#take(reading);
   }
 

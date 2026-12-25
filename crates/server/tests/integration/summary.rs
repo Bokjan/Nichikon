@@ -68,6 +68,7 @@ async fn a_day_that_is_over_is_known_in_full() {
                 soc: Some(if minute < 60 { 20 } else { 80 }),
                 dischargeable: Some(if (100..130).contains(&minute) { 0 } else { 1 }),
                 discharge_capacity: Some(if minute == 5 { 10_001 } else { 10_000 }),
+                health: Some(97),
                 ..counters(minute)
             };
             storage.store(&every_minute(-5, 0, extreme)).await;
@@ -85,7 +86,8 @@ async fn a_day_that_is_over_is_known_in_full() {
                         "has_data": true, "samples": 1440, "restrained": 0, "faulty": 0,
                         "fault_code": null, "gap_from": null,
                         "energy_until": "2026-12-24T15:00:00Z", "resets": 0, "implausible": 0,
-                        "device_replaced": false, "discharge_capacity_wh": 10_001
+                        "device_replaced": false, "discharge_capacity_wh": 10_001,
+                        "islanded": 0, "health_last": 97
                     },
                     "energy_counted_later": false,
                     "expected_samples": 1440,

@@ -135,6 +135,15 @@ async fn check_events(pool: &PgPool, site: SiteId) {
             "SELECT sum(restrained) FROM rollup_1h WHERE site_id = $1",
             90..,
         ),
+        (
+            "SELECT sum(islanded) FROM rollup_1h WHERE site_id = $1",
+            60..,
+        ),
+        (
+            "SELECT 1 - count(*) FROM rollup_1d
+             WHERE site_id = $1 AND samples > 0 AND health_last IS NULL",
+            1..,
+        ),
         ("SELECT sum(faulty) FROM rollup_1h WHERE site_id = $1", 40..),
         ("SELECT sum(empty) FROM rollup_1h WHERE site_id = $1", 100..),
         ("SELECT sum(resets) FROM rollup_1h WHERE site_id = $1", 7..),

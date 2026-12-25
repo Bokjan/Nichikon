@@ -133,6 +133,9 @@ pub struct EnergyItem {
     restrained: i64,
     /// Number of readings in which any part of the device reported a fault.
     faulty: i64,
+    /// Number of readings in which the home was supplied without the grid. A reading that does not tell is
+    /// not counted.
+    islanded: i64,
     /// Code of the last fault, as the device gives it. What the codes mean is not public. `null` if
     /// there was no fault, even if the device gave a code, or if it gave none.
     #[schema(required)]
@@ -161,6 +164,10 @@ pub struct EnergyItem {
     /// value of this time.
     #[schema(required)]
     pub discharge_capacity_wh: Option<i32>,
+    /// State of health of the battery in percent, as calculated by the device: the last value of this time.
+    /// `null` if no reading had one.
+    #[schema(required, minimum = 0, maximum = 100)]
+    health_last: Option<i16>,
 }
 
 /// Energy by hour, day, month or year
@@ -280,6 +287,7 @@ struct Row {
     samples: i64,
     restrained: i64,
     faulty: i64,
+    islanded: i64,
     fault_code: Option<i32>,
     pv_wh: Option<i64>,
     house_wh: Option<i64>,
@@ -294,6 +302,7 @@ struct Row {
     energy_until: Option<jiff_sqlx::Timestamp>,
     device_replaced: bool,
     discharge_capacity_wh: Option<i32>,
+    health_last: Option<i16>,
 }
 
 async fn read_hours(
@@ -306,10 +315,10 @@ async fn read_hours(
         Row,
         r#"SELECT bucket_start AS start, samples::bigint AS "samples!",
                   restrained::bigint AS "restrained!", faulty::bigint AS "faulty!",
-                  fault_code_last AS fault_code, pv_wh, house_wh, bought_wh,
+                  islanded::bigint AS "islanded!", fault_code_last AS fault_code, pv_wh, house_wh, bought_wh,
                   sold_wh, charged_wh, discharged_wh, soc_last, resets::bigint AS "resets!",
                   implausible::bigint AS "implausible!", gap_from, energy_until, device_replaced,
-                  discharge_capacity_wh
+                  discharge_capacity_wh, health_last
            FROM rollup_1h WHERE site_id = $1 AND bucket_start >= $2 AND bucket_start < $3"#,
         site.0,
         start.to_sqlx(),
@@ -338,6 +347,7 @@ async fn read_days(
         Row,
         r#"SELECT b.start AS "start!", sum(d.samples)::bigint AS "samples!",
                   sum(d.restrained)::bigint AS "restrained!", sum(d.faulty)::bigint AS "faulty!",
+                  sum(d.islanded)::bigint AS "islanded!",
                   (array_agg(d.fault_code_last ORDER BY d.day DESC)
                       FILTER (WHERE d.fault_code_last IS NOT NULL AND d.faulty > 0))[1] AS fault_code,
                   sum(d.pv_wh)::bigint AS pv_wh, sum(d.house_wh)::bigint AS house_wh,
@@ -348,7 +358,9 @@ async fn read_days(
                   min(d.gap_from) FILTER (WHERE d.gap_from < b.start) AS gap_from,
                   max(d.energy_until) AS energy_until,
                   bool_or(d.device_replaced) AS "device_replaced!",
-                  max(d.discharge_capacity_wh) AS discharge_capacity_wh
+                  max(d.discharge_capacity_wh) AS discharge_capacity_wh,
+                  (array_agg(d.health_last ORDER BY d.day DESC)
+                      FILTER (WHERE d.health_last IS NOT NULL))[1] AS health_last
            FROM unnest($2::date[], $3::date[], $4::timestamptz[]) b (first, next, start)
            JOIN rollup_1d d ON d.site_id = $1 AND d.day >= b.first AND d.day < b.next
            GROUP BY b.start"#,
@@ -441,6 +453,7 @@ impl EnergyItem {
             samples: r.map_or(0, |r| r.samples),
             restrained: r.map_or(0, |r| r.restrained),
             faulty: r.map_or(0, |r| r.faulty),
+            islanded: r.map_or(0, |r| r.islanded),
             fault_code: r.filter(|r| r.faulty > 0).and_then(|r| r.fault_code),
             gap_from: r.and_then(|r| r.gap_from.map(|ts| ts.to_jiff())),
             energy_until: r.and_then(|r| r.energy_until.map(|ts| ts.to_jiff())),
@@ -448,6 +461,7 @@ impl EnergyItem {
             resets: r.map_or(0, |r| r.resets),
             implausible: r.map_or(0, |r| r.implausible),
             discharge_capacity_wh: r.and_then(|r| r.discharge_capacity_wh),
+            health_last: r.and_then(|r| r.health_last),
         };
         let is_known = item.is_known();
         item.has_data = item.samples > 0 || is_known;

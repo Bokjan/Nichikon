@@ -20,9 +20,9 @@ use nichikon_protocol::{
     HexBytes, RawValues, Sample,
     properties::{
         BATTERY, BATTERY_CHARGED_AC, BATTERY_DISCHARGE_CAPACITY, BATTERY_DISCHARGEABLE,
-        BATTERY_DISCHARGED_AC, BATTERY_MODE, BATTERY_POWER, BATTERY_SOC, FAULT_CODE, FAULT_STATUS,
-        PCS, PCS_ENERGY_IN, PCS_ENERGY_OUT, PCS_GRID_ENERGY, PCS_POWER_FLOW, SOLAR,
-        SOLAR_GENERATED, SOLAR_POWER, SOLAR_RESTRAINT,
+        BATTERY_DISCHARGED_AC, BATTERY_HEALTH, BATTERY_MODE, BATTERY_POWER, BATTERY_SOC,
+        FAULT_CODE, FAULT_STATUS, PCS, PCS_ENERGY_IN, PCS_ENERGY_OUT, PCS_GRID_CONNECTION,
+        PCS_GRID_ENERGY, PCS_POWER_FLOW, SOLAR, SOLAR_GENERATED, SOLAR_POWER, SOLAR_RESTRAINT,
     },
 };
 use nichikon_server::{
@@ -129,6 +129,10 @@ struct Reading {
     fault_codes: [Option<u16>; 3],
     dischargeable: Option<u32>,
     mode: Option<u8>,
+    /// Also impossible ones.
+    health: Option<u8>,
+    /// Any code of the standard, including the one for "unknown".
+    grid_connection: Option<u8>,
     within: Within,
 }
 
@@ -187,6 +191,8 @@ impl Reading {
             }),
             dischargeable: (!random.chance(10)).then(|| random.below(3) as u32 * 500),
             mode: (!random.chance(30)).then(|| random.below(5) as u8),
+            health: (!random.chance(30)).then(|| 90 + random.below(13) as u8),
+            grid_connection: (!random.chance(20)).then(|| random.below(4) as u8),
             within: Within::default(),
         }
     }
@@ -240,6 +246,12 @@ impl Reading {
                 self.dischargeable.map(|wh| bytes(&wh.to_be_bytes())),
             ),
             (BATTERY, BATTERY_MODE, self.mode.map(|code| bytes(&[code]))),
+            (BATTERY, BATTERY_HEALTH, self.health.map(|v| bytes(&[v]))),
+            (
+                PCS,
+                PCS_GRID_CONNECTION,
+                self.grid_connection.map(|code| bytes(&[code])),
+            ),
             (PCS, PCS_ENERGY_IN, counter(pcs_in)),
             (PCS, PCS_ENERGY_OUT, counter(pcs_out)),
             (
@@ -559,6 +571,8 @@ struct Bucket {
     samples: i32,
     restrained: i32,
     faulty: i32,
+    islanded: i32,
+    health_last: Option<i16>,
     empty: i32,
     fault_code_last: Option<i32>,
     soc: Option<(i16, i16)>,
@@ -677,6 +691,8 @@ impl Site {
                     samples: row.get("samples"),
                     restrained: row.get("restrained"),
                     faulty: row.get("faulty"),
+                    islanded: row.get("islanded"),
+                    health_last: row.get("health_last"),
                     empty: row.get("empty"),
                     fault_code_last: row.get("fault_code_last"),
                     soc: min.zip(max),
@@ -743,6 +759,10 @@ fn expected(
             bucket.soc_last = has_last(table).then_some(soc);
         }
         bucket.faulty += i32::from(reading.faults.contains(&Some(true)));
+        bucket.islanded += i32::from(reading.grid_connection == Some(1));
+        if let Some(health @ 0..=100) = reading.health {
+            bucket.health_last = Some(health.into());
+        }
         bucket.empty += i32::from(reading.dischargeable == Some(0));
         for code in reading.fault_codes.iter().rev().flatten() {
             // The battery comes last here, so its code is the one that stays.

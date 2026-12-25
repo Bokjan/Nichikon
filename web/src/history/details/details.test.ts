@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { EnergyItem } from '../../api/client';
 import { energyOf, summaryOf } from '../../test/server';
-import { capacitiesOf, emptyTime, longText } from './capacity';
+import { capacityCourseOf, emptyTime, healthCourseOf, longText } from './capacity';
 import { destinationOf, sourceOf } from './split';
 
 describe('the parts of an amount', () => {
@@ -175,25 +175,43 @@ describe('the course of the capacity', () => {
     values.map((discharge_capacity_wh) => energyOf('2026-06-01', { discharge_capacity_wh }));
 
   it('goes from the first to the last time at which it is known', () => {
-    expect(capacitiesOf(items(null, 9800, 9700, null, 9600, null))).toMatchObject({
+    expect(capacityCourseOf(items(null, 9800, 9700, null, 9600, null))).toMatchObject({
       ...{ first: 1, last: 4, hasOther: false },
     });
   });
 
   it('is there from three values on', () => {
-    expect(capacitiesOf(items(9800, null, 9700))).toBeNull();
-    expect(capacitiesOf([])).toBeNull();
+    expect(capacityCourseOf(items(9800, null, 9700))).toBeNull();
+    expect(capacityCourseOf([])).toBeNull();
   });
 
   it('knows of another device within it', () => {
     const all = items(9800, 9700, 13_000);
     const replaced = (index: number) =>
-      capacitiesOf(all.map((item, at) => ({ ...item, device_replaced: at === index })))?.hasOther;
+      capacityCourseOf(all.map((item, at) => ({ ...item, device_replaced: at === index })))
+        ?.hasOther;
     expect(replaced(2)).toBe(true);
     expect(
-      capacitiesOf(
+      capacityCourseOf(
         [...items(null), ...all].map((item, at) => ({ ...item, device_replaced: at === 0 })),
       )?.hasOther,
     ).toBe(false);
+  });
+});
+
+describe('the course of the state of health', () => {
+  const course = (...values: (number | null)[]) =>
+    healthCourseOf(values.map((health_last) => energyOf('2026-06-01', { health_last })));
+
+  it('is there only if it has changed', () => {
+    expect(course(100, 100, null, 100)).toBeNull();
+    expect(course(null, null, null)).toBeNull();
+    expect(course(null, 100, null, 99, 99)).toMatchObject({ first: 1, last: 4 });
+    // Also if it is the same again in the end.
+    expect(course(100, 99, 100)).toMatchObject({ first: 0, last: 2 });
+  });
+
+  it('needs as many values as that of the capacity', () => {
+    expect(course(100, 99)).toBeNull();
   });
 });

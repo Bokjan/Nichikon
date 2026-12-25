@@ -3,15 +3,16 @@ use nichikon_protocol::{
     properties::{
         BATTERY, BATTERY_CHARGEABLE, BATTERY_CHARGED_AC, BATTERY_CHARGED_DC,
         BATTERY_DISCHARGE_CAPACITY, BATTERY_DISCHARGEABLE, BATTERY_DISCHARGED_AC,
-        BATTERY_DISCHARGED_DC, BATTERY_MODE, BATTERY_MODE_SCHEDULE, BATTERY_POWER, BATTERY_SOC,
-        BATTERY_STATE, FAULT_CODE, FAULT_STATUS, PCS, PCS_ENERGY_IN, PCS_ENERGY_OUT,
-        PCS_GRID_ENERGY, PCS_POWER, PCS_POWER_FLOW, SOLAR, SOLAR_GENERATED, SOLAR_POWER,
-        SOLAR_RESTRAINT, SOLAR_SOLD,
+        BATTERY_DISCHARGED_DC, BATTERY_HEALTH, BATTERY_MODE, BATTERY_MODE_SCHEDULE, BATTERY_POWER,
+        BATTERY_SOC, BATTERY_STATE, FAULT_CODE, FAULT_STATUS, PCS, PCS_ENERGY_IN, PCS_ENERGY_OUT,
+        PCS_GRID_CONNECTION, PCS_GRID_ENERGY, PCS_POWER, PCS_POWER_FLOW, SOLAR, SOLAR_GENERATED,
+        SOLAR_POWER, SOLAR_RESTRAINT, SOLAR_SOLD,
     },
 };
 
 use crate::{
-    Decoded, Metric, Metrics, OperatingState, OperationMode, OutputRestraint, Problem, ProblemKind,
+    Decoded, GridConnection, Metric, Metrics, OperatingState, OperationMode, OutputRestraint,
+    Problem, ProblemKind,
 };
 
 /// Upper limit the standard sets for energy counters, in Wh. A counter goes on from 0 after it.
@@ -72,6 +73,13 @@ pub fn decode(raw: &RawValues) -> Decoded {
         operating_state: reader.get(M::OperatingState, BATTERY, BATTERY_STATE, state),
         fault: reader.fault(),
         fault_code: reader.fault_code(),
+        health_percent: reader.get_optional(M::HealthPercent, BATTERY, BATTERY_HEALTH, percent),
+        grid_connection: reader.get_optional(
+            M::GridConnection,
+            PCS,
+            PCS_GRID_CONNECTION,
+            grid_connection,
+        ),
         charged_dc_total_wh: reader.get(M::ChargedDcTotalWh, BATTERY, BATTERY_CHARGED_DC, counter),
         discharged_dc_total_wh: reader.get(
             M::DischargedDcTotalWh,
@@ -145,6 +153,19 @@ impl Reader<'_> {
             .ok()
     }
 
+    /// For a property that is not required, so that live readings do not have it. That it is missing is
+    /// not a problem.
+    fn get_optional<T>(
+        &mut self,
+        metric: Metric,
+        class: ObjectClass,
+        epc: Epc,
+        decode: impl FnOnce(&[u8]) -> Result<T, ProblemKind>,
+    ) -> Option<T> {
+        self.value(class, epc)?;
+        self.get(metric, class, epc, decode)
+    }
+
     fn fault(&mut self) -> Option<bool> {
         let faults = [BATTERY, SOLAR, PCS]
             .map(|class| self.get(Metric::Fault, class, FAULT_STATUS, fault_status));
@@ -157,15 +178,12 @@ impl Reader<'_> {
         }
     }
 
-    /// The first code that is not 0. That there is no code is not a problem: the property is not
-    /// required, so live readings do not have it.
+    /// The first code that is not 0.
     fn fault_code(&mut self) -> Option<u16> {
         let mut first = None;
         for class in [BATTERY, SOLAR, PCS] {
-            if self.value(class, FAULT_CODE).is_some() {
-                let code = self.get(Metric::FaultCode, class, FAULT_CODE, fault_code);
-                first = first.or(code.filter(|code| *code != 0));
-            }
+            let code = self.get_optional(Metric::FaultCode, class, FAULT_CODE, fault_code);
+            first = first.or(code.filter(|code| *code != 0));
         }
         first
     }
@@ -253,6 +271,11 @@ fn mode(value: &[u8]) -> Result<OperationMode, ProblemKind> {
 }
 
 fn restraint(value: &[u8]) -> Result<OutputRestraint, ProblemKind> {
+    let [code] = exact(value)?;
+    code.try_into()
+}
+
+fn grid_connection(value: &[u8]) -> Result<GridConnection, ProblemKind> {
     let [code] = exact(value)?;
     code.try_into()
 }

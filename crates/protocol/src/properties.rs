@@ -45,6 +45,8 @@ pub const BATTERY_DISCHARGE_CAPACITY: Epc = Epc::literal(0xA3);
 pub const BATTERY_CHARGEABLE: Epc = Epc::literal(0xA4);
 /// Battery: energy in Wh that can still be discharged, on the AC side.
 pub const BATTERY_DISCHARGEABLE: Epc = Epc::literal(0xA5);
+/// Battery: state of health in percent. Not required, like [`FAULT_CODE`].
+pub const BATTERY_HEALTH: Epc = Epc::literal(0xE5);
 /// Battery, vendor specific: operation mode.
 pub const BATTERY_MODE: Epc = Epc::literal(0xF0);
 /// Battery, vendor specific: mode of automatic operation, and when it charges and discharges.
@@ -65,6 +67,8 @@ pub const PCS_ENERGY_IN: Epc = Epc::literal(0xE0);
 pub const PCS_ENERGY_OUT: Epc = Epc::literal(0xE3);
 /// PCS: power in W, positive from AC to DC. For comparison only.
 pub const PCS_POWER: Epc = Epc::literal(0xE7);
+/// PCS: whether it is connected to the grid. Not required, like [`FAULT_CODE`].
+pub const PCS_GRID_CONNECTION: Epc = Epc::literal(0xD0);
 /// PCS, vendor specific: grid power and house consumption in W.
 pub const PCS_POWER_FLOW: Epc = Epc::literal(0xF5);
 /// PCS, vendor specific: cumulative bought and sold energy in Wh.

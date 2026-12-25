@@ -20,7 +20,9 @@ export function lackingIn(
 ): string[] {
   return [
     ...(events?.hasFailed
-      ? ['運転モード、出力抑制、異常、測定の途切れを表示できません。自動でもう一度試します。']
+      ? [
+          '運転モード、出力抑制、異常、自立運転、測定の途切れを表示できません。自動でもう一度試します。',
+        ]
       : []),
     ...(otherName !== undefined && other?.hasFailed
       ? [`${otherName}の値を取得できません。自動でもう一度試します。`]

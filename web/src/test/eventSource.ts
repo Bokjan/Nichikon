@@ -56,6 +56,8 @@ export class FakeEventSource extends EventTarget {
 export const STATE: LiveState = {
   collector: { connection: 'online', device: 'found', last_seen_at: '2026-12-24T03:00:00Z' },
   estimate: null,
+  health_percent: 100,
+  grid: 'connected',
 };
 
 export function reading(change: Partial<Reading> = {}): Reading {

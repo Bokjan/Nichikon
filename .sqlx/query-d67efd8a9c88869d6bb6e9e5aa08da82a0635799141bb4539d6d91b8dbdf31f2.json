@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "WITH states AS (\n               SELECT ts, output_restraint AS restraint, fault, fault_code AS code,\n                      operation_mode AS mode\n               FROM samples_1m WHERE site_id = $1 AND ts >= $2 AND ts < $3\n           ), steps AS (\n               SELECT *, lag(ts) OVER w AS previous, lead(ts) OVER w AS next,\n                      ROW(restraint, fault, code, mode) IS DISTINCT FROM\n                          lag(ROW(restraint, fault, code, mode)) OVER w AS is_different\n               FROM states WINDOW w AS (ORDER BY ts)\n           )\n           SELECT ts AS \"ts!\", previous, restraint, fault, code, mode\n           FROM steps\n           WHERE is_different OR next IS NULL OR previous IS NULL\n              OR ts > previous + interval '1 minute'\n           ORDER BY ts",
+  "query": "WITH states AS (\n               SELECT ts, output_restraint AS restraint, fault, fault_code AS code,\n                      operation_mode AS mode, grid_connection AS connection\n               FROM samples_1m WHERE site_id = $1 AND ts >= $2 AND ts < $3\n           ), steps AS (\n               SELECT *, lag(ts) OVER w AS previous, lead(ts) OVER w AS next,\n                      ROW(restraint, fault, code, mode, connection) IS DISTINCT FROM\n                          lag(ROW(restraint, fault, code, mode, connection)) OVER w AS is_different\n               FROM states WINDOW w AS (ORDER BY ts)\n           )\n           SELECT ts AS \"ts!\", previous, restraint, fault, code, mode, connection\n           FROM steps\n           WHERE is_different OR next IS NULL OR previous IS NULL\n              OR ts > previous + interval '1 minute'\n           ORDER BY ts",
   "describe": {
     "columns": [
       {
@@ -63,6 +63,17 @@
             "name": "operation_mode"
           }
         }
+      },
+      {
+        "ordinal": 6,
+        "name": "connection",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "samples_1m",
+            "name": "grid_connection"
+          }
+        }
       }
     ],
     "parameters": {
@@ -78,8 +89,9 @@
       true,
       true,
       true,
+      true,
       true
     ]
   },
-  "hash": "0f245cc5e768d7061f8ac77cff4270dc56e67d861a83d75504e21cc4c401111c"
+  "hash": "d67efd8a9c88869d6bb6e9e5aa08da82a0635799141bb4539d6d91b8dbdf31f2"
 }

@@ -55,10 +55,9 @@ async fn a_new_site_has_nothing_to_show() {
             let nobody =
                 json!({"connection": "offline", "last_seen_at": null, "device": "unknown"});
             assert_eq!(current["collector"], nobody);
-            assert_eq!(
-                (&current["reading"], &current["estimate"]),
-                (&Value::Null, &Value::Null)
-            );
+            for unknown in ["reading", "estimate", "health_percent", "grid"] {
+                assert_eq!(current.get(unknown), Some(&Value::Null), "{unknown}");
+            }
             let power = ask(
                 server,
                 home.site,
@@ -79,7 +78,7 @@ async fn a_new_site_has_nothing_to_show() {
                     "has_data": false, "samples": 0, "restrained": 0, "faulty": 0,
                     "fault_code": null, "gap_from": null, "energy_until": null, "resets": 0,
                     "implausible": 0, "device_replaced": false,
-                    "discharge_capacity_wh": null
+                    "discharge_capacity_wh": null, "islanded": 0, "health_last": null
                 }])
             );
             let summary = "summary?from=2026-12-23&to=2026-12-24";
@@ -113,9 +112,10 @@ async fn the_current_reading_has_everything_the_device_says() {
         async |server, storage, cookie, home| {
             let raw = r#"{
             "027D01": {"88": "42", "CF": "43", "D3": "FFFFFF14", "E4": "22", "A4": "0000006F",
-                       "A3": "00000071", "A5": "00000070", "F0": "02", "F8": "020100010100001700"},
+                       "A3": "00000071", "A5": "00000070", "F0": "02", "F8": "020100010100001700",
+                       "E5": "63"},
             "027901": {"88": "42", "E0": "0123", "D1": "42"},
-            "02A501": {"88": "42", "F5": "FFFFFFE10000010B000000007FFFFFFF"}
+            "02A501": {"88": "42", "F5": "FFFFFFE10000010B000000007FFFFFFF", "D0": "01"}
         }"#;
             let sample = Sample {
                 ts: at("2026-12-24T03:00:00Z"),
@@ -143,6 +143,9 @@ async fn the_current_reading_has_everything_the_device_says() {
                 current["collector"]["last_seen_at"],
                 json!("2026-12-24T03:01:00Z")
             );
+            let condition =
+                |current: &Value| (current["health_percent"].clone(), current["grid"].clone());
+            assert_eq!(condition(&current), (json!(99), json!("islanded")));
 
             // What it does not say is there as well.
             let empty = Sample {
@@ -154,6 +157,7 @@ async fn the_current_reading_has_everything_the_device_says() {
             let reading = current["reading"].as_object().unwrap();
             assert_eq!(reading["age_s"], json!(0), "never negative");
             assert_eq!(reading.values().filter(|value| value.is_null()).count(), 13);
+            assert_eq!(condition(&current), (Value::Null, Value::Null));
 
             revoke_collector(&server.pool, home.collector)
                 .await
@@ -951,7 +955,8 @@ async fn energy_is_given_for_every_hour_up_to_the_present() {
                     "discharged_wh": 50, "soc_last": 45, "has_data": true, "samples": 2,
                     "restrained": 0, "faulty": 0, "fault_code": null, "gap_from": null,
                     "energy_until": "2026-12-23T16:00:00Z", "resets": 0, "implausible": 0,
-                    "device_replaced": false, "discharge_capacity_wh": null
+                    "device_replaced": false, "discharge_capacity_wh": null,
+                    "islanded": 0, "health_last": null
                 })
             );
             let column = |name: &str| -> Vec<Value> {
@@ -1186,6 +1191,62 @@ async fn restraint_and_faults_are_counted_for_every_unit() {
             assert_eq!(
                 marks("2025-01-01", "2027-01-01", "year").await,
                 [json!([1, 0, null]), json!([3, 3, 5])]
+            );
+        },
+    )
+    .await;
+}
+
+/// The state of health of a longer time is the last one, not the lowest.
+#[tokio::test]
+async fn times_without_the_grid_and_health_are_known_for_every_unit() {
+    with_home(
+        "2026-03-02T03:00:00Z",
+        "Asia/Tokyo",
+        async |server, storage, cookie, home| {
+            for (ts, grid_connection, health) in [
+                ("2025-12-31T14:59:00Z", 0, Some(100)),
+                ("2025-12-31T15:00:00Z", 1, Some(98)),
+                ("2026-01-10T03:00:00Z", 1, Some(97)),
+                ("2026-01-10T03:01:00Z", 1, Some(99)),
+                ("2026-01-10T04:00:00Z", 2, None),
+                ("2026-02-10T03:00:00Z", 1, None),
+            ] {
+                let values = Values {
+                    grid_connection: Some(grid_connection),
+                    health,
+                    ..Values::default()
+                };
+                storage.store(&[values.at(at(ts))]).await;
+            }
+            storage.roll_up().await;
+            let items = async |from: &str, to: &str, unit: &str| -> Vec<Value> {
+                let question = format!("energy?from={from}&to={to}&unit={unit}");
+                let energy = ask(server, home.site, cookie, &question).await;
+                let items = energy["items"].as_array().unwrap().iter();
+                items
+                    .map(|item| json!([item["islanded"], item["health_last"]]))
+                    .collect()
+            };
+            let hours = items("2026-01-10", "2026-01-11", "hour").await;
+            assert_eq!(
+                hours[11..14],
+                [json!([0, null]), json!([2, 99]), json!([0, null])]
+            );
+            let days = items("2026-01-01", "2026-01-11", "day").await;
+            assert_eq!((&days[0], &days[9]), (&json!([1, 98]), &json!([2, 99])));
+            assert_eq!(
+                items("2025-12-01", "2026-04-01", "month").await,
+                [
+                    json!([0, 100]),
+                    json!([3, 99]),
+                    json!([1, null]),
+                    json!([0, null])
+                ]
+            );
+            assert_eq!(
+                items("2025-01-01", "2027-01-01", "year").await,
+                [json!([0, 100]), json!([4, 99])]
             );
         },
     )

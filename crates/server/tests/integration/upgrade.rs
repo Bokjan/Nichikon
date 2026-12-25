@@ -1,7 +1,9 @@
 //! Migrations that were added after the first deployment, with the data that was there before.
 
 use jiff::Timestamp;
+use jiff_sqlx::ToSqlx as _;
 use nichikon_server::{UserId, accounts, db, partitions};
+use serde_json::Value;
 use sqlx::{Connection as _, PgConnection, PgPool};
 
 use crate::{
@@ -170,6 +172,148 @@ async fn rollups_from_before_get_the_energy_that_was_left() {
         let pool = db::connect(&url).await.unwrap();
         assert_eq!(read(&pool, "rollup_15m").await, quarters);
         assert_eq!(read(&pool, "rollup_1h").await, hours);
+        pool.close().await;
+    })
+    .await;
+}
+
+/// The same as if they had been decoded when they arrived, as far as the raw values are still there.
+#[tokio::test]
+async fn readings_from_before_get_health_and_grid_connection() {
+    const START: &str = "2026-12-10T10:00:00Z";
+    const SHORT_HOUR: &str = "2026-04-04T15:00:00Z";
+    with_database_url(async |url| {
+        let everything = async |pool: &PgPool| {
+            let mut tables = Vec::new();
+            for (table, key) in [
+                ("samples_1m", "ts"),
+                ("site_latest", "ts"),
+                ("rollup_15m", "bucket_start"),
+                ("rollup_1h", "bucket_start"),
+                ("rollup_1d", "day"),
+            ] {
+                let query = format!("SELECT to_jsonb(t) FROM {table} t ORDER BY site_id, {key}");
+                let rows: Vec<Value> = sqlx::query_scalar(sqlx::AssertSqlSafe(query))
+                    .fetch_all(pool)
+                    .await
+                    .unwrap();
+                tables.push((table, rows));
+            }
+            tables
+        };
+        let pool = db::connect(&url).await.unwrap();
+        for month in [Timestamp::now(), at(START), at(SHORT_HOUR)] {
+            partitions::create_upcoming(&pool, month).await.unwrap();
+        }
+        let mut storages = Vec::new();
+        for (zone, start) in [
+            ("Asia/Tokyo", START),
+            ("Asia/Kolkata", START),
+            ("Australia/Lord_Howe", SHORT_HOUR),
+            // Its raw values have been dropped in the meantime.
+            ("Asia/Tokyo", START),
+        ] {
+            let storage = Storage::new(pool.clone(), zone).await;
+            let samples = [
+                (0, Some(100), Some(0)),
+                (14, Some(98), Some(1)),
+                (15, Some(99), Some(2)),
+                (29, None, Some(1)),
+                // Neither is a value that counts.
+                (31, Some(101), Some(3)),
+                (46, Some(0), None),
+                (60, Some(97), Some(1)),
+                (61, Some(255), Some(255)),
+                (130, None, None),
+                // Around midnight in Tokyo.
+                (299, Some(96), Some(1)),
+                (300, Some(95), Some(1)),
+                (2000, Some(94), Some(1)),
+            ]
+            .map(|(minute, health, grid_connection)| {
+                let values = Values {
+                    health,
+                    grid_connection,
+                    ..Values::default()
+                };
+                values.at(at(start) + minutes(minute))
+            });
+            storage.store(&samples).await;
+            storage.roll_up().await;
+            storages.push(storage);
+        }
+        // What only an error could have left in a reading without the two.
+        let broken = [
+            r#"[]"#,
+            r#"{"027D01": "64", "02A501": null}"#,
+            r#"{"027D01": {"E5": "ZZ"}, "02A501": {"D0": "Z1"}}"#,
+            r#"{"027D01": {"E5": ""}, "02A501": {"D0": ""}}"#,
+            r#"{"027D01": {"E5": "6"}, "02A501": {"D0": "1"}}"#,
+            r#"{"027D01": {"E5": "64\n"}, "02A501": {"D0": "01\n"}}"#,
+            r#"{"027D01": {"E5": "0064"}, "02A501": {"D0": "0001"}}"#,
+            r#"{"027D01": {"E5": null}, "02A501": {"D0": null}}"#,
+            r#"{"027D01": {"E5": {"64": "64"}}, "02A501": {"D0": ["01"]}}"#,
+            // Other sources with a similar meaning.
+            r#"{"027D01": {"DB": "01"}, "027D02": {"E5": "64"}, "027901": {"D0": "01"}}"#,
+        ];
+        let site = &storages[0];
+        for (minute, raw) in (3000..).zip(broken) {
+            let ts = at(START) + minutes(minute);
+            site.store(&[Values::default().at(ts)]).await;
+            let changed = sqlx::query(
+                "UPDATE samples_raw SET raw = $3::jsonb WHERE site_id = $1 AND ts = $2",
+            )
+            .bind(site.site.0)
+            .bind(ts.to_sqlx())
+            .bind(raw)
+            .execute(&pool)
+            .await
+            .unwrap();
+            assert_eq!(changed.rows_affected(), 1);
+        }
+        site.roll_up().await;
+
+        let mut expected = everything(&pool).await;
+        let forgotten = storages[3].site.0;
+        for (table, rows) in &mut expected {
+            assert!(rows.len() >= 4, "{table}");
+            for row in rows.iter_mut().filter(|row| row["site_id"] == forgotten) {
+                for (column, nothing) in [
+                    ("health_percent", Value::Null),
+                    ("grid_connection", Value::Null),
+                    ("health_last", Value::Null),
+                    ("islanded", 0.into()),
+                ] {
+                    if let Some(value) = row.get_mut(column) {
+                        *value = nothing;
+                    }
+                }
+            }
+        }
+        let islanded: Vec<_> = expected[4].1.iter().map(|day| &day["islanded"]).collect();
+        assert_eq!(islanded[..3], [4, 1, 1], "the days in Tokyo");
+
+        sqlx::query("DELETE FROM samples_raw WHERE site_id = $1")
+            .bind(forgotten)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::raw_sql(
+            "ALTER TABLE samples_1m DROP COLUMN health_percent, DROP COLUMN grid_connection;
+             ALTER TABLE site_latest DROP COLUMN health_percent, DROP COLUMN grid_connection;
+             ALTER TABLE rollup_15m DROP COLUMN health_last, DROP COLUMN islanded;
+             ALTER TABLE rollup_1h DROP COLUMN health_last, DROP COLUMN islanded;
+             ALTER TABLE rollup_1d DROP COLUMN health_last, DROP COLUMN islanded;
+             DELETE FROM _sqlx_migrations WHERE version = 6",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        pool.close().await;
+        let pool = db::connect(&url).await.unwrap();
+        for ((table, actual), (_, expected)) in everything(&pool).await.iter().zip(&expected) {
+            assert_eq!(actual, expected, "{table}");
+        }
         pool.close().await;
     })
     .await;

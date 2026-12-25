@@ -338,7 +338,8 @@ async fn update_latest(
              operating_state, fault, fault_code, charged_dc_total_wh,
              discharged_dc_total_wh, pcs_in_total_wh, pcs_out_total_wh,
              pcs_power_w, pv_sold_total_wh, discharge_capacity_wh, chargeable_wh,
-             dischargeable_wh, operation_mode, mode_schedule, output_restraint
+             dischargeable_wh, operation_mode, mode_schedule, output_restraint,
+             health_percent, grid_connection
          )
          SELECT
              site_id, ts, $3, soc_percent, battery_power_w, pv_power_w, grid_power_w, house_power_w,
@@ -346,7 +347,8 @@ async fn update_latest(
              operating_state, fault, fault_code, charged_dc_total_wh,
              discharged_dc_total_wh, pcs_in_total_wh, pcs_out_total_wh,
              pcs_power_w, pv_sold_total_wh, discharge_capacity_wh, chargeable_wh,
-             dischargeable_wh, operation_mode, mode_schedule, output_restraint
+             dischargeable_wh, operation_mode, mode_schedule, output_restraint,
+             health_percent, grid_connection
          FROM samples_1m WHERE site_id = $1 AND ts = $2
          ON CONFLICT DO NOTHING",
         site.0,

@@ -54,6 +54,16 @@ const FAULT = {
 /** Whether it is still there cannot be known without new values. */
 const PAST_FAULT = { ...FAULT, title: '機器に異常がありました' };
 
+/** The device does not say why, so nothing here may say that there is a power cut. */
+const ISLANDED = {
+  title: '自立運転中です',
+  advice: '電力会社からの電気を使わずに動いています。停電のときなどに切り替わります。',
+};
+const PAST_ISLANDED = {
+  title: '自立運転中でした',
+  advice: '電力会社からの電気を使わずに動いていました。停電のときなどに切り替わります。',
+};
+
 function Screen({ site, live }: { site: Site; live: LiveSnapshot }) {
   const { clock } = useSession();
   const isWatched = live.status !== 'paused';
@@ -67,6 +77,7 @@ function Screen({ site, live }: { site: Site; live: LiveSnapshot }) {
   const lastReading = reading && formatMoment(reading.ts, site.timezone, minute);
   // When the collector has just come back, new values are only a moment away.
   const isPast = isStale && (notice !== null || live.state?.collector.connection === 'connecting');
+  const isIslanded = live.state?.grid === 'islanded';
   const isReason = notice === 'no_collector' || notice === 'no_reading';
   return (
     <>
@@ -89,6 +100,13 @@ function Screen({ site, live }: { site: Site; live: LiveSnapshot }) {
         kind="fault"
         text={reading?.fault ? (isPast ? PAST_FAULT : FAULT) : null}
         asOf={isPast ? lastReading : null}
+      />
+      {/* Unlike a fault, this comes with the state, which says nothing new until the server is there again. So
+          it is past as soon as the values are old, whatever the reason. */}
+      <Notice
+        kind="warning"
+        text={isIslanded ? (isStale ? PAST_ISLANDED : ISLANDED) : null}
+        asOf={isStale ? lastReading : null}
       />
       {notice !== 'no_collector' && (
         <div className={styles.content}>

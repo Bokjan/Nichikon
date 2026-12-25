@@ -13,6 +13,6 @@ pub use energy::{
     is_outlier,
 };
 pub use metrics::{
-    Decoded, Metric, Metrics, ModeSchedule, OperatingState, OperationMode, OutputRestraint,
-    Problem, ProblemKind, TimeOfDay,
+    Decoded, GridConnection, Metric, Metrics, ModeSchedule, OperatingState, OperationMode,
+    OutputRestraint, Problem, ProblemKind, TimeOfDay,
 };

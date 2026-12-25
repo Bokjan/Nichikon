@@ -73,6 +73,8 @@ fn dump_metrics() -> Metrics {
         operating_state: Some(OperatingState::Discharging),
         fault: Some(false),
         fault_code: None,
+        health_percent: None,
+        grid_connection: None,
         charged_dc_total_wh: Some(18_698),
         discharged_dc_total_wh: Some(17_443),
         pcs_in_total_wh: Some(9_900),
@@ -540,6 +542,53 @@ fn the_fault_code_is_the_first_one_that_is_not_zero() {
         kind: ProblemKind::Length(1),
     };
     assert_eq!(decoded.problems, [problem]);
+}
+
+/// Neither is in live readings, which is not worth a message.
+#[test]
+fn health_and_grid_connection_are_optional() {
+    let metrics = decode(&dump()).metrics;
+    assert_eq!(
+        (metrics.health_percent, metrics.grid_connection),
+        (None, None)
+    );
+
+    for (value, percent) in [("00", 0), ("63", 99), ("64", 100)] {
+        let (metrics, problems) = with("027D01", "E5", value);
+        assert_eq!(metrics.health_percent, Some(percent), "{value}");
+        assert_eq!(problems, [], "{value}");
+    }
+    for (value, connection, is_islanded) in [
+        ("00", GridConnection::ReverseFlow, false),
+        ("01", GridConnection::Independent, true),
+        ("02", GridConnection::NoReverseFlow, false),
+    ] {
+        let (metrics, problems) = with("02A501", "D0", value);
+        assert_eq!(metrics.grid_connection, Some(connection), "{value}");
+        assert_eq!(problems, [], "{value}");
+        assert_eq!(connection.is_islanded(), is_islanded, "{value}");
+        assert_eq!(GridConnection::try_from(connection.code()), Ok(connection));
+    }
+    for (object, epc, value, problem) in [
+        ("027D01", "E5", "65", ProblemKind::OutOfRange(101)),
+        ("027D01", "E5", "FF", ProblemKind::OutOfRange(255)),
+        ("027D01", "E5", "0064", ProblemKind::Length(2)),
+        ("02A501", "D0", "03", ProblemKind::NoData(3)),
+        ("02A501", "D0", "04", ProblemKind::OutOfRange(4)),
+        ("02A501", "D0", "FF", ProblemKind::OutOfRange(255)),
+        ("02A501", "D0", "0001", ProblemKind::Length(2)),
+        // Those of other objects have a similar meaning, but only one source counts.
+        ("027901", "D0", "01", ProblemKind::Missing),
+        ("027D01", "DB", "01", ProblemKind::Missing),
+    ] {
+        let (metrics, problems) = with(object, epc, value);
+        assert_eq!(metrics, dump_metrics(), "{object} {epc} {value}");
+        let expected = match problem {
+            ProblemKind::Missing => vec![],
+            problem => vec![problem],
+        };
+        assert_eq!(problems, expected, "{object} {epc} {value}");
+    }
 }
 
 #[test]

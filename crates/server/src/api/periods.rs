@@ -1,10 +1,10 @@
-//! When something was different from usual: restraint, faults, missing readings, and which mode was
-//! selected.
+//! When something was different from usual: restraint, faults, times without the grid, missing readings,
+//! and which mode was selected.
 
 use axum::{Json, extract::State};
 use jiff::{Timestamp, ToSpan as _};
 use jiff_sqlx::ToSqlx as _;
-use nichikon_decoder::OutputRestraint;
+use nichikon_decoder::{GridConnection, OutputRestraint};
 use serde::Serialize;
 use sqlx::PgPool;
 use utoipa::ToSchema;
@@ -55,22 +55,24 @@ pub struct Period {
 }
 
 /// `restraint`: the output of the solar panels was restrained. `fault`: the device reported a fault.
-/// `mode`: which operation mode was selected. `missing`: there are no readings.
+/// `islanded`: the home was supplied without the grid; the device does not say why. `mode`: which operation
+/// mode was selected. `missing`: there are no readings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum PeriodKind {
     Restraint,
     Fault,
+    Islanded,
     Mode,
     Missing,
 }
 
-/// Times of restraint, faults and missing readings, and of each operation mode
+/// Times of restraint, faults, supply without the grid and missing readings, and of each operation mode
 ///
 /// For up to 100 years. The times are as exact as the data that is left: to the minute for up to 31
-/// days, and to 15 minutes or an hour for more or older ones. There, restraint and a fault take up the
-/// whole step in which they occurred, the mode is the last one of the step, and readings count as
-/// missing if there are less than half of them.
+/// days, and to 15 minutes or an hour for more or older ones. There, restraint, a fault and
+/// supply without the grid take up the whole step in which they occurred, the mode is the last one of
+/// the step, and readings count as missing if there are less than half of them.
 ///
 /// Up to 3 minutes without readings are not listed, and do not end the other periods.
 #[utoipa::path(
@@ -136,6 +138,7 @@ struct Change {
     fault: Option<bool>,
     code: Option<i32>,
     mode: Option<i16>,
+    islanded: Option<bool>,
     /// Whether most readings of the row are missing.
     is_sparse: bool,
 }
@@ -149,15 +152,15 @@ async fn read_minutes(
     sqlx::query!(
         r#"WITH states AS (
                SELECT ts, output_restraint AS restraint, fault, fault_code AS code,
-                      operation_mode AS mode
+                      operation_mode AS mode, grid_connection AS connection
                FROM samples_1m WHERE site_id = $1 AND ts >= $2 AND ts < $3
            ), steps AS (
                SELECT *, lag(ts) OVER w AS previous, lead(ts) OVER w AS next,
-                      ROW(restraint, fault, code, mode) IS DISTINCT FROM
-                          lag(ROW(restraint, fault, code, mode)) OVER w AS is_different
+                      ROW(restraint, fault, code, mode, connection) IS DISTINCT FROM
+                          lag(ROW(restraint, fault, code, mode, connection)) OVER w AS is_different
                FROM states WINDOW w AS (ORDER BY ts)
            )
-           SELECT ts AS "ts!", previous, restraint, fault, code, mode
+           SELECT ts AS "ts!", previous, restraint, fault, code, mode, connection
            FROM steps
            WHERE is_different OR next IS NULL OR previous IS NULL
               OR ts > previous + interval '1 minute'
@@ -176,6 +179,10 @@ async fn read_minutes(
         fault: row.fault,
         code: row.code,
         mode: row.mode,
+        islanded: row
+            .connection
+            .and_then(column::to_connection)
+            .map(GridConnection::is_islanded),
         is_sparse: false,
     })
     .fetch_all(pool)
@@ -192,18 +199,19 @@ async fn read_quarters(
         Change,
         r#"WITH states AS (
                SELECT bucket_start AS ts, restrained > 0 AS restrained, faulty > 0 AS fault,
-                      fault_code_last AS code, mode_last AS mode,
+                      fault_code_last AS code, mode_last AS mode, islanded > 0 AS islanded,
                       samples * interval '2 minutes'
                           < least(bucket_start + interval '15 minutes', $3) - bucket_start
                           AS is_sparse
                FROM rollup_15m WHERE site_id = $1 AND bucket_start >= $2 AND bucket_start < $3
            ), steps AS (
                SELECT *, lag(ts) OVER w AS previous, lead(ts) OVER w AS next,
-                      ROW(restrained, fault, code, mode, is_sparse) IS DISTINCT FROM
-                          lag(ROW(restrained, fault, code, mode, is_sparse)) OVER w AS is_different
+                      ROW(restrained, fault, code, mode, islanded, is_sparse) IS DISTINCT FROM
+                          lag(ROW(restrained, fault, code, mode, islanded, is_sparse)) OVER w AS is_different
                FROM states WINDOW w AS (ORDER BY ts)
            )
-           SELECT ts AS "ts!", previous, restrained, fault, code, mode, is_sparse AS "is_sparse!"
+           SELECT ts AS "ts!", previous, restrained, fault, code, mode, islanded,
+                  is_sparse AS "is_sparse!"
            FROM steps
            WHERE is_different OR next IS NULL OR previous IS NULL
               OR ts > previous + interval '15 minutes'
@@ -227,7 +235,7 @@ async fn read_hours(
         Change,
         r#"WITH states AS (
                SELECT bucket_start AS ts, restrained > 0 AS restrained, faulty > 0 AS fault,
-                      fault_code_last AS code, mode_last AS mode,
+                      fault_code_last AS code, mode_last AS mode, islanded > 0 AS islanded,
                       samples * interval '2 minutes'
                           < least(bucket_start + interval '1 hour', $3,
                                   lead(bucket_start) OVER (ORDER BY bucket_start)) - bucket_start
@@ -235,11 +243,12 @@ async fn read_hours(
                FROM rollup_1h WHERE site_id = $1 AND bucket_start >= $2 AND bucket_start < $3
            ), steps AS (
                SELECT *, lag(ts) OVER w AS previous, lead(ts) OVER w AS next,
-                      ROW(restrained, fault, code, mode, is_sparse) IS DISTINCT FROM
-                          lag(ROW(restrained, fault, code, mode, is_sparse)) OVER w AS is_different
+                      ROW(restrained, fault, code, mode, islanded, is_sparse) IS DISTINCT FROM
+                          lag(ROW(restrained, fault, code, mode, islanded, is_sparse)) OVER w AS is_different
                FROM states WINDOW w AS (ORDER BY ts)
            )
-           SELECT ts AS "ts!", previous, restrained, fault, code, mode, is_sparse AS "is_sparse!"
+           SELECT ts AS "ts!", previous, restrained, fault, code, mode, islanded,
+                  is_sparse AS "is_sparse!"
            FROM steps
            WHERE is_different OR next IS NULL OR previous IS NULL
               OR ts > previous + interval '1 hour'
@@ -261,6 +270,7 @@ struct Section {
     fault: Option<bool>,
     code: Option<i32>,
     mode: Option<Mode>,
+    islanded: Option<bool>,
     is_sparse: bool,
 }
 
@@ -283,6 +293,7 @@ fn sections(changes: &[Change], tier: Tier, until: Timestamp) -> Vec<Section> {
             fault: change.fault,
             code: change.code,
             mode: change.mode.map(|code| column::to_mode(code).into()),
+            islanded: change.islanded,
             is_sparse: change.is_sparse,
         })
         .collect()
@@ -300,6 +311,11 @@ fn periods(sections: &[Section], missing_from: Option<Timestamp>, until: Timesta
         sections,
         |section| section.fault.map(|is| is.then_some(section.code)),
         |code, next| (code.is_none() || next.is_none() || code == next).then_some(code.or(*next)),
+    );
+    let islanded = join(
+        sections,
+        |section| section.islanded.map(|is| is.then_some(())),
+        |(), ()| Some(()),
     );
     let modes = join(
         sections,
@@ -320,6 +336,13 @@ fn periods(sections: &[Section], missing_from: Option<Timestamp>, until: Timesta
         mode: None,
         code: run.value,
     });
+    let islanded = islanded.into_iter().map(|run| Period {
+        kind: PeriodKind::Islanded,
+        start: run.start,
+        end: run.end,
+        mode: None,
+        code: None,
+    });
     let modes = modes.into_iter().map(|run| Period {
         kind: PeriodKind::Mode,
         start: run.start,
@@ -330,6 +353,7 @@ fn periods(sections: &[Section], missing_from: Option<Timestamp>, until: Timesta
     let missing = missing_from.map(|from| missing(sections, from, until));
     restraint
         .chain(faults)
+        .chain(islanded)
         .chain(modes)
         .chain(missing.into_iter().flatten())
         .collect()
@@ -402,10 +426,10 @@ fn missing(sections: &[Section], from: Timestamp, until: Timestamp) -> Vec<Perio
 impl Periods {
     /// `periods` has each kind in order of time.
     fn new(periods: Vec<Period>, max_per_kind: usize) -> Self {
-        use PeriodKind::{Fault, Missing, Mode, Restraint};
+        use PeriodKind::{Fault, Islanded, Missing, Mode, Restraint};
         let mut truncated = Vec::new();
         let mut kept = Vec::new();
-        for kind in [Restraint, Fault, Mode, Missing] {
+        for kind in [Restraint, Fault, Islanded, Mode, Missing] {
             let of_kind = periods.iter().filter(|period| period.kind == kind);
             let excess = of_kind.clone().count().saturating_sub(max_per_kind);
             if excess > 0 {
@@ -440,6 +464,7 @@ mod tests {
             fault: Some(false),
             code: None,
             mode: None,
+            islanded: Some(false),
             is_sparse: false,
         }
     }
@@ -500,6 +525,35 @@ mod tests {
                 (Restraint, 0, 10, None, None),
                 (Restraint, 11, 30, None, None),
                 (Restraint, 34, 40, None, None),
+            ]
+        );
+    }
+
+    #[test]
+    fn times_without_the_grid_do_not_depend_on_the_rest() {
+        use PeriodKind::{Fault, Islanded};
+        let islanded = |section| Section {
+            islanded: Some(true),
+            ..section
+        };
+        let sections = [
+            islanded(section(0, 10)),
+            islanded(fault(10, 20, None)),
+            // Not known for up to three minutes, as after a reading in which the property is missing.
+            Section {
+                islanded: None,
+                ..section(20, 23)
+            },
+            islanded(section(23, 30)),
+            section(30, 31),
+            islanded(section(31, 32)),
+        ];
+        assert_eq!(
+            found(&sections),
+            [
+                (Fault, 10, 20, None, None),
+                (Islanded, 0, 30, None, None),
+                (Islanded, 31, 32, None, None),
             ]
         );
     }
@@ -585,6 +639,7 @@ mod tests {
             fault: None,
             code: None,
             mode: Some(2),
+            islanded: None,
             is_sparse: false,
         };
         let ends = |changes: &[Change], tier, until| -> Vec<Timestamp> {

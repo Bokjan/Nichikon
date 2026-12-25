@@ -3,10 +3,10 @@
 use std::time::Duration;
 
 use hyper::header::HeaderValue;
-use jiff::Timestamp;
+use jiff::{SignedDuration, Timestamp};
 use nichikon_protocol::{CollectorMessage, DeviceState};
 use nichikon_server::{
-    SiteId,
+    Clock, SiteId,
     accounts::{create_collector, revoke_collector},
 };
 use serde_json::{Value, json};
@@ -19,8 +19,8 @@ use tokio::{
 use crate::{
     browser::{ACCOUNT, LOGOUT, PASSWORD, change_request, login_request, post, site_path},
     common::{
-        PATIENCE, TestServer, Values, discharging, hello, live_report, minutes, recent_minute,
-        status, with_server,
+        PATIENCE, Storage, TestServer, Values, at, discharging, hello, live_report, minutes,
+        recent_minute, status, with_server,
     },
 };
 
@@ -253,6 +253,83 @@ async fn a_stored_minute_changes_the_estimate() {
             assert_eq!(events.wait_for("state").await["estimate"], expected);
             drop(client);
             assert_eq!(events.wait_for("state").await["estimate"], Value::Null);
+        },
+    )
+    .await;
+}
+
+/// They come once a minute only, with the stored readings.
+#[tokio::test]
+async fn the_state_has_health_and_grid_and_readings_do_not_wipe_them_out() {
+    with_server(
+        |_| {},
+        async |server| {
+            let (home, cookie) = server.home("alice", "Asia/Tokyo").await;
+            let mut client = server.connect_device(&home.token, 1).await;
+            client.store(vec![]).await;
+            let mut events = server.watch(home.site, &cookie).await;
+            let condition =
+                |state: &Value| (state["health_percent"].clone(), state["grid"].clone());
+            let state = events.expect("state").await;
+            assert_eq!(condition(&state), (Value::Null, Value::Null));
+
+            let stored = |minute, health, grid_connection| {
+                let values = Values {
+                    health,
+                    grid_connection,
+                    ..Values::default()
+                };
+                values.at(recent_minute(minute))
+            };
+            for (sample, expected) in [
+                (
+                    stored(-1, Some(100), Some(0)),
+                    (json!(100), json!("connected")),
+                ),
+                (stored(0, Some(99), Some(1)), (json!(99), json!("islanded"))),
+            ] {
+                client.store(vec![sample]).await;
+                assert_eq!(condition(&events.wait_for("state").await), expected);
+                client.send(&now_with(2001)).await;
+                client.store(vec![]).await;
+                let current = server.get(&site_path(home.site, "current"), &cookie).await;
+                assert_eq!(current.body["reading"]["pv_power_w"], json!(2001));
+                assert_eq!(condition(&current.body), expected);
+            }
+        },
+    )
+    .await;
+}
+
+/// Nothing happens at the end of the 3 minutes, so the stream has to notice them by itself.
+#[tokio::test]
+async fn health_and_grid_vanish_when_they_are_3_minutes_old() {
+    let minute = at("2026-12-24T03:00:00Z");
+    let start = minute + SignedDuration::from_secs(175);
+    with_server(
+        |config| config.clock = Clock::starting_at(start),
+        async |server| {
+            let (home, cookie) = server.home("alice", "Asia/Tokyo").await;
+            let values = Values {
+                health: Some(100),
+                grid_connection: Some(1),
+                ..Values::default()
+            };
+            Storage::of(server, &home).store(&[values.at(minute)]).await;
+            let mut events = server.watch(home.site, &cookie).await;
+            let state = events.expect("state").await;
+            assert_eq!(state["grid"], json!("islanded"));
+            assert_eq!(state["health_percent"], json!(100));
+            events.expect("reading").await;
+
+            let opened = Instant::now();
+            let state = events.expect("state").await;
+            assert_eq!(state["grid"], Value::Null);
+            assert_eq!(state["health_percent"], Value::Null);
+            assert!(
+                opened.elapsed() < Duration::from_secs(8),
+                "long before a ping"
+            );
         },
     )
     .await;

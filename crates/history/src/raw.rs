@@ -6,10 +6,10 @@ use nichikon_protocol::{
     properties::{
         BATTERY, BATTERY_CHARGEABLE, BATTERY_CHARGED_AC, BATTERY_CHARGED_DC,
         BATTERY_DISCHARGE_CAPACITY, BATTERY_DISCHARGEABLE, BATTERY_DISCHARGED_AC,
-        BATTERY_DISCHARGED_DC, BATTERY_MODE, BATTERY_MODE_SCHEDULE, BATTERY_POWER, BATTERY_SOC,
-        BATTERY_STATE, FAULT_CODE, FAULT_STATUS, PCS, PCS_ENERGY_IN, PCS_ENERGY_OUT,
-        PCS_GRID_ENERGY, PCS_POWER, PCS_POWER_FLOW, SOLAR, SOLAR_GENERATED, SOLAR_POWER,
-        SOLAR_RESTRAINT, SOLAR_SOLD,
+        BATTERY_DISCHARGED_DC, BATTERY_HEALTH, BATTERY_MODE, BATTERY_MODE_SCHEDULE, BATTERY_POWER,
+        BATTERY_SOC, BATTERY_STATE, FAULT_CODE, FAULT_STATUS, PCS, PCS_ENERGY_IN, PCS_ENERGY_OUT,
+        PCS_GRID_CONNECTION, PCS_GRID_ENERGY, PCS_POWER, PCS_POWER_FLOW, SOLAR, SOLAR_GENERATED,
+        SOLAR_POWER, SOLAR_RESTRAINT, SOLAR_SOLD,
     },
 };
 
@@ -59,6 +59,11 @@ pub fn encode(m: &Metrics) -> RawValues {
     set(BATTERY, BATTERY_DISCHARGEABLE, word(m.dischargeable_wh));
     set(
         BATTERY,
+        BATTERY_HEALTH,
+        m.health_percent.map(|percent| vec![percent]),
+    );
+    set(
+        BATTERY,
         BATTERY_MODE,
         m.operation_mode.map(|mode| vec![mode.code()]),
     );
@@ -78,6 +83,8 @@ pub fn encode(m: &Metrics) -> RawValues {
     set(PCS, PCS_ENERGY_IN, word(m.pcs_in_total_wh));
     set(PCS, PCS_ENERGY_OUT, word(m.pcs_out_total_wh));
     set(PCS, PCS_POWER, power(m.pcs_power_w));
+    let connection = m.grid_connection.map(|connection| vec![connection.code()]);
+    set(PCS, PCS_GRID_CONNECTION, connection);
     // The codes for "no data" stand for what is not known.
     let flow = [m.grid_power_w, m.house_power_w, Some(0), None];
     let flow = flow.map(|watts| watts.unwrap_or(i32::MAX).to_be_bytes());
@@ -101,7 +108,11 @@ mod tests {
     #[test]
     fn the_server_reads_what_is_meant() {
         let whole = i64::MIN..i64::MAX;
-        for events in [vec![], vec![(whole, Event::Fault(258))]] {
+        for events in [
+            vec![],
+            vec![(whole.clone(), Event::Fault(258))],
+            vec![(whole, Event::Islanded)],
+        ] {
             let mut home = Home::new(1, TimeZone::UTC, events);
             let day = home.day(Date::constant(2026, 5, 2), Timestamp::MAX);
             assert!(day.readings.len() > 1_000);

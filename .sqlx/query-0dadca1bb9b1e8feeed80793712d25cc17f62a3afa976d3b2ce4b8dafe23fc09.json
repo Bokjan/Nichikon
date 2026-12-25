@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT ts, soc_percent,\n                coalesce(battery_power_avg, battery_power_w) AS battery_avg,\n                coalesce(battery_power_min, battery_power_w) AS battery_min,\n                coalesce(battery_power_max, battery_power_w) AS battery_max,\n                coalesce(pv_power_avg, pv_power_w) AS pv_avg,\n                coalesce(pv_power_min, pv_power_w) AS pv_min,\n                coalesce(pv_power_max, pv_power_w) AS pv_max,\n                coalesce(grid_power_avg, grid_power_w) AS grid_avg,\n                coalesce(grid_power_min, grid_power_w) AS grid_min,\n                coalesce(grid_power_max, grid_power_w) AS grid_max,\n                coalesce(house_power_avg, house_power_w) AS house_avg,\n                coalesce(house_power_min, house_power_w) AS house_min,\n                coalesce(house_power_max, house_power_w) AS house_max,\n                pv_total_wh, bought_total_wh, sold_total_wh, charged_total_wh, discharged_total_wh,\n                pcs_in_total_wh, pcs_out_total_wh, discharge_capacity_wh, output_restraint, fault,\n                fault_code, dischargeable_wh, operation_mode\n         FROM samples_1m WHERE site_id = $1 AND ts >= $2 AND ts <= $3 ORDER BY ts",
+  "query": "SELECT ts, soc_percent,\n                coalesce(battery_power_avg, battery_power_w) AS battery_avg,\n                coalesce(battery_power_min, battery_power_w) AS battery_min,\n                coalesce(battery_power_max, battery_power_w) AS battery_max,\n                coalesce(pv_power_avg, pv_power_w) AS pv_avg,\n                coalesce(pv_power_min, pv_power_w) AS pv_min,\n                coalesce(pv_power_max, pv_power_w) AS pv_max,\n                coalesce(grid_power_avg, grid_power_w) AS grid_avg,\n                coalesce(grid_power_min, grid_power_w) AS grid_min,\n                coalesce(grid_power_max, grid_power_w) AS grid_max,\n                coalesce(house_power_avg, house_power_w) AS house_avg,\n                coalesce(house_power_min, house_power_w) AS house_min,\n                coalesce(house_power_max, house_power_w) AS house_max,\n                pv_total_wh, bought_total_wh, sold_total_wh, charged_total_wh, discharged_total_wh,\n                pcs_in_total_wh, pcs_out_total_wh, discharge_capacity_wh, output_restraint, fault,\n                fault_code, dischargeable_wh, operation_mode, health_percent, grid_connection\n         FROM samples_1m WHERE site_id = $1 AND ts >= $2 AND ts <= $3 ORDER BY ts",
   "describe": {
     "columns": [
       {
@@ -239,6 +239,28 @@
             "name": "operation_mode"
           }
         }
+      },
+      {
+        "ordinal": 27,
+        "name": "health_percent",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "samples_1m",
+            "name": "health_percent"
+          }
+        }
+      },
+      {
+        "ordinal": 28,
+        "name": "grid_connection",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "samples_1m",
+            "name": "grid_connection"
+          }
+        }
       }
     ],
     "parameters": {
@@ -275,8 +297,10 @@
       true,
       true,
       true,
+      true,
+      true,
       true
     ]
   },
-  "hash": "e54ca3d4370409d7ce4fe434a162df34cd1c1eb3af984288c13668780cc0475a"
+  "hash": "0dadca1bb9b1e8feeed80793712d25cc17f62a3afa976d3b2ce4b8dafe23fc09"
 }

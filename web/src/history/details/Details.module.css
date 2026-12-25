@@ -12,6 +12,10 @@
   font-size: var(--type-small);
 }
 
+.course + .course {
+  margin-top: 16px;
+}
+
 .name {
   margin: 0;
   font-size: var(--type-body);

@@ -482,6 +482,49 @@ describe('a fault', () => {
   });
 });
 
+describe('operation without the grid', () => {
+  const ISLANDED: LiveState = { ...STATE, grid: 'islanded' };
+
+  it('is said as long as it lasts, and never that there is a power cut', async () => {
+    await open();
+    send('state', STATE);
+    sendReading();
+    expect(notices()).toEqual([]);
+    send('state', ISLANDED);
+    expect(notices()).toEqual([
+      '自立運転中です電力会社からの電気を使わずに動いています。停電のときなどに切り替わります。',
+    ]);
+    expect(kindOf(/自立運転中/)).toBe('warning');
+    expect(isDimmed()).toBe(false);
+    // Readings know nothing of it.
+    sendReading();
+    expect(notices()).toHaveLength(1);
+    send('state', { ...STATE, grid: null });
+    expect(notices()).toEqual([]);
+  });
+
+  it('is in the past once the values are old', async () => {
+    await open();
+    send('state', ISLANDED);
+    sendReading();
+    send('state', { ...ISLANDED, collector: { ...STATE.collector, connection: 'offline' } });
+    expect(notices()).toHaveLength(2);
+    expect(notices()[1]).toContain('自立運転中でした（11:59 時点）');
+    expect(notices()[1]).toContain('動いていました');
+  });
+
+  it('is not claimed for the present either while nobody knows why the values are old', async () => {
+    await open();
+    send('state', ISLANDED);
+    // The state has just come, and a reading of the present may follow in a moment.
+    sendReading({ ts: '2026-12-24T02:50:00Z', age_s: 600 });
+    expect(notices()).toHaveLength(1);
+    expect(notices()[0]).toContain('自立運転中でした（11:50 時点）');
+    sendReading();
+    expect(notices()[0]).toContain('自立運転中です');
+  });
+});
+
 describe('before the first reading', () => {
   it('has everything in its place while it is loading', async () => {
     await open();

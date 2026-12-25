@@ -1,4 +1,4 @@
-//! Times of restraint, faults, modes and missing readings.
+//! Times of restraint, faults, supply without the grid, modes and missing readings.
 
 use jiff::Timestamp;
 use nichikon_protocol::Sample;
@@ -71,6 +71,14 @@ async fn a_day_has_its_periods_to_the_minute() {
                     }),
                     fault: Some((300..310).contains(&minute)),
                     fault_code: Some(if minute == 305 { 77 } else { 0 }),
+                    grid_connection: match minute {
+                        // Read, but without this property.
+                        ..0 | 330 => None,
+                        // Both ways of being connected.
+                        0..10 => Some(2),
+                        320..340 => Some(1),
+                        _ => Some(0),
+                    },
                     ..Values::default()
                 };
                 values.at(start + minutes(minute))
@@ -93,6 +101,7 @@ async fn a_day_has_its_periods_to_the_minute() {
                     "mode 160-400 selling",
                     "restraint 200-230",
                     "fault 300-310 77",
+                    "islanded 320-340",
                     "missing 400-720",
                 ]
             );
@@ -158,6 +167,7 @@ async fn longer_and_older_periods_are_coarser() {
                     restraint: Some(if minute == 200 { RESTRAINED } else { FREE }),
                     fault: Some((250..255).contains(&minute)),
                     fault_code: Some(if minute == 251 { 9 } else { 0 }),
+                    grid_connection: Some(if minute == 280 { 1 } else { 0 }),
                     ..Values::default()
                 };
                 values.at(start + minutes(minute))
@@ -176,6 +186,7 @@ async fn longer_and_older_periods_are_coarser() {
                 "mode 100-305 selling",
                 "restraint 200-201",
                 "fault 250-255 9",
+                "islanded 280-281",
                 "missing 305-395",
                 "mode 395-500 selling",
                 "missing 500-520",
@@ -192,6 +203,7 @@ async fn longer_and_older_periods_are_coarser() {
                 "mode 90-315 selling",
                 "restraint 195-210",
                 "fault 240-255 9",
+                "islanded 270-285",
                 "missing 300-390",
                 "mode 390-750 selling",
                 "missing 495-525",
@@ -207,6 +219,7 @@ async fn longer_and_older_periods_are_coarser() {
                 "mode 60-900 selling",
                 "restraint 180-240",
                 "fault 240-300 9",
+                "islanded 240-300",
                 "missing 300-420",
                 "missing 900-960",
                 "mode 960-1440 selling",
@@ -368,6 +381,7 @@ struct State {
     fault: Option<bool>,
     code: Option<u16>,
     mode: Option<u8>,
+    islanded: Option<bool>,
     is_measured: bool,
 }
 
@@ -412,6 +426,7 @@ fn expected(states: &[State], step: i64) -> Vec<String> {
         let code = s.code.map_or_else(nothing, |code| format!(" {code}"));
         s.fault.map(|is| is.then_some(code))
     });
+    add("islanded", &|s| s.islanded.map(|is| is.then(nothing)));
     add("mode", &|s| {
         s.mode
             .map(|mode| Some(format!(" {}", MODES[usize::from(mode)])))
@@ -426,7 +441,7 @@ fn expected(states: &[State], step: i64) -> Vec<String> {
             start = now + step;
         }
     }
-    let kinds = ["restraint", "fault", "mode", "missing"];
+    let kinds = ["restraint", "fault", "islanded", "mode", "missing"];
     let kind = |text: &str| kinds.iter().position(|kind| text.starts_with(kind));
     found.sort_by_key(|(start, _, text)| (*start, kind(text)));
     found.into_iter().map(|(_, _, text)| text).collect()
@@ -449,6 +464,7 @@ fn combined(minutes: &[State], step: usize) -> Vec<State> {
                 .find_map(|s| s.code)
                 .filter(|_| is_faulty),
             mode: measured.iter().rev().find_map(|state| state.mode),
+            islanded: Some(measured.iter().any(|state| state.islanded == Some(true))),
             is_measured: measured.len() * 2 >= minutes.len(),
         }
     };
@@ -474,7 +490,7 @@ async fn periods_agree_with_a_simple_calculation() {
                 // Quiet and restless hours take turns.
                 let rate = [2, 60, 400][(minute / 60 % 3) as usize];
                 let mut changes = || random.below(rate) == 0;
-                let changes = [(); 5].map(|()| changes());
+                let changes = [(); 6].map(|()| changes());
                 let mut one_of = |count| random.below(count);
                 if changes[0] {
                     state.restrained = [None, Some(true), Some(false)][one_of(3) as usize];
@@ -490,6 +506,9 @@ async fn periods_agree_with_a_simple_calculation() {
                 }
                 if changes[4] {
                     state.is_measured = one_of(3) > 0;
+                }
+                if changes[5] {
+                    state.islanded = [None, Some(true), Some(false)][one_of(3) as usize];
                 }
                 states.push(if state.is_measured {
                     // The code counts only together with a fault.
@@ -511,6 +530,7 @@ async fn periods_agree_with_a_simple_calculation() {
                             fault: s.fault,
                             fault_code: s.code,
                             mode: s.mode,
+                            grid_connection: s.islanded.map(u8::from),
                             ..Values::default()
                         };
                         values.at(start + minutes(minute))

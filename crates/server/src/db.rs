@@ -5,7 +5,7 @@ use std::time::Duration;
 use anyhow::Context as _;
 use jiff::Timestamp;
 use jiff_sqlx::ToSqlx as _;
-use nichikon_decoder::{Metrics, ModeSchedule, OperationMode, OutputRestraint};
+use nichikon_decoder::{GridConnection, Metrics, ModeSchedule, OperationMode, OutputRestraint};
 use sqlx::{
     ConnectOptions as _, Connection as _, PgPool,
     postgres::{PgConnectOptions, PgPoolOptions},
@@ -73,7 +73,7 @@ fn milliseconds(duration: Duration) -> String {
 ///
 /// Only decoded values are ever written to these columns, so reading them back loses nothing.
 pub(crate) mod column {
-    use super::{ModeSchedule, OperationMode, OutputRestraint};
+    use super::{GridConnection, ModeSchedule, OperationMode, OutputRestraint};
 
     pub(crate) fn from_mode(mode: OperationMode) -> i16 {
         mode.code().into()
@@ -96,6 +96,14 @@ pub(crate) mod column {
     }
 
     pub(crate) fn to_restraint(column: i16) -> Option<OutputRestraint> {
+        (column as u8).try_into().ok()
+    }
+
+    pub(super) fn from_connection(connection: GridConnection) -> i16 {
+        connection.code().into()
+    }
+
+    pub(crate) fn to_connection(column: i16) -> Option<GridConnection> {
         (column as u8).try_into().ok()
     }
 }
@@ -135,6 +143,8 @@ pub async fn latest(pool: &PgPool, site: SiteId) -> sqlx::Result<Option<Latest>>
                 operating_state: row.operating_state.map(|v| (v as u8).into()),
                 fault: row.fault,
                 fault_code: row.fault_code.map(|v| v as u16),
+                health_percent: row.health_percent.map(|v| v as u8),
+                grid_connection: row.grid_connection.and_then(column::to_connection),
                 charged_dc_total_wh: row.charged_dc_total_wh.map(i32::cast_unsigned),
                 discharged_dc_total_wh: row.discharged_dc_total_wh.map(i32::cast_unsigned),
                 pcs_in_total_wh: row.pcs_in_total_wh.map(i32::cast_unsigned),
@@ -168,10 +178,11 @@ pub(crate) async fn insert_reading(
              operating_state, fault, fault_code, charged_dc_total_wh,
              discharged_dc_total_wh, pcs_in_total_wh, pcs_out_total_wh,
              pcs_power_w, pv_sold_total_wh, discharge_capacity_wh, chargeable_wh,
-             dischargeable_wh, operation_mode, mode_schedule, output_restraint
+             dischargeable_wh, operation_mode, mode_schedule, output_restraint,
+             health_percent, grid_connection
          )
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18,
-                 $19, $20, $21, $22, $23, $24, $25, $26, $27)
+                 $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29)
          ON CONFLICT DO NOTHING",
         site.0,
         reading.ts.to_sqlx(),
@@ -200,6 +211,8 @@ pub(crate) async fn insert_reading(
         m.operation_mode.map(column::from_mode),
         m.mode_schedule.map(column::from_schedule),
         m.output_restraint.map(column::from_restraint),
+        m.health_percent.map(i16::from),
+        m.grid_connection.map(column::from_connection),
     )
     .execute(connection)
     .await?;

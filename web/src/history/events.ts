@@ -21,6 +21,8 @@ export interface Events {
   readonly missing: readonly Time[];
   readonly restraint: readonly Time[];
   readonly faults: readonly (Time & { readonly code: number | null })[];
+  /** Without the grid. */
+  readonly islanded: readonly Time[];
   /**
    * Each one up to the next. Where nothing was measured in between, nobody knows when the mode was changed. It
    * is shown where another one was found.
@@ -30,6 +32,7 @@ export interface Events {
   readonly asked: number;
 }
 
+/** Kinds that a newer server may know in addition are left out. */
 export function eventsOf({ periods }: Pick<Periods, 'periods'>, asked: number): Events {
   const of = (kind: Event['kind']) =>
     periods
@@ -41,17 +44,31 @@ export function eventsOf({ periods }: Pick<Periods, 'periods'>, asked: number): 
     if (last) last.end = last.mode === mode ? end : start;
     if (last?.mode !== mode) modes.push({ start, end, mode });
   }
-  return { missing: of('missing'), restraint: of('restraint'), faults: of('fault'), modes, asked };
+  return {
+    missing: of('missing'),
+    restraint: of('restraint'),
+    faults: of('fault'),
+    islanded: of('islanded'),
+    modes,
+    asked,
+  };
 }
 
-export const NO_EVENTS: Events = { missing: [], restraint: [], faults: [], modes: [], asked: 0 };
+export const NO_EVENTS: Events = {
+  missing: [],
+  restraint: [],
+  faults: [],
+  islanded: [],
+  modes: [],
+  asked: 0,
+};
 
 /** Green is how it is nearly always. Only something else is marked. */
 const unusual = ({ modes }: Events) => modes.filter(({ mode }) => mode !== 'green');
 const hasModes = (events: Events) => unusual(events).length > 0;
 
 /** The names of the rows, which are short enough for the room beside the charts. */
-const LANES = { mode: 'モード', restraint: '抑制', fault: '異常' };
+const LANES = { mode: 'モード', restraint: '抑制', fault: '異常', islanded: '自立' };
 
 /** What lies behind the curves and below them, in minutes since the start of the axis. */
 export function onTimeAxis(events: Events, start: number): { marks: Mark[]; lanes: Lane[] } {
@@ -59,13 +76,13 @@ export function onTimeAxis(events: Events, start: number): { marks: Mark[]; lane
     from: (time.start - start) / MINUTE_MS,
     to: (time.end - start) / MINUTE_MS,
   });
-  const { missing, restraint, faults } = events;
+  const { missing, restraint, faults, islanded } = events;
   const modes = hasModes(events) ? events.modes : [];
   return {
     marks: [
       ...missing.map((time): Mark => ({ look: 'missing', ...spanOf(time) })),
       ...restraint.map((time): Mark => ({ look: 'tint', isInFirst: true, ...spanOf(time) })),
-      ...faults.map((time): Mark => ({ look: 'tint', ...spanOf(time) })),
+      ...[...faults, ...islanded].map((time): Mark => ({ look: 'tint', ...spanOf(time) })),
       ...modes.slice(1).map((time): Mark => {
         const { from } = spanOf(time);
         return { look: 'change', from, to: from };
@@ -77,22 +94,29 @@ export function onTimeAxis(events: Events, start: number): { marks: Mark[]; lane
       })),
       restraint.map((time) => ({ look: 'low', ...spanOf(time) })),
       faults.map((time) => ({ look: 'high', ...spanOf(time) })),
+      islanded.map((time) => ({ look: 'high', ...spanOf(time) })),
     ),
   };
 }
 
 /** Only those with something in them. */
-function lanesOf(modes: LaneItem[], restraint: LaneItem[], faults: LaneItem[]): Lane[] {
+function lanesOf(
+  modes: LaneItem[],
+  restraint: LaneItem[],
+  faults: LaneItem[],
+  islanded: LaneItem[],
+): Lane[] {
   return [
     { name: LANES.mode, items: modes },
     { name: LANES.restraint, items: restraint },
     { name: LANES.fault, items: faults },
+    { name: LANES.islanded, items: islanded },
   ].filter(({ items }) => items.length > 0);
 }
 
 /**
- * The same below bars, of which each has one place on the axis. When the output was restrained and when there was
- * a fault is known for each bar, and marked for all of it: a minute of a month could not be found again.
+ * The same below bars, of which each has one place on the axis. When the output was restrained, when there was a
+ * fault and when the grid was not used is known for each bar, and marked for all of it: a minute of a month could not be found again.
  */
 export function onBarAxis(events: Events, rows: readonly Row[]): Lane[] {
   const placeOf = (time: number) => {
@@ -113,6 +137,7 @@ export function onBarAxis(events: Events, rows: readonly Row[]): Lane[] {
     })),
     blocks('low', isRestrained),
     blocks('high', isFaulty),
+    blocks('high', isIslanded),
   );
 }
 
@@ -131,9 +156,12 @@ export function wordsAt(events: Events, time: Time, isShown = false): string[] {
     ...(of(events.missing).length > 0 ? ['測定が途切れた時間'] : []),
     ...(of(events.restraint).length > 0 ? ['出力抑制'] : []),
     ...new Set(of(events.faults).map(({ code }) => `異常${codeText(code)}`)),
+    ...(of(events.islanded).length > 0 ? [ISLANDED] : []),
     ...(words.length > 0 ? [`${name}${words.join(' → ')}`] : []),
   ];
 }
+
+const ISLANDED = '自立運転';
 
 /** The meaning of the numbers is not public. */
 const codeText = (...codes: (number | null)[]) => {
@@ -142,13 +170,15 @@ const codeText = (...codes: (number | null)[]) => {
 };
 
 /**
- * When the output was restrained and when there was a fault, in minutes. Everything that says how long takes it
+ * When the output was restrained, when there was a fault and when the grid was not used, in minutes. Everything that says how long takes it
  * from here: a period also has the minutes without a reading in between.
  */
 const restrainedIn = (items: readonly EnergyItem[]) =>
   items.reduce((sum, { restrained }) => sum + restrained, 0);
 const faultyIn = (items: readonly EnergyItem[]) =>
   items.reduce((sum, { faulty }) => sum + faulty, 0);
+const islandedIn = (items: readonly EnergyItem[]) =>
+  items.reduce((sum, { islanded }) => sum + islanded, 0);
 
 /** The codes of all faults within some items. These themselves have only the last one. */
 function codesIn({ faults }: Events, items: readonly EnergyItem[]): (number | null)[] {
@@ -161,6 +191,7 @@ function codesIn({ faults }: Events, items: readonly EnergyItem[]): (number | nu
 
 const isRestrained = (item: EnergyItem) => restrainedIn([item]) > 0;
 const isFaulty = (item: EnergyItem) => faultyIn([item]) > 0;
+const isIslanded = (item: EnergyItem) => islandedIn([item]) > 0;
 
 /** So many changes of the mode are said one by one. */
 const MOST_CHANGES = 3;
@@ -180,6 +211,7 @@ export function wordsOf(events: Events, { item }: Row, period: Period, timeZone:
     ...(isFaulty(item)
       ? [`異常：${durationText(faultyIn([item]))}${codeText(...codesIn(events, [item]))}`]
       : []),
+    ...(isIslanded(item) ? [`${ISLANDED}：${durationText(islandedIn([item]))}`] : []),
     ...(changes.length > MOST_CHANGES
       ? [`モードの切り替え：${withUnit(changes.length, '回')}`]
       : changes.map(({ start, mode }) => `${withUnit(when(start), 'から')}${modeText(mode)}`)),
@@ -207,7 +239,7 @@ export function notesOnTime(
   period: Period,
   timeZone: string,
 ): string[] {
-  const { faults, asked } = events;
+  const { faults, islanded, asked } = events;
   const isPresent = dateIn(asked, timeZone) < period.to;
   const text = ({ start, end }: Time) => {
     const [first, last, next] = [start, end - 1, end].map((time) => dateIn(time, timeZone));
@@ -234,6 +266,7 @@ export function notesOnTime(
       '異常',
       faults.map((one) => `${text(one)}${codeText(one.code)}`),
     ),
+    ...list(ISLANDED, islanded.map(text)),
     ...(restrained > 0 ? [`出力抑制：合計 ${durationText(restrained)}`] : []),
   ];
 }
@@ -258,9 +291,11 @@ export function notesOnBars(
   const items = rows.map(({ item }) => item);
   const restrained = namesOf(rows, unit, ({ item }) => isRestrained(item));
   const faulty = namesOf(rows, unit, ({ item }) => isFaulty(item));
+  const islanded = namesOf(rows, unit, ({ item }) => isIslanded(item));
   return [
     ...(modes.length > 0 ? [`${UNUSUAL}：${modes.join('、')}`] : []),
     ...(faulty ? [`異常：${faulty}${codeText(...codesIn(events, items))}`] : []),
+    ...(islanded ? [`${ISLANDED}：${islanded}`] : []),
     ...(restrained ? [`出力抑制：${restrained}`] : []),
   ];
 }

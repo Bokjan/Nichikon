@@ -2,7 +2,7 @@
 //! of the server.
 //!
 //! There are seasons and weather, a house that is used by hour and weekday, a battery that follows its
-//! mode, restraint, faults, times without readings, a reset of the counters and a replaced device. The
+//! mode, restraint, faults, a time without the grid, times without readings, a reset of the counters and a replaced device. The
 //! same seed and the same end give the same history.
 //!
 //! What the database has afterwards is what the server would have left there: the rollups are
@@ -302,6 +302,7 @@ fn events(days: i32, today: Date, zone: &TimeZone) -> Vec<(Range<i64>, Event)> {
         at(days * 3 / 10, 10, 17, 1, Event::Reset),
         at(21, 13, 5, 26 * 60, Event::Gap),
         at(16, 1, 30, 150, Event::ManualCharging),
+        at(12, 18, 20, 95, Event::Islanded),
         at(9, 8, 40, 190, Event::Gap),
         at(5, 15, 12, 47, Event::Fault(101)),
         at(3, 11, 0, 95, Event::Restraint),

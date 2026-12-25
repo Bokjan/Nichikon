@@ -2858,8 +2858,8 @@
     },
     "/api/v1/sites/{id}/periods": {
       "get": {
-        "summary": "Times of restraint, faults and missing readings, and of each operation mode",
-        "description": "For up to 100 years. The times are as exact as the data that is left: to the minute for up to 31\ndays, and to 15 minutes or an hour for more or older ones. There, restraint and a fault take up the\nwhole step in which they occurred, the mode is the last one of the step, and readings count as\nmissing if there are less than half of them.\n\nUp to 3 minutes without readings are not listed, and do not end the other periods.",
+        "summary": "Times of restraint, faults, supply without the grid and missing readings, and of each operation mode",
+        "description": "For up to 100 years. The times are as exact as the data that is left: to the minute for up to 31\ndays, and to 15 minutes or an hour for more or older ones. There, restraint, a fault and\nsupply without the grid take up the whole step in which they occurred, the mode is the last one of\nthe step, and readings count as missing if there are less than half of them.\n\nUp to 3 minutes without readings are not listed, and do not end the other periods.",
         "operationId": "get_periods",
         "parameters": [
           {
@@ -3368,6 +3368,36 @@
           }
         }
       },
+      "Condition": {
+        "type": "object",
+        "description": "What the device is asked for only once a minute, so that the readings of every second do not have it.\nFrom the newest stored reading, and `null` once that is 3 minutes old.",
+        "required": [
+          "health_percent",
+          "grid"
+        ],
+        "properties": {
+          "grid": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Grid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "health_percent": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "State of health of the battery in percent, as calculated by the device.",
+            "maximum": 100,
+            "minimum": 0
+          }
+        }
+      },
       "ConnectionState": {
         "type": "string",
         "description": "Whether a collector is connected. `connecting` means that none is, but that one is expected back\nat any moment: it has lost its connection within the last 10 seconds, or the server has been\nstarted within the last minute. That is no reason to worry. After that, it is `offline`.",
@@ -3426,44 +3456,51 @@
         }
       },
       "Current": {
-        "type": "object",
-        "description": "The present state of a site.",
-        "required": [
-          "site",
-          "collector",
-          "reading",
-          "estimate"
-        ],
-        "properties": {
-          "collector": {
-            "$ref": "#/components/schemas/Collector"
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Condition"
           },
-          "estimate": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Estimate",
-                "description": "`null` if nothing sensible can be said."
+          {
+            "type": "object",
+            "required": [
+              "site",
+              "collector",
+              "reading",
+              "estimate"
+            ],
+            "properties": {
+              "collector": {
+                "$ref": "#/components/schemas/Collector"
               },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "reading": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Reading",
-                "description": "`null` if there has never been one."
+              "estimate": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Estimate",
+                    "description": "`null` if nothing sensible can be said."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
-              {
-                "type": "null"
+              "reading": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Reading",
+                    "description": "`null` if there has never been one."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "site": {
+                "$ref": "#/components/schemas/Site"
               }
-            ]
-          },
-          "site": {
-            "$ref": "#/components/schemas/Site"
+            }
           }
-        }
+        ],
+        "description": "The present state of a site."
       },
       "Device": {
         "type": "object",
@@ -3560,13 +3597,15 @@
           "samples",
           "restrained",
           "faulty",
+          "islanded",
           "fault_code",
           "gap_from",
           "energy_until",
           "device_replaced",
           "resets",
           "implausible",
-          "discharge_capacity_wh"
+          "discharge_capacity_wh",
+          "health_last"
         ],
         "properties": {
           "bought_wh": {
@@ -3640,6 +3679,16 @@
             "type": "boolean",
             "description": "Whether anything is known about this time. Without readings there can still be energy, if\nthere is a reading exactly at the end."
           },
+          "health_last": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "State of health of the battery in percent, as calculated by the device: the last value of this time.\n`null` if no reading had one.",
+            "maximum": 100,
+            "minimum": 0
+          },
           "house_wh": {
             "type": [
               "integer",
@@ -3652,6 +3701,11 @@
             "type": "integer",
             "format": "int64",
             "description": "How many values were left out because they are impossible."
+          },
+          "islanded": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Number of readings in which the home was supplied without the grid. A reading that does not tell is\nnot counted."
           },
           "pv_wh": {
             "type": [
@@ -3814,6 +3868,14 @@
             "description": "`null` if there is no data yet."
           }
         }
+      },
+      "Grid": {
+        "type": "string",
+        "description": "Whether the home is connected to the grid. `islanded`: it is supplied without the grid. The device does\nnot say why, so this need not be a power cut.",
+        "enum": [
+          "connected",
+          "islanded"
+        ]
       },
       "Invitation": {
         "type": "object",
@@ -4031,28 +4093,35 @@
         "description": "An event of the stream. `event` is its name, and `data` is sent as JSON."
       },
       "LiveState": {
-        "type": "object",
-        "description": "The state of a site apart from its readings.",
-        "required": [
-          "collector",
-          "estimate"
-        ],
-        "properties": {
-          "collector": {
-            "$ref": "#/components/schemas/Collector"
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Condition"
           },
-          "estimate": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Estimate",
-                "description": "`null` if nothing sensible can be said."
+          {
+            "type": "object",
+            "required": [
+              "collector",
+              "estimate"
+            ],
+            "properties": {
+              "collector": {
+                "$ref": "#/components/schemas/Collector"
               },
-              {
-                "type": "null"
+              "estimate": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Estimate",
+                    "description": "`null` if nothing sensible can be said."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
-            ]
+            }
           }
-        }
+        ],
+        "description": "The state of a site apart from its readings."
       },
       "Login": {
         "type": "object",
@@ -4374,10 +4443,11 @@
       },
       "PeriodKind": {
         "type": "string",
-        "description": "`restraint`: the output of the solar panels was restrained. `fault`: the device reported a fault.\n`mode`: which operation mode was selected. `missing`: there are no readings.",
+        "description": "`restraint`: the output of the solar panels was restrained. `fault`: the device reported a fault.\n`islanded`: the home was supplied without the grid; the device does not say why. `mode`: which operation\nmode was selected. `missing`: there are no readings.",
         "enum": [
           "restraint",
           "fault",
+          "islanded",
           "mode",
           "missing"
         ]

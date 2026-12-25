@@ -95,6 +95,7 @@ pub struct Input {
     pub house_power: Option<PowerRange>,
     pub is_restrained: bool,
     pub is_faulty: bool,
+    pub is_islanded: bool,
     /// Never 0.
     pub fault_code: Option<i32>,
     /// What the battery could still deliver, in Wh.
@@ -102,6 +103,7 @@ pub struct Input {
     /// The code of the device.
     pub mode: Option<i16>,
     pub discharge_capacity: Option<i32>,
+    pub health: Option<i16>,
     pub counters: PerCounter<u32>,
 }
 
@@ -121,6 +123,8 @@ pub struct Summary {
     pub restrained: i32,
     /// Readings in which the device reported a fault.
     pub faulty: i32,
+    /// Readings in which the home was supplied without the grid.
+    pub islanded: i32,
     /// Readings in which the battery was empty.
     pub empty: i32,
     pub fault_code_last: Option<i32>,
@@ -135,6 +139,7 @@ pub struct Summary {
     pub mode_last: Option<i16>,
     /// The highest one.
     pub discharge_capacity: Option<i32>,
+    pub health_last: Option<i16>,
     pub counters_last: PerCounter<u32>,
     /// Energy in Wh. `None` if no step of the counter ended here with a known amount.
     pub energy: PerCounter<i64>,
@@ -171,6 +176,7 @@ pub fn summarize(
         samples: moments.len() as i32,
         restrained: count(|r| r.is_restrained),
         faulty: count(|r| r.is_faulty),
+        islanded: count(|r| r.is_islanded),
         empty: count(|r| r.dischargeable == Some(0)),
         fault_code_last: moments.iter().rev().find_map(|r| r.fault_code),
         battery_power: range(moments.iter().filter_map(|r| r.battery_power)),
@@ -183,6 +189,7 @@ pub fn summarize(
         dischargeable_last: moments.iter().rev().find_map(|r| r.dischargeable),
         mode_last: moments.iter().rev().find_map(|r| r.mode),
         discharge_capacity: moments.iter().filter_map(|r| r.discharge_capacity).max(),
+        health_last: moments.iter().rev().find_map(|r| r.health),
         ..Summary::default()
     };
     let (house_before, counters_before) = before.split_last().expect("SERIES is not 0");

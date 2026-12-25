@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT b.start AS \"start!\", sum(d.samples)::bigint AS \"samples!\",\n                  sum(d.restrained)::bigint AS \"restrained!\", sum(d.faulty)::bigint AS \"faulty!\",\n                  (array_agg(d.fault_code_last ORDER BY d.day DESC)\n                      FILTER (WHERE d.fault_code_last IS NOT NULL AND d.faulty > 0))[1] AS fault_code,\n                  sum(d.pv_wh)::bigint AS pv_wh, sum(d.house_wh)::bigint AS house_wh,\n                  sum(d.bought_wh)::bigint AS bought_wh, sum(d.sold_wh)::bigint AS sold_wh,\n                  sum(d.charged_wh)::bigint AS charged_wh,\n                  sum(d.discharged_wh)::bigint AS discharged_wh, NULL::smallint AS soc_last,\n                  sum(d.resets)::bigint AS \"resets!\", sum(d.implausible)::bigint AS \"implausible!\",\n                  min(d.gap_from) FILTER (WHERE d.gap_from < b.start) AS gap_from,\n                  max(d.energy_until) AS energy_until,\n                  bool_or(d.device_replaced) AS \"device_replaced!\",\n                  max(d.discharge_capacity_wh) AS discharge_capacity_wh\n           FROM unnest($2::date[], $3::date[], $4::timestamptz[]) b (first, next, start)\n           JOIN rollup_1d d ON d.site_id = $1 AND d.day >= b.first AND d.day < b.next\n           GROUP BY b.start",
+  "query": "SELECT b.start AS \"start!\", sum(d.samples)::bigint AS \"samples!\",\n                  sum(d.restrained)::bigint AS \"restrained!\", sum(d.faulty)::bigint AS \"faulty!\",\n                  sum(d.islanded)::bigint AS \"islanded!\",\n                  (array_agg(d.fault_code_last ORDER BY d.day DESC)\n                      FILTER (WHERE d.fault_code_last IS NOT NULL AND d.faulty > 0))[1] AS fault_code,\n                  sum(d.pv_wh)::bigint AS pv_wh, sum(d.house_wh)::bigint AS house_wh,\n                  sum(d.bought_wh)::bigint AS bought_wh, sum(d.sold_wh)::bigint AS sold_wh,\n                  sum(d.charged_wh)::bigint AS charged_wh,\n                  sum(d.discharged_wh)::bigint AS discharged_wh, NULL::smallint AS soc_last,\n                  sum(d.resets)::bigint AS \"resets!\", sum(d.implausible)::bigint AS \"implausible!\",\n                  min(d.gap_from) FILTER (WHERE d.gap_from < b.start) AS gap_from,\n                  max(d.energy_until) AS energy_until,\n                  bool_or(d.device_replaced) AS \"device_replaced!\",\n                  max(d.discharge_capacity_wh) AS discharge_capacity_wh,\n                  (array_agg(d.health_last ORDER BY d.day DESC)\n                      FILTER (WHERE d.health_last IS NOT NULL))[1] AS health_last\n           FROM unnest($2::date[], $3::date[], $4::timestamptz[]) b (first, next, start)\n           JOIN rollup_1d d ON d.site_id = $1 AND d.day >= b.first AND d.day < b.next\n           GROUP BY b.start",
   "describe": {
     "columns": [
       {
@@ -29,86 +29,98 @@
       },
       {
         "ordinal": 4,
+        "name": "islanded!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
         "name": "fault_code",
         "type_info": "Int4",
         "origin": "Expression"
       },
       {
-        "ordinal": 5,
+        "ordinal": 6,
         "name": "pv_wh",
         "type_info": "Int8",
         "origin": "Expression"
       },
       {
-        "ordinal": 6,
+        "ordinal": 7,
         "name": "house_wh",
         "type_info": "Int8",
         "origin": "Expression"
       },
       {
-        "ordinal": 7,
+        "ordinal": 8,
         "name": "bought_wh",
         "type_info": "Int8",
         "origin": "Expression"
       },
       {
-        "ordinal": 8,
+        "ordinal": 9,
         "name": "sold_wh",
         "type_info": "Int8",
         "origin": "Expression"
       },
       {
-        "ordinal": 9,
+        "ordinal": 10,
         "name": "charged_wh",
         "type_info": "Int8",
         "origin": "Expression"
       },
       {
-        "ordinal": 10,
+        "ordinal": 11,
         "name": "discharged_wh",
         "type_info": "Int8",
         "origin": "Expression"
       },
       {
-        "ordinal": 11,
+        "ordinal": 12,
         "name": "soc_last",
         "type_info": "Int2",
         "origin": "Expression"
       },
       {
-        "ordinal": 12,
+        "ordinal": 13,
         "name": "resets!",
         "type_info": "Int8",
         "origin": "Expression"
       },
       {
-        "ordinal": 13,
+        "ordinal": 14,
         "name": "implausible!",
         "type_info": "Int8",
         "origin": "Expression"
       },
       {
-        "ordinal": 14,
+        "ordinal": 15,
         "name": "gap_from",
         "type_info": "Timestamptz",
         "origin": "Expression"
       },
       {
-        "ordinal": 15,
+        "ordinal": 16,
         "name": "energy_until",
         "type_info": "Timestamptz",
         "origin": "Expression"
       },
       {
-        "ordinal": 16,
+        "ordinal": 17,
         "name": "device_replaced!",
         "type_info": "Bool",
         "origin": "Expression"
       },
       {
-        "ordinal": 17,
+        "ordinal": 18,
         "name": "discharge_capacity_wh",
         "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 19,
+        "name": "health_last",
+        "type_info": "Int2",
         "origin": "Expression"
       }
     ],
@@ -138,8 +150,10 @@
       null,
       null,
       null,
+      null,
+      null,
       null
     ]
   },
-  "hash": "4c8131b2206b7f08e17a86a39908fdfee48623de251cb83fa1474a3f8c60b0e4"
+  "hash": "5d51e9df65c0ae931a20cfb2fa7482292b0965acbce7c19d04de0fe57a8bf73f"
 }

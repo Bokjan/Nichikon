@@ -641,17 +641,17 @@ async fn unknown_modes_and_missing_values_survive_storage() {
             (
                 0,
                 r#"{"027D01": {"A3": "00000001", "A4": "00000002", "A5": "00000003", "F0": "FE",
-                               "89": "0001",
+                               "89": "0001", "E5": "00",
                                "F8": "FD0000173B173B0000"},
-                    "027901": {"D1": "44"}}"#,
+                    "027901": {"D1": "44"}, "02A501": {"D0": "00"}}"#,
                 true,
             ),
             (
                 1,
                 r#"{"027D01": {"A4": "FFFFFFFF", "A5": "FFFFFFFF", "F0": "0101",
-                               "89": "0000",
+                               "89": "0000", "E5": "65",
                                "F8": "021800010101020032"},
-                    "027901": {"D1": "45"}}"#,
+                    "027901": {"D1": "45"}, "02A501": {"D0": "03"}}"#,
                 false,
             ),
         ] {
@@ -676,8 +676,10 @@ async fn unknown_modes_and_missing_values_survive_storage() {
                 m.mode_schedule.is_some(),
                 m.output_restraint.is_some(),
                 m.fault_code.is_some(),
+                m.health_percent.is_some(),
+                m.grid_connection.is_some(),
             ];
-            assert_eq!(known, [is_known; 7]);
+            assert_eq!(known, [is_known; 9]);
         }
     })
     .await;

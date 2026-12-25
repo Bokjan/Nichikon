@@ -41,9 +41,20 @@ export function noEfficiencyText(
 /** With fewer, there is no course to see. */
 const LEAST_KNOWN = 3;
 
-/** The capacity of each month or year, and where it begins and ends. `null` if too little is known. */
-export function capacitiesOf(items: readonly EnergyItem[]) {
-  const values = items.map((item) => item.discharge_capacity_wh);
+/** The state of health is a whole number, which can be the same for years. Then there is no course either. */
+export function healthCourseOf(items: readonly EnergyItem[]) {
+  const course = courseOf(items, (item) => item.health_last);
+  const known = new Set(course?.values.filter((value) => value !== null));
+  return known.size > 1 ? course : null;
+}
+
+/** The capacity of each month or year. */
+export const capacityCourseOf = (items: readonly EnergyItem[]) =>
+  courseOf(items, (item) => item.discharge_capacity_wh);
+
+/** A value of each month or year, and where it begins and ends. `null` if too little is known. */
+function courseOf(items: readonly EnergyItem[], read: (item: EnergyItem) => number | null) {
+  const values = items.map(read);
   const known = values.flatMap((value, index) => (value === null ? [] : [index]));
   const [first, last] = [known[0], known.at(-1)];
   if (first === undefined || last === undefined || known.length < LEAST_KNOWN) return null;

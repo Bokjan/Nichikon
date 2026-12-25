@@ -77,6 +77,7 @@ describe('on a time axis', () => {
     event('restraint', '2026-11-28T11:00', '2026-11-28T12:30'),
     event('restraint', '2026-11-28T13:00', '2026-11-28T13:05'),
     event('missing', '2026-11-28T20:00', '2026-11-28T21:00'),
+    event('islanded', '2026-11-28T18:20', '2026-11-28T19:55'),
   );
 
   it('have a place each', () => {
@@ -87,6 +88,7 @@ describe('on a time axis', () => {
       { look: 'tint', isInFirst: true, from: 660, to: 750 },
       { look: 'tint', isInFirst: true, from: 780, to: 785 },
       { look: 'tint', from: 415, to: 530 },
+      { look: 'tint', from: 1100, to: 1195 },
       { look: 'change', from: 210, to: 210 },
       { look: 'change', from: 390, to: 390 },
     ]);
@@ -94,6 +96,7 @@ describe('on a time axis', () => {
       ['モード', 1],
       ['抑制', 2],
       ['異常', 1],
+      ['自立', 1],
     ]);
   });
 
@@ -106,6 +109,8 @@ describe('on a time axis', () => {
     expect(words('06:55', '06:56')).toEqual(['異常（コード 101）', 'モード：グリーンモード']);
     expect(words('08:50', '08:51')).toEqual(['モード：グリーンモード']);
     expect(words('12:29', '12:30')).toContain('出力抑制');
+    expect(words('19:54', '19:55')).toContain('自立運転');
+    expect(words('19:55', '19:56')).not.toContain('自立運転');
     // Beside the values, it is only called a mode if it does not say so itself.
     const shown = (from: string, to: string) =>
       wordsAt(events, { start: time(`2026-11-28T${from}`), end: time(`2026-11-28T${to}`) }, true);
@@ -123,6 +128,7 @@ describe('on a time axis', () => {
     expect(notesOnTime(events, items, DAY, TOKYO)).toEqual([
       'グリーンモード以外：蓄電池充電 3:30～6:30',
       '異常：6:55～8:50（コード 101）',
+      '自立運転：18:20～19:55',
       '出力抑制：合計 1 時間 28 分',
     ]);
   });
@@ -154,6 +160,11 @@ describe('on a time axis', () => {
   });
 });
 
+it('leaves out kinds that only a newer server knows', () => {
+  const unknown = { ...FAULT, kind: 'something_new' } as unknown as Event;
+  expect(of(unknown)).toEqual(of());
+});
+
 describe('below bars', () => {
   const MONTH = periodOf('month', '2026-11-01');
   const rows = (change: Record<number, Partial<EnergyItem>>) =>
@@ -172,13 +183,14 @@ describe('below bars', () => {
   const some = rows({
     3: { restrained: 95 },
     4: { restrained: 60 },
+    12: { islanded: 95 },
     28: { faulty: 115, fault_code: 101 },
   });
 
   it('mark all of a bar, and the time of a mode', () => {
     const lanes = onBarAxis(of(...MODES), some);
-    expect(lanes.map(({ name }) => name)).toEqual(['モード', '抑制', '異常']);
-    const [modes, restraint, faults] = lanes.map(({ items }) => items);
+    expect(lanes.map(({ name }) => name)).toEqual(['モード', '抑制', '異常', '自立']);
+    const [modes, restraint, faults, islanded] = lanes.map(({ items }) => items);
     expect(modes).toEqual([{ look: 'part', text: '充電', from: 27 + 3.5 / 24, to: 27 + 6.5 / 24 }]);
     expect(restraint?.map(({ from, to }) => [Math.floor(from), Math.ceil(to)])).toEqual([
       [2, 3],
@@ -187,6 +199,7 @@ describe('below bars', () => {
     // With some room between two days.
     expect((restraint?.[1]?.from ?? 0) - (restraint?.[0]?.to ?? 0)).toBeGreaterThan(0.1);
     expect(faults?.[0]).toMatchObject({ look: 'high' });
+    expect(islanded?.map(({ from }) => Math.floor(from))).toEqual([11]);
     expect(onBarAxis(of(), rows({}))).toEqual([]);
   });
 
@@ -197,6 +210,7 @@ describe('below bars', () => {
       return row && wordsOf(events, row, MONTH, TOKYO);
     };
     expect(words(3)).toEqual(['出力抑制：1 時間 35 分']);
+    expect(words(12)).toEqual(['自立運転：1 時間 35 分']);
     expect(words(28)).toEqual([
       '異常：1 時間 55 分（コード 101）',
       '3:30 から蓄電池充電',
@@ -233,6 +247,7 @@ describe('below bars', () => {
     expect(notesOnBars(of(...MODES), some, 'day')).toEqual([
       'グリーンモード以外：蓄電池充電（28日）',
       '異常：28日（コード 101）',
+      '自立運転：12日',
       '出力抑制：3日～4日',
     ]);
     expect(notesOnBars(of(), rows({}), 'day')).toEqual([]);

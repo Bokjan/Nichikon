@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "WITH states AS (\n               SELECT bucket_start AS ts, restrained > 0 AS restrained, faulty > 0 AS fault,\n                      fault_code_last AS code, mode_last AS mode,\n                      samples * interval '2 minutes'\n                          < least(bucket_start + interval '15 minutes', $3) - bucket_start\n                          AS is_sparse\n               FROM rollup_15m WHERE site_id = $1 AND bucket_start >= $2 AND bucket_start < $3\n           ), steps AS (\n               SELECT *, lag(ts) OVER w AS previous, lead(ts) OVER w AS next,\n                      ROW(restrained, fault, code, mode, is_sparse) IS DISTINCT FROM\n                          lag(ROW(restrained, fault, code, mode, is_sparse)) OVER w AS is_different\n               FROM states WINDOW w AS (ORDER BY ts)\n           )\n           SELECT ts AS \"ts!\", previous, restrained, fault, code, mode, is_sparse AS \"is_sparse!\"\n           FROM steps\n           WHERE is_different OR next IS NULL OR previous IS NULL\n              OR ts > previous + interval '15 minutes'\n           ORDER BY ts",
+  "query": "WITH states AS (\n               SELECT bucket_start AS ts, restrained > 0 AS restrained, faulty > 0 AS fault,\n                      fault_code_last AS code, mode_last AS mode, islanded > 0 AS islanded,\n                      samples * interval '2 minutes'\n                          < least(bucket_start + interval '15 minutes', $3) - bucket_start\n                          AS is_sparse\n               FROM rollup_15m WHERE site_id = $1 AND bucket_start >= $2 AND bucket_start < $3\n           ), steps AS (\n               SELECT *, lag(ts) OVER w AS previous, lead(ts) OVER w AS next,\n                      ROW(restrained, fault, code, mode, islanded, is_sparse) IS DISTINCT FROM\n                          lag(ROW(restrained, fault, code, mode, islanded, is_sparse)) OVER w AS is_different\n               FROM states WINDOW w AS (ORDER BY ts)\n           )\n           SELECT ts AS \"ts!\", previous, restrained, fault, code, mode, islanded,\n                  is_sparse AS \"is_sparse!\"\n           FROM steps\n           WHERE is_different OR next IS NULL OR previous IS NULL\n              OR ts > previous + interval '15 minutes'\n           ORDER BY ts",
   "describe": {
     "columns": [
       {
@@ -56,6 +56,12 @@
       },
       {
         "ordinal": 6,
+        "name": "islanded",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
         "name": "is_sparse!",
         "type_info": "Bool",
         "origin": "Expression"
@@ -75,8 +81,9 @@
       null,
       true,
       true,
+      null,
       null
     ]
   },
-  "hash": "2394bcebc043c79ec9e320936852f8d408866aeb1087a3ee0d6f8e7cdc3ca6f4"
+  "hash": "570e89ea6576ae68d060ce7946a0611d6d0a56530b62d2571d5c54838992eddd"
 }

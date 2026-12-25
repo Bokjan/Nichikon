@@ -25,7 +25,7 @@ use std::collections::HashMap;
 
 use jiff::{Timestamp, civil::Date, tz::TimeZone};
 use jiff_sqlx::ToSqlx as _;
-use nichikon_decoder::OutputRestraint;
+use nichikon_decoder::{GridConnection, OutputRestraint};
 use sqlx::{PgConnection, PgPool};
 
 use bucket::{COUNTERS, DeviceChange, Input, SERIES, Summary, context, is_in_series, summarize};
@@ -184,10 +184,12 @@ fn input((reading, power): &(Reading, MinutePower)) -> Input {
             .output_restraint
             .is_some_and(OutputRestraint::is_restrained),
         is_faulty: m.fault == Some(true),
+        is_islanded: m.grid_connection.is_some_and(GridConnection::is_islanded),
         fault_code: m.fault_code.map(i32::from),
         dischargeable: energy(m.dischargeable_wh),
         mode: m.operation_mode.map(column::from_mode),
         discharge_capacity: energy(m.discharge_capacity_wh),
+        health: m.health_percent.map(i16::from),
         counters: [
             m.pv_total_wh,
             m.bought_total_wh,
@@ -255,7 +257,7 @@ async fn calculate_quarter(
                 coalesce(house_power_max, house_power_w) AS house_max,
                 pv_total_wh, bought_total_wh, sold_total_wh, charged_total_wh, discharged_total_wh,
                 pcs_in_total_wh, pcs_out_total_wh, discharge_capacity_wh, output_restraint, fault,
-                fault_code, dischargeable_wh, operation_mode
+                fault_code, dischargeable_wh, operation_mode, health_percent, grid_connection
          FROM samples_1m WHERE site_id = $1 AND ts >= $2 AND ts <= $3 ORDER BY ts",
         site.0,
         from.to_sqlx(),
@@ -273,10 +275,15 @@ async fn calculate_quarter(
             .and_then(column::to_restraint)
             .is_some_and(OutputRestraint::is_restrained),
         is_faulty: row.fault == Some(true),
+        is_islanded: row
+            .grid_connection
+            .and_then(column::to_connection)
+            .is_some_and(GridConnection::is_islanded),
         fault_code: row.fault_code,
         dischargeable: row.dischargeable_wh,
         mode: row.operation_mode,
         discharge_capacity: row.discharge_capacity_wh,
+        health: row.health_percent,
         counters: [
             counter(row.pv_total_wh),
             counter(row.bought_total_wh),
@@ -440,11 +447,12 @@ async fn write_quarter(
              pv_total_wh, bought_total_wh, sold_total_wh, charged_total_wh, discharged_total_wh,
              pcs_in_total_wh, pcs_out_total_wh,
              pv_wh, bought_wh, sold_wh, charged_wh, discharged_wh, pcs_in_wh, pcs_out_wh,
-             house_wh, resets, implausible, gap_from, energy_until, device_replaced
+             house_wh, resets, implausible, gap_from, energy_until, device_replaced,
+             islanded, health_last
          )
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18,
                  $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34,
-                 $35, $36, $37, $38, $39, $40, $41, $42, $43, $44, $45)",
+                 $35, $36, $37, $38, $39, $40, $41, $42, $43, $44, $45, $46, $47)",
         site.0,
         start.to_sqlx(),
         s.samples,
@@ -490,6 +498,8 @@ async fn write_quarter(
         s.gap_from.map(|ts| ts.to_sqlx()),
         s.energy_until.map(|ts| ts.to_sqlx()),
         s.device_replaced,
+        s.islanded,
+        s.health_last,
     )
     .execute(connection)
     .await?;
@@ -499,7 +509,7 @@ async fn write_quarter(
 /// A gap that a smaller bucket has marked counts for the larger one only if it starts before it.
 /// Otherwise the energy is in the right place.
 ///
-/// The last quarter can lack a charge, a mode or a fault code, or lack readings altogether. Then the
+/// The last quarter can lack a charge, a mode, a fault code or a state of health, or lack readings altogether. Then the
 /// last one of the hour is that of an earlier quarter.
 async fn calculate_hour(
     connection: &mut PgConnection,
@@ -512,7 +522,8 @@ async fn calculate_hour(
              pv_power_max, house_power_max, soc_min, soc_max, soc_last, dischargeable_last,
              mode_last, discharge_capacity_wh,
              pv_wh, bought_wh, sold_wh, charged_wh, discharged_wh, pcs_in_wh, pcs_out_wh,
-             house_wh, resets, implausible, gap_from, energy_until, device_replaced
+             house_wh, resets, implausible, gap_from, energy_until, device_replaced,
+             islanded, health_last
          )
          SELECT $1, $2, sum(samples), sum(restrained), sum(faulty), sum(empty),
                 (array_agg(fault_code_last ORDER BY bucket_start DESC)
@@ -529,7 +540,9 @@ async fn calculate_hour(
                 sum(charged_wh)::bigint, sum(discharged_wh)::bigint,
                 sum(pcs_in_wh)::bigint, sum(pcs_out_wh)::bigint, sum(house_wh)::bigint,
                 sum(resets), sum(implausible), min(gap_from) FILTER (WHERE gap_from < $2),
-                max(energy_until), bool_or(device_replaced)
+                max(energy_until), bool_or(device_replaced), sum(islanded),
+                (array_agg(health_last ORDER BY bucket_start DESC)
+                    FILTER (WHERE health_last IS NOT NULL))[1]
          FROM rollup_15m WHERE site_id = $1 AND bucket_start >= $2 AND bucket_start < $3
          HAVING count(*) > 0
          ON CONFLICT (site_id, bucket_start) DO UPDATE SET
@@ -547,7 +560,8 @@ async fn calculate_hour(
              house_wh = excluded.house_wh,
              resets = excluded.resets, implausible = excluded.implausible,
              gap_from = excluded.gap_from, energy_until = excluded.energy_until,
-             device_replaced = excluded.device_replaced",
+             device_replaced = excluded.device_replaced,
+             islanded = excluded.islanded, health_last = excluded.health_last",
         site.0,
         span.start.to_sqlx(),
         span.end.to_sqlx()
@@ -568,7 +582,8 @@ async fn calculate_day(
              site_id, day, day_start, day_end, samples, restrained, faulty, empty,
              fault_code_last, soc_min, soc_max, discharge_capacity_wh,
              pv_wh, bought_wh, sold_wh, charged_wh, discharged_wh, pcs_in_wh, pcs_out_wh,
-             house_wh, resets, implausible, gap_from, energy_until, device_replaced
+             house_wh, resets, implausible, gap_from, energy_until, device_replaced,
+             islanded, health_last
          )
          SELECT $1, $4, $2, $3, sum(samples), sum(restrained), sum(faulty), sum(empty),
                 (array_agg(fault_code_last ORDER BY bucket_start DESC)
@@ -578,7 +593,9 @@ async fn calculate_day(
                 sum(charged_wh)::bigint, sum(discharged_wh)::bigint,
                 sum(pcs_in_wh)::bigint, sum(pcs_out_wh)::bigint, sum(house_wh)::bigint,
                 sum(resets), sum(implausible), min(gap_from) FILTER (WHERE gap_from < $2),
-                max(energy_until), bool_or(device_replaced)
+                max(energy_until), bool_or(device_replaced), sum(islanded),
+                (array_agg(health_last ORDER BY bucket_start DESC)
+                    FILTER (WHERE health_last IS NOT NULL))[1]
          FROM rollup_1h WHERE site_id = $1 AND bucket_start >= $2 AND bucket_start < $3
          HAVING count(*) > 0
          ON CONFLICT (site_id, day) DO UPDATE SET
@@ -594,7 +611,8 @@ async fn calculate_day(
              house_wh = excluded.house_wh,
              resets = excluded.resets, implausible = excluded.implausible,
              gap_from = excluded.gap_from, energy_until = excluded.energy_until,
-             device_replaced = excluded.device_replaced",
+             device_replaced = excluded.device_replaced,
+             islanded = excluded.islanded, health_last = excluded.health_last",
         site.0,
         span.start.to_sqlx(),
         span.end.to_sqlx(),

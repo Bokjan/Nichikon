@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, useLocation, useNavigate } from 'react-router';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
@@ -678,7 +678,7 @@ describe('the battery and the peaks', () => {
     );
 
   it('shows what is known of it', async () => {
-    server.energy = { ...KNOWN, samples: 43_200, discharge_capacity_wh: 9540 };
+    server.energy = { ...KNOWN, samples: 43_200, discharge_capacity_wh: 9540, health_last: 98 };
     server.summary = {
       ...{ soc_min: 0, soc_max: 97, empty_minutes: 4320 },
       ...{ efficiency_percent: 90.25, no_efficiency: null },
@@ -689,10 +689,17 @@ describe('the battery and the peaks', () => {
       ['空だった時間', '72 時間'],
       ['充放電の効率', '90.3 %'],
       ['放電可能容量', '9.5 kWh'],
+      ['電池の健康度', '98 %'],
     ]);
     expect(facts(BATTERY)[1]?.[2]).toBe('測定できた時間の 10 %です。');
     expect(facts(BATTERY)[3]?.[2]).toContain('実際に測ったものではありません');
+    expect(facts(BATTERY)[4]?.[2]).toContain('機器が計算した値です');
     expect(text(item(BATTERY))).not.toContain('一部欠測');
+  });
+
+  it('does not make up a state of health', async () => {
+    await open(MONTH);
+    expect(facts(BATTERY)[4]?.slice(0, 2)).toEqual(['電池の健康度', '－']);
   });
 
   it.each([
@@ -718,7 +725,7 @@ describe('the battery and the peaks', () => {
   it('does not speak of the efficiency of a day', async () => {
     await open('/sites/1/history/day/2026-12-01');
     expect(facts(BATTERY).map(([name]) => name)).not.toContain('充放電の効率');
-    expect(facts(BATTERY)).toHaveLength(3);
+    expect(facts(BATTERY)).toHaveLength(4);
   });
 
   it('shows the course of the capacity in a year, and leads to a month', async () => {
@@ -735,6 +742,30 @@ describe('the battery and the peaks', () => {
     fireEvent.keyDown(slider, { key: 'Enter' });
     await pass(0);
     expect(address()).toBe('/sites/1/history/month/2025-01-01');
+  });
+
+  it('shows the course of the state of health in a year only if it has changed', async () => {
+    let lost = 1;
+    server.items = (start, unit) =>
+      unit === 'month'
+        ? {
+            discharge_capacity_wh: 9000,
+            // The last months of the year have lost something.
+            health_last: 100 - (start > '2025-08' ? lost : 0),
+          }
+        : {};
+    await open(YEAR);
+    expect(text(item(BATTERY))).toContain('1月は 100 %、12月は 99 %でした。');
+    const slider = screen.getByRole('slider', { name: '電池の健康度' });
+    expect(slider.getAttribute('aria-valuetext')).toBe('12月、電池の健康度 99 %');
+    const health = bars.filter(({ series }) => series[0]?.values.at(-1) === 99);
+    expect(health.at(-1)?.scale).toEqual({ max: 100, interval: 50 });
+    cleanup();
+
+    lost = 0;
+    await open(YEAR);
+    expect(screen.getByRole('slider', { name: '放電可能容量' })).toBeDefined();
+    expect(screen.queryByRole('slider', { name: '電池の健康度' })).toBeNull();
   });
 
   it('leaves out years below it where there is no room, but never the last', async () => {

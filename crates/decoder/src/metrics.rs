@@ -35,6 +35,11 @@ pub struct Metrics {
     /// solar panels and the PCS. What the numbers mean is not public. `None` if there is none, and
     /// in live readings, which do not ask for it.
     pub fault_code: Option<u16>,
+    /// State of health of the battery in percent, 0 to 100, as the device calculates it. `None` in live
+    /// readings, which do not ask for it.
+    pub health_percent: Option<u8>,
+    /// Whether the PCS is connected to the grid. `None` in live readings, which do not ask for it.
+    pub grid_connection: Option<GridConnection>,
 
     /// Cumulative energy the PCS converted from AC to DC in Wh.
     pub pcs_in_total_wh: Option<u32>,
@@ -287,6 +292,48 @@ impl OutputRestraint {
     }
 }
 
+/// Whether the PCS is connected to the grid (property 0xD0).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum GridConnection {
+    /// Connected, and energy may flow into the grid.
+    ReverseFlow,
+    /// Not connected: the home is supplied without the grid. The device does not say why.
+    Independent,
+    /// Connected, but no energy may flow into the grid.
+    NoReverseFlow,
+}
+
+impl TryFrom<u8> for GridConnection {
+    type Error = ProblemKind;
+
+    fn try_from(code: u8) -> Result<Self, ProblemKind> {
+        match code {
+            0x00 => Ok(Self::ReverseFlow),
+            0x01 => Ok(Self::Independent),
+            0x02 => Ok(Self::NoReverseFlow),
+            // The device does not know whether it is connected.
+            0x03 => Err(ProblemKind::NoData(code.into())),
+            _ => Err(ProblemKind::OutOfRange(code.into())),
+        }
+    }
+}
+
+impl GridConnection {
+    /// The code the device uses, for storing the state. `TryFrom<u8>` is the way back.
+    pub const fn code(self) -> u8 {
+        match self {
+            Self::ReverseFlow => 0x00,
+            Self::Independent => 0x01,
+            Self::NoReverseFlow => 0x02,
+        }
+    }
+
+    /// Whether the home is supplied without the grid.
+    pub const fn is_islanded(self) -> bool {
+        matches!(self, Self::Independent)
+    }
+}
+
 /// Result of decoding one sample.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Decoded {
@@ -313,6 +360,8 @@ pub enum Metric {
     OperatingState,
     Fault,
     FaultCode,
+    HealthPercent,
+    GridConnection,
     ChargedDcTotalWh,
     DischargedDcTotalWh,
     PcsInTotalWh,
@@ -344,6 +393,8 @@ impl Metric {
             Self::OperatingState => "operating_state",
             Self::Fault => "fault",
             Self::FaultCode => "fault_code",
+            Self::HealthPercent => "health_percent",
+            Self::GridConnection => "grid_connection",
             Self::ChargedDcTotalWh => "charged_dc_total_wh",
             Self::DischargedDcTotalWh => "discharged_dc_total_wh",
             Self::PcsInTotalWh => "pcs_in_total_wh",

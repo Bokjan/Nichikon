@@ -5,7 +5,8 @@ use std::ops::Range;
 
 use jiff::{SignedDuration, Timestamp, civil::Date, tz::TimeZone};
 use nichikon_decoder::{
-    Metrics, ModeSchedule, OperatingState, OperationMode, OutputRestraint, TimeOfDay,
+    GridConnection, Metrics, ModeSchedule, OperatingState, OperationMode, OutputRestraint,
+    TimeOfDay,
 };
 use nichikon_server::{
     Reading,
@@ -41,6 +42,8 @@ pub enum Event {
     ManualCharging,
     Gap,
     Restraint,
+    /// The home is supplied without the grid, as in a power cut.
+    Islanded,
     /// All counters start again from 0, at the start of the time.
     Reset,
     /// There is a new device at the end of the time. Until then there is none.
@@ -181,6 +184,7 @@ impl Home {
             let at = offset + minute;
             let mut fault = None;
             let mut is_restrained = false;
+            let mut is_islanded = false;
             let mut is_charged_manually = false;
             let mut is_silent = day.loses_reading();
             let mut has_device = true;
@@ -200,6 +204,7 @@ impl Home {
                         Event::ManualCharging => is_charged_manually = true,
                         Event::Gap => is_silent = true,
                         Event::Restraint => is_restrained = true,
+                        Event::Islanded => is_islanded = true,
                         Event::Reset => {}
                         Event::Replacement => has_device = false,
                     }
@@ -222,13 +227,19 @@ impl Home {
             } else {
                 sun
             };
-            let with_house = |house| Flow {
-                solar,
-                house,
-                battery: match fault {
+            let with_house = |house| {
+                if is_islanded {
+                    return self.without_grid(solar, house);
+                }
+                let battery = match fault {
                     Some(_) => 0,
                     None => self.battery_w(mode, minute, solar, house),
-                },
+                };
+                Flow {
+                    solar,
+                    house,
+                    battery,
+                }
             };
             let flow = with_house(house);
             let short = day
@@ -241,6 +252,10 @@ impl Home {
                 metrics.output_restraint = Some(match is_restrained {
                     true => OutputRestraint::OutputControl,
                     false => OutputRestraint::NotRestrained,
+                });
+                metrics.grid_connection = Some(match is_islanded {
+                    true => GridConnection::Independent,
+                    false => GridConnection::ReverseFlow,
                 });
                 readings.push((Reading { ts, metrics }, minute_power(&flow, short)));
             }
@@ -271,16 +286,41 @@ impl Home {
         }
     }
 
+    /// As much of a power as the battery can be charged with for a minute.
+    fn charging_w(&self, watts: i32) -> i32 {
+        let room = (self.capacity_wh * HOUR - self.stored) / 60.0 / CONVERSION;
+        watts.clamp(0, MAX_CHARGING_W).min(room.max(0.0) as i32)
+    }
+
+    /// As much of a power as the battery can deliver for a minute.
+    fn discharging_w(&self, watts: i32) -> i32 {
+        let left = (self.stored / 60.0) as i32;
+        watts.clamp(0, MAX_DISCHARGING_W).min(left)
+    }
+
+    /// Nothing can be bought or sold. What nobody takes is not generated, and what is missing is not used.
+    fn without_grid(&self, solar: i32, house: i32) -> Flow {
+        if solar > house {
+            let battery = self.charging_w(solar - house);
+            Flow {
+                solar: house + battery,
+                house,
+                battery,
+            }
+        } else {
+            let battery = -self.discharging_w(house - solar);
+            Flow {
+                solar,
+                house: solar - battery,
+                battery,
+            }
+        }
+    }
+
     /// What the battery does by itself.
     fn battery_w(&self, mode: OperationMode, minute: i64, solar: i32, house: i32) -> i32 {
-        let charging = |watts: i32| {
-            let room = (self.capacity_wh * HOUR - self.stored) / 60.0 / CONVERSION;
-            watts.clamp(0, MAX_CHARGING_W).min(room.max(0.0) as i32)
-        };
-        let discharging = |watts: i32| {
-            let watts = (watts - MARGIN_W).clamp(0, MAX_DISCHARGING_W);
-            -watts.min((self.stored / 60.0) as i32)
-        };
+        let charging = |watts| self.charging_w(watts);
+        let discharging = |watts| -self.discharging_w(watts - MARGIN_W);
         match mode {
             OperationMode::ManualCharging => charging(MAX_CHARGING_W),
             OperationMode::Selling if (60..6 * 60).contains(&minute) => charging(MAX_CHARGING_W),
@@ -333,6 +373,7 @@ impl Home {
             pcs_in_total_wh: wh(c.pcs_in),
             pcs_out_total_wh: wh(c.pcs_out),
             discharge_capacity_wh: wh(full),
+            health_percent: Some((self.capacity_wh / CAPACITY_WH * 100.0).round() as u8),
             chargeable_wh: wh((full - self.stored).max(0.0) / CONVERSION / CONVERSION),
             dischargeable_wh: wh(self.stored),
             operation_mode: Some(mode),
@@ -502,6 +543,7 @@ mod tests {
             (at(300)..at(301), Event::Reset),
             (at(400)..at(460), Event::Replacement),
             (at(700)..at(720), Event::Restraint),
+            (at(800)..at(900), Event::Islanded),
         ];
         let mut home = Home::new(1, zone(), events);
         let day = home.day(FIRST, Timestamp::MAX);
@@ -525,5 +567,29 @@ mod tests {
         assert_eq!(restrained(699), Some(OutputRestraint::NotRestrained));
         assert_eq!(restrained(700), Some(OutputRestraint::OutputControl));
         assert!(find(710).unwrap().pv_power_w <= Some(RESTRAINED_W));
+        let connection = |minute| find(minute).unwrap().grid_connection;
+        assert_eq!(connection(799), Some(GridConnection::ReverseFlow));
+        assert_eq!(connection(900), Some(GridConnection::ReverseFlow));
+        for m in (800..900).filter_map(find) {
+            assert_eq!(m.grid_connection, Some(GridConnection::Independent));
+            assert_eq!(m.grid_power_w, Some(0));
+        }
+        let grid = |minute| {
+            (
+                find(minute).unwrap().bought_total_wh,
+                find(minute).unwrap().sold_total_wh,
+            )
+        };
+        assert_eq!(grid(800), grid(900));
+    }
+
+    #[test]
+    fn the_health_follows_the_capacity() {
+        let health = |days| {
+            let readings = readings(1, days, vec![]);
+            readings.last().unwrap().0.metrics.health_percent
+        };
+        assert_eq!(health(1), Some(100));
+        assert_eq!(health(200), Some(99));
     }
 }

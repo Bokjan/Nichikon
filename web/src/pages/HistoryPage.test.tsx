@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { MemoryRouter, useLocation, useNavigate } from 'react-router';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
-import type { EnergyItem } from '../api/client';
+import type { EnergyItem, Periods } from '../api/client';
 import { PLOT, WIDE_LEFT } from '../charts/geometry';
 import type { Bars, Lines } from '../charts/option';
 import { tight } from '../format';
@@ -2491,7 +2491,7 @@ describe('comparing', () => {
 });
 
 describe('marks', () => {
-  const event = (kind: 'mode' | 'fault' | 'restraint' | 'missing', from: string, to: string) => ({
+  const event = (kind: Periods['periods'][number]['kind'], from: string, to: string) => ({
     ...{ kind, start: `${from}:00+09:00`, end: `${to}:00+09:00` },
     mode: kind === 'mode' ? ('selling' as const) : null,
     code: kind === 'fault' ? 101 : null,
@@ -2525,6 +2525,22 @@ describe('marks', () => {
     expect(course()).not.toContain('途切れていた');
   });
 
+  it('have a place for the time without the grid', async () => {
+    server.events.periods = [event('islanded', '2026-12-20T18:20', '2026-12-20T19:55')];
+    await open('/sites/1/history/day/2026-12-20');
+    expect(lanes()).toEqual(['自立']);
+    expect(course()).toContain('自立運転：18:20～19:55');
+  });
+
+  it('are not there for a kind that only a newer server knows', async () => {
+    const unknown = { ...event('fault', '2026-12-20T00:01', '2026-12-20T00:03'), kind: 'new' };
+    server.events.periods = [unknown as Periods['periods'][number]];
+    await open('/sites/1/history/day/2026-12-20');
+    expect(lanes()).toEqual([]);
+    expect(drawn).toHaveLength(4);
+    expect(notices()).toEqual([]);
+  });
+
   it('are below the bars of a month', async () => {
     server.items = (start) =>
       start === '2026-11-04T15:00:00.000Z' ? { faulty: 5, fault_code: 205, restrained: 60 } : {};
@@ -2546,7 +2562,9 @@ describe('marks', () => {
     server.overrides.set('GET /api/v1/sites/1/periods', () => failure(503, 'unavailable'));
     await open('/sites/1/history/day/2026-12-20');
     await pass(MINUTE);
-    expect(course()).toContain('運転モード、出力抑制、異常、測定の途切れを表示できません。');
+    expect(course()).toContain(
+      '運転モード、出力抑制、異常、自立運転、測定の途切れを表示できません。',
+    );
     expect(drawn).toHaveLength(4);
     expect(notices()).toEqual([]);
     server.overrides.clear();

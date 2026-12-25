@@ -27,7 +27,7 @@ use utoipa::ToSchema;
 
 use super::{
     access::SiteAccess,
-    current::{Collector, Reading, Snapshot, snapshot},
+    current::{Collector, Condition, Reading, Snapshot, snapshot},
     error::{ApiError, ErrorBody, ErrorCode},
     estimate::Estimate,
 };
@@ -56,6 +56,8 @@ pub struct LiveState {
     /// `null` if nothing sensible can be said.
     #[schema(required)]
     estimate: Option<Estimate>,
+    #[serde(flatten)]
+    condition: Condition,
 }
 
 /// Says only that the connection works.
@@ -67,6 +69,7 @@ impl LiveState {
         Self {
             collector: snapshot.collector.clone(),
             estimate: snapshot.estimate,
+            condition: snapshot.condition,
         }
     }
 
@@ -77,7 +80,7 @@ impl LiveState {
             let Collector {
                 connection, device, ..
             } = state.collector;
-            (connection, device, state.estimate)
+            (connection, device, state.estimate, state.condition)
         };
         key(self) != key(other)
     }
@@ -374,7 +377,7 @@ mod tests {
     use crate::{
         LiveTiming,
         api::{
-            current::{ConnectionState, DeviceState},
+            current::{ConnectionState, DeviceState, Grid},
             estimate::{Estimate, EstimateKind},
         },
         hub::ClockReference,
@@ -420,6 +423,7 @@ mod tests {
                 minutes,
             }),
             newest: None,
+            condition: Condition::default(),
             expires_at: None,
         }
     }
@@ -593,6 +597,21 @@ mod tests {
         assert_eq!(after(Some(state(Online, 60, Some(30)))).await, ["S"]);
         assert_eq!(after(Some(state(Connecting, 60, None))).await, ["S"]);
         assert_eq!(after(Some(state(Offline, 60, None))).await, ["S"]);
+        let with = |health_percent, grid| {
+            Some(Snapshot {
+                condition: Condition {
+                    health_percent,
+                    grid,
+                },
+                ..state(Offline, 60, None)
+            })
+        };
+        let (connected, islanded) = (Some(Grid::Connected), Some(Grid::Islanded));
+        assert_eq!(after(with(Some(100), connected)).await, ["S"]);
+        assert_eq!(after(with(Some(100), connected)).await, nothing);
+        assert_eq!(after(with(Some(99), connected)).await, ["S"]);
+        assert_eq!(after(with(Some(99), islanded)).await, ["S"]);
+        assert_eq!(after(with(None, None)).await, ["S"]);
     }
 
     #[tokio::test(start_paused = true)]

@@ -223,6 +223,7 @@ GET /sites
 POST /sites
     id name role shared_by timezone
 GET /sites/{id}/current
+    grid health_percent
     collector: connection device last_seen_at
     estimate: kind minutes
     reading: age_s battery_power_w chargeable_wh discharge_capacity_wh dischargeable_wh fault
@@ -234,6 +235,7 @@ GET /sites/{id}/live
     data event
     data: age_s battery_power_w chargeable_wh discharge_capacity_wh dischargeable_wh fault grid_power_w
     data: house_power_w operating_state operation_mode output_restrained pv_power_w soc_percent ts
+    data: grid health_percent
     data.collector: connection device last_seen_at
     data.estimate: kind minutes
     data.schedule: charge_start charge_stop discharge_start discharge_stop
@@ -243,13 +245,13 @@ GET /sites/{id}/power
 GET /sites/{id}/energy
     items: bought_wh charged_wh device_replaced discharge_capacity_wh discharged_wh end energy_until
     items: fault_code faulty gap_from has_data house_wh implausible pv_wh resets restrained samples
-    items: soc_last sold_wh start
+    items: health_last islanded soc_last sold_wh start
 GET /sites/{id}/summary
     efficiency_percent empty_minutes energy_counted_later expected_samples is_partial no_efficiency
     soc_max soc_min
     energy: bought_wh charged_wh device_replaced discharge_capacity_wh discharged_wh end energy_until
     energy: fault_code faulty gap_from has_data house_wh implausible pv_wh resets restrained samples
-    energy: soc_last sold_wh start
+    energy: health_last islanded soc_last sold_wh start
     house_power_max: at power_w step_s
     pv_power_max: at power_w step_s
 GET /sites/{id}/periods

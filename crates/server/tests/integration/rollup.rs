@@ -548,6 +548,79 @@ async fn faults_and_empty_add_up_over_smaller_buckets() {
     .await;
 }
 
+/// As for restraint, the reading at midnight in Tokyo counts for the later buckets only.
+#[tokio::test]
+async fn times_without_the_grid_and_health_belong_to_the_bucket_that_a_reading_starts() {
+    with_database(async |pool| {
+        let storage = Storage::new(pool, "Asia/Tokyo").await;
+        let midnight = at("2026-12-10T15:00:00Z");
+        let store = async |minute, grid_connection, health| {
+            let values = Values {
+                grid_connection,
+                health,
+                ..Values::default()
+            };
+            storage
+                .store(&[values.at(midnight + minutes(minute))])
+                .await;
+            storage.roll_up().await;
+            storage.islanded_and_health().await
+        };
+        let all_tiers = |buckets: &[(i32, Option<i16>)]| [(); 3].map(|()| buckets.to_vec());
+
+        let before = store(-3, Some(1), Some(98)).await;
+        assert_eq!(before, all_tiers(&[(1, Some(98))]));
+        let closed = store(0, Some(1), Some(97)).await;
+        assert_eq!(closed, all_tiers(&[(1, Some(98)), (1, Some(97))]));
+
+        // Late ones: both ways of being connected, before and after the last state of health.
+        assert_eq!(store(-4, Some(0), Some(99)).await, closed);
+        let late = store(-2, Some(2), Some(96)).await;
+        assert_eq!(late, all_tiers(&[(1, Some(96)), (1, Some(97))]));
+        // Nothing is known from these.
+        assert_eq!(store(-1, None, None).await, late);
+        assert_eq!(store(1, Some(3), Some(101)).await, late);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn times_without_the_grid_and_health_add_up_over_smaller_buckets() {
+    with_database(async |pool| {
+        let storage = Storage::new(pool, "Asia/Tokyo").await;
+        let samples = [
+            (0, Some(1), Some(95)),
+            (1, Some(1), Some(94)),
+            // The last one is neither the highest nor the lowest.
+            (20, Some(0), Some(96)),
+            (40, Some(1), None),
+            (60, Some(1), Some(93)),
+            (75, None, None),
+            (120, Some(0), None),
+        ]
+        .map(|(minute, grid_connection, health)| {
+            let values = Values {
+                grid_connection,
+                health,
+                ..Values::default()
+            };
+            values.at(at("2026-12-10T10:00:00Z") + minutes(minute))
+        });
+        storage.store(&samples).await;
+        storage.roll_up().await;
+        let [quarters, hours, days] = storage.islanded_and_health().await;
+        let quarters: Vec<_> = quarters.into_iter().filter(|q| *q != (0, None)).collect();
+        assert_eq!(
+            quarters,
+            [(2, Some(94)), (0, Some(96)), (1, None), (1, Some(93))]
+        );
+        assert_eq!(hours, [(3, Some(96)), (1, Some(93)), (0, None)]);
+        // The last hour has no state of health.
+        assert_eq!(days, [(4, Some(93))]);
+    })
+    .await;
+}
+
 #[tokio::test]
 async fn an_hour_has_its_last_mode_and_its_highest_power() {
     with_database(async |pool| {
