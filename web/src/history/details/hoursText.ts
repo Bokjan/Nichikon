@@ -1,5 +1,5 @@
 import type { EnergyItem } from '../../api/client';
-import { addDays, formatDay, formatEnergy, tight, withUnit } from '../../format';
+import { addDays, formatDay, formatEnergy, withUnit } from '../../format';
 import { JOINER } from '../../noBreak';
 import { MARKS } from '../notes';
 import { averageOf, highestOf } from './average';
@@ -11,7 +11,7 @@ type Of = (item: EnergyItem) => number | null;
 const inKwh = (value: number | null) => withUnit(formatEnergy(value), 'kWh');
 
 const between = (from: number, to: number) =>
-  `${tight(from, '時')}${JOINER}～${JOINER}${tight(to, '時')}`;
+  `${withUnit(from, '時')}${JOINER}～${JOINER}${withUnit(to, '時')}`;
 
 /** 「19時～20時」 */
 export const hourText = (hour: number) => between(hour, hour + 1);
@@ -36,13 +36,13 @@ export function cellValue(
   const [hour, again] = place;
   if (!hour) return { value: null, notes: ['時計を進めた日のため、この時刻はありません。'] };
   if (again) {
-    const twice = `時計を戻した日のため、この時刻は ${withUnit(2, '回')}あり`;
+    const twice = `時計を戻した日のため、この時刻は${withUnit(2, '回')}あり`;
     const mean = meanOf(place, of);
     if (mean !== null) {
       const isBoth = place.every((one) => amountOf(one, of) !== null);
       const which = isBoth
         ? '表示しているのは、その平均です。'
-        : `表示しているのは、量が分かる ${withUnit(1, '回分')}です。`;
+        : `表示しているのは、量が分かる${withUnit(1, '回分')}です。`;
       return { value: inKwh(mean), notes: [`${twice}ました。${which}`] };
     }
     const isOpen = place.some(({ known }) => known === 'open');
@@ -85,10 +85,10 @@ export function heatText(
   const usual = highestOf(averageOf(places, of, () => true));
   return [
     usual &&
-      `平均すると ${hoursText(usual.hours)}が最も多く、${withUnit(1, '時間')}あたり ${inKwh(usual.value)}です。`,
+      `平均すると${hoursText(usual.hours)}が最も多く、${withUnit(1, '時間')}あたり${inKwh(usual.value)}です。`,
     cells.length > MOST_NAMED
-      ? `${among}${withUnit(1, '時間')}の${name}の最大は ${inKwh(most)}で、${withUnit(cells.length, '回')}ありました。`
-      : `${among}${name}が最も多かったのは、${cells.map((cell) => cellText(from, cell)).join('と')}の ${inKwh(most)}です。`,
+      ? `${among}${withUnit(1, '時間')}の${name}の最大は${inKwh(most)}で、${withUnit(cells.length, '回')}ありました。`
+      : `${among}${name}が最も多かったのは、${cells.map((cell) => cellText(from, cell)).join('と')}の${inKwh(most)}です。`,
   ]
     .filter(Boolean)
     .join('');

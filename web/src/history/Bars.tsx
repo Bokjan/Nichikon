@@ -19,7 +19,7 @@ import type { Switches, Visible } from '../charts/switches';
 import { AMOUNTS } from '../energy/columns';
 import { BOTH_WAYS } from '../energy/curves';
 import type { Part } from '../energy/update';
-import { formatDay, formatEnergy, NONE, partsOf, tight, withUnit } from '../format';
+import { formatDay, formatEnergy, NONE, partsOf, withUnit } from '../format';
 import ui from '../ui/ui.module.css';
 import { useAddress } from './address';
 import styles from './Bars.module.css';
@@ -274,7 +274,7 @@ function Bars(props: Props) {
         usual={rows.length - 1}
         present={rows.length < count ? rows.length : null}
         label={`${it}ごとの値`}
-        help={`矢印キーで${it}を選びます。${unit === 'hour' ? '' : `Enter キーでその${it}を表示します。`}`}
+        help={`矢印キーで${it}を選びます。${unit === 'hour' ? '' : `Enterキーでその${it}を表示します。`}`}
         describe={(index) =>
           [
             titleAt(index),
@@ -534,12 +534,12 @@ function summaryOf(rows: readonly Row[], unit: Unit): string {
     if (!first) return '';
     const most = others.reduce((a, b) => ((of(b.item) ?? 0) > (of(a.item) ?? 0) ? b : a), first);
     if (isNothing(of(most.item))) return '';
-    return `${what}は最大 ${withUnit(formatEnergy(of(most.item)), 'kWh')}（${name(most)}）。`;
+    return `${what}は最大${withUnit(formatEnergy(of(most.item)), 'kWh')}（${name(most)}）。`;
   });
   const missing = namesOf(rows, unit, isMissing);
   const summed = namesOf(rows, unit, ({ item }) => includesGap(item));
   return [
-    `${withUnit(from?.hour?.from ?? name(from), 'から')} ${withUnit(to?.hour?.to ?? name(to), 'まで')}の、${each}ごとの電力量。`,
+    `${withUnit(from?.hour?.from ?? name(from), 'から')}${withUnit(to?.hour?.to ?? name(to), 'まで')}の、${each}ごとの電力量。`,
     ...highest,
     summed && `測定が途切れていた間の分を含む${it}（${summed}）は、最大の計算から除いています。`,
     missing && `測定値がない${it}があります（${missing}）。`,
@@ -580,7 +580,7 @@ function Labels({ period, rows, places, site, limits, left }: LabelsProps) {
         const { marks = [], isOpen = false } = rows[index] ?? {};
         const text = {
           hour: hour !== null && hour.clock !== null && (
-            <span className={styles.number}>{tight(hour.clock, '時')}</span>
+            <span className={styles.number}>{withUnit(hour.clock, '時')}</span>
           ),
           day: (
             <>

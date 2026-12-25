@@ -43,7 +43,7 @@ export function stackHeight(heights: readonly number[]): number {
   return heights.reduce((sum, height) => sum + LEGEND_HEIGHT + height, 0);
 }
 
-const mostText = (most: string) => `最大 ${most}`;
+const mostText = (most: string) => `最大${most}`;
 
 /** What is between the name and the value. */
 const besideOf = ({ most, also }: Row) => (most ? mostText(most) : also);

@@ -37,7 +37,9 @@ export function Facts({ facts, isStale, canPair }: Props) {
             </dt>
             <dd>
               {value}
-              {unit && value !== NONE && <span className={styles.unit}> {unit}</span>}
+              {unit && value !== NONE && (
+                <span className={styles.unit}>{unit === '%' ? unit : ` ${unit}`}</span>
+              )}
             </dd>
           </div>
         );

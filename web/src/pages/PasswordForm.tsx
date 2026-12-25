@@ -168,7 +168,7 @@ export function PasswordForm({ username, needsCurrent, labels, doubt, save }: Pr
           'username',
           'ユーザー名',
           { ...passwordField(true), autoComplete: 'username' },
-          '半角の英数字と . _ @ + - が使えます。大文字と小文字は区別されます。',
+          '半角の英数字と記号（. _ @ + -）が使えます。大文字と小文字は区別されます。',
         )
       ) : (
         <label className={styles.field}>

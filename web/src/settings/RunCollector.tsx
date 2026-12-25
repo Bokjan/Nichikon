@@ -1,4 +1,4 @@
-import { tight } from '../format';
+import { withUnit } from '../format';
 import { Fold } from '../ui/Fold';
 import { CopyBox } from './CopyBox';
 import {
@@ -27,7 +27,7 @@ export function RunCollector({ token }: Props) {
       <p>
         蓄電システムと同じネットワークにつながっていて、いつも動いているコンピューターにインストールします。コンピューターが起動すると、自動で動き始めます。スリープしない設定になっているか確認してください。
         {system === 'macos' &&
-          'FileVault を使っている場合は、再起動の後、一度ログインするまで動きません。'}
+          'FileVaultを使っている場合は、再起動の後、一度ログインするまで動きません。'}
       </p>
       {choice}
       <ol className={styles.instructions}>
@@ -44,7 +44,7 @@ export function RunCollector({ token }: Props) {
           <p>
             「Credential」と表示されたら、
             {token ? '次の認証情報' : '発行したときに表示された認証情報'}
-            を貼り付けて Enter を押します。貼り付けるには {PASTE[system]}
+            を貼り付けてEnterを押します。貼り付けるには{PASTE[system]}
             。これも画面には表示されません。
           </p>
           {token && (
@@ -103,8 +103,8 @@ export function RunCollector({ token }: Props) {
           <div className={styles.run}>
             <CopyBox label="削除するコマンド" text={collectorCommand(system, 'uninstall')} />
             <p>
-              まだ送っていない測定値があれば、それだけがコンピューターに残り、もう一度インストールすると送られます。残さずに削除するには、コマンドの最後に{' '}
-              <code>--delete-data</code> を付けます。
+              まだ送っていない測定値があれば、それだけがコンピューターに残り、もう一度インストールすると送られます。残さずに削除するには、コマンドの最後に
+              <code>--delete-data</code>を付けます。
             </p>
           </div>
         </Fold>
@@ -114,15 +114,15 @@ export function RunCollector({ token }: Props) {
 }
 
 const TERMINAL: Record<System, string> = {
-  linux: `そのコンピューターのターミナルで、次のコマンドを実行します。Raspberry Pi も同じです（${tight(64, 'ビット')}版の OS が必要です）。`,
-  macos: 'その Mac で「ターミナル」を開き、次のコマンドを実行します。',
+  linux: `そのコンピューターのターミナルで、次のコマンドを実行します。Raspberry Piも同じです（${withUnit(64, 'ビット')}版のOSが必要です）。`,
+  macos: 'そのMacで「ターミナル」を開き、次のコマンドを実行します。',
   windows:
     'スタートボタンを右クリックして「ターミナル（管理者）」か「Windows PowerShell（管理者）」を選び、次のコマンドを実行します。',
 };
 
 /** Goes on with a full stop. */
 const PASTE: Record<System, string> = {
-  linux: 'Ctrl+Shift+V を押します',
-  macos: 'command+V を押します',
-  windows: 'Ctrl+V を押すか、右クリックします',
+  linux: 'Ctrl+Shift+Vを押します',
+  macos: 'command+Vを押します',
+  windows: 'Ctrl+Vを押すか、右クリックします',
 };

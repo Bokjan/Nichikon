@@ -64,7 +64,7 @@ export function OtherDevice({ settings, onDone }: Props) {
             run={register}
             onDone={() =>
               onDone(
-                `機器を登録しました。ふつうは数分以内に、測定値が届き始めます（長くても ${withUnit(15, '分')}ほど）。`,
+                `機器を登録しました。ふつうは数分以内に、測定値が届き始めます（長くても${withUnit(15, '分')}ほど）。`,
               )
             }
             onVanish={() => onDone(DEVICE_CHANGED)}

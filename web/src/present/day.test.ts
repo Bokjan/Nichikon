@@ -26,9 +26,9 @@ describe('the notes on the totals', () => {
   it('say from when the energy is if readings are missing at the start', () => {
     const from = (gap_from: string) => notes({ ...known, gap_from }, complete);
     expect(from('2026-12-23T14:10:00Z')).toEqual([
-      '測定が途切れていたため、昨日 23:10 から今日の最初の測定までの分もすべて含まれています。',
+      '測定が途切れていたため、昨日 23:10から今日の最初の測定までの分もすべて含まれています。',
     ]);
-    expect(from('2026-12-20T14:10:00Z')[0]).toContain('、12月20日 23:10 から');
+    expect(from('2026-12-20T14:10:00Z')[0]).toContain('、12月20日 23:10から');
     // Three minutes make no difference that could be seen.
     expect(from('2026-12-23T14:57:00Z')).toEqual([]);
     expect(from('2026-12-23T14:56:00Z')).toHaveLength(1);
@@ -37,7 +37,7 @@ describe('the notes on the totals', () => {
   it('say so if the first readings ever were made today', () => {
     const power = { pv_power_w: [...none(545), 100] };
     expect(notes(known, power)).toEqual([
-      '今日は 9:05 に測定を始めたため、それより前の分は含まれていません。',
+      '今日は9:05に測定を始めたため、それより前の分は含まれていません。',
     ]);
     expect(notes(known, { pv_power_w: [...none(3), 100] })).toEqual([]);
   });
@@ -67,8 +67,8 @@ describe('the curves in words', () => {
       soc_percent: [null, 40, 41, 39, null],
     };
     expect(describeDay(power)).toBe(
-      '0:01 から 0:03 までの推移。発電は最大 3.21 kW（0:02）。消費は最大 1.23 kW（0:03）。' +
-        '残量は 39 % から 41 % の間。',
+      '0:01から0:03までの推移。発電は最大3.21 kW（0:02）。消費は最大1.23 kW（0:03）。' +
+        '残量は39%から41%の間。',
     );
   });
 
@@ -79,9 +79,7 @@ describe('the curves in words', () => {
       house_power_w: [900, 1100, 1000],
       house_power_max_w: [900, 1500, 2600],
     };
-    expect(describeDay(power)).toContain(
-      '発電は最大 2.90 kW（0:00）。消費は最大 2.60 kW（0:02）。',
-    );
+    expect(describeDay(power)).toContain('発電は最大2.90 kW（0:00）。消費は最大2.60 kW（0:02）。');
   });
 
   it('mention a gap, but not single readings that are missing', () => {

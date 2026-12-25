@@ -87,11 +87,11 @@ it('goes by the state of the device for what the power cannot say', () => {
 
 it('words the estimate', () => {
   const full = (minutes: number) => estimateText({ kind: 'full', minutes }, at(1000));
-  expect(full(120)).toBe('約 2 時間で満充電');
-  expect(full(90)).toBe('約 1 時間半で満充電');
-  expect(full(75)).toBe('約 1 時間 15 分で満充電');
-  expect(estimateText({ kind: 'empty', minutes: 45 }, at(-1000))).toBe('約 45 分で空');
-  expect(estimateText({ kind: 'empty', minutes: 1440 }, at(-1000))).toBe('約 24 時間で空');
+  expect(full(120)).toBe('約2時間で満充電');
+  expect(full(90)).toBe('約1時間半で満充電');
+  expect(full(75)).toBe('約1時間15分で満充電');
+  expect(estimateText({ kind: 'empty', minutes: 45 }, at(-1000))).toBe('約45分で空');
+  expect(estimateText({ kind: 'empty', minutes: 1440 }, at(-1000))).toBe('約24時間で空');
   expect(estimateText(null, at(1000))).toBeNull();
 });
 

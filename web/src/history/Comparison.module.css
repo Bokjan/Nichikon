@@ -100,6 +100,11 @@
   font-size: var(--type-tiny);
 }
 
+/* Beside the name of a share. */
+.table th .unit {
+  margin-left: 0.25em;
+}
+
 .difference {
   font-weight: 600;
   white-space: nowrap;
@@ -141,6 +146,10 @@
 
   .unit {
     display: block;
+  }
+
+  .table th .unit {
+    margin-left: 0;
   }
 
   .table th svg {

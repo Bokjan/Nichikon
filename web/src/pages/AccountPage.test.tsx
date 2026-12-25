@@ -165,9 +165,9 @@ describe('the password', () => {
 
   it.each([
     [0, 0, 'パスワードを変更しました。ほかの端末からはログアウトしました。'],
-    [3, 0, /ログアウトしました。未使用の招待リンク 3 件を取り消しました/],
-    [0, 1, /ログアウトしました。未使用の再設定リンク 1 件を取り消しました/],
-    [3, 1, /未使用の招待リンク 3 件と再設定リンク 1 件を取り消しました/],
+    [3, 0, /ログアウトしました。未使用の招待リンク3件を取り消しました/],
+    [0, 1, /ログアウトしました。未使用の再設定リンク1件を取り消しました/],
+    [3, 1, /未使用の招待リンク3件と再設定リンク1件を取り消しました/],
   ])('says after a change that %i and %i links are gone', async (invitations, resets, text) => {
     server.withdrawn = [invitations, resets];
     server.withLink.add('alice');
@@ -193,7 +193,7 @@ describe('the other devices', () => {
     await heading('アカウント');
     expect(status()).toBe('');
     await user.click(button());
-    await waitFor(() => expect(status()).toBe('ほかの端末からログアウトしました（2 件）。'));
+    await waitFor(() => expect(status()).toBe('ほかの端末からログアウトしました（2件）。'));
     await user.click(button());
     await waitFor(() => expect(status()).toBe('ほかにログイン中の端末はありませんでした。'));
     expect(server.count(OTHERS)).toBe(2);
@@ -295,12 +295,12 @@ describe('the form for a new password', () => {
   it('checks the new password before anything is sent', async () => {
     const { fill, user } = await openForm();
     await fill(['secret', 'Abcdef1', 'Abcdef1']);
-    expect(alert()).toBe('パスワードは 8 文字以上にしてください。');
+    expect(alert()).toBe('パスワードは8文字以上にしてください。');
     expect(document.activeElement).toBe(next());
     expect(next().getAttribute('aria-invalid')).toBe('true');
     expect(next()).toHaveProperty('selectionEnd', 7);
     await fill(['secret', 'abcdefg1', 'abcdefg1']);
-    expect(alert()).toBe('あと 1 種類必要です。大文字か記号を加えてください。');
+    expect(alert()).toBe('あと1種類必要です。大文字か記号を加えてください。');
     await fill(['secret', 'Abcdef1!　', 'Abcdef1!　']);
     expect(alert()).toMatch(/スペースは使えません/);
     expect(next().value).toBe('Abcdef1!　');
@@ -325,7 +325,7 @@ describe('the form for a new password', () => {
     await openForm();
     const hint = document.getElementById(next().getAttribute('aria-describedby') ?? '');
     expect(hint?.textContent).toBe(
-      '8 文字以上で、大文字・小文字・数字・記号のうち 3 種類以上を使ってください。',
+      '8文字以上で、大文字・小文字・数字・記号のうち3種類以上を使ってください。',
     );
     for (const input of [next(), repeated()]) {
       expect(input.minLength).toBe(8);
@@ -347,9 +347,9 @@ describe('the form for a new password', () => {
   });
 
   it.each([
-    [() => failure(429, 'too_many_attempts', { 'Retry-After': '61' }), /2 分後に/, false, false],
+    [() => failure(429, 'too_many_attempts', { 'Retry-After': '61' }), /2分後に/, false, false],
     [() => failure(400, 'password_too_long'), /長すぎます/, false, true],
-    [() => failure(400, 'password_too_simple'), /3 種類以上/, false, true],
+    [() => failure(400, 'password_too_simple'), /3種類以上/, false, true],
     [() => failure(400, 'password_invalid_characters'), /使えない文字/, false, true],
     [() => failure(503, 'unavailable'), /混み合っています/, true, false],
     [() => Promise.reject(new TypeError('Failed to fetch')), /接続できません/, true, false],

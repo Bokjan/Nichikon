@@ -128,7 +128,7 @@ export function noticeText(notice: Cause | Reason, role: Site['role']): NoticeTe
     case 'no_reading':
       return {
         title: '最初の測定値を待っています',
-        advice: `コレクターとはつながっています。ふつうは ${withUnit(1, '分')}ほどで表示されます。`,
+        advice: `コレクターとはつながっています。ふつうは${withUnit(1, '分')}ほどで表示されます。`,
         ...setup,
       };
   }

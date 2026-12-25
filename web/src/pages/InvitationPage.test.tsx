@@ -70,9 +70,9 @@ describe('somebody without an account', () => {
     const title = await heading(TITLE);
     await waitFor(() => expect(document.activeElement).toBe(title));
     expect(document.title).toBe(`${TITLE} - Nichikon`);
-    expect(screen.getByText(/alice さんから「山の家」に招待されています/)).toBeDefined();
+    expect(screen.getByText(/aliceさんから「山の家」に招待されています/)).toBeDefined();
     expect(screen.getByText(/まで使えます/)).toBeDefined();
-    expect(screen.getByText(/alice さんにも表示されます/)).toBeDefined();
+    expect(screen.getByText(/aliceさんにも表示されます/)).toBeDefined();
     const name = field('ユーザー名');
     expect([name.type, name.autocomplete, name.getAttribute('autocapitalize')]).toEqual([
       'text',
@@ -96,8 +96,8 @@ describe('somebody without an account', () => {
   it('is led to adding a home if the invitation is only for the server', async () => {
     server.invited.set(TOKEN, { invited_by: 'admin', site: null });
     const { user } = openApp(LINK);
-    await heading('Nichikon への招待');
-    expect(screen.getByText(/admin さんから Nichikon に招待されています/)).toBeDefined();
+    await heading('Nichikonへの招待');
+    expect(screen.getByText(/adminさんからNichikonに招待されています/)).toBeDefined();
     expect(screen.queryByRole('button', { name: /アカウントをお持ちの/ })).toBeNull();
     await fill(user);
     await heading('住まいを追加');
@@ -106,7 +106,7 @@ describe('somebody without an account', () => {
   it('is told that an account needs no invitation to the server', async () => {
     server.invited.set(TOKEN, { invited_by: 'admin', site: null });
     const { user } = openApp(LINK);
-    await heading('Nichikon への招待');
+    await heading('Nichikonへの招待');
     expect(screen.getByText(/アカウントをお持ちなら、この招待は不要です/)).toBeDefined();
     await user.click(screen.getByRole('link', { name: 'アカウントをお持ちの方はログイン' }));
     await heading('ログイン');
@@ -141,7 +141,7 @@ describe('somebody without an account', () => {
       return failure(503, 'unavailable');
     });
     await fill(user);
-    await screen.findByText(/dave としてログインしています/);
+    await screen.findByText(/daveとしてログインしています/);
     expect(store.getState().kind).toBe('in');
   });
 
@@ -150,7 +150,7 @@ describe('somebody without an account', () => {
     ['あ', PASSWORD, /半角の英数字/, 'ユーザー名'],
     ['a b', PASSWORD, /半角の英数字/, 'ユーザー名'],
     ['x'.repeat(255), PASSWORD, /半角の英数字/, 'ユーザー名'],
-    ['dave', 'Abcdef1', /8 文字以上/, 'パスワード'],
+    ['dave', 'Abcdef1', /8文字以上/, 'パスワード'],
     ['bob', PASSWORD, /すでに使われています/, 'ユーザー名'],
   ])('can correct %s, %s', async (username, password, text, label) => {
     const { user } = openApp(LINK);
@@ -213,7 +213,7 @@ describe('somebody with an account', () => {
     await user.type(field('パスワード'), 'hidden{Enter}');
     const title = await heading(TITLE);
     await waitFor(() => expect(document.activeElement).toBe(title));
-    expect(screen.getByText(/bob としてログインしています/)).toBeDefined();
+    expect(screen.getByText(/bobとしてログインしています/)).toBeDefined();
     // Not before the user has said so.
     expect(server.count(ACCEPT)).toBe(0);
     await user.click(button('この住まいを追加'));
@@ -277,8 +277,8 @@ describe('somebody with an account', () => {
     server.user = 'bob';
     server.invited.set(TOKEN, { invited_by: 'admin', site: null });
     openApp(LINK);
-    await heading('Nichikon への招待');
-    expect(screen.getByText(/すでに Nichikon を使えます/)).toBeDefined();
+    await heading('Nichikonへの招待');
+    expect(screen.getByText(/すでにNichikonを使えます/)).toBeDefined();
   });
 
   it('is not taken for somebody who has logged in in another tab', async () => {
@@ -287,7 +287,7 @@ describe('somebody with an account', () => {
     await heading(TITLE);
     server.user = 'alice';
     await user.click(button('この住まいを追加'));
-    await screen.findByText(/alice としてログインしています/);
+    await screen.findByText(/aliceとしてログインしています/);
     // Said above the page for the other one, whose button is where the last one was.
     const reason = screen.getByText(/ほかのユーザーがログインしました.*招待リンクは未使用/);
     await waitFor(() => expect(document.activeElement).toBe(reason));
@@ -312,7 +312,7 @@ describe('somebody with an account', () => {
     server.overrides.clear();
     const invited = { site_name: '自宅', invited_by: 'alice', already_member: false };
     answer.answer(json({ ...invited, expires_at: '2026-12-31T00:00:00Z' }));
-    await screen.findByText(/bob としてログインしています/);
+    await screen.findByText(/bobとしてログインしています/);
   });
 
   it('can log in again if the session has ended', async () => {
@@ -349,7 +349,7 @@ describe('somebody with an account', () => {
     await user.click(button('アカウントをお持ちの方はログイン'));
     await user.type(field('ユーザー名'), 'bob');
     await user.type(field('パスワード'), `${server.users.bob?.password}{Enter}`);
-    await screen.findByText(/bob としてログインしています/);
+    await screen.findByText(/bobとしてログインしています/);
     expect(screen.queryByText(/もう一度ログインしてください/)).toBeNull();
   });
 

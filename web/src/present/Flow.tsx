@@ -9,7 +9,7 @@ import {
   solarStream,
   thickness,
 } from '../energy/streams';
-import { formatPower, isFlowing, usedPower } from '../format';
+import { formatPower, isFlowing, sideBySide, usedPower } from '../format';
 import { PLACE_ICONS } from '../layout/icons';
 import { Badge } from '../ui/Badge';
 import ui from '../ui/ui.module.css';
@@ -194,14 +194,13 @@ function Mode({ reading }: { reading: Reading | null }) {
     <div className={styles.mode}>
       {mode && (
         <p className={styles.modeName}>
-          <span className={ui.hidden}>運転モード </span>
-          {mode}
+          <span className={ui.hidden}>運転モード</span> {mode}
         </p>
       )}
       {schedule && (
         <div className={styles.schedule}>
-          <p>充電 {periodText(schedule.charge_start, schedule.charge_stop)}</p>
-          <p>放電 {periodText(schedule.discharge_start, schedule.discharge_stop)}</p>
+          <p>{sideBySide('充電', periodText(schedule.charge_start, schedule.charge_stop))}</p>
+          <p>{sideBySide('放電', periodText(schedule.discharge_start, schedule.discharge_stop))}</p>
         </div>
       )}
     </div>

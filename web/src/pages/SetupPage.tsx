@@ -46,7 +46,7 @@ const NOW: Record<Step, string> = {
   credential: '',
   connection: 'コレクターの接続を待っています。つながると自動で次に進みます。',
   device: 'コレクターがつながりました。蓄電システムを探しています。',
-  reading: `蓄電システムが見つかりました。最初の測定値を待っています。ふつうは ${withUnit(1, '分')}以内に届きます。`,
+  reading: `蓄電システムが見つかりました。最初の測定値を待っています。ふつうは${withUnit(1, '分')}以内に届きます。`,
 };
 
 interface StepsProps {

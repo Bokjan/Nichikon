@@ -1,7 +1,6 @@
 import type { EnergyItem } from '../../api/client';
 import { selfConsumption, selfSufficiency } from '../../energy/shares';
 import { formatEnergy, withUnit } from '../../format';
-import { SPACE } from '../../noBreak';
 
 /** A part of an amount of energy. */
 export interface Part {
@@ -15,8 +14,8 @@ export interface Part {
 
 /** A share in percent. What is there must not look like nothing, and what lacks something not like all. */
 export function shareText(percent: number): string {
-  if (percent > 0 && percent < 1) return `${withUnit(1, '%')}${SPACE}未満`;
-  if (percent > 99 && percent < 100) return `${withUnit(99, '%')}${SPACE}以上`;
+  if (percent > 0 && percent < 1) return withUnit(1, '%未満');
+  if (percent > 99 && percent < 100) return withUnit(99, '%以上');
   return withUnit(Math.round(percent), '%');
 }
 

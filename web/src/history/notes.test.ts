@@ -47,20 +47,20 @@ describe('the notes on the totals', () => {
 
   it('say from when the energy is, with the year if it is another one', () => {
     expect(notes({ energy: { gap_from: at(-4) } })).toEqual([
-      '測定が途切れていたため、12月9日（水） 23:56 からこの日の最初の測定までの分もすべて含まれています。',
+      '測定が途切れていたため、12月9日（水） 23:56からこの日の最初の測定までの分もすべて含まれています。',
     ]);
     const lastYear = notes({ energy: { gap_from: '2025-12-31T10:00:00Z' }, kind: 'week' });
-    expect(lastYear[0]).toContain('2025年12月31日（水） 19:00 からこの週の');
+    expect(lastYear[0]).toContain('2025年12月31日（水） 19:00からこの週の');
   });
 
   it('say since when the energy is if nothing is known from before', () => {
     const pv_power_w = [...new Array(545).fill(null), 1];
     expect(notes({ power: { pv_power_w } })).toEqual([
-      '9:05 に測定を始めたため、それより前の分は含まれていません。',
+      '9:05に測定を始めたため、それより前の分は含まれていません。',
     ]);
     const coarse = { pv_power_w: [null, null, 1], step_s: 3600 };
     expect(notes({ power: coarse, kind: 'week' })).toEqual([
-      '12月10日（木） 2:00 ごろに測定を始めたため、それより前の分は含まれていません。',
+      '12月10日（木） 2:00ごろに測定を始めたため、それより前の分は含まれていません。',
     ]);
     // The energy of a gap is there, from its beginning on.
     expect(notes({ power: { pv_power_w }, energy: { gap_from: at(-1) } })).toEqual([]);
@@ -106,7 +106,7 @@ describe('the notes on the totals', () => {
 
   it('say up to when the energy is', () => {
     expect(notes({ energy: { energy_until: at(1436) } })).toEqual([
-      '測定が途切れたため、12月10日（木） 23:56 より後の分は含まれていません。',
+      '測定が途切れたため、12月10日（木） 23:56より後の分は含まれていません。',
     ]);
     // As long as the day goes on, the time at which the server was asked counts.
     const asked = Date.parse(at(600));

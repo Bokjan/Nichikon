@@ -15,8 +15,7 @@ export function SeveralDevices() {
           <p>
             コレクターを動かしているコンピューターで、
             {isWindows ? '「ターミナル（管理者）」を開き、' : ''}
-            次のコマンドを実行します。見つかった機器の IP
-            アドレスが「addresses=」の後に表示されます。
+            次のコマンドを実行します。見つかった機器のIPアドレスが「addresses=」の後に表示されます。
           </p>
           <CopyBox label="確認するコマンド" text={collectorCommand(system, 'status')} />
         </li>
@@ -24,15 +23,14 @@ export function SeveralDevices() {
           <p>どれがご自分の機器かを、ルーターの画面などで確認します。</p>
         </li>
         <li>
-          <p>次のコマンドの IP アドレスを、ご自分の機器のものに替えて実行します。</p>
+          <p>次のコマンドのIPアドレスを、ご自分の機器のものに替えて実行します。</p>
           <CopyBox
             label="機器を選ぶコマンド"
             text={collectorCommand(system, 'install --device-ip 192.168.1.20')}
           />
           <p>
-            この後は、ほかのアドレスを探しません。機器の IP
-            アドレスが変わらないように、ルーターで固定してください。自動で探す設定に戻すには、IP
-            アドレスの代わりに <code>auto</code> と入力します。
+            この後は、ほかのアドレスを探しません。機器のIPアドレスが変わらないように、ルーターで固定してください。自動で探す設定に戻すには、IPアドレスの代わりに
+            <code>auto</code>と入力します。
           </p>
         </li>
       </ol>

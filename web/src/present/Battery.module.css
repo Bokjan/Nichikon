@@ -34,6 +34,7 @@
 }
 
 .unit {
+  margin-left: 0.125em;
   font-size: var(--type-body);
   font-weight: 400;
 }

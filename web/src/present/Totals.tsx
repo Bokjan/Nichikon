@@ -3,7 +3,7 @@ import type { Power, Site } from '../api/client';
 import { Amounts } from '../energy/Amounts';
 import { AMOUNTS } from '../energy/columns';
 import { selfSufficiency } from '../energy/shares';
-import { formatMinute, NONE, withUnit } from '../format';
+import { formatMinute, NONE, sideBySide, withUnit } from '../format';
 import type { Difference } from '../history/compare';
 import { Notes } from '../ui/Notes';
 import { notesOn } from './day';
@@ -68,7 +68,7 @@ function thanYesterday({
 }: Partial<Difference> = {}) {
   const isKnown = difference !== NONE;
   return {
-    text: `昨日比 ${difference}${isNoted ? '※' : ''}`,
+    text: sideBySide('昨日比', `${difference}${isNoted ? '※' : ''}`),
     words: isKnown ? `昨日との差：${words}` : '昨日との差は表示できません',
   };
 }

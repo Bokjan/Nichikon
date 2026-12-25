@@ -111,7 +111,7 @@ function ResetLink({ token }: { token: string }) {
       return (
         <Card key="done" title="パスワードを設定しました">
           <p>
-            {link.username}&nbsp;としてログインしました。ほかの端末からはログアウトしました。
+            {link.username}としてログインしました。ほかの端末からはログアウトしました。
             {withdrawnText(link.set)}
           </p>
           <Link to="/" replace className={`${ui.action} ${ui.primary} ${styles.submit}`}>
@@ -134,9 +134,8 @@ function OtherUser({ username }: { username: string }) {
   if (state.kind !== 'in' || state.session.account.username === username) return null;
   return (
     <p>
-      このブラウザでは {state.session.account.username}&nbsp;がログインしています。設定すると、
-      {username}
-      &nbsp;に切り替わります。
+      このブラウザでは{state.session.account.username}がログインしています。設定すると、
+      {username}に切り替わります。
     </p>
   );
 }

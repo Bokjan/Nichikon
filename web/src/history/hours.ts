@@ -1,6 +1,6 @@
 import type { EnergyItem } from '../api/client';
 import { limitsOf } from '../energy/power';
-import { dateIn, formatMinute, knowsZone, offsetIn, tight, withUnit } from '../format';
+import { dateIn, formatMinute, knowsZone, offsetIn, withUnit } from '../format';
 
 const HOUR_MS = 3_600_000;
 
@@ -27,7 +27,7 @@ export function hourNames(starts: readonly (number | string)[], timeZone: string
 
 /** 「13時」. Where the clocks change by half an hour, one also begins in the middle of an hour: 「1:30」. */
 const shortTime = (time: string) =>
-  time.endsWith(':00') ? tight(Number.parseInt(time, 10), '時') : time;
+  time.endsWith(':00') ? withUnit(Number.parseInt(time, 10), '時') : time;
 
 /** Hours that follow each other, from their starts and the end of the last one. */
 function hoursFrom(starts: readonly number[], end: number, timeZone: string): Hour[] {
@@ -36,7 +36,7 @@ function hoursFrom(starts: readonly number[], end: number, timeZone: string): Ho
   const endName = (start: number) => {
     const time = formatMinute(end, timeZone);
     if (!isKnown) return time;
-    return dateIn(end, timeZone) === dateIn(start, timeZone) ? shortTime(time) : tight(24, '時');
+    return dateIn(end, timeZone) === dateIn(start, timeZone) ? shortTime(time) : withUnit(24, '時');
   };
   return starts.map((start, index) => {
     const [from = '', next] = [names[index], names[index + 1]];

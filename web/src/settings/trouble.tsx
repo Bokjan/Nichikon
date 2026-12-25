@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { tight } from '../format';
+import { withUnit } from '../format';
 import type { System } from './command';
 
 interface Trouble {
@@ -20,8 +20,8 @@ export const TROUBLES: readonly Trouble[] = [
     said: 'curl: command not found',
     help: (
       <>
-        curl が入っていません。Raspberry Pi OS、Debian、Ubuntu では、
-        <code>sudo apt install curl</code> で入れてから、もう一度実行してください。
+        curlが入っていません。Raspberry Pi OS、Debian、Ubuntuでは、
+        <code>sudo apt install curl</code>で入れてから、もう一度実行してください。
       </>
     ),
     systems: ['linux'],
@@ -45,12 +45,12 @@ export const TROUBLES: readonly Trouble[] = [
   },
   {
     said: 'the collector needs a 64-bit system',
-    help: `${tight(32, 'ビット')}版の OS では動きません。${tight(64, 'ビット')}版の OS に入れ替えてください。`,
+    help: `${withUnit(32, 'ビット')}版のOSでは動きません。${withUnit(64, 'ビット')}版のOSに入れ替えてください。`,
     systems: ['linux'],
   },
   {
     said: 'no collector for a Mac with an Intel processor',
-    help: 'Intel プロセッサーの Mac には対応していません。別のコンピューターを使ってください。',
+    help: 'IntelプロセッサーのMacには対応していません。別のコンピューターを使ってください。',
     systems: ['macos'],
   },
   {
@@ -90,12 +90,12 @@ export const TROUBLES: readonly Trouble[] = [
   },
   {
     said: 'this computer does not use systemd',
-    help: 'systemd のない Linux には対応していません。Raspberry Pi OS、Debian、Ubuntu などを使ってください。',
+    help: 'systemdのないLinuxには対応していません。Raspberry Pi OS、Debian、Ubuntuなどを使ってください。',
     systems: ['linux'],
   },
   {
     said: 'this needs systemd',
-    help: 'OS のバージョンが古すぎます。OS を新しいバージョンにしてから、もう一度実行してください。',
+    help: 'OSのバージョンが古すぎます。OSを新しいバージョンにしてから、もう一度実行してください。',
     systems: ['linux'],
   },
   {
@@ -108,14 +108,14 @@ export const TROUBLES: readonly Trouble[] = [
   },
   {
     said: 'another program on this computer uses the UDP port',
-    help: '同じコンピューターで、ECHONET Lite を使う別のソフト（Home Assistant など）が動いています。そのソフトを止めると、自動で動き始めます。',
+    help: '同じコンピューターで、ECHONET Liteを使う別のソフト（Home Assistantなど）が動いています。そのソフトを止めると、自動で動き始めます。',
   },
   {
     said: 'no connection so far',
     help: (
       <>
-        コレクターを動かしているコンピューターで {window.location.origin}
-        &nbsp;を開けることと、時計が合っていることを確認してください。つながると、自動で動き始めます。
+        コレクターを動かしているコンピューターで{window.location.origin}
+        を開けることと、時計が合っていることを確認してください。つながると、自動で動き始めます。
       </>
     ),
   },

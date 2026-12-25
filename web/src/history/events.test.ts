@@ -106,7 +106,7 @@ describe('on a time axis', () => {
     expect(words('03:29', '03:30')).toEqual(['モード：グリーンモード']);
     expect(words('03:15', '03:45')).toEqual(['モード：グリーンモード → 蓄電池充電']);
     expect(words('06:54', '06:55')).toEqual(['モード：グリーンモード']);
-    expect(words('06:55', '06:56')).toEqual(['異常（コード 101）', 'モード：グリーンモード']);
+    expect(words('06:55', '06:56')).toEqual(['異常（コード101）', 'モード：グリーンモード']);
     expect(words('08:50', '08:51')).toEqual(['モード：グリーンモード']);
     expect(words('12:29', '12:30')).toContain('出力抑制');
     expect(words('19:54', '19:55')).toContain('自立運転');
@@ -127,9 +127,9 @@ describe('on a time axis', () => {
     );
     expect(notesOnTime(events, items, DAY, TOKYO)).toEqual([
       'グリーンモード以外：蓄電池充電 3:30～6:30',
-      '異常：6:55～8:50（コード 101）',
+      '異常：6:55～8:50（コード101）',
       '自立運転：18:20～19:55',
-      '出力抑制：合計 1 時間 28 分',
+      '出力抑制：合計1時間28分',
     ]);
   });
 
@@ -155,7 +155,7 @@ describe('on a time axis', () => {
       event('fault', '2026-11-29T23:00', '2026-11-30T00:00'),
     );
     expect(notesOnTime(faults, [], periodOf('week', '2026-11-28'), TOKYO)).toEqual([
-      '異常：11月28日（土） 6:55～8:50（コード 101）、11月28日（土） 22:00～11月29日（日） 1:00、11月29日（日） 23:00～24:00（コード 7）、ほか 2 件',
+      '異常：11月28日（土） 6:55～8:50（コード101）、11月28日（土） 22:00～11月29日（日） 1:00、11月29日（日） 23:00～24:00（コード7）、ほか2件',
     ]);
   });
 });
@@ -209,12 +209,12 @@ describe('below bars', () => {
       const row = some[day - 1];
       return row && wordsOf(events, row, MONTH, TOKYO);
     };
-    expect(words(3)).toEqual(['出力抑制：1 時間 35 分']);
-    expect(words(12)).toEqual(['自立運転：1 時間 35 分']);
+    expect(words(3)).toEqual(['出力抑制：1時間35分']);
+    expect(words(12)).toEqual(['自立運転：1時間35分']);
     expect(words(28)).toEqual([
-      '異常：1 時間 55 分（コード 101）',
-      '3:30 から蓄電池充電',
-      '6:30 からグリーンモード',
+      '異常：1時間55分（コード101）',
+      '3:30から蓄電池充電',
+      '6:30からグリーンモード',
     ]);
     expect(words(29)).toEqual([]);
   });
@@ -227,11 +227,11 @@ describe('below bars', () => {
     );
     const row = some[27];
     expect(row && wordsOf(events, row, MONTH, TOKYO)).toEqual([
-      '異常：1 時間 55 分（コード 101、205）',
+      '異常：1時間55分（コード101、205）',
     ]);
-    expect(notesOnBars(events, some, 'day')[0]).toBe('異常：28日（コード 101、205）');
+    expect(notesOnBars(events, some, 'day')[0]).toBe('異常：28日（コード101、205）');
     // The last one is known without them as well.
-    expect(notesOnBars(of(), some, 'day')[0]).toBe('異常：28日（コード 101）');
+    expect(notesOnBars(of(), some, 'day')[0]).toBe('異常：28日（コード101）');
   });
 
   it('are only counted if there are many', () => {
@@ -239,14 +239,14 @@ describe('below bars', () => {
       mode(hour % 2 ? 'selling' : 'green', `2026-11-28T0${hour}:00`, `2026-11-28T0${hour + 1}:00`),
     );
     const row = rows({})[27];
-    expect(row && wordsOf(of(...many), row, MONTH, TOKYO)).toEqual(['モードの切り替え：4 回']);
+    expect(row && wordsOf(of(...many), row, MONTH, TOKYO)).toEqual(['モードの切り替え：4回']);
     expect(row && wordsOf(of(...many.slice(0, 4)), row, MONTH, TOKYO)).toHaveLength(3);
   });
 
   it('are listed by their names', () => {
     expect(notesOnBars(of(...MODES), some, 'day')).toEqual([
       'グリーンモード以外：蓄電池充電（28日）',
-      '異常：28日（コード 101）',
+      '異常：28日（コード101）',
       '自立運転：12日',
       '出力抑制：3日～4日',
     ]);
@@ -256,6 +256,6 @@ describe('below bars', () => {
 
 it('writes a duration as short as it is clear', () => {
   expect([0, 5, 60, 95, 120].map(durationText)).toEqual([
-    ...['0 分', '5 分', '1 時間', '1 時間 35 分', '2 時間'],
+    ...['0分', '5分', '1時間', '1時間35分', '2時間'],
   ]);
 });

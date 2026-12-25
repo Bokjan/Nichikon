@@ -49,10 +49,10 @@ export function BatteryFacts(props: Props & { estimate: LiveState['estimate'] })
         蓄電池
       </h3>
       <p>
-        <span className={styles.what}>残量 </span>
+        <span className={styles.what}>残量</span>{' '}
         <span className={styles.percent}>
           {formatPercent(percent)}
-          {percent !== null && <span className={styles.unit}> %</span>}
+          {percent !== null && <span className={styles.unit}>%</span>}
         </span>
       </p>
       <p className={styles.what}>

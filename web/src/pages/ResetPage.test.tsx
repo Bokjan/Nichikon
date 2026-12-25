@@ -76,7 +76,7 @@ describe('a link', () => {
     await fill(user);
     const done = await heading(DONE);
     await waitFor(() => expect(document.activeElement).toBe(done));
-    expect(screen.getByText(/alice としてログインしました/)).toBeDefined();
+    expect(screen.getByText(/aliceとしてログインしました/)).toBeDefined();
     expect(screen.queryByText(/招待リンク/)).toBeNull();
     expect(server.users.alice?.password).toBe('Another-password');
     expect(store.getState().kind).toBe('in');
@@ -94,7 +94,7 @@ describe('a link', () => {
     await heading(FORM);
     await fill(user);
     await heading(DONE);
-    expect(screen.getByText(/招待リンク 2 件を取り消しました/)).toBeDefined();
+    expect(screen.getByText(/招待リンク2件を取り消しました/)).toBeDefined();
     await user.click(screen.getByRole('link', { name: '「アカウント」を開く' }));
     await heading('アカウント');
     await user.click(screen.getByRole('link', { name: '確認することを見る' }));
@@ -156,7 +156,7 @@ describe('the form', () => {
     const { user } = openApp(LINK);
     await heading(FORM);
     await fill(user, 'Abcdef1');
-    expect(screen.getByRole('alert').textContent).toMatch(/8 文字以上/);
+    expect(screen.getByRole('alert').textContent).toMatch(/8文字以上/);
     expect(server.count(COMPLETE)).toBe(0);
   });
 
@@ -194,7 +194,7 @@ describe('somebody else who is logged in', () => {
     server.user = 'bob';
     const { user, store } = openApp(LINK);
     await heading(FORM);
-    await screen.findByText(/bob がログインしています/);
+    await screen.findByText(/bobがログインしています/);
     server.overrides.set(COMPLETE, () => failure(503, 'unavailable'));
     await fill(user);
     await waitFor(() => expect(screen.getByRole('alert').textContent).not.toBe(''));

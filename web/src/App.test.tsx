@@ -148,7 +148,7 @@ describe('the login', () => {
   });
 
   it.each([
-    [() => failure(429, 'too_many_attempts', { 'Retry-After': '61' }), /2 分後に/],
+    [() => failure(429, 'too_many_attempts', { 'Retry-After': '61' }), /2分後に/],
     [() => failure(503, 'unavailable'), /混み合っています/],
     [() => Promise.reject(new TypeError('Failed to fetch')), /接続できません/],
     [() => new Response('<html>', { status: 502 }), /正しい応答がありません/],
@@ -315,7 +315,7 @@ describe('what does not exist', () => {
     server.users.alice = { password: 'secret', sites: [HOME] };
     act(() => FakeEventSource.last.refuse());
     await heading('「実家」の共有が終了しました');
-    expect(screen.getByText(/carol さんからの招待が必要です/)).toBeDefined();
+    expect(screen.getByText(/carolさんからの招待が必要です/)).toBeDefined();
     // Without a new list, the link would lead back to the same home.
     await waitFor(() => expect(screen.queryByText('実家')).toBeNull());
     await user.click(screen.getByRole('link', { name: '最初の画面へ' }));

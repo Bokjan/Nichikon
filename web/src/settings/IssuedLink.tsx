@@ -1,5 +1,6 @@
 import { type ReactNode, useState } from 'react';
 import { linkTo } from '../links';
+import { JOINER } from '../noBreak';
 import ui from '../ui/ui.module.css';
 import { CopyBox } from './CopyBox';
 import { isLoopback } from './command';
@@ -24,7 +25,8 @@ export function IssuedLink({ label, path, token, message, children }: Props) {
   const send = async () => {
     setProblem('');
     try {
-      await navigator.share({ text: message, url });
+      // Where its lines end is up to the other application, which may not know the character and show it.
+      await navigator.share({ text: message.replaceAll(JOINER, ''), url });
     } catch (error) {
       // Not a problem: the user has thought better of it.
       if (error instanceof DOMException && error.name === 'AbortError') return;

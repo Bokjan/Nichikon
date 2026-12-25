@@ -6,7 +6,7 @@ import { shareText } from './split';
 /** Longer times are rounded to hours. Nobody needs the minutes of a hundred of them. */
 const EXACT_MINUTES = 10 * 60;
 
-/** 「3 時間 20 分」, 「246 時間」 */
+/** 「3時間20分」, 「246時間」 */
 export function longText(minutes: number): string {
   return minutes < EXACT_MINUTES
     ? durationText(minutes)

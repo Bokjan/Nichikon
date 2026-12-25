@@ -10,27 +10,27 @@ const MESSAGES: Record<ErrorCode | ClientErrorCode, string> = {
   invalid_credentials:
     'ユーザー名またはパスワードが違います。どちらも、大文字と小文字は区別されます。',
   wrong_password: '現在のパスワードが違います。',
-  password_too_short: `パスワードは ${withUnit(SHORTEST_PASSWORD, '文字')}以上にしてください。`,
+  password_too_short: `パスワードは${withUnit(SHORTEST_PASSWORD, '文字')}以上にしてください。`,
   password_too_long: 'パスワードが長すぎます。',
   password_too_simple: PASSWORD_RULE,
   password_invalid_characters:
     '使えない文字が含まれています。使えるのは、半角の英数字と記号だけです。',
   not_owner: 'この操作ができるのは、所有者だけです。',
   not_admin: 'この操作ができるのは、サーバーの管理者だけです。',
-  invalid_username: 'ユーザー名に使えるのは、半角の英数字と . _ @ + - だけです。',
+  invalid_username: 'ユーザー名に使えるのは、半角の英数字と記号（. _ @ + -）だけです。',
   username_taken:
     'このユーザー名はすでに使われています。大文字と小文字だけが違う名前も使えません。別の名前にしてください。',
   already_member: 'このアカウントでは、すでに見られます。招待リンクは未使用のままです。',
   other_user:
     '別のタブで、ほかのユーザーがログインしました。画面を確認してから、もう一度お試しください。',
-  too_many_invitations: `上限の ${withUnit(20, '人')}に達しています。新しく招待するには、未使用の招待を取り消してください。住まいの共有では、共有している相手も人数に含みます。`,
-  too_many_new_users: `招待で増やせるユーザーは、${withUnit(30, '日間')}に ${withUnit(20, '人')}までです。未使用の招待と、あなたを招待した人や同じ人に招待された人の分も、合わせて数えます。日を改めるか、サーバーの管理者に招待を頼んでください。`,
+  too_many_invitations: `上限の${withUnit(20, '人')}に達しています。新しく招待するには、未使用の招待を取り消してください。住まいの共有では、共有している相手も人数に含みます。`,
+  too_many_new_users: `招待で増やせるユーザーは、${withUnit(30, '日間')}に${withUnit(20, '人')}までです。未使用の招待と、あなたを招待した人や同じ人に招待された人の分も、合わせて数えます。日を改めるか、サーバーの管理者に招待を頼んでください。`,
   owner_cannot_leave: '所有者は、共有から抜けられません。',
   invalid_name: `${withUnit('1～50', '文字')}で入力してください。改行や特殊な文字は使えません。`,
   invalid_timezone: 'このタイムゾーンは使えません。',
   name_taken: '同じ名前の住まいがすでにあります。別の名前にしてください。',
-  too_many_sites: `追加できる住まいは ${withUnit(10, 'か所')}までです。`,
-  too_many_collectors: `認証情報は、一つの住まいにつき ${withUnit(10, '件')}までです。使っていないものを失効させてください。`,
+  too_many_sites: `追加できる住まいは${withUnit(10, 'か所')}までです。`,
+  too_many_collectors: `認証情報は、一つの住まいにつき${withUnit(10, '件')}までです。使っていないものを失効させてください。`,
   device_changed:
     '途中で機器の状態が変わったため、変更できませんでした。画面を確認してから、もう一度お試しください。',
   device_elsewhere: 'この機器は別の住まいに登録されています。',
@@ -79,8 +79,8 @@ export const linksOf = ({ is_admin }: Account) =>
 /** What a new password has made useless. Nothing if there was none. */
 export function withdrawnText({ withdrawn_invitations, withdrawn_resets }: PasswordSet): string {
   const kinds = [
-    withdrawn_invitations > 0 && `招待リンク ${withUnit(withdrawn_invitations, '件')}`,
-    withdrawn_resets > 0 && `再設定リンク ${withUnit(withdrawn_resets, '件')}`,
+    withdrawn_invitations > 0 && `招待リンク${withUnit(withdrawn_invitations, '件')}`,
+    withdrawn_resets > 0 && `再設定リンク${withUnit(withdrawn_resets, '件')}`,
   ].filter(Boolean);
   return kinds.length === 0
     ? ''

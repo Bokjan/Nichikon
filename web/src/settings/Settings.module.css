@@ -130,6 +130,11 @@
   gap: 10px;
 }
 
+/* An option of a command, within which a line could end after its hyphens. */
+.run p > code {
+  white-space: nowrap;
+}
+
 .instructions {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

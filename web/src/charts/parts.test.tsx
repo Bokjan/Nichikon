@@ -43,7 +43,7 @@ it('has the same room beside each place, for the widest of all', () => {
     // All digits are equally wide.
     times: ['0:00', '00:00'],
     columns: [
-      ['消費', '最大 0.00', '0.00 kW'],
+      ['消費', '最大0.00', '0.00 kW'],
       ['買電', null, '00.00 kW'],
       ['売電', null, '－'],
     ],
@@ -59,11 +59,11 @@ it('has the unit only at the value, but says it', () => {
   const [row] = container.querySelectorAll('tr');
   expect([...(row?.children ?? [])].map((cell) => cell.textContent)).toEqual([
     '消費',
-    '最大 1.90',
+    '最大1.90',
     '0.40 kW',
   ]);
   expect(reading.rows.map((row) => inWords(row).replaceAll('\u00a0', ' '))).toEqual([
-    '消費 0.40 kW（最大 1.90 kW）',
+    '消費 0.40 kW（最大1.90 kW）',
     '買電 1.20 kW',
   ]);
 });

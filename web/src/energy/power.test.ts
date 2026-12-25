@@ -31,11 +31,11 @@ it('has the values at a moment, and does not make up those that are missing', ()
   // The name says the direction, and there is none if nothing flows.
   expect(textAt(0)).toEqual([
     ...['発電 0.00 kW', '消費 0.00 kW', '買電 1.20 kW', '充電 0.80 kW'],
-    '残量 9 %（1.2 kWh）',
+    '残量 9%（1.2 kWh）',
   ]);
   expect(textAt(1)).toEqual([
     ...['発電 1.50 kW', '消費 －', '系統 0.00 kW', '蓄電池 －'],
-    '残量 8 %',
+    '残量 8%',
   ]);
 });
 

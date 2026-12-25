@@ -84,7 +84,7 @@ function Overview({ settings, now }: { settings: SiteSettings; now: number }) {
         <LinkRow to={`${path}/sharing`} label="共有" value={<SharingState settings={settings} />} />
         <FactRow
           label="タイムゾーン"
-          remark={<>1&nbsp;日の区切りに使うため、変更できません</>}
+          remark={`${withUnit(1, '日')}の区切りに使うため、変更できません`}
           value={zoneName(site.timezone)}
         />
       </Group>
@@ -118,5 +118,5 @@ function SharingState({ settings }: { settings: SiteSettings }) {
   const { viewers, invitations } = data;
   const people = viewers.length === 0 ? 'なし' : withUnit(viewers.length, '人');
   if (invitations.length === 0) return people;
-  return `${people}（招待中 ${withUnit(invitations.length, '件')}）`;
+  return `${people}（招待中${withUnit(invitations.length, '件')}）`;
 }

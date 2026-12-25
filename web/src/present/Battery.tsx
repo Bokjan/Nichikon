@@ -30,10 +30,10 @@ export const Battery = memo(function Battery({ reading, estimate, isStale }: Pro
         <p className={styles.estimate}>{reading && !isStale && estimateText(estimate, reading)}</p>
       </div>
       <p className={styles.charge}>
-        <span className={styles.what}>残量 </span>
+        <span className={styles.what}>残量</span>{' '}
         <span className={styles.percent}>
           {formatPercent(percent)}
-          {percent !== null && <span className={styles.unit}> %</span>}
+          {percent !== null && <span className={styles.unit}>%</span>}
         </span>
         <Stored reading={reading} className={styles.stored} />
       </p>
@@ -59,7 +59,8 @@ export function Stored({ reading, className }: StoredProps) {
         {stored.left} / {withUnit(stored.full, 'kWh')}
       </span>
       <span className={ui.hidden}>
-        、{withUnit(stored.full, 'kWh のうち')} {withUnit(stored.left, 'kWh')}
+        、{withUnit(stored.full, 'kWhのうち')}
+        {withUnit(stored.left, 'kWh')}
       </span>
     </span>
   );

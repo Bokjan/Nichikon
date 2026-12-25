@@ -1,6 +1,6 @@
 import { memo, useMemo } from 'react';
 import type { EnergyItem, Site } from '../api/client';
-import { formatFullDay, tight, withUnit } from '../format';
+import { formatFullDay, withUnit } from '../format';
 import { PLACE_ICONS } from '../layout/icons';
 import { Notes } from '../ui/Notes';
 import { Select } from '../ui/Select';
@@ -73,7 +73,7 @@ interface BodyProps {
   site: Site;
 }
 
-const LEAP_DAY = `${tight(2, '月')}${tight(29, '日')}`;
+const LEAP_DAY = `${withUnit(2, '月')}${withUnit(29, '日')}`;
 
 function Body({ data, comparison, period, firstDay, site }: BodyProps) {
   const { other, isBefore, compare } = comparison;
@@ -86,7 +86,7 @@ function Body({ data, comparison, period, firstDay, site }: BodyProps) {
     return (
       <Note>
         {titleOf(other)}の記録はありません。
-        {firstDay !== null && `記録は ${formatFullDay(firstDay)}に始まりました。`}
+        {firstDay !== null && `記録は${formatFullDay(firstDay)}に始まりました。`}
       </Note>
     );
   }
@@ -98,10 +98,10 @@ function Body({ data, comparison, period, firstDay, site }: BodyProps) {
         対象：{otherTitle(other, period, compare)}
         {compare === 'year' &&
           period.kind === 'week' &&
-          `（曜日をそろえた ${withUnit(52, '週前')}）`}
+          `（曜日をそろえた${withUnit(52, '週前')}）`}
         {part !== null && (
           <>
-            、途中のため <span className={styles.part}>{part}</span>で比較
+            、途中のため<span className={styles.part}>{part}</span>で比較
           </>
         )}
       </p>
@@ -149,7 +149,7 @@ function resultOf(
   const { kind } = period;
   const names = { here: KINDS[kind].self, there: nameOf(kind, compare) };
   const early = (what: string) => ({
-    ...{ compared: null, part: null, problem: `最初の ${what}が終わると比較できます。` },
+    ...{ compared: null, part: null, problem: `最初の${what}が終わると比較できます。` },
   });
   if (other === null || common === null) return early(withUnit(1, '日'));
   const isFirst = ({ from, to }: Days) => firstDay !== null && from <= firstDay && firstDay < to;
@@ -183,7 +183,7 @@ function resultOf(
 
   const { isWhole } = common;
   const [here, there] = [partText(kind, common.here), partText(kind, common.there)];
-  const both = here === there ? here : `${names.here}は ${here}、${names.there}は ${there}`;
+  const both = here === there ? here : `${names.here}は${here}、${names.there}は${there}`;
   const part = isWhole ? null : both;
   // Those of a day are its hours, and there is always all of it.
   const cut = (items: readonly EnergyItem[], days: Days) =>
@@ -241,7 +241,7 @@ function Differences({ period, other, compare, compared }: DifferencesProps) {
               <th scope="row" data-place={row.place ?? undefined}>
                 {Icon && <Icon />}
                 {row.name}
-                {row.place === null && <span className={styles.unit}> %</span>}
+                {row.place === null && <span className={styles.unit}>%</span>}
               </th>
               <td>{row.here}</td>
               <td>{row.there}</td>

@@ -111,7 +111,7 @@ export function batteryText({
 }
 
 /**
- * 「約 2 時間で満充電」
+ * 「約2時間で満充電」
  *
  * `null` if that is not what the battery is doing just now. The server goes by the last 15 minutes,
  * so after a change it would for a while say when a battery will be empty that is being charged.
@@ -123,7 +123,7 @@ export function estimateText(
   if (!estimate || !isFlowing(reading.battery_power_w)) return null;
   const { kind, minutes } = estimate;
   if (batteryText(reading) !== (kind === 'full' ? '充電中' : '放電中')) return null;
-  return `約 ${durationText(minutes)}で${kind === 'full' ? '満充電' : '空'}`;
+  return `約${durationText(minutes)}で${kind === 'full' ? '満充電' : '空'}`;
 }
 
 function durationText(minutes: number): string {
@@ -132,9 +132,7 @@ function durationText(minutes: number): string {
   if (hours === 0) return withUnit(rest, '分');
   // The server rounds to half an hour from one hour on.
   if (rest === 30) return withUnit(hours, '時間半');
-  return rest === 0
-    ? withUnit(hours, '時間')
-    : `${withUnit(hours, '時間')} ${withUnit(rest, '分')}`;
+  return rest === 0 ? withUnit(hours, '時間') : `${withUnit(hours, '時間')}${withUnit(rest, '分')}`;
 }
 
 /** How much of the battery is filled in the picture, from 0 to 1. */

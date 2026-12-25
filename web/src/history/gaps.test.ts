@@ -122,7 +122,7 @@ describe('several gaps', () => {
     ]);
     expect(notes(31, over(4, 10, 20, 25))).toEqual([
       [
-        '測定が途切れた期間が 4 回あります。その間の分は、次に測定できた日の分に含まれています。',
+        '測定が途切れた期間が4回あります。その間の分は、次に測定できた日の分に含まれています。',
         false,
       ],
     ]);
@@ -130,7 +130,7 @@ describe('several gaps', () => {
 
   it('do not say where the energy is if that is lost for one of them', () => {
     const lost = { ...over(4, 10, 20, 25), 5: null, 6: { device_replaced: true } };
-    expect(notes(31, lost)).toEqual([['測定が途切れた期間が 4 回あります。', true]]);
+    expect(notes(31, lost)).toEqual([['測定が途切れた期間が4回あります。', true]]);
   });
 
   it('can follow each other within a day', () => {

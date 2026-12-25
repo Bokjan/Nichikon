@@ -1,6 +1,6 @@
 import type { EnergyItem } from '../api/client';
 import { limitsOf } from '../energy/power';
-import { formatDay, formatMonth, partsOf, tight } from '../format';
+import { formatDay, formatMonth, partsOf, withUnit } from '../format';
 import { type Hour, hoursOfItems } from './hours';
 import { hasEnergy, type Mark, marksOf } from './notes';
 import {
@@ -73,11 +73,11 @@ export const NAMES: Record<
   Dated,
   { short: (date: string) => string; full: (date: string) => string }
 > = {
-  day: { short: (date) => tight(partsOf(date).day, '日'), full: formatDay },
-  month: { short: (date) => tight(partsOf(date).month, '月'), full: formatMonth },
+  day: { short: (date) => withUnit(partsOf(date).day, '日'), full: formatDay },
+  month: { short: (date) => withUnit(partsOf(date).month, '月'), full: formatMonth },
   year: {
-    short: (date) => tight(partsOf(date).year, '年'),
-    full: (date) => tight(partsOf(date).year, '年'),
+    short: (date) => withUnit(partsOf(date).year, '年'),
+    full: (date) => withUnit(partsOf(date).year, '年'),
   },
 };
 

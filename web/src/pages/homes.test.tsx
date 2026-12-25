@@ -127,12 +127,12 @@ describe('adding a home', () => {
   it('finds a wrong name before the server does', async () => {
     const { user } = await open();
     await user.type(field('住まいの名前'), '　 {Enter}');
-    expect(alerts()).toMatch(/1～50 文字/);
+    expect(alerts()).toMatch(/1～50文字/);
     expect(field('住まいの名前').getAttribute('aria-invalid')).toBe('true');
     expect(document.activeElement).toBe(field('住まいの名前'));
     await user.clear(field('住まいの名前'));
     await user.type(field('住まいの名前'), `${'𠮷'.repeat(51)}{Enter}`);
-    expect(alerts()).toMatch(/1～50 文字/);
+    expect(alerts()).toMatch(/1～50文字/);
     expect(server.changes).toEqual([]);
     // Counted as the server does it.
     await user.clear(field('住まいの名前'));
@@ -153,7 +153,7 @@ describe('adding a home', () => {
     await user.type(field('住まいの名前'), '{Enter}');
     expect(server.count(ADD)).toBe(2);
     answer.answer(failure(409, 'too_many_sites'));
-    await waitFor(() => expect(alerts()).toMatch(/10 か所まで/));
+    await waitFor(() => expect(alerts()).toMatch(/10か所まで/));
     expect(field('住まいの名前').getAttribute('aria-invalid')).toBe('false');
     expect(field('住まいの名前').value).toBe('自宅');
   });
@@ -484,7 +484,7 @@ describe('the steps of the installation', () => {
     const { user } = await open();
     server.overrides.set(ISSUE, () => failure(409, 'too_many_collectors'));
     await user.click(button('認証情報を発行'));
-    await waitFor(() => expect(alerts()).toMatch(/10 件まで/));
+    await waitFor(() => expect(alerts()).toMatch(/10件まで/));
     server.overrides.set(SETTINGS, () => failure(503, 'unavailable'));
     await pass(20_000);
     expect(status()).toMatch(/最新の状態を確認できません/);
@@ -618,7 +618,7 @@ describe('the settings', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     server.viewers = [{ id: 2, username: 'bob', since: '2026-12-20T00:00:00Z' }];
     await open();
-    await waitFor(() => expect(row('共有')).toMatch(/^共有 1\s人$/));
+    await waitFor(() => expect(row('共有')).toMatch(/^共有 1人$/));
     expect(row('住まいの名前')).toBe('住まいの名前 自宅');
     expect(row('蓄電システム')).toBe('蓄電システム 通信中');
     expect(row('コレクター')).toBe('コレクター 接続中');
@@ -634,7 +634,7 @@ describe('the settings', () => {
     server.invitations = [invitationOf()];
     set({ credentials: [credentialOf()] });
     await pass(15_000);
-    expect(row('共有')).toMatch(/^共有 なし（招待中 1\s件）$/);
+    expect(row('共有')).toMatch(/^共有 なし（招待中1件）$/);
     expect(row('蓄電システム')).toBe('蓄電システム 未登録');
     expect(row('コレクター')).toBe('コレクター 未使用');
     expect(main().getByRole('link', { name: '準備の手順を続ける' }).getAttribute('href')).toBe(
@@ -645,7 +645,7 @@ describe('the settings', () => {
     await pass(5000);
     expect(row('コレクター')).toBe('コレクター 認証情報なし');
     // What was there last is not wrong for that.
-    expect(row('共有')).toMatch(/^共有 なし（招待中 1\s件）$/);
+    expect(row('共有')).toMatch(/^共有 なし（招待中1件）$/);
   });
 
   it.each([
@@ -826,7 +826,7 @@ describe('the settings', () => {
     for (const [said, help] of [
       ['the server refused the credential', '認証情報が違うか'],
       ['another program on this computer uses the UDP port', '別のソフト'],
-      ['no connection so far', 'https://battery.example\u00a0を開けることと'],
+      ['no connection so far', 'https://battery.exampleを開けることと'],
     ] as const) {
       expect(main().getByText(said).nextElementSibling?.textContent).toContain(help);
     }
@@ -837,11 +837,11 @@ describe('the settings', () => {
     await user.click(main().getByText('コレクターを動かす手順'));
     expect(text()).toContain('sudo /usr/local/bin/nichikon-collector uninstall');
     expect(text()).toContain('this computer does not use systemd');
-    expect(text()).toContain('貼り付けるには Ctrl+Shift+V を押します');
+    expect(text()).toContain('貼り付けるにはCtrl+Shift+Vを押します');
     expect(text()).not.toContain('FileVault');
     await user.click(button('macOS'));
     expect(text()).toContain("Nichikon Collector/nichikon-collector' uninstall");
-    expect(text()).toContain('貼り付けるには command+V を押します');
+    expect(text()).toContain('貼り付けるにはcommand+Vを押します');
     expect(text()).toContain('FileVault');
     await user.click(button('Windows'));
     expect(button('Windows').getAttribute('aria-pressed')).toBe('true');
@@ -875,7 +875,7 @@ describe('the settings', () => {
 
   it('revoke a credential only after a question', async () => {
     const { user } = await open('collector');
-    await user.click(button('「Raspberry Pi」（番号 1）を失効させる'));
+    await user.click(button('「Raspberry Pi」（番号1）を失効させる'));
     const question = dialog(/失効させますか/);
     // Not the button that cannot be undone.
     expect(document.activeElement).toBe(question.getByRole('heading'));
@@ -883,7 +883,7 @@ describe('the settings', () => {
     await user.click(question.getByRole('button', { name: '閉じる' }));
     expect(server.changes).toEqual([]);
 
-    await user.click(button('「Raspberry Pi」（番号 1）を失効させる'));
+    await user.click(button('「Raspberry Pi」（番号1）を失効させる'));
     server.overrides.set('DELETE /api/v1/sites/1/collectors/1', () => failure(503, 'unavailable'));
     const revoke = () => dialog(/失効させますか/).getByRole('button', { name: '失効させる' });
     await user.click(revoke());
@@ -901,7 +901,7 @@ describe('the settings', () => {
   it('say so if a credential has gone while the question was open', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const { user } = await open('collector');
-    await user.click(button('「Raspberry Pi」（番号 1）を失効させる'));
+    await user.click(button('「Raspberry Pi」（番号1）を失効させる'));
     server.overrides.set('DELETE /api/v1/sites/1/collectors/1', () => {
       // Done, but the answer is lost.
       set({ device: DEVICE, has_reading: true });
@@ -910,7 +910,7 @@ describe('the settings', () => {
     await user.click(dialog(/失効させますか/).getByRole('button', { name: '失効させる' }));
     await pass(5000);
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(document.activeElement?.textContent).toMatch(/番号 1）はすでに失効しています/);
+    expect(document.activeElement?.textContent).toMatch(/番号1）はすでに失効しています/);
   });
 
   it('take over a new name everywhere if the answer was lost', async () => {
@@ -1016,7 +1016,7 @@ describe('the settings', () => {
     await pass(5000);
     expect(help()).toBe(true);
     expect(text()).toContain(
-      '見つかると、ここで切り替えられます。見つかるまで最長 1 時間ほどかかります。',
+      '見つかると、ここで切り替えられます。見つかるまで最長1時間ほどかかります。',
     );
     expect(text()).toContain('コレクターを再起動してください');
   });
@@ -1080,7 +1080,7 @@ describe('the settings', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true, now: Date.parse('2026-12-24T03:00:00Z') });
     const refused_connection = { reason: 'clock_skew', at: '2026-12-24T02:30:00Z' } as const;
     const { user } = await open(undefined, { credentials: [credentialOf()], refused_connection });
-    expect(text()).toMatch(/時計がずれています（11:30\s時点）/);
+    expect(text()).toMatch(/時計がずれています（11:30時点）/);
     await user.click(main().getByRole('link', { name: '「コレクター」を開く' }));
     await heading('コレクター');
     expect(text()).toContain('時刻を自動で合わせる');

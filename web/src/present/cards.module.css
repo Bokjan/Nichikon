@@ -48,6 +48,7 @@
 }
 
 .unit {
+  margin-left: 0.125em;
   font-size: var(--type-medium);
   font-weight: 400;
 }

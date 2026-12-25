@@ -42,9 +42,9 @@ describe('the owner of a home', () => {
     await waitFor(() => expect(document.activeElement).toBe(done));
     expect(server.changes).toEqual([{ name: INVITE, body: { note: '母' } }]);
     expect(link()).toEqual([`${window.location.origin}/invitation#made-up-101`]);
-    expect(screen.getByRole('main').textContent).toMatch(/7 日以内に一度だけ/);
+    expect(screen.getByRole('main').textContent).toMatch(/7日以内に一度だけ/);
     expect(note().value).toBe('');
-    const open = await main().findByRole('heading', { name: /母 番号 101/ });
+    const open = await main().findByRole('heading', { name: /母 番号101/ });
     expect(open.closest('li')?.textContent).toMatch(/期限12月31日 9:00/);
     // The next one takes the place of the last, and there is one message.
     await user.click(button('招待リンクを作る'));
@@ -58,7 +58,7 @@ describe('the owner of a home', () => {
     await heading('共有');
     await main().findByText('まだ誰とも共有していません。');
     await user.type(note(), `${'あ'.repeat(51)}{Enter}`);
-    expect(screen.getByRole('main').textContent).toMatch(/1～50 文字/);
+    expect(screen.getByRole('main').textContent).toMatch(/1～50文字/);
     expect(server.changes).toEqual([]);
     await user.clear(note());
     await user.click(button('招待リンクを作る'));
@@ -72,10 +72,10 @@ describe('the owner of a home', () => {
     await heading('共有');
     await main().findByText('まだ誰とも共有していません。');
     await user.click(button('招待リンクを作る'));
-    await main().findByText(/上限の 20 人/);
+    await main().findByText(/上限の20人/);
     server.overrides.set(INVITE, () => failure(409, 'too_many_new_users'));
     await user.click(button('招待リンクを作る'));
-    await main().findByText(/30 日間に 20 人まで/);
+    await main().findByText(/30日間に20人まで/);
     expect(link()).toEqual([]);
   });
 
@@ -86,7 +86,7 @@ describe('the owner of a home', () => {
     await user.type(note(), '母{Enter}');
     await user.click(await main().findByRole('button', { name: /「母」への招待.*を取り消す/ }));
     await user.click(button('招待を取り消す'));
-    await main().findByText('「母」への招待（番号 101）を取り消しました。');
+    await main().findByText('「母」への招待（番号101）を取り消しました。');
     expect(link()).toEqual([]);
     await waitFor(() => expect(server.count(OPEN)).toBeGreaterThan(2));
     // Not a second time in other words, which leave open what has happened.
@@ -103,7 +103,7 @@ describe('the owner of a home', () => {
     await main().findByRole('button', { name: /「母」への招待.*を取り消す/ });
     await user.click(button(/「父」への招待.*を取り消す/));
     await user.click(button('招待を取り消す'));
-    await main().findByText('「父」への招待（番号 7）を取り消しました。');
+    await main().findByText('「父」への招待（番号7）を取り消しました。');
     expect(link()).toEqual([`${window.location.origin}/invitation#made-up-101`]);
   });
 
@@ -141,14 +141,14 @@ describe('the owner of a home', () => {
     server.invitations = [invitationOf()];
     const { user } = openApp(SETTINGS);
     await heading('共有');
-    await user.click(await main().findByRole('button', { name: 'bob さんとの共有を解除' }));
-    const question = screen.getByRole('dialog', { name: 'bob さんとの共有を解除しますか' });
+    await user.click(await main().findByRole('button', { name: 'bobさんとの共有を解除' }));
+    const question = screen.getByRole('dialog', { name: 'bobさんとの共有を解除しますか' });
     expect(question.textContent).toMatch(/「自宅」を見られなくなります/);
     // What has been fetched stays for as long, see `refetchInterval` in the frame.
-    expect(question.textContent).toMatch(/開いている画面も、1 分以内に/);
+    expect(question.textContent).toMatch(/開いている画面も、1分以内に/);
     expect(question.textContent).toMatch(/未使用の招待リンクが残っています/);
     await user.click(within(question).getByRole('button', { name: '共有を解除する' }));
-    await main().findByText('bob さんとの共有を解除しました。');
+    await main().findByText('bobさんとの共有を解除しました。');
     expect(server.changes.map(({ name }) => name)).toEqual(['DELETE /api/v1/sites/1/members/2']);
     await waitFor(() => expect(main().queryByRole('heading', { name: 'bob' })).toBeNull());
     expect(main().getByRole('heading', { name: 'carol' })).toBeDefined();
@@ -161,7 +161,7 @@ describe('the owner of a home', () => {
     await user.click(await main().findByRole('button', { name: /との共有を解除$/ }));
     server.viewers = [];
     await user.click(button('共有を解除する'));
-    await main().findByText('bob さんとの共有を解除しました。');
+    await main().findByText('bobさんとの共有を解除しました。');
   });
 
   it('is told if the lists cannot be loaded', async () => {
@@ -315,7 +315,7 @@ describe('an administrator', () => {
     await user.click(first as HTMLElement);
     await heading('サーバーの管理');
     expect(main().getByRole('link', { name: /^ユーザー \d/ }).textContent).toMatch(
-      /^ユーザー 2\s人$/,
+      /^ユーザー 2人$/,
     );
     // Nothing waits to be used.
     expect(main().getByRole('link', { name: /^ユーザーを招待/ }).textContent).toBe(
@@ -329,7 +329,7 @@ describe('an administrator', () => {
     );
     expect(texts).toEqual([
       '2026年12月1日（火）に登録',
-      '2026年12月2日（水）に登録（alice さんが招待）',
+      '2026年12月2日（水）に登録（aliceさんが招待）',
     ]);
   });
 
@@ -345,7 +345,7 @@ describe('an administrator', () => {
     const { user } = openApp('/admin');
     await heading('サーバーの管理');
     const row = main().getByRole('link', { name: /^ユーザーを招待/ });
-    expect(row.textContent).toMatch(/^ユーザーを招待 招待中 1\s件$/);
+    expect(row.textContent).toMatch(/^ユーザーを招待 招待中1件$/);
     await user.click(row);
     await heading('ユーザーを招待');
     const listed = main().getByRole('heading', { name: /同僚/ }).closest('li');
@@ -356,18 +356,18 @@ describe('an administrator', () => {
     await user.click(button(/「同僚」への招待.*を取り消す/));
     const question = screen.getByRole('dialog', { name: /「同僚」への招待/ });
     await user.click(within(question).getByRole('button', { name: '招待を取り消す' }));
-    await main().findByText('「同僚」への招待（番号 3）を取り消しました。');
+    await main().findByText('「同僚」への招待（番号3）を取り消しました。');
     expect(server.changes.at(-1)?.name).toBe('DELETE /api/v1/admin/invitations/3');
   });
 
   it('issues a link for a new password', async () => {
     const { user } = openApp('/admin/users');
     await heading('ユーザー');
-    await user.click(button('bob さんのパスワードの再設定'));
-    const question = screen.getByRole('dialog', { name: 'bob さんの再設定リンクを作りますか' });
+    await user.click(button('bobさんのパスワードの再設定'));
+    const question = screen.getByRole('dialog', { name: 'bobさんの再設定リンクを作りますか' });
     expect(question.textContent).toMatch(/すべてログアウトされます/);
     await user.click(within(question).getByRole('button', { name: '再設定リンクを作る' }));
-    const done = await main().findByText(/bob さんの再設定リンクを作りました/);
+    const done = await main().findByText(/bobさんの再設定リンクを作りました/);
     await waitFor(() => expect(document.activeElement).toBe(done));
     expect(link()).toEqual([`${window.location.origin}/password-reset#made-up-101`]);
     expect(server.changes.at(-1)?.name).toBe('POST /api/v1/admin/users/2/password-reset');

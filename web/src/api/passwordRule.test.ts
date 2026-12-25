@@ -42,10 +42,10 @@ describe('the rule is that of the server', () => {
 
 it('names what is missing', () => {
   const explain = (password: string) => explainPassword('password_too_simple', password);
-  expect(explain('abcdefg1')).toBe('あと 1 種類必要です。大文字か記号を加えてください。');
-  expect(explain('ABCDEFG!')).toBe('あと 1 種類必要です。小文字か数字を加えてください。');
+  expect(explain('abcdefg1')).toBe('あと1種類必要です。大文字か記号を加えてください。');
+  expect(explain('ABCDEFG!')).toBe('あと1種類必要です。小文字か数字を加えてください。');
   expect(explain('abcdefgh')).toBe(
-    'あと 2 種類必要です。大文字・数字・記号のうち 2 種類を加えてください。',
+    'あと2種類必要です。大文字・数字・記号のうち2種類を加えてください。',
   );
 });
 

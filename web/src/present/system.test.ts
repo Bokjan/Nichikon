@@ -25,10 +25,10 @@ it('says of each part how it is', () => {
     { name: 'コレクター', value: '接続中' },
     { name: '蓄電システム', value: '正常' },
     { name: '系統', value: '連系中' },
-    { name: '電池の健康度', value: '98 %' },
+    { name: '電池の健康度', value: '98%' },
   ]);
   expect(values(live({ grid: 'islanded' }, { fault: true }))).toEqual([
-    ...['接続中', '異常あり', '自立運転中', '98 %'],
+    ...['接続中', '異常あり', '自立運転中', '98%'],
   ]);
 });
 

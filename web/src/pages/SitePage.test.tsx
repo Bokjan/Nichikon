@@ -139,7 +139,7 @@ describe('the flow', () => {
       expect(text).toContain(part);
     }
     expect(battery()).toBe(
-      '蓄電池充電中約 2 時間で満充電残量 56 %6.0 / 13.0 kWh、13.0 kWh のうち 6.0 kWh',
+      '蓄電池充電中約2時間で満充電残量 56%6.0 / 13.0 kWh、13.0 kWhのうち6.0 kWh',
     );
     expect(text).not.toContain('出力抑制中');
     // The sun and the grid towards the house, and from there to the battery.
@@ -196,7 +196,7 @@ describe('the flow', () => {
     sendReading({ soc_percent: 60, dischargeable_wh: 7700 });
     const spoken = screen.getByText(/^残量/).closest('p')?.cloneNode(true) as HTMLElement;
     for (const hidden of spoken.querySelectorAll('[aria-hidden]')) hidden.remove();
-    expect(spoken.textContent).toBe('残量 60 %、13.0 kWh のうち 7.7 kWh');
+    expect(spoken.textContent).toBe('残量 60%、13.0 kWhのうち7.7 kWh');
     // Live numbers would be read out each second.
     expect(screen.getByText('7.7 / 13.0 kWh').closest('[aria-live], [role=status]')).toBeNull();
   });
@@ -209,7 +209,7 @@ describe('the flow', () => {
       { dischargeable_wh: 0, discharge_capacity_wh: 0 },
     ]) {
       sendReading({ soc_percent: 60, ...change });
-      expect(battery()).toBe('蓄電池充電中残量 60 %');
+      expect(battery()).toBe('蓄電池充電中残量 60%');
     }
   });
 
@@ -248,7 +248,7 @@ describe('values that are not those of the present', () => {
     expect(kindOf(new RegExp(title.replace(/[()（）]/g, '.')))).toBe('warning');
     expect(isDimmed()).toBe(true);
     expect(moving()).toEqual([]);
-    expect(battery()).toContain('残量 56 %');
+    expect(battery()).toContain('残量 56%');
     expect(battery()).not.toContain('満充電');
     // The values themselves are still there, and their time.
     expect(flow()).toContain('太陽光 3.21 kW');
@@ -434,7 +434,7 @@ describe('while the collector is expected back', () => {
     expect(notices()[0]).toContain('機器に異常があります');
     sendReading({ fault: true, ts: '2026-12-24T02:50:00Z', age_s: 600 });
     expect(notices()).toHaveLength(1);
-    expect(notices()[0]).toContain('機器に異常がありました（11:50 時点）');
+    expect(notices()[0]).toContain('機器に異常がありました（11:50時点）');
   });
 
   it('waits without any values, too', async () => {
@@ -480,7 +480,7 @@ describe('a fault', () => {
     sendCollector({ connection: 'offline' });
     expect(notices().map((text) => text?.slice(0, 5))).toEqual(['コレクター', '機器に異常']);
     // Nobody knows whether it is still there.
-    expect(notices()[1]).toContain('機器に異常がありました（11:59 時点）');
+    expect(notices()[1]).toContain('機器に異常がありました（11:59時点）');
     expect(kindOf(/機器に異常/)).toBe('fault');
     send('state', STATE);
     expect(notices()).toHaveLength(1);
@@ -515,7 +515,7 @@ describe('operation without the grid', () => {
     sendReading();
     send('state', { ...ISLANDED, collector: { ...STATE.collector, connection: 'offline' } });
     expect(notices()).toHaveLength(2);
-    expect(notices()[1]).toContain('自立運転中でした（11:59 時点）');
+    expect(notices()[1]).toContain('自立運転中でした（11:59時点）');
     expect(notices()[1]).toContain('動いていました');
   });
 
@@ -525,7 +525,7 @@ describe('operation without the grid', () => {
     // The state has just come, and a reading of the present may follow in a moment.
     sendReading({ ts: '2026-12-24T02:50:00Z', age_s: 600 });
     expect(notices()).toHaveLength(1);
-    expect(notices()[0]).toContain('自立運転中でした（11:50 時点）');
+    expect(notices()[0]).toContain('自立運転中でした（11:50時点）');
     sendReading();
     expect(notices()[0]).toContain('自立運転中です');
   });
@@ -589,7 +589,7 @@ describe('the totals and curves of today', () => {
 
   it('are shown', async () => {
     await openConnected();
-    expect(totals()).toContain('自給率 75 %');
+    expect(totals()).toContain('自給率 75%');
     expect(totals()).toContain('発電12.3 kWh消費10.0 kWh買電2.5 kWh売電0.1 kWh');
     expect(totals()).not.toContain('＊');
     const [power, grid, charge] = drawn;
@@ -605,10 +605,10 @@ describe('the totals and curves of today', () => {
     expect(charge?.series[0]?.values).toEqual([40, 41, null, 42]);
     expect(new Set(drawn.map(({ ticks }) => ticks)).size).toBe(1);
     expect(drawn.map(({ stepMinutes }) => stepMinutes)).toEqual([1, 1, 1]);
-    expect(section('今日の推移')).toContain('発電は最大 1.50 kW（0:01）。');
+    expect(section('今日の推移')).toContain('発電は最大1.50 kW（0:01）。');
     const slider = screen.getByRole('slider', { name: '時刻ごとの値' });
     expect(slider.getAttribute('aria-valuetext')).toBe(
-      '0:03、発電 0.00 kW、消費 2.10 kW、系統 0.00 kW、放電 2.10 kW、残量 42 %（5.5 kWh）',
+      '0:03、発電 0.00 kW、消費 2.10 kW、系統 0.00 kW、放電 2.10 kW、残量 42%（5.5 kWh）',
     );
   });
 
@@ -643,28 +643,28 @@ describe('the totals and curves of today', () => {
     await openConnected();
     // The lines show the averages.
     expect(drawn[0]?.series[1]?.values).toEqual([0.5, 0.4, null, 2.1]);
-    expect(section('今日の推移')).toContain('消費は最大 2.15 kW（0:03）。');
+    expect(section('今日の推移')).toContain('消費は最大2.15 kW（0:03）。');
     const slider = screen.getByRole('slider', { name: '時刻ごとの値' });
     fireEvent.keyDown(slider, { key: 'Home' });
     expect(slider.getAttribute('aria-valuetext')).toBe(
-      '0:00、発電 0.00 kW、消費 0.50 kW、買電 0.50 kW、蓄電池 0.00 kW、残量 40 %（5.2 kWh）',
+      '0:00、発電 0.00 kW、消費 0.50 kW、買電 0.50 kW、蓄電池 0.00 kW、残量 40%（5.2 kWh）',
     );
     expect(document.querySelectorAll('table td:not([class*=_room_])')).toHaveLength(15);
     // Less than four hours are visible then, and the keys go from minute to minute.
     for (let i = 0; i < 3; i++) fireEvent.keyDown(slider, { key: '+' });
     fireEvent.keyDown(slider, { key: 'ArrowRight' });
     expect(slider.getAttribute('aria-valuetext')).toBe(
-      '0:01、発電 1.50 kW、消費 0.40 kW（最大 1.90 kW）、売電 1.10 kW、蓄電池 0.00 kW、残量 41 %（5.3 kWh）',
+      '0:01、発電 1.50 kW、消費 0.40 kW（最大1.90 kW）、売電 1.10 kW、蓄電池 0.00 kW、残量 41%（5.3 kWh）',
     );
     const cells = [...document.querySelectorAll('table td:not([class*=_room_])')].map(
       (cell) => cell.textContent,
     );
     expect(cells).toEqual([
       ...['発電', '', '1.50 kW'],
-      ...['消費', '最大 1.90', '0.40 kW'],
+      ...['消費', '最大1.90', '0.40 kW'],
       ...['売電', '', '1.10 kW'],
       ...['蓄電池', '', '0.00 kW'],
-      ...['残量', '5.3 kWh', '41 %'],
+      ...['残量', '5.3 kWh', '41%'],
     ]);
   });
 
@@ -900,7 +900,7 @@ describe('the totals and curves of today', () => {
     expect(region.hasAttribute('data-stale')).toBe(false);
     await passConnected(30_000);
     expect(totals()).toContain('発電12.3 kWh');
-    expect(totals()).toContain('12:00 時点');
+    expect(totals()).toContain('12:00時点');
     expect(totals()).not.toContain('取得できません');
     expect(region.hasAttribute('data-stale')).toBe(true);
     // The curves are still renewed.
@@ -911,7 +911,7 @@ describe('the totals and curves of today', () => {
     await passConnected(240_000);
     expect(totals()).not.toContain('時点');
     expect(region.hasAttribute('data-stale')).toBe(false);
-    expect(section('今日の推移')).toMatch(/12:0\d 時点/);
+    expect(section('今日の推移')).toMatch(/12:0\d時点/);
     expect(section('今日の推移')).toContain('発電は最大');
   });
 
@@ -945,7 +945,7 @@ describe('the totals and curves of today', () => {
     server.energy = { ...server.energy, gap_from: '2026-12-23T14:10:00Z' };
     await openConnected();
     expect(totals()).toContain('今日の合計＊');
-    expect(totals()).toContain('＊測定が途切れていたため、昨日 23:10 から');
+    expect(totals()).toContain('＊測定が途切れていたため、昨日 23:10から');
   });
 
   it('say so if energy was lost because the device was replaced', async () => {

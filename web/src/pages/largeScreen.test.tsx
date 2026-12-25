@@ -116,7 +116,7 @@ const facts = (name: string) =>
     .getAllByRole('term')
     .map((term) => `${term.textContent} ${term.nextElementSibling?.textContent}`);
 const isDashboard = () => 'dashboard' in document.documentElement.dataset;
-const CARDS = ['自給率', '最近の 7 日間', '今月', 'システム'];
+const CARDS = ['自給率', '最近の7日間', '今月', 'システム'];
 /** Those of the energy, without the totals of today. */
 const asked = () => server.periods.filter((one) => /^energy .* (day|hour)$/.test(one));
 
@@ -233,7 +233,7 @@ describe('the dashboard', () => {
   it('has everything of the battery in the flow', async () => {
     await open('/sites/1', { estimate: { kind: 'full', minutes: 120 } });
     sendReading({ soc_percent: 56 });
-    expect(text('蓄電池')).toMatch(/残量 56 %.*kWh.*約 2 時間で満充電/);
+    expect(text('蓄電池')).toMatch(/残量 56%.*kWh.*約2時間で満充電/);
     sendReading({ soc_percent: null });
     expect(text('蓄電池')).toContain('残量 －');
     sendReading({ battery_power_w: 0 });
@@ -286,7 +286,7 @@ describe('today beside yesterday', () => {
     };
     await open();
     expect(text('今日の合計')).not.toContain('昨日');
-    expect(facts('自給率')).toEqual(['今月 75 %']);
+    expect(facts('自給率')).toEqual(['今月 75%']);
     expect(text('今月')).toContain('12月24日');
     expect(text('今月')).not.toContain('1日～');
   });
@@ -312,21 +312,21 @@ const EMPTY: Partial<EnergyItem> = {
 describe('the new cards', () => {
   it('have the share of today and of other times', async () => {
     await open();
-    expect(text('自給率')).toContain('今日 75 %');
-    expect(facts('自給率')).toEqual(['昨日 75 %', '今月 75 %', '去年の12月 75 %']);
+    expect(text('自給率')).toContain('今日 75%');
+    expect(facts('自給率')).toEqual(['昨日 75%', '今月 75%', '去年の12月 75%']);
   });
 
   it('leave out the year before if there was nothing', async () => {
     server.items = (start) => (start < '2026-01-01' ? EMPTY : { gap_from: start });
     await open();
-    expect(facts('自給率')).toEqual(['昨日 75 %', '今月 75 %']);
+    expect(facts('自給率')).toEqual(['昨日 75%', '今月 75%']);
   });
 
   it('do not take a missing value for 0', async () => {
     server.items = () => EMPTY;
     await open();
     expect(text('自給率')).toContain('今日 －');
-    expect(text('最近の 7 日間')).toContain('最近の 7 日間の測定値はありません。');
+    expect(text('最近の7日間')).toContain('最近の7日間の測定値はありません。');
     expect(facts('今月')).toEqual(['発電 －', '消費 －', '買電 －', '売電 －']);
   });
 
@@ -345,11 +345,11 @@ describe('the new cards', () => {
     server.overrides.set('GET /api/v1/sites/1/energy', () => failure(500, 'internal'));
     await open();
     await passConnected(MINUTE);
-    expect(text('最近の 7 日間')).toContain('自動でもう一度試します');
+    expect(text('最近の7日間')).toContain('自動でもう一度試します');
     expect(text('今月')).toContain('今月の合計を取得できません。自動でもう一度試します。');
     server.overrides.clear();
     await passConnected(2 * MINUTE);
-    expect(text('最近の 7 日間')).not.toContain('試します');
+    expect(text('最近の7日間')).not.toContain('試します');
     expect(facts('今月')[0]).toBe('発電 24.0 kWh');
   });
 
@@ -363,7 +363,7 @@ describe('the new cards', () => {
 });
 
 describe('the last days', () => {
-  const week = () => within(card('最近の 7 日間') as HTMLElement);
+  const week = () => within(card('最近の7日間') as HTMLElement);
 
   it('lead to their history, today last', async () => {
     await open();
@@ -483,7 +483,7 @@ describe('the full view', () => {
 
   it('ends with Escape, unless that closes something else', async () => {
     await open('/sites/1?view=full');
-    const surface = within(card('最近の 7 日間') as HTMLElement).getByRole('slider');
+    const surface = within(card('最近の7日間') as HTMLElement).getByRole('slider');
     fireEvent.keyDown(surface, { key: 'ArrowLeft' });
     fireEvent.keyDown(surface, { key: 'Escape' });
     await pass(0);
@@ -514,7 +514,7 @@ describe('the full view', () => {
   it('ends on another screen', async () => {
     await open();
     await press('全画面で表示');
-    const [day] = within(card('最近の 7 日間') as HTMLElement).getAllByRole('link');
+    const [day] = within(card('最近の7日間') as HTMLElement).getAllByRole('link');
     fireEvent.click(day as HTMLElement);
     await pass(0);
     expect(address.pathname).toBe('/sites/1/history/day/2026-12-18');

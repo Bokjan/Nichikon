@@ -45,7 +45,7 @@ export function Battery({ data, limits, site }: Props) {
         <Fact
           name="空だった時間"
           value={empty?.time ?? null}
-          about={empty && `測定できた時間の ${empty.share}です。`}
+          about={empty && `測定できた時間の${empty.share}です。`}
         />
         {/* In a day, a battery is never charged as often as that needs. */}
         {period.kind !== 'day' && (
@@ -69,7 +69,7 @@ export function Battery({ data, limits, site }: Props) {
         <Fact
           name="電池の健康度"
           value={health === null ? null : withUnit(health, '%')}
-          about={<>機器が計算した値です（期間内の最後）。100&nbsp;% は劣化がない状態です。</>}
+          about={`機器が計算した値です（期間内の最後）。${withUnit(100, '%')}は劣化がない状態です。`}
         />
       </dl>
       {(period.kind === 'year' || period.kind === 'all') && data.items.value && (
@@ -158,7 +158,7 @@ function Course({ quantity, data, limits, site }: Props & { quantity: Quantity }
         left={PLOT.left}
         present={null}
         label={name}
-        help={`矢印キーで${KINDS[unit].name}を選びます。Enter キーでその${KINDS[unit].name}を表示します。`}
+        help={`矢印キーで${KINDS[unit].name}を選びます。Enterキーでその${KINDS[unit].name}を表示します。`}
         page={3}
         describe={(index) => `${nameOf(index)}、${name} ${valueAt(index)}`}
         readout={(index) => <Readout {...readingAt(index)} room={room} isOfBars />}
@@ -185,7 +185,7 @@ function Course({ quantity, data, limits, site }: Props & { quantity: Quantity }
         })}
       </p>
       <p className={styles.note}>
-        {nameOf(course.first)}は {valueAt(course.first)}、{nameOf(course.last)}は{' '}
+        {nameOf(course.first)}は{valueAt(course.first)}、{nameOf(course.last)}は
         {valueAt(course.last)}でした。{course.hasOther && '途中で機器を交換しています。'}
       </p>
     </div>

@@ -37,7 +37,9 @@ export const Rows = memo(function Rows({ data, site, limits }: SectionProps) {
           {HEADINGS[KINDS[period.kind].unit].title}
         </h2>
         {asOf !== null && (
-          <p className={ui.remark}>{shortMomentText(asOf, site.timezone, period)}&nbsp;時点</p>
+          <p className={ui.remark}>
+            {withUnit(shortMomentText(asOf, site.timezone, period), '時点')}
+          </p>
         )}
       </div>
       {value && time !== null ? (
@@ -86,9 +88,9 @@ function Table({ items, asked, power, period, site, limits }: Props) {
   return (
     <>
       <p id="units" className={styles.units}>
-        単位は kWh{power && '、残量は %'}。
+        単位はkWh{power && '、残量は%'}。
         {power &&
-          `残量は、${isByHour ? `その ${withUnit(1, '時間')}` : 'その日'}の最後の測定値です。`}
+          `残量は、${isByHour ? `その${withUnit(1, '時間')}` : 'その日'}の最後の測定値です。`}
       </p>
       {/* Fits into 320 px, but not with text that is much larger. Then it can be scrolled with the keyboard. */}
       <section

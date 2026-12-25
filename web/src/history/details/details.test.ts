@@ -12,10 +12,10 @@ describe('the parts of an amount', () => {
       energy({ pv_wh: 10_050, sold_wh: 3_349, charged_wh: 0 }),
     );
     expect([total, parts?.own.amount, parts?.grid.amount]).toEqual(['10.1', '6.8', '3.3']);
-    expect([parts?.own.share, parts?.grid.share]).toEqual(['67 %', '33 %']);
+    expect([parts?.own.share, parts?.grid.share]).toEqual(['67%', '33%']);
     expect(problem).toBeNull();
     const source = sourceOf(energy({ house_wh: 1000, bought_wh: 335 }));
-    expect([source.parts?.own.share, source.parts?.grid.share]).toEqual(['67 %', '33 %']);
+    expect([source.parts?.own.share, source.parts?.grid.share]).toEqual(['67%', '33%']);
   });
 
   it('do not make a little look like nothing', () => {
@@ -23,16 +23,16 @@ describe('the parts of an amount', () => {
       const { parts } = destinationOf(energy({ pv_wh, sold_wh }));
       return [parts?.own.share, parts?.grid.share, parts?.grid.amount];
     };
-    expect(shares(6600)).toEqual(['99 % 以上', '1 % 未満', '6.6']);
-    expect(shares(10_000)).toEqual(['99 %', '1 %', '10.0']);
-    expect(shares(994_000)).toEqual(['1 % 未満', '99 % 以上', '994.0']);
+    expect(shares(6600)).toEqual(['99%以上', '1%未満', '6.6']);
+    expect(shares(10_000)).toEqual(['99%', '1%', '10.0']);
+    expect(shares(994_000)).toEqual(['1%未満', '99%以上', '994.0']);
     // Both would be rounded up.
-    expect(shares(505_000)).toEqual(['50 %', '50 %', '505.0']);
-    expect(shares(0)).toEqual(['100 %', '0 %', '0.0']);
+    expect(shares(505_000)).toEqual(['50%', '50%', '505.0']);
+    expect(shares(0)).toEqual(['100%', '0%', '0.0']);
     // What is shown as 0.0 has no share.
-    expect(shares(40)).toEqual(['100 %', '0 %', '0.0']);
-    expect(shares(1000, 1000)).toEqual(['0 %', '100 %', '1.0']);
-    expect(shares(960, 1000)).toEqual(['0 %', '100 %', '1.0']);
+    expect(shares(40)).toEqual(['100%', '0%', '0.0']);
+    expect(shares(1000, 1000)).toEqual(['0%', '100%', '1.0']);
+    expect(shares(960, 1000)).toEqual(['0%', '100%', '1.0']);
   });
 
   it('are there if just as much was bought as used', () => {
@@ -62,8 +62,8 @@ describe('the parts of an amount', () => {
   it('are all of the grid if more was bought than used', () => {
     const { parts, problem } = sourceOf(energy({ house_wh: 1000, bought_wh: 1500 }));
     expect(parts).toEqual({
-      own: { amount: '0.0', percent: 0, share: '0 %' },
-      grid: { amount: '1.5', percent: 100, share: '100 %' },
+      own: { amount: '0.0', percent: 0, share: '0%' },
+      grid: { amount: '1.5', percent: 100, share: '100%' },
     });
     expect(problem).toBe('more_bought');
   });
@@ -80,12 +80,12 @@ describe('the parts of the generated energy that stayed at home', () => {
 
   it('are what was charged, and what is left of it', () => {
     expect(shown(10_000, 2_000, 5_000)).toEqual([
-      ['3.0', '30 %'],
-      ['5.0', '50 %'],
-      ['2.0', '20 %'],
+      ['3.0', '30%'],
+      ['5.0', '50%'],
+      ['2.0', '20%'],
     ]);
     // Both together are what is called 自家消費.
-    expect(kept(10_000, 2_000, 5_000).parts?.own).toMatchObject({ amount: '8.0', share: '80 %' });
+    expect(kept(10_000, 2_000, 5_000).parts?.own).toMatchObject({ amount: '8.0', share: '80%' });
   });
 
   it('add up as they are shown, however they are rounded', () => {
@@ -106,39 +106,39 @@ describe('the parts of the generated energy that stayed at home', () => {
 
   it('do not make a little look like nothing, or nothing like a little', () => {
     expect(shown(100_000, 0, 500)).toEqual([
-      ['99.5', '99 % 以上'],
-      ['0.5', '1 % 未満'],
-      ['0.0', '0 %'],
+      ['99.5', '99%以上'],
+      ['0.5', '1%未満'],
+      ['0.0', '0%'],
     ]);
     expect(shown(100_000, 0, 99_500)).toEqual([
-      ['0.5', '1 % 未満'],
-      ['99.5', '99 % 以上'],
-      ['0.0', '0 %'],
+      ['0.5', '1%未満'],
+      ['99.5', '99%以上'],
+      ['0.0', '0%'],
     ]);
     expect(shown(10_000, 4_000, 0)).toEqual([
-      ['6.0', '60 %'],
-      ['0.0', '0 %'],
-      ['4.0', '40 %'],
+      ['6.0', '60%'],
+      ['0.0', '0%'],
+      ['4.0', '40%'],
     ]);
     // Exactly all of it.
     expect(shown(10_000, 4_000, 6_000)).toEqual([
-      ['0.0', '0 %'],
-      ['6.0', '60 %'],
-      ['4.0', '40 %'],
+      ['0.0', '0%'],
+      ['6.0', '60%'],
+      ['4.0', '40%'],
     ]);
   });
 
   it('cannot be told apart if more was charged than stayed there, and the rest is still right', () => {
     const { kept: both, parts, problem } = kept(10_000, 4_000, 6_001);
     expect([both, problem]).toEqual([null, 'more_charged']);
-    expect(parts?.own).toMatchObject({ amount: '6.0', share: '60 %' });
-    expect(parts?.grid).toMatchObject({ amount: '4.0', share: '40 %' });
+    expect(parts?.own).toMatchObject({ amount: '6.0', share: '60%' });
+    expect(parts?.grid).toMatchObject({ amount: '4.0', share: '40%' });
   });
 
   it('are not known without what was charged', () => {
     const { kept: both, parts, problem } = kept(10_000, 4_000, null);
     expect([both, problem]).toEqual([null, 'charge_unknown']);
-    expect(parts?.own.share).toBe('60 %');
+    expect(parts?.own.share).toBe('60%');
   });
 
   it('are not there where the whole has no parts', () => {
@@ -152,11 +152,11 @@ describe('the time for which the battery was empty', () => {
     summaryOf(energyOf('2026-06-01', { samples }), { empty_minutes, soc_min });
 
   it('is a part of the time that was measured', () => {
-    expect(emptyTime(summary(1000, 200))).toEqual({ time: '3 時間 20 分', share: '20 %' });
-    expect(emptyTime(summary(1000, 0))).toEqual({ time: '0 分', share: '0 %' });
-    expect(emptyTime(summary(1000, 999))?.share).toBe('99 % 以上');
-    expect(emptyTime(summary(1000, 1000))?.share).toBe('100 %');
-    expect(emptyTime(summary(1000, 1))?.share).toBe('1 % 未満');
+    expect(emptyTime(summary(1000, 200))).toEqual({ time: '3時間20分', share: '20%' });
+    expect(emptyTime(summary(1000, 0))).toEqual({ time: '0分', share: '0%' });
+    expect(emptyTime(summary(1000, 999))?.share).toBe('99%以上');
+    expect(emptyTime(summary(1000, 1000))?.share).toBe('100%');
+    expect(emptyTime(summary(1000, 1))?.share).toBe('1%未満');
   });
 
   it('is not known without readings, or without the charge', () => {
@@ -165,8 +165,8 @@ describe('the time for which the battery was empty', () => {
   });
 
   it('has no minutes if it is long', () => {
-    expect(longText(599)).toBe('9 時間 59 分');
-    expect(longText(14_790)).toBe('247 時間');
+    expect(longText(599)).toBe('9時間59分');
+    expect(longText(14_790)).toBe('247時間');
   });
 });
 

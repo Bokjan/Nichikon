@@ -16,7 +16,7 @@ import {
   stepText,
   timeAt,
 } from '../energy/power';
-import { formatMinute } from '../format';
+import { formatMinute, withUnit } from '../format';
 import { useWide } from '../layout/useWide';
 import { ErrorBoundary } from '../pages/ErrorBoundary';
 import ui from '../ui/ui.module.css';
@@ -66,7 +66,7 @@ export const Curves = memo(function Curves(props: Props) {
           今日の推移
         </h2>
         {asOf !== null && (
-          <p className={ui.remark}>{formatMinute(asOf, site.timezone)}&nbsp;時点</p>
+          <p className={ui.remark}>{withUnit(formatMinute(asOf, site.timezone), '時点')}</p>
         )}
         <ZoomBar
           zoom={zoom}

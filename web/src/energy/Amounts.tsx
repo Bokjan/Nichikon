@@ -101,7 +101,7 @@ export function Amounts(props: Props) {
         summary={
           <>
             実際の量と異なることがあります
-            <span className={styles.count}>（理由 {withUnit(notes.length, '件')}）</span>
+            <span className={styles.count}>（理由{withUnit(notes.length, '件')}）</span>
           </>
         }
       />

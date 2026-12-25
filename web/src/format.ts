@@ -35,16 +35,21 @@ export function formatPercent(percent: number | null): string {
 }
 
 /**
- * A number, a time or a date with what belongs to it: 「1 分」, 「12:04 から」. The space keeps both on one
- * line. In the text of a component, `&nbsp;` does the same.
+ * A number, a time, a date or a name with what belongs to it. No line ends between the two, as Safari would do even
+ * in 「12月」. As usual in Japanese, there is no space: 「1分」, 「62%」, 「12:04から」, 「aliceさん」. Only a unit in
+ * Latin letters has one: 「5.2 kWh」.
  */
 export function withUnit(number: string | number, unit: string): string {
-  return number === NONE ? NONE : `${number}${SPACE}${unit}`;
+  if (number === NONE) return NONE;
+  return `${number}${/^[a-z]/i.test(unit) ? SPACE : JOINER}${unit}`;
 }
 
-/** The same without a space: 「12月」. Safari would also end a line between those two. */
-export function tight(number: number, unit: string): string {
-  return `${number}${JOINER}${unit}`;
+/**
+ * Two things that are not one phrase, but only beside each other, such as a date and a time or a name and its value:
+ * 「昨日 23:10」, 「充電 1:00～5:00」. Any other space beside a Japanese word is a mistake that `text.test.ts` finds.
+ */
+export function sideBySide(first: string, second: string): string {
+  return `${first} ${second}`;
 }
 
 /**
@@ -152,18 +157,18 @@ export function partsOf(date: string) {
 /** 12月24日（木） */
 export function formatDay(date: string): string {
   const { month, day, weekdayName } = partsOf(date);
-  return `${tight(month, '月')}${tight(day, '日')}（${weekdayName}）`;
+  return `${withUnit(month, '月')}${withUnit(day, '日')}（${weekdayName}）`;
 }
 
 /** 2026年12月24日（木） */
 export function formatFullDay(date: string): string {
-  return `${tight(partsOf(date).year, '年')}${formatDay(date)}`;
+  return `${withUnit(partsOf(date).year, '年')}${formatDay(date)}`;
 }
 
 /** 2026年12月 */
 export function formatMonth(date: string): string {
   const { year, month } = partsOf(date);
-  return `${tight(year, '年')}${tight(month, '月')}`;
+  return `${withUnit(year, '年')}${withUnit(month, '月')}`;
 }
 
 /** 12:04, or with the date if that is not today: 12月23日 21:04 */
@@ -171,10 +176,10 @@ export function formatMoment(time: number | string, timeZone: string, now: numbe
   const date = dateIn(time, timeZone);
   if (date === dateIn(now, timeZone)) return formatMinute(time, timeZone);
   const { month, day } = partsOf(date);
-  return `${tight(month, '月')}${tight(day, '日')} ${formatMinute(time, timeZone)}`;
+  return `${withUnit(month, '月')}${withUnit(day, '日')} ${formatMinute(time, timeZone)}`;
 }
 
-/** 「alice さん」 */
+/** 「aliceさん」 */
 export const person = (username: string) => withUnit(username, 'さん');
 
 /** For what belongs to no home, such as the end of an invitation. */

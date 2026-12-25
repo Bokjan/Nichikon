@@ -8,7 +8,7 @@ import {
   TOLERANCE_MS,
   timeAt,
 } from '../energy/power';
-import { addDays, dateIn, formatMinute, formatMoment, withUnit } from '../format';
+import { addDays, dateIn, formatMinute, formatMoment, sideBySide, withUnit } from '../format';
 
 /**
  * What one has to know to read the totals right. Mostly nothing. The curves of the same day tell
@@ -33,7 +33,7 @@ export function notesOn(energy: EnergyItem, power: Power | null, timeZone: strin
     }
   } else if (first !== null && first - start > TOLERANCE_MS) {
     notes.push(
-      `今日は ${withUnit(formatMinute(first, timeZone), 'に')}測定を始めたため、それより前の分は含まれていません。`,
+      `今日は${withUnit(formatMinute(first, timeZone), 'に')}測定を始めたため、それより前の分は含まれていません。`,
     );
   }
   return [...notes, ...doubtsOf(energy).map((doubt) => DOUBTS[doubt])];
@@ -43,7 +43,9 @@ export function notesOn(energy: EnergyItem, power: Power | null, timeZone: strin
 function pastText(time: number, today: number, timeZone: string): string {
   const date = dateIn(time, timeZone);
   const isYesterday = date === addDays(dateIn(today, timeZone), -1);
-  return isYesterday ? `昨日 ${formatMinute(time, timeZone)}` : formatMoment(time, timeZone, today);
+  return isYesterday
+    ? sideBySide('昨日', formatMinute(time, timeZone))
+    : formatMoment(time, timeZone, today);
 }
 
 /** The curves in words, for those who cannot see them. */

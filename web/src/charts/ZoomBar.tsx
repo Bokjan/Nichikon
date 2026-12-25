@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { withUnit } from '../format';
 import ui from '../ui/ui.module.css';
 import type { Span } from './span';
 import type { Zoom } from './useZoom';
@@ -40,7 +41,7 @@ export function ZoomBar({ zoom, spanText, longest, isOn }: Props) {
       <p className={styles.hint} data-hidden={isZoomed || !isOn || undefined}>
         <span className={styles.mouse}>横にドラッグして拡大</span>
         <span className={styles.touch}>
-          2&nbsp;本指で拡大。拡大中は 1&nbsp;本指で移動、長押しで値
+          {withUnit(2, '本指')}で拡大。拡大中は{withUnit(1, '本指')}で移動、長押しで値
         </span>
       </p>
       <p className={styles.zoomed} data-hidden={!isZoomed || !isOn || undefined}>

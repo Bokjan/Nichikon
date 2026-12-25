@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import type { Site } from '../api/client';
 import { NoCharts } from '../charts/parts';
+import { withUnit } from '../format';
 import { ErrorBoundary } from '../pages/ErrorBoundary';
 import ui from '../ui/ui.module.css';
 import styles from './Frame.module.css';
@@ -48,7 +49,9 @@ export function Frame(props: Props) {
     <>
       {remark !== null && <p className={ui.remark}>{remark}</p>}
       {asOf !== null && (
-        <p className={ui.remark}>{shortMomentText(asOf, site.timezone, period)}&nbsp;時点</p>
+        <p className={ui.remark}>
+          {withUnit(shortMomentText(asOf, site.timezone, period), '時点')}
+        </p>
       )}
       {bar}
       <div className={styles.body}>

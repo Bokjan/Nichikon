@@ -25,14 +25,14 @@ describe('the names of the hours', () => {
     expect(names('2026-12-09T15:00:00Z', 24, TOKYO).slice(-2)).toEqual(['22時', '23時']);
     expect(names('2026-03-28T23:00:00Z', 4, BERLIN)).toEqual(['0時', '1時', '3時', '4時']);
     expect(names('2026-10-24T22:00:00Z', 5, BERLIN)).toEqual([
-      ...['0時', '1時', '2時', '2時（2 回目）', '3時'],
+      ...['0時', '1時', '2時', '2時（2回目）', '3時'],
     ]);
   });
 
   it('have minutes if they do not begin with an hour', () => {
     expect(names('2026-04-04T14:30:00Z', 2, 'Australia/Lord_Howe', 30)).toEqual([
       '1:30',
-      '1:30（2 回目）',
+      '1:30（2回目）',
     ]);
   });
 
@@ -68,7 +68,7 @@ describe('the hours of a day', () => {
     const autumn = hoursOfDay(itemsFrom('2026-10-24T22:00:00Z', 1), '2026-10-26', BERLIN);
     expect(autumn).toHaveLength(25);
     // It comes again, so that its number alone would not tell which one it is.
-    expect(autumn[3]).toEqual({ from: '2時（2 回目）', to: '3時', clock: null });
+    expect(autumn[3]).toEqual({ from: '2時（2回目）', to: '3時', clock: null });
     expect(autumn.at(-1)).toEqual({ from: '23時', to: '24時', clock: 23 });
   });
 

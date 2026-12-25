@@ -84,7 +84,7 @@ function Administration() {
             <LinkRow
               to="/admin/invitations"
               label="ユーザーを招待"
-              value={invitations.length > 0 && `招待中 ${withUnit(invitations.length, '件')}`}
+              value={invitations.length > 0 && `招待中${withUnit(invitations.length, '件')}`}
             />
             <LinkRow to="/admin/users" label="ユーザー" value={withUnit(users.length, '人')} />
           </Group>
@@ -105,7 +105,7 @@ function Administration() {
             timeZone={browserZone()}
             now={now}
             disclosure={`招待された人には、あなたのユーザー名（${account.username}）が表示されます。`}
-            message={`発電や蓄電池の様子を見られるアプリ「Nichikon」への招待です。リンクは ${withUnit(7, '日以内')}に一度だけ使えます。`}
+            message={`発電や蓄電池の様子を見られるアプリ「Nichikon」への招待です。リンクは${withUnit(7, '日以内')}に一度だけ使えます。`}
             issue={(body) => take(api.POST('/api/v1/admin/invitations', { body }))}
             withdraw={(invitation_id) => {
               const path = { invitation_id };
@@ -149,11 +149,11 @@ function Users({ users }: { users: readonly User[] }) {
             label="再設定リンク"
             path={RESET_PAGE}
             token={reset.token}
-            message={`Nichikon のパスワードを再設定するリンクです（ユーザー名：${reset.username}）。${withUnit(24, '時間以内')}に一度だけ使えます。`}
+            message={`Nichikonのパスワードを再設定するリンクです（ユーザー名：${reset.username}）。${withUnit(24, '時間以内')}に一度だけ使えます。`}
           >
             <p>
               {person(reset.username)}のパスワードを再設定するリンクです。{withUnit(24, '時間以内')}
-              に一度だけ使えます。使った人は、そのまま {person(reset.username)}
+              に一度だけ使えます。使った人は、そのまま{person(reset.username)}
               としてログインします。使われたかどうかは、この画面では分かりません。
             </p>
           </IssuedLink>

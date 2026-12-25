@@ -49,7 +49,7 @@ export function Absence({ data: { period, summary }, extent, today, site }: Prop
   if (extent?.first_day && extent.first_day >= period.to) {
     return (
       <Text title={`${self}の記録はありません`}>
-        記録は {formatFullDay(extent.first_day)}に始まりました。
+        記録は{formatFullDay(extent.first_day)}に始まりました。
         <Link to={addressOf({ kind: period.kind, date: extent.first_day })}>最初の記録を表示</Link>
       </Text>
     );

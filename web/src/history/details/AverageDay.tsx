@@ -6,7 +6,7 @@ import { leftAt, PLOT, widthOf } from '../../charts/geometry';
 import type { Color } from '../../charts/option';
 import { inWords, NoCharts, Readout, type Row, roomFor, stackHeight } from '../../charts/parts';
 import type { Switches } from '../../charts/switches';
-import { formatEnergy, tight, withUnit } from '../../format';
+import { formatEnergy, withUnit } from '../../format';
 import { KINDS, type Period } from '../period';
 import {
   type Average,
@@ -77,9 +77,9 @@ const mostOf = (all: readonly Average[]): Average => ({
   most: Math.max(...all.map(({ most }) => most)),
 });
 
-/** 「21 日分」, 「最大 5 日分」 if some hours have fewer. */
+/** 「21日分」, 「最大5日分」 if some hours have fewer. */
 const daysText = ({ fewest, most }: Average) =>
-  `${fewest < most ? '最大 ' : ''}${withUnit(most, '日分')}`;
+  `${fewest < most ? '最大' : ''}${withUnit(most, '日分')}`;
 
 interface AveragesProps {
   period: Period;
@@ -99,8 +99,8 @@ function Averages({ period, averages, isOver, hasUnknown, switches }: AveragesPr
   if (!isStarted(weekdays)) {
     const now = weekdays.most === 0 ? 'まだありません' : `${daysText(weekdays)}です`;
     const text = isOver
-      ? `平日が ${ENOUGH}に満たないため、表示できません。`
-      : `平日が ${ENOUGH}そろうと表示されます。今は${now}。`;
+      ? `平日が${ENOUGH}に満たないため、表示できません。`
+      : `平日が${ENOUGH}そろうと表示されます。今は${now}。`;
     return <NoCharts text={text} height={HEIGHT} />;
   }
   /** Some hours have enough days, and others do not. */
@@ -145,14 +145,14 @@ function Averages({ period, averages, isOver, hasUnknown, switches }: AveragesPr
       <p className={styles.hours} aria-hidden="true">
         {[0, 6, 12, 18, 24].map((hour) => (
           <span key={hour} style={{ left: leftAt(hour / HOURS), width: widthOf(0) }}>
-            {tight(hour, '時')}
+            {withUnit(hour, '時')}
           </span>
         ))}
       </p>
       <p className={styles.note}>
-        {KINDS[period.kind].self}の平日 {daysText(weekdays)}と土日 {daysText(weekends)}の、
+        {KINDS[period.kind].self}の平日{daysText(weekdays)}と土日{daysText(weekends)}の、
         {withUnit(1, '時間')}ごとの平均です。祝日は平日に含めています。
-        {!isStarted(weekends) && `土日は ${ENOUGH}に満たないため、表示していません。`}
+        {!isStarted(weekends) && `土日は${ENOUGH}に満たないため、表示していません。`}
         {hasUnknown && '量が分からない時間は除いています。'}
       </p>
     </>
@@ -186,7 +186,7 @@ function textOf(pair: Pair | undefined): string {
     const highest = average && highestOf(average);
     if (!highest) return [];
     const { hours, value } = highest;
-    return [`${when}が ${hoursText(hours)}（${withUnit(formatEnergy(value), 'kWh')}）`];
+    return [`${when}が${hoursText(hours)}（${withUnit(formatEnergy(value), 'kWh')}）`];
   };
   const all = [...most('平日', pair?.weekdays), ...most('土日', pair?.weekends)];
   return all.length === 0 ? '' : `消費が最も多い時間帯は、${all.join('、')}です。`;

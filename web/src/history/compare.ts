@@ -13,7 +13,6 @@ import {
   knowsZone,
   NONE,
   partsOf,
-  tight,
   withUnit,
 } from '../format';
 import { hasEnergy } from './notes';
@@ -256,7 +255,7 @@ export function sameHours(
     return {
       here: over,
       there: there.slice(0, over.length),
-      text: `初めの ${withUnit(over.length, '時間')}`,
+      text: `初めの${withUnit(over.length, '時間')}`,
     };
   }
   // By the clock. Where it changes, one of the days has an hour more, and what is said tells how long they are.
@@ -265,7 +264,7 @@ export function sameHours(
     here: over,
     there: there.filter(({ start }) => formatMinute(start, timeZone).padStart(5, '0') <= latest),
     // The last hour ends at 24, and not at 0 of the next day.
-    text: `${tight(0, '時')}～${tight(Number.parseInt(latest, 10) + 1, '時')}`,
+    text: `${withUnit(0, '時')}～${withUnit(Number.parseInt(latest, 10) + 1, '時')}`,
   };
 }
 
@@ -282,7 +281,7 @@ export interface Difference {
   readonly there: string;
   /** With its sign. {@link NONE} if there is none, or if it would mislead. */
   readonly difference: string;
-  /** 「15 %」 with its sign, where that means something. */
+  /** 「15%」 with its sign, where that means something. */
   readonly percent: string | null;
   /** The difference in words. */
   readonly words: string;
@@ -439,8 +438,8 @@ function lengthOf({ energy }: Side): number {
 function lengthText(length: number, other: number): string {
   const isInDays = Math.abs(length - other) >= DAY_MS / 2;
   return isInDays
-    ? tight(Math.round(length / DAY_MS), '日')
-    : tight(Math.round(length / HOUR_MS), '時間');
+    ? withUnit(Math.round(length / DAY_MS), '日')
+    : withUnit(Math.round(length / HOUR_MS), '時間');
 }
 
 /** Whether so much of some time could make a difference that somebody can see. */
@@ -502,10 +501,10 @@ export function columnNames(period: Period, other: Period, compare: Compare): [s
   // A week can begin in another year than it ends.
   if (period.kind === 'week') return [KINDS.week.self, nameOf('week', compare)];
   if (compare === 'year' || period.kind === 'year')
-    return [tight(here.year, '年'), tight(there.year, '年')];
+    return [withUnit(here.year, '年'), withUnit(there.year, '年')];
   return period.kind === 'day'
-    ? [tight(here.day, '日'), tight(there.day, '日')]
-    : [tight(here.month, '月'), tight(there.month, '月')];
+    ? [withUnit(here.day, '日'), withUnit(there.day, '日')]
+    : [withUnit(here.month, '月'), withUnit(there.month, '月')];
 }
 
 const WEEKDAYS = '日月火水木金土';
@@ -518,8 +517,10 @@ export function partText(kind: Kind, days: Days): string {
     return first === final ? `${first}曜日` : `${first}曜日～${final}曜日`;
   }
   if (kind === 'month')
-    return from.day === to.day ? tight(1, '日') : `${tight(1, '日')}～${tight(to.day, '日')}`;
-  const dayText = (month: number, day: number) => `${tight(month, '月')}${tight(day, '日')}`;
+    return from.day === to.day
+      ? withUnit(1, '日')
+      : `${withUnit(1, '日')}～${withUnit(to.day, '日')}`;
+  const dayText = (month: number, day: number) => `${withUnit(month, '月')}${withUnit(day, '日')}`;
   const day = dayText(to.month, to.day);
   return to.month === 1 && to.day === 1 ? day : `${dayText(1, 1)}～${day}`;
 }
@@ -530,7 +531,7 @@ export function otherTitle(other: Period, period: Period, compare: Compare): str
   const { year } = partsOf(other.from);
   const isClear =
     compare === 'previous' && period.kind !== 'year' && year === partsOf(period.from).year;
-  return isClear ? title.replace(tight(year, '年'), '') : title;
+  return isClear ? title.replace(withUnit(year, '年'), '') : title;
 }
 
 /** How one speaks of the other period: 「前月」, 「前年」. */
@@ -541,20 +542,20 @@ export function nameOf(kind: Kind, compare: Compare): string {
 /** 「2025年」 before a date of the other period if that is another year than beside it, and otherwise nothing. */
 export function yearText(date: string, beside: string): string {
   const { year } = partsOf(date);
-  return year === partsOf(beside).year ? '' : tight(year, '年');
+  return year === partsOf(beside).year ? '' : withUnit(year, '年');
 }
 
 /** The same with its dates, as short as they are clear: 「前月（11月）」, 「前年（2025年12月22日～）」. */
 export function paleName(other: Period, period: Period, compare: Compare): string {
   const { year, month, day } = partsOf(other.from);
   // Of a week, the beginning can be in the same year although it is that of the year before.
-  const inYear = compare === 'year' ? tight(year, '年') : yearText(other.from, period.from);
-  const inMonth = `${inYear}${tight(month, '月')}`;
+  const inYear = compare === 'year' ? withUnit(year, '年') : yearText(other.from, period.from);
+  const inMonth = `${inYear}${withUnit(month, '月')}`;
   const date = {
-    day: `${inMonth}${tight(day, '日')}`,
-    week: `${inMonth}${tight(day, '日')}～`,
+    day: `${inMonth}${withUnit(day, '日')}`,
+    week: `${inMonth}${withUnit(day, '日')}～`,
     month: inMonth,
-    year: tight(year, '年'),
+    year: withUnit(year, '年'),
     all: '',
   }[period.kind];
   return `${nameOf(period.kind, compare)}（${date}）`;

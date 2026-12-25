@@ -166,7 +166,7 @@ const ISLANDED = '自立運転';
 /** The meaning of the numbers is not public. */
 const codeText = (...codes: (number | null)[]) => {
   const known = codes.filter((code) => code !== null);
-  return known.length === 0 ? '' : `（コード ${known.join('、')}）`;
+  return known.length === 0 ? '' : `（コード${known.join('、')}）`;
 };
 
 /**
@@ -218,12 +218,12 @@ export function wordsOf(events: Events, { item }: Row, period: Period, timeZone:
   ];
 }
 
-/** 「1 時間 35 分」 */
+/** 「1時間35分」 */
 export function durationText(minutes: number): string {
   const [hours, rest] = [Math.floor(minutes / 60), Math.round(minutes % 60)];
   return [hours > 0 && withUnit(hours, '時間'), (rest > 0 || hours === 0) && withUnit(rest, '分')]
     .filter(Boolean)
-    .join(' ');
+    .join('');
 }
 
 /** So many times are said one by one. */
@@ -255,7 +255,7 @@ export function notesOnTime(
     const first = times.slice(0, MOST_TIMES).join('、');
     return times.length === 0
       ? []
-      : [`${name}：${first}${others > 0 ? `、ほか ${withUnit(others, '件')}` : ''}`];
+      : [`${name}：${first}${others > 0 ? `、ほか${withUnit(others, '件')}` : ''}`];
   };
   return [
     ...list(
@@ -267,7 +267,7 @@ export function notesOnTime(
       faults.map((one) => `${text(one)}${codeText(one.code)}`),
     ),
     ...list(ISLANDED, islanded.map(text)),
-    ...(restrained > 0 ? [`出力抑制：合計 ${durationText(restrained)}`] : []),
+    ...(restrained > 0 ? [`出力抑制：合計${durationText(restrained)}`] : []),
   ];
 }
 

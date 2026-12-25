@@ -4,7 +4,7 @@ import type { Site } from '../../api/client';
 import { type ColumnLabel, HeatMap } from '../../charts/HeatMap';
 import { NoCharts, RoomFor, roomFor } from '../../charts/parts';
 import { type Shaded, useShades } from '../../charts/shades';
-import { addDays, partsOf, tight, withUnit } from '../../format';
+import { addDays, partsOf, withUnit } from '../../format';
 import { Segments } from '../../ui/Segments';
 import ui from '../../ui/ui.module.css';
 import { useAddress } from '../address';
@@ -33,7 +33,7 @@ const OPTIONS = SHOWN.map(({ place: value, name }) => ({ value, name }));
 /** Of the cells, of the labels below them and of the legend, in rem. */
 const HEIGHT = 15 + 1.5 + 2.75;
 
-const ROW_LABELS = [0, 6, 12, 18, 24].map((at) => ({ at, text: tight(at, '時') }));
+const ROW_LABELS = [0, 6, 12, 18, 24].map((at) => ({ at, text: withUnit(at, '時') }));
 
 interface Props {
   period: Period;
@@ -99,7 +99,7 @@ function Cells({ period, places, isOver, site, shown }: CellsProps) {
     // In its first hour, a home has nothing yet.
     const isNew = !isOver && !hasUnknown;
     const text = isNew
-      ? `最初の ${withUnit(1, '時間')}の測定が終わると表示されます。`
+      ? `最初の${withUnit(1, '時間')}の測定が終わると表示されます。`
       : `${name}の量が分かる時間はありません。`;
     return <NoCharts text={text} height={HEIGHT} />;
   }
@@ -126,7 +126,7 @@ function Cells({ period, places, isOver, site, shown }: CellsProps) {
         columnLabels={labels}
         page={period.kind === 'year' ? 28 : 7}
         label={`日と時刻ごとの${name}`}
-        help="左右の矢印キーで日を、上下の矢印キーで時刻を選びます。Enter キーでその日を表示します。"
+        help="左右の矢印キーで日を、上下の矢印キーで時刻を選びます。Enterキーでその日を表示します。"
         describe={(cell) => {
           const { value, notes } = cellValue(places[cell] ?? [], of);
           return [cellText(from, cell), value !== null && `${name} ${value}`, ...notes]
@@ -192,7 +192,7 @@ function columnLabels(period: Period): ColumnLabel[] {
   for (let day = 0; day < days; day++) {
     const { day: number, month, weekday } = partsOf(addDays(period.from, day));
     if (period.kind === 'month') {
-      if (weekday === 1) labels.push({ from: day, to: day + 1, text: tight(number, '日') });
+      if (weekday === 1) labels.push({ from: day, to: day + 1, text: withUnit(number, '日') });
     } else if (number === 1) {
       const { day: length } = partsOf(addDays(period.from, day + 31));
       labels.push({ from: day, to: day + 32 - length, text: String(month) });
@@ -209,7 +209,7 @@ function Legend({ shown, size, hasUnknown }: { shown: Shaded; size: number; hasU
   return (
     <div className={styles.legend}>
       <p className={ui.hidden}>
-        色は {withUnit(STEPS, '段階')}で、{withUnit(text(1), 'kWh')}ごとに濃くなります。最も濃い色は{' '}
+        色は{withUnit(STEPS, '段階')}で、{withUnit(text(1), 'kWh')}ごとに濃くなります。最も濃い色は
         {withUnit(text(STEPS - 1), 'kWh')}以上です。
       </p>
       <p className={styles.steps} aria-hidden="true">

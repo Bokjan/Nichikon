@@ -5,7 +5,7 @@ import {
   formatFullDay,
   formatMonth,
   partsOf,
-  tight,
+  withUnit,
 } from '../format';
 
 /** The kinds of period, in the order in which they are offered. Each has its rules in {@link KINDS}. */
@@ -127,7 +127,7 @@ export const KINDS: Record<Kind, Rules> = {
     },
     from: (date) => `${date.slice(0, 4)}-01-01`,
     to: (from) => addMonths(from, YEAR),
-    title: (from) => tight(partsOf(from).year, '年'),
+    title: (from) => withUnit(partsOf(from).year, '年'),
     unit: 'month',
     hasPower: false,
     hasEvents: true,

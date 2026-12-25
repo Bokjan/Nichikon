@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { partsOf, tight } from '../format';
+import { partsOf, withUnit } from '../format';
 import { Select } from '../ui/Select';
 import ui from '../ui/ui.module.css';
 import { type Limits, periodOf } from './period';
@@ -57,7 +57,9 @@ export function MonthFields(props: MonthFieldsProps) {
         isField
         isNameHidden={isNameHidden}
         name="年"
-        options={years.reverse().map((year) => ({ value: String(year), name: tight(year, '年') }))}
+        options={years
+          .reverse()
+          .map((year) => ({ value: String(year), name: withUnit(year, '年') }))}
         value={String(year)}
         onChoose={(value) => choose(Number(value), month)}
       />
@@ -68,7 +70,7 @@ export function MonthFields(props: MonthFieldsProps) {
           name="月"
           options={monthsOf(year).map((month) => ({
             value: String(month),
-            name: tight(month, '月'),
+            name: withUnit(month, '月'),
           }))}
           value={String(month)}
           onChoose={(value) => choose(year, Number(value))}

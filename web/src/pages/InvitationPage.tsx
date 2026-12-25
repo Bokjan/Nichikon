@@ -202,19 +202,19 @@ function Invitation({ details, children }: { details: InvitationDetails; childre
     <>
       <p>
         {site_name === null
-          ? `${person(invited_by)}から Nichikon に招待されています。太陽光発電や蓄電池の様子を、スマートフォンやパソコンで見られるアプリです。`
+          ? `${person(invited_by)}からNichikonに招待されています。太陽光発電や蓄電池の様子を、スマートフォンやパソコンで見られるアプリです。`
           : `${person(invited_by)}から「${site_name}」に招待されています。参加すると、太陽光発電や蓄電池の様子を、スマートフォンやパソコンで見られます。`}
       </p>
       {children}
       <p className={styles.hint}>
-        この招待は {withUnit(formatMoment(expires_at, browserZone(), Date.now()), 'まで')}使えます。
+        この招待は{withUnit(formatMoment(expires_at, browserZone(), Date.now()), 'まで')}使えます。
       </p>
     </>
   );
 }
 
 const titleOf = ({ site_name }: InvitationDetails) =>
-  site_name === null ? 'Nichikon への招待' : `「${site_name}」への招待`;
+  site_name === null ? 'Nichikonへの招待' : `「${site_name}」への招待`;
 
 interface NewcomerProps {
   details: InvitationDetails;
@@ -258,7 +258,7 @@ function Newcomer({ details, reason, signUp }: NewcomerProps) {
       <h2 className={styles.subtitle}>アカウントを作る</h2>
       <p>
         ユーザー名とパスワードを決めてください。次回からのログインに使います。
-        {isForSite && `ユーザー名は ${person(details.invited_by)}にも表示されます。`}
+        {isForSite && `ユーザー名は${person(details.invited_by)}にも表示されます。`}
       </p>
       <PasswordForm
         labels={['アカウントを作って参加', '作っています…']}
@@ -284,7 +284,7 @@ function Join({ session, details, reason, join }: UserProps & { join: () => Prom
       {reason}
       <Invitation details={details} />
       <p>
-        {session.account.username}&nbsp;としてログインしています。追加すると、このユーザー名が{' '}
+        {session.account.username}としてログインしています。追加すると、このユーザー名が
         {person(details.invited_by)}に表示されます。
       </p>
       <div>
@@ -320,9 +320,9 @@ function Member({ session, details, reason }: UserProps) {
     <Card key="member" title={titleOf(details)}>
       {reason}
       <p>
-        {username}&nbsp;としてログインしています。
+        {username}としてログインしています。
         {details.site_name === null
-          ? 'このアカウントで、すでに Nichikon を使えます。'
+          ? 'このアカウントで、すでにNichikonを使えます。'
           : `このアカウントでは、「${details.site_name}」をすでに見られます。`}
         この招待は未使用なので、ほかの人が使えます。
       </p>

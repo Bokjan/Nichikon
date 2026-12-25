@@ -130,7 +130,7 @@ function CredentialItem({ credential, site, now, onDone }: ItemProps) {
     <li className={styles.entry}>
       <div>
         <h3>
-          {name} <span className={styles.muted}>番号 {id}</span>
+          {name} <span className={styles.muted}>番号{id}</span>
         </h3>
         <dl className={styles.facts}>
           <dt>状態</dt>
@@ -152,13 +152,13 @@ function CredentialItem({ credential, site, now, onDone }: ItemProps) {
         </dl>
       </div>
       <Confirm
-        title={`「${name}」（番号 ${id}）を失効させますか`}
+        title={`「${name}」（番号${id}）を失効させますか`}
         button="失効させる…"
-        buttonLabel={`「${name}」（番号 ${id}）を失効させる`}
+        buttonLabel={`「${name}」（番号${id}）を失効させる`}
         labels={['失効させる', '失効させています…']}
         run={revoke}
-        onDone={() => onDone(`認証情報「${name}」（番号 ${id}）を失効させました。`)}
-        onVanish={() => onDone(`認証情報「${name}」（番号 ${id}）はすでに失効しています。`)}
+        onDone={() => onDone(`認証情報「${name}」（番号${id}）を失効させました。`)}
+        onVanish={() => onDone(`認証情報「${name}」（番号${id}）はすでに失効しています。`)}
       >
         <p>
           {connection === 'online'

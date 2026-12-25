@@ -3,7 +3,7 @@ import { lazy, Suspense, useEffect } from 'react';
 import { useParams } from 'react-router';
 import type { Site } from '../api/client';
 import { useHomeDate } from '../energy/today';
-import { formatMoment, formatTime } from '../format';
+import { formatMoment, formatTime, sideBySide } from '../format';
 import { useFullView } from '../layout/fullView';
 import { ChevronDownIcon } from '../layout/icons';
 import { useSites } from '../layout/Layout';
@@ -218,7 +218,9 @@ function Status({ site, live, lastReading, isHidden }: StatusProps) {
         <span className={styles.connecting}>コレクターの接続待ち</span>
       )}
       {reading && (
-        <span>最終更新 {lastReading ?? formatTime(reading.value.ts, site.timezone)}</span>
+        <span>
+          {sideBySide('最終更新', lastReading ?? formatTime(reading.value.ts, site.timezone))}
+        </span>
       )}
     </p>
   );

@@ -3,15 +3,7 @@ import type { EnergyItem, Site } from '../api/client';
 import { AMOUNTS } from '../energy/columns';
 import { selfSufficiency } from '../energy/shares';
 import type { Part } from '../energy/update';
-import {
-  formatEnergy,
-  formatMinute,
-  formatPercent,
-  NONE,
-  partsOf,
-  tight,
-  withUnit,
-} from '../format';
+import { formatEnergy, formatMinute, formatPercent, NONE, partsOf, withUnit } from '../format';
 import { notesOnSide, type Side, sufficiencyOf } from '../history/compare';
 import { hasEnergy } from '../history/notes';
 import type { LiveSnapshot } from '../live/connection';
@@ -76,7 +68,7 @@ export const SelfSufficiency = memo(function SelfSufficiency(props: SufficiencyP
             <span className={styles.when}>今日</span>{' '}
             <span className={styles.share}>
               {formatPercent(share)}
-              {share !== null && <span className={styles.unit}> %</span>}
+              {share !== null && <span className={styles.unit}>%</span>}
             </span>
           </p>
         </div>
@@ -88,10 +80,10 @@ export const SelfSufficiency = memo(function SelfSufficiency(props: SufficiencyP
 });
 
 /** 「去年の12月」 */
-const lastYearName = (today: string) => `去年の${tight(partsOf(today).month, '月')}`;
+const lastYearName = (today: string) => `去年の${withUnit(partsOf(today).month, '月')}`;
 
 const noticeText = (notes: readonly string[], of: '量' | '値') =>
-  `実際の${of}と異なることがあります（理由 ${withUnit(notes.length, '件')}）`;
+  `実際の${of}と異なることがあります（理由${withUnit(notes.length, '件')}）`;
 
 interface MonthProps {
   recent: RecentData;
@@ -138,8 +130,8 @@ export const Month = memo(function Month({ recent, today, site }: MonthProps) {
 /** 「12月1日～26日」 */
 function daysText(from: string, to: string): string {
   const [first, last] = [partsOf(from), partsOf(to)];
-  const start = `${tight(first.month, '月')}${tight(first.day, '日')}`;
-  return first.day === last.day ? start : `${start}～${tight(last.day, '日')}`;
+  const start = `${withUnit(first.month, '月')}${withUnit(first.day, '日')}`;
+  return first.day === last.day ? start : `${start}～${withUnit(last.day, '日')}`;
 }
 
 interface SystemProps {

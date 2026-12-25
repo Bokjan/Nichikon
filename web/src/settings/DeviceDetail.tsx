@@ -84,7 +84,7 @@ export function DeviceDetail({ settings, now }: { settings: SiteSettings; now: n
         // Open for whoever may be here because of that.
         <Fold key={state} title="機器を交換したとき" isOpen={state === MISSING}>
           <p>
-            新しい機器をネットワークにつないで、コレクターを動かしておいてください。見つかると、ここで切り替えられます。見つかるまで最長{' '}
+            新しい機器をネットワークにつないで、コレクターを動かしておいてください。見つかると、ここで切り替えられます。見つかるまで最長
             {withUnit(1, '時間')}
             ほどかかります。すぐに探すには、コレクターを再起動してください。元の機器を先に外す必要はありません。
           </p>

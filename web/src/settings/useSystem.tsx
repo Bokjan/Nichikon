@@ -16,7 +16,7 @@ export function useSystem() {
   const [system, setSystem] = useState(latest);
   const choice = (
     <Segments
-      legend="コレクターを動かすコンピューターの OS"
+      legend="コレクターを動かすコンピューターのOS"
       options={SYSTEMS}
       value={system}
       onChoose={(value) => {

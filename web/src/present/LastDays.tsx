@@ -20,7 +20,7 @@ import {
   type Row as Value,
 } from '../charts/parts';
 import { AMOUNTS } from '../energy/columns';
-import { formatDay, formatEnergy, partsOf, withUnit } from '../format';
+import { formatDay, formatEnergy, partsOf, sideBySide, withUnit } from '../format';
 import { fitting } from '../history/fit';
 import { gapNotes } from '../history/gaps';
 import { hasEnergy, includesGap, MARKS, type Mark } from '../history/notes';
@@ -37,7 +37,7 @@ const [SOLAR, HOUSE] = AMOUNTS;
 const SHOWN = [SOLAR, HOUSE] as const;
 const KEYS: readonly Key[] = SHOWN.map(({ place, name }) => ({ place, name }));
 
-const TITLE = `最近の ${withUnit(WEEK, '日間')}`;
+const TITLE = `最近の${withUnit(WEEK, '日間')}`;
 /** Of the bars, in rem, at the least. */
 const HEIGHT = 5;
 
@@ -124,7 +124,7 @@ function Bars({ rows, site }: { rows: readonly Row[]; site: Site }) {
         left={PLOT.left}
         page={count}
         label="日ごとの値"
-        help="矢印キーで日を選びます。Enter キーでその日の履歴を表示します。"
+        help="矢印キーで日を選びます。Enterキーでその日の履歴を表示します。"
         describe={(index) =>
           [nameAt(index), ...valuesAt(index).map((row) => inWords(row)), ...remarksAt(index)].join(
             '、',
@@ -213,7 +213,7 @@ function Bars({ rows, site }: { rows: readonly Row[]; site: Site }) {
         {rows.map(({ date, marks }, index) => {
           const { day, weekdayName } = partsOf(date ?? '');
           const address = addressAt(index);
-          const text = isToday(index) ? '今日' : withUnit(day, weekdayName);
+          const text = isToday(index) ? '今日' : sideBySide(String(day), weekdayName);
           const label = isToday(index) ? '今日' : formatDay(date ?? '');
           return (
             <li key={date} style={{ left: leftAt(index / count), width: widthOf(1 / count) }}>

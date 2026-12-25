@@ -215,7 +215,7 @@ describe('the same hours', () => {
       ...[hoursOf('2026-12-24', 15), hoursOf('2026-12-23'), at('14:35'), 'Mars/Base'],
     );
     expect([same?.here.length, same?.there.length, same?.text]).toEqual([
-      ...[14, 14, '初めの 14 時間'],
+      ...[14, 14, '初めの14時間'],
     ]);
   });
 
@@ -386,9 +386,9 @@ describe('what differs', () => {
   };
 
   it('has a sign, a percentage and words', () => {
-    expect(row({ pv_wh: 12_000 }, { pv_wh: 10_000 })).toEqual(['+2.0', '+20 %', '2.0 kWh多い']);
-    expect(row({ pv_wh: 8000 }, { pv_wh: 10_000 })).toEqual(['−2.0', '−20 %', '2.0 kWh少ない']);
-    expect(row({ pv_wh: 0 }, { pv_wh: 10_000 })).toEqual(['−10.0', '−100 %', '10.0 kWh少ない']);
+    expect(row({ pv_wh: 12_000 }, { pv_wh: 10_000 })).toEqual(['+2.0', '+20%', '2.0 kWh多い']);
+    expect(row({ pv_wh: 8000 }, { pv_wh: 10_000 })).toEqual(['−2.0', '−20%', '2.0 kWh少ない']);
+    expect(row({ pv_wh: 0 }, { pv_wh: 10_000 })).toEqual(['−10.0', '−100%', '10.0 kWh少ない']);
     expect(row({ pv_wh: 10_000 }, { pv_wh: 10_020 })).toEqual(['±0.0', null, '同じ']);
   });
 
@@ -405,8 +405,8 @@ describe('what differs', () => {
   it('has no percentage of nearly nothing, and none that is too high to mean anything', () => {
     expect(row({ pv_wh: 1000 }, { pv_wh: 0 })).toEqual(['+1.0', null, '1.0 kWh多い']);
     expect(row({ pv_wh: 1500 }, { pv_wh: 999 })[1]).toBeNull();
-    expect(row({ pv_wh: 1500 }, { pv_wh: 1000 })[1]).toBe('+50 %');
-    expect(row({ pv_wh: 3000 }, { pv_wh: 1000 })[1]).toBe('+200 %');
+    expect(row({ pv_wh: 1500 }, { pv_wh: 1000 })[1]).toBe('+50%');
+    expect(row({ pv_wh: 3000 }, { pv_wh: 1000 })[1]).toBe('+200%');
     expect(row({ pv_wh: 3100 }, { pv_wh: 1000 })[1]).toBeNull();
   });
 
@@ -420,8 +420,8 @@ describe('what differs', () => {
       { house_wh: 10_000, bought_wh: 3000 },
       { house_wh: 10_000, bought_wh: 5000 },
     ];
-    expect(row(here, there, '自給率')).toEqual(['+20 pt', null, '20 ポイント高い']);
-    expect(row(there, here, '自給率')).toEqual(['−20 pt', null, '20 ポイント低い']);
+    expect(row(here, there, '自給率')).toEqual(['+20 pt', null, '20ポイント高い']);
+    expect(row(there, here, '自給率')).toEqual(['−20 pt', null, '20ポイント低い']);
     expect(row({ pv_wh: 0 }, {}, '自家消費率')[0]).toBe(NONE);
     // 69.6 and 65.4 are shown as 70 and 65.
     expect(
@@ -477,7 +477,7 @@ describe('what cannot be compared', () => {
       },
       NAMES,
     );
-    expect([notes.length, rows[0]?.percent]).toEqual([0, '+100 %']);
+    expect([notes.length, rows[0]?.percent]).toEqual([0, '+100%']);
   });
 
   const from =

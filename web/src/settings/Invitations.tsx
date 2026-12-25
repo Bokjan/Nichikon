@@ -59,7 +59,7 @@ export function Invitations({ title, queryKey, invitations, updatedAt, message, 
         <Section key={token}>
           <IssuedLink label="招待リンク" path={INVITATION_PAGE} token={token} message={message}>
             <p>
-              このリンクは {withUnit(7, '日以内')}
+              このリンクは{withUnit(7, '日以内')}
               に一度だけ使えます。使われる前なら、下の一覧から取り消せます。
             </p>
           </IssuedLink>
@@ -115,7 +115,7 @@ interface ItemProps {
 function InvitationItem({ invitation, issuer, moment, withdraw, onDone }: ItemProps) {
   const { id, note, created_at, expires_at } = invitation;
   // Two of them can have the same note, or none.
-  const name = `${note === null ? 'メモのない招待' : `「${note}」への招待`}（番号 ${id}）`;
+  const name = `${note === null ? 'メモのない招待' : `「${note}」への招待`}（番号${id}）`;
   const isGone = useRef(false);
   const run = async () => {
     try {
@@ -131,7 +131,7 @@ function InvitationItem({ invitation, issuer, moment, withdraw, onDone }: ItemPr
     <li className={styles.entry}>
       <div>
         <h3>
-          {note ?? 'メモなし'} <span className={styles.muted}>番号 {id}</span>
+          {note ?? 'メモなし'} <span className={styles.muted}>番号{id}</span>
         </h3>
         <dl className={styles.facts}>
           <dt>作成</dt>

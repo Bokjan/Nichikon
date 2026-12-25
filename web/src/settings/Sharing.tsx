@@ -52,7 +52,7 @@ export function Sharing({ site, now }: { site: Site; now: number }) {
             timeZone={site.timezone}
             now={now}
             disclosure={`招待された人には、住まいの名前とあなたのユーザー名（${account.username}）が表示されます。`}
-            message={`「${site.name}」の発電や蓄電池の様子を見られるアプリ「Nichikon」への招待です。リンクは ${withUnit(7, '日以内')}に一度だけ使えます。`}
+            message={`「${site.name}」の発電や蓄電池の様子を見られるアプリ「Nichikon」への招待です。リンクは${withUnit(7, '日以内')}に一度だけ使えます。`}
             issue={(body) => take(api.POST('/api/v1/sites/{id}/invitations', { params, body }))}
             withdraw={(invitation_id) => {
               const path = { id: site.id, invitation_id };
