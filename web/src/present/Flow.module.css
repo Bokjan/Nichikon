@@ -360,12 +360,14 @@
 }
 
 .whole[data-large] .flow {
-  --node: clamp(5.5rem, 30cqi - 1rem, 10.75rem);
+  --node: clamp(5rem, 30cqi - 1rem, 10.75rem);
   --middle: calc(var(--node) * 1.1);
+  /* What is to the right, with 「13.0 / 13.0 kWh」. */
+  --facts: 7.5rem;
 
   grid-template-rows: auto minmax(2.5rem, 1fr) auto minmax(2.5rem, 1fr) auto;
   /* The line to the grid is longer than its arrow at the highest power. */
-  grid-template-columns: var(--node) minmax(3rem, 1fr) var(--middle) minmax(7.5rem, 1.7fr);
+  grid-template-columns: var(--node) minmax(2.5rem, 1fr) var(--middle) minmax(var(--facts), 1.7fr);
   max-width: none;
   max-height: calc(var(--node) * 5.6);
 }
@@ -400,6 +402,25 @@
 
 .whole[data-large] .unit {
   font-size: clamp(0.8125rem, 2.8cqi, 1rem);
+}
+
+/*
+ * The smallest card there is, on the smallest screen that has a dashboard. There, the house is as large as the others,
+ * so that the line to the grid does not become too short for more than its arrow.
+ */
+@container (max-width: 22rem) {
+  .whole[data-large] .flow {
+    --middle: var(--node);
+    --facts: 6.75rem;
+  }
+
+  .whole[data-large] .number {
+    font-size: 1.5rem;
+  }
+
+  .whole[data-large] .beside {
+    padding-left: calc(var(--node) * 0.12 + 0.25rem);
+  }
 }
 
 /* Thicker with the rest of the picture. */

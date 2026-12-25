@@ -1,12 +1,13 @@
 /*
- * Three columns, all of them as high as what is left of the window. What is in them has a least height. If that is
- * more, because of a band above or of large text, the page scrolls.
+ * Three columns, all of them as high as what is left of the window. The outer ones are equally wide, so that what is in
+ * the middle also is in that of the screen. What is in them has a least height. If that is more, because of a band above
+ * or of large text, the page scrolls.
  */
 .board {
   display: grid;
   flex: 1 0 auto;
   grid-template-rows: minmax(min-content, 1fr);
-  grid-template-columns: minmax(0, 37.5fr) minmax(0, 53.5fr) minmax(20.5rem, 24fr);
+  grid-template-columns: minmax(0, 27fr) minmax(0, 46fr) minmax(0, 27fr);
   gap: var(--gap);
 }
 

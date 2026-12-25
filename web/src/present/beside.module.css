@@ -44,3 +44,10 @@
   color: var(--text-muted);
   font-weight: 400;
 }
+
+/* As in `Flow.module.css`: in the smallest card, 「13.0 / 13.0 kWh」 has to fit. */
+@container (max-width: 22rem) {
+  .what {
+    font-size: var(--type-tiny);
+  }
+}
