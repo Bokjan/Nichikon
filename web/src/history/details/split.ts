@@ -56,8 +56,41 @@ function split(whole: number | null, grid: number | null, share: number | null):
 }
 
 /** Where the generated energy went. */
-export const destinationOf = (energy: EnergyItem): Split =>
-  split(energy.pv_wh, energy.sold_wh, selfConsumption(energy));
+export interface Destinations extends Omit<Split, 'problem'> {
+  /** What stayed at home, in its two parts. `null` if these cannot be told apart. */
+  readonly kept: { readonly direct: Part; readonly charged: Part } | null;
+  readonly problem: Split['problem'] | 'charge_unknown' | 'more_charged';
+}
+
+/**
+ * Where the generated energy went: used directly, charged, or sold. It takes for granted that only this was
+ * charged. The device does not count where the energy in the battery came from.
+ */
+export function destinationOf(energy: EnergyItem): Destinations {
+  const { pv_wh, sold_wh, charged_wh } = energy;
+  const both = split(pv_wh, sold_wh, selfConsumption(energy));
+  if (both.parts === null || pv_wh === null || sold_wh === null) return { ...both, kept: null };
+  if (charged_wh === null) return { ...both, kept: null, problem: 'charge_unknown' };
+  // Some of it came from the grid, or the counter for charging has counted too much.
+  if (charged_wh + sold_wh > pv_wh) return { ...both, kept: null, problem: 'more_charged' };
+  return { ...both, kept: divided(both.parts.own, charged_wh, (charged_wh / pv_wh) * 100) };
+}
+
+/** Divides what stayed at home, so that both amounts and both shares add up to it as they are shown. */
+function divided(own: Part, charged_wh: number, share: number): Destinations['kept'] {
+  const charged = Math.min(Number(formatEnergy(charged_wh)), Number(own.amount));
+  const direct = Number((Number(own.amount) - charged).toFixed(1));
+  // An amount that is shown as nothing has no share either.
+  const percent = charged === 0 ? 0 : direct === 0 ? own.percent : share;
+  const rest = own.percent - percent;
+  // Both are whole numbers, unless one is too small for that. Then the other one is rounded on its own.
+  const isWhole = percent >= 1 && rest >= 1;
+  const restShown = isWhole ? Math.round(own.percent) - Math.round(percent) : rest;
+  return {
+    direct: { amount: direct.toFixed(1), percent: rest, share: shareText(restShown) },
+    charged: { amount: charged.toFixed(1), percent, share: shareText(percent) },
+  };
+}
 
 /** Where the used energy came from. */
 export const sourceOf = (energy: EnergyItem): Split =>

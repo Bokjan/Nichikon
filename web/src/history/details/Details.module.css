@@ -270,6 +270,12 @@
   forced-color-adjust: none;
 }
 
+/* As in the cells of the heat map. */
+.parts > [data-unknown] {
+  background: repeating-linear-gradient(135deg, var(--border-control) 0 1px, transparent 1px 5px)
+    var(--unknown);
+}
+
 .parts > :first-child {
   border-radius: 4px 0 0 4px;
 }
@@ -307,6 +313,10 @@
   content: "";
 }
 
+.sum {
+  font-size: var(--type-medium);
+}
+
 .amount {
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
@@ -326,6 +336,10 @@
 
 :is(.parts, .keys) [data-place="sold"] {
   --color: var(--sold);
+}
+
+:is(.parts, .keys) [data-place="battery"] {
+  --color: var(--battery);
 }
 
 .about {

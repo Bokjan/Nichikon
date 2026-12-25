@@ -8,7 +8,9 @@ describe('the parts of an amount', () => {
   const energy = (change: Partial<EnergyItem>) => energyOf('2026-06-01', change);
 
   it('add up as they are shown, with shares of 100 % together', () => {
-    const { total, parts, problem } = destinationOf(energy({ pv_wh: 10_050, sold_wh: 3_349 }));
+    const { total, parts, problem } = destinationOf(
+      energy({ pv_wh: 10_050, sold_wh: 3_349, charged_wh: 0 }),
+    );
     expect([total, parts?.own.amount, parts?.grid.amount]).toEqual(['10.1', '6.8', '3.3']);
     expect([parts?.own.share, parts?.grid.share]).toEqual(['67 %', '33 %']);
     expect(problem).toBeNull();
@@ -64,6 +66,84 @@ describe('the parts of an amount', () => {
       grid: { amount: '1.5', percent: 100, share: '100 %' },
     });
     expect(problem).toBe('more_bought');
+  });
+});
+
+describe('the parts of the generated energy that stayed at home', () => {
+  const kept = (pv_wh: number, sold_wh: number, charged_wh: number | null) =>
+    destinationOf(energyOf('2026-06-01', { pv_wh, sold_wh, charged_wh }));
+  const shown = (...amounts: [number, number, number]) => {
+    const { kept: both, parts, problem } = kept(...amounts);
+    expect(problem).toBeNull();
+    return [both?.direct, both?.charged, parts?.grid].map((part) => [part?.amount, part?.share]);
+  };
+
+  it('are what was charged, and what is left of it', () => {
+    expect(shown(10_000, 2_000, 5_000)).toEqual([
+      ['3.0', '30 %'],
+      ['5.0', '50 %'],
+      ['2.0', '20 %'],
+    ]);
+    // Both together are what is called 自家消費.
+    expect(kept(10_000, 2_000, 5_000).parts?.own).toMatchObject({ amount: '8.0', share: '80 %' });
+  });
+
+  it('add up as they are shown, however they are rounded', () => {
+    for (const amounts of [
+      [10_050, 3_349, 3_351],
+      [1_000, 335, 335],
+      [9_990, 3_330, 3_330],
+      [12_345, 1_555, 6_666],
+    ] as [number, number, number][]) {
+      const { total, parts, kept: both } = kept(...amounts);
+      const all = [both?.direct, both?.charged, parts?.grid];
+      const sum = (values: (string | undefined)[]) =>
+        values.reduce((sum, value) => sum + Number.parseFloat(value ?? ''), 0);
+      expect(sum(all.map((part) => part?.amount))).toBeCloseTo(Number(total));
+      expect(sum(all.map((part) => part?.share))).toBe(100);
+    }
+  });
+
+  it('do not make a little look like nothing, or nothing like a little', () => {
+    expect(shown(100_000, 0, 500)).toEqual([
+      ['99.5', '99 % 以上'],
+      ['0.5', '1 % 未満'],
+      ['0.0', '0 %'],
+    ]);
+    expect(shown(100_000, 0, 99_500)).toEqual([
+      ['0.5', '1 % 未満'],
+      ['99.5', '99 % 以上'],
+      ['0.0', '0 %'],
+    ]);
+    expect(shown(10_000, 4_000, 0)).toEqual([
+      ['6.0', '60 %'],
+      ['0.0', '0 %'],
+      ['4.0', '40 %'],
+    ]);
+    // Exactly all of it.
+    expect(shown(10_000, 4_000, 6_000)).toEqual([
+      ['0.0', '0 %'],
+      ['6.0', '60 %'],
+      ['4.0', '40 %'],
+    ]);
+  });
+
+  it('cannot be told apart if more was charged than stayed there, and the rest is still right', () => {
+    const { kept: both, parts, problem } = kept(10_000, 4_000, 6_001);
+    expect([both, problem]).toEqual([null, 'more_charged']);
+    expect(parts?.own).toMatchObject({ amount: '6.0', share: '60 %' });
+    expect(parts?.grid).toMatchObject({ amount: '4.0', share: '40 %' });
+  });
+
+  it('are not known without what was charged', () => {
+    const { kept: both, parts, problem } = kept(10_000, 4_000, null);
+    expect([both, problem]).toEqual([null, 'charge_unknown']);
+    expect(parts?.own.share).toBe('60 %');
+  });
+
+  it('are not there where the whole has no parts', () => {
+    expect(kept(1000, 1100, 0)).toMatchObject({ kept: null, parts: null, problem: 'more_sold' });
+    expect(kept(0, 0, 0)).toMatchObject({ kept: null, parts: null, problem: 'nothing' });
   });
 });
 

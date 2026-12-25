@@ -109,11 +109,14 @@ Totals and main charts only show what follows directly from measurements and cou
 |---|---|---|
 | Self-sufficiency (「自給率」) | (used − bought) ÷ used. Never below 0 %. None if nothing was used | Too low for a time in which bought energy was charged, too high when that is used. Matters less for longer periods |
 | Self-consumption (「自家消費率」) | (generated − sold) ÷ generated. None if nothing was generated, or if more was sold than generated | Assumes that only generated energy is sold. The battery declares that it cannot feed into the grid |
+| Used directly (「直接使った分」) | generated − sold − charged | Assumes that only generated energy is charged: too low if the battery is also charged from the grid, and by what the counter for charging has too much (about 5 %). Includes losses. None if charged + sold is more than generated |
 | Time with an empty battery | Readings with `A5` = 0, a minute each | Too short if readings are missing |
 | Efficiency of the battery | (discharged + increase of the charge) ÷ charged. The increase is the difference in percent × capacity, from the last charge before the period | Only if at least 5 times the capacity was charged; otherwise rounding would matter too much. None after a reset, an impossible value or a replaced device |
 | Capacity | Highest `A3` of the period | Calculated by the device, not measured |
 | Average day | Average for each hour of the day | Only hours whose energy is completely known, and at least 5 days |
 | Time until empty or full (「約 4 時間で空」) | `A5` or `A4` ÷ average power of the last 15 minutes | None below 100 W, if the standard deviation is more than half of the average, or with fewer than 10 readings. Up to 24 hours for empty, but only 3 for full, because charging ends with the sun |
 | Incomplete period (「一部欠測」) | Fewer than 95 % of the expected readings | Concerns charge, highest power and time with an empty battery, not energy |
+
+There is no efficiency of the solar panels, such as (used directly + charged + sold) ÷ generated. The generated energy of the device (`E1`) is already the output of the PCS plus what was charged ([measured](device-protocol.md#74-solar-027901)), so the losses of the panels are not in it. With the counter for charging about 5 % too high, the result was 101.4 % on a sunny day (from 9:35 on) and 88.8 % on a cloudy one in December 2026.
 
 The numbers 5 times, 5 days, 95 % and those for the remaining time are first guesses, to be adjusted with experience.

@@ -152,7 +152,9 @@ describe('on a phone', () => {
     expect(folded()).toEqual([HEAT, AVERAGE, FLOWS, PEAKS, BATTERY]);
     expect(asked()).toBe(0);
     await press(FLOWS);
-    expect(text(item(FLOWS))).toContain('家で使った分 75 %（自家消費率） 0.7 kWh');
+    expect(text(item(FLOWS))).toContain(
+      '直接使った分 75 % 0.7 kWh充電 0 % 0.0 kWh売電 25 % 0.3 kWh自家消費率 75 %（直接使った分と充電） 0.7 kWh',
+    );
     expect(asked()).toBe(0);
     await press(HEAT);
     await press(AVERAGE);
@@ -162,6 +164,17 @@ describe('on a phone', () => {
     ]);
     await press(HEAT);
     expect(folded()).toEqual([HEAT, PEAKS, BATTERY]);
+  });
+
+  it('the parts of the generated energy are left open if more was charged than there was', async () => {
+    server.energy = { ...KNOWN, charged_wh: 800 };
+    await open(MONTH);
+    await press(FLOWS);
+    expect(text(item(FLOWS))).toContain(
+      '直接使った分 － 充電 － 売電 25 % 0.3 kWh自家消費率 75 %（直接使った分と充電） 0.7 kWh',
+    );
+    expect(text(item(FLOWS))).toContain('充電と売電の合計が発電を上回ったため');
+    expect(item(FLOWS).querySelectorAll('[data-unknown]')).toHaveLength(1);
   });
 
   it('what is open and chosen stays so on the way to other periods', async () => {

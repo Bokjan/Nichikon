@@ -86,7 +86,7 @@ The web app is in Japanese only. Its everyday screens are 「現在」 (the pres
 - **No sentence says more than the data can support**: the busiest hour of the average day is named only if all 24 hours have 5 days, and equal numbers count as equal.
 - Shares add up to 100 %, and a small amount is 「1 % 未満」, not 0 %. The axis of the capacity starts at 0, so that a small loss does not look dramatic.
 - A public holiday counts as a weekday, because the app has no calendar of them.
-- The parts of the used and generated energy are only those that follow from counters.
+- The parts of the used energy are only those that follow from counters. Those of the generated energy have one estimate, 「直接使った分」, with a note that says what it assumes. If it cannot be right, the parts at home are 「－」 and their place in the bar is hatched, while 「売電」 and 「自家消費率」 stay.
 
 ## Settings, account and administration
 
@@ -163,5 +163,6 @@ Texts are short, polite (「です・ます」) and explain the technology only 
 | 途切れる | Of times without readings. 「一部欠測」 is only the mark beside a heading | 欠測 |
 | 消費 | What the house uses, in every place, also in the middle of the picture of the flows | – |
 | 発電, 買電, 売電, 充電, 放電, 残量 | Generated, bought, sold, charged, discharged, charge | – |
+| 直接使った分 | Generated energy that was neither charged nor sold. Together with 「充電」, it is what 「自家消費率」 counts | 自家消費 (has both), 直接消費 |
 | 自給率, 自家消費率 | Self-sufficiency, self-consumption | – |
 | グリーンモード, 売電モード, 蓄電池充電, その他のモード | Green mode, selling mode, manual charging, any other one. The first three are the names of the vendor's app | – |
