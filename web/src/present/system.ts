@@ -5,7 +5,7 @@ import { CONNECTIONS } from '../settings/connections';
 import { OLD_S } from './condition';
 
 const GRID: Record<NonNullable<LiveState['grid']>, string> = {
-  connected: '接続中',
+  connected: '連系中',
   islanded: '自立運転中',
 };
 
@@ -50,7 +50,7 @@ export function systemOf(
   return [
     { name: 'コレクター', value: connection ? CONNECTIONS[connection] : NONE },
     { name: '蓄電システム', value: deviceText() },
-    { name: '電力会社との接続', value: grid === null ? NONE : GRID[grid] },
+    { name: '系統', value: grid === null ? NONE : GRID[grid] },
     { name: '電池の健康度', value: withUnit(formatPercent(health), '%') },
   ];
 }

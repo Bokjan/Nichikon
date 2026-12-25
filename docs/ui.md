@@ -212,7 +212,7 @@ Texts are short, polite (「です・ます」) and explain the technology only 
 | 電力, 電力量 | Power in kW, energy in kWh | – |
 | 自給率, 自家消費率 | Self-sufficiency, self-consumption | – |
 | 自立運転, 自立運転中 | The home runs without the grid. 「自立」 only as the name of a lane | 停電中 |
-| 電力会社との接続 | In 「システム」: 「接続中」 or 「自立運転中」. 「系統」 is only the place in the picture of the flows | 連系中 |
+| 系統, 連系中 | The grid, in the picture of the flows and in 「システム」. There it is 「連系中」 or 「自立運転中」 | 電力会社との接続 |
 | 電池の健康度 | State of health in percent | 健康状態, 劣化状態, SOH |
 | 異常なし, 異常あり | What the device reports of faults | 正常 |
 | 別の機器を検出, 複数の機器を検出, 応答なし | What the collector found, in 「システム」 | 別の機器 alone |

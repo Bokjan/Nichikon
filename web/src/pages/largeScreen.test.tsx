@@ -422,12 +422,7 @@ describe('the new cards', () => {
     await open('/sites/1', { grid: 'islanded', health_percent: null });
     sendReading();
     expect(facts('システム')).toEqual([
-      ...[
-        'コレクター 接続中',
-        '蓄電システム 異常なし',
-        '電力会社との接続 自立運転中',
-        '電池の健康度 －',
-      ],
+      ...['コレクター 接続中', '蓄電システム 異常なし', '系統 自立運転中', '電池の健康度 －'],
     ]);
   });
 });
