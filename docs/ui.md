@@ -145,7 +145,9 @@ The web app is in Japanese only. Its everyday screens are 「現在」 (the pres
 - Everywhere else a notice with a button appears, because somebody may be reading or typing, or a credential may be on the screen. Going to 「現在」 or another period of the history reloads as well, since only the address matters there.
 - Before a reload, the app checks that the server really gives a page, and it reloads by itself at most once in 10 minutes.
 
-**An installed app** has neither an address bar nor the buttons of a browser. So every screen has a way to others, there are no links to other sites, and only there 「アカウント」 has 「画面を再読み込み」. Its page does not move beyond its ends, since the bars would move with it. Keep the edges free with `env(safe-area-inset-*)`, and leave the status bar of iOS as it is: with `black-translucent`, its text is always white and cannot be read in light mode. The icons are made from `web/public/icon.svg` with `pnpm icons`; a test checks that they match.
+**An installed app** has neither an address bar nor the buttons of a browser. So every screen has a way to others, there are no links to other sites, and only there 「アカウント」 has 「画面を再読み込み」. Keep the edges free with `env(safe-area-inset-*)`, and leave the status bar of iOS as it is: with `black-translucent`, its text is always white and cannot be read in light mode. The icons are made from `web/public/icon.svg` with `pnpm icons`; a test checks that they match.
+
+**Scrolling**: the page does not move beyond its ends, since the bars would move with it, except in the browser of a phone, where pulling it down loads it again. On touchscreens, the page has no scrollbar.
 
 ## Glossary
 

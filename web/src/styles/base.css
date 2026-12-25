@@ -25,12 +25,24 @@ html {
 }
 
 /*
- * iOS moves the whole page when it is pulled beyond its end, and the bars with it. Only in the installed app, which
- * has a button to reload: in a browser, pulling down does it.
+ * iOS and macOS move the whole page when it is pulled beyond its end, and the bars with it. Not where a finger could
+ * pull it down to load it again, which is in a browser: the installed app has a button for that.
  */
-@media (display-mode: standalone) {
+@media (display-mode: standalone), (hover: hover) and (pointer: fine) {
   html {
     overscroll-behavior-y: none;
+  }
+}
+
+/* As in an app. Only that of the page: a list or a table that scrolls by itself has to look like it. */
+@media (pointer: coarse) {
+  html {
+    scrollbar-width: none;
+  }
+
+  /* For Safari before 18.2. */
+  html::-webkit-scrollbar {
+    display: none;
   }
 }
 
