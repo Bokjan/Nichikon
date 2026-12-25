@@ -36,6 +36,7 @@ echo help > .dev/stack/simulator.in
 echo "pv 3000" > .dev/stack/simulator.in        # generate 3,000 W
 echo "load 1200 40" > .dev/stack/simulator.in   # a kettle: 1,200 W for 40 seconds
 echo offline > .dev/stack/simulator.in
+echo "set 02A501 D0 01" > .dev/stack/simulator.in   # without the grid; back with "restore 02A501 D0"
 ```
 
 Use it for daily work and tests. The real device is only for questions about the device itself.
@@ -51,7 +52,7 @@ scripts/dev-db.sh stop
 
 ## Made-up history
 
-`nichikon-history` fills a new home with years of data: seasons, weather, habits, modes, restraint, faults, gaps, resets and a replaced device. It is a program of its own and not part of the server. `dev-stack.sh --history` calls it; `cargo run -p nichikon-history -- --help` lists the options.
+`nichikon-history` fills a new home with years of data: seasons, weather, habits, modes, restraint, faults, times without the grid, gaps, resets and a replaced device. It is a program of its own and not part of the server. `dev-stack.sh --history` calls it; `cargo run -p nichikon-history -- --help` lists the options.
 
 - **It refuses every database that might be in use**, since dropping old data concerns all homes in it. The address has to be given on the command line (`DATABASE_URL` is ignored on purpose) and be on this computer, and no home may have data or a device. There is no way around this.
 - The same seed and end give the same result. In the last three weeks there is one of every kind of event, which makes them easy to find.

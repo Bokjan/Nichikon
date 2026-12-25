@@ -23,8 +23,8 @@ The web app is in Japanese only. Its everyday screens are 「現在」 (the pres
 4. The last reading is more than 3 minutes old, for an unknown reason. There should be one every minute.
 
 - **No false alarm.** After opening a page, returning to it, or a recovery, 2.5 seconds pass before anything is judged, since the first value usually comes in this time. While the server expects the collector back (`connecting`), there is only 「コレクターの接続待ち」 without a band, because the user can do nothing.
-- Old values stay visible with their time. A fault of the device that is known only from an old reading is told in the past tense.
-- Totals and curves are fetched separately from the live values, so they show their own time (「15:20 時点」) if they have not been updated for 3 minutes.
+- Old values stay visible with their time. A fault or a time without the grid that is known only from an old reading is told in the past tense, with its time.
+- Totals and curves are fetched separately from the live values, so they show their own time (「15:20時点」) if they have not been updated for 3 minutes.
 - **Notes that are needed to read a value right** are short and directly below it. Several are folded into one line that says how many there are; otherwise they would push the charts off a phone. The mark at the heading and this line are always visible.
 - What is never folded: problems, that there is no reading yet, what a button is going to do, and who will see what.
 
@@ -37,11 +37,32 @@ The web app is in Japanese only. Its everyday screens are 「現在」 (the pres
 - 「充電中」, 「放電中」 and 「待機中」 follow the measured power, not the state that the device reports, which changes later and would contradict the picture.
 - The charge in percent is that of the device (`E4`), as in the vendor's app. The energy beside it is what can really be used (`A5` of `A3`), not the rated capacity, which can never be used completely. The two can differ by a few points.
 - The remaining time is shown only if it fits the present state, since it is calculated from the last 15 minutes. The times of the mode are shown only if they are those of the present mode: during manual charging, the device still gives those of the last automatic one.
+- **Without the grid** there is a band 「自立運転中です」. It never speaks of a power cut, because the device does not say why. If the connection was lost since, it says that the present state is not known.
 - Which day is 「今日」 follows from the clock of the server and the time zone of the home, never from the clock of the browser. At midnight an open page changes to the new day, even without a connection.
+
+### As a dashboard
+
+On a PC, 「現在」 shows everything at once, as high as the window, so that it can hang on a wall. `present/layout.ts` chooses between three layouts: narrow, wide, and this one from 84 × 50 em on, or 99 × 50 em beside the menu.
+
+- **The choice follows only from the window and the menu**, never from what is shown. Otherwise, a layout could change what it depends on and flip back and forth.
+- With less height than 62 em, or with a band, everything is closer together. If that is still not enough, the page scrolls and nothing is cut off.
+- Beyond 1920 × 1080 everything grows with the window, through the font size of the page and `--px` (`tokens.css`). So sizes on this screen are in `rem` or `--px`, never in `px`. Nothing becomes smaller than usual.
+- **Numbers that change must not move anything else.** Their places are as wide as the longest value.
+- **前日比** compares the hours that are over with the same ones of yesterday, by the rules of the [comparison](#comparison). Below it is which hours these are.
+- Today's totals are newer than the days that the week and the month are made of. They take the place of today there, so that one amount never has two values on the screen. With them, the month and today's bar get old; what is over does not.
+- 「今日の最大」 includes the present reading, since the curves come up to a minute later.
+- 「システム」 says only what is known: 「異常なし」 means that the device reports no fault. After a loss of the connection its values become 「－」 together.
+- A long name of a home is cut with 「…」 only here, and is complete as a title and for screen readers.
+- A phone loads nothing of all this. It only asks for one row more in the first week of a month, for the line about new [reports](#reports).
+
+**The full view** (「全画面で表示」) hides the menu and keeps the display awake.
+
+- It is `?view=full` in the address, so it survives a reload after an update. The browser does not give all of the screen by itself again, which needs a press of the button.
+- It ends with the button, with Escape and when another screen is opened, but not when another home is chosen. It is offered only if the dashboard has room on the screen without the menu.
 
 ## The history
 
-- **The address contains the period**, so that a reload and the back button work: `/sites/1/history/day/2026-12-24`, also with `week`, `month`, `year` and `all`. The selected day stays the same when the kind of period changes. Without a date it is the period that contains today, also after midnight. `?compare=previous` or `?compare=year` selects a comparison. Weeks start on Monday.
+- **The address contains the period**, so that a reload and the back button work: `/sites/1/history/day/2026-12-24`, also with `week`, `month`, `year` and `all`. The selected day stays the same when the kind of period changes. Without a date it is the period that contains today, also after midnight. `?compare=previous`, `?compare=year` or `?compare=2025-12-03` selects a comparison. Weeks start on Monday.
 - One can go up to today, not only up to the last reading, to see that there is nothing.
 - **No values of one period below the date of another.** When the period changes, the old picture stays complete for up to 0.2 seconds. If the new data takes longer, the date changes and the numbers become 「－」.
 - A part that cannot be loaded says so and is tried again, and the others are shown.
@@ -75,12 +96,14 @@ The web app is in Japanese only. Its everyday screens are 「現在」 (the pres
 
 ### Comparison
 
+- **A chosen period stays the same while one pages**, so that many days can be compared with one. The period before and the one a year ago move along. It is of the same kind, and can also be the later one. If both are the same, a note takes the place of the differences, and nothing moves.
 - A year ago means 52 weeks ago for a week, so that the days of the week match. The dates of the other period are always shown.
-- **A period that is not over is compared with the same part of the other one**: today up to the last full hour, the others up to yesterday.
+- **A period that is not over is compared with the same part of the other one**: today up to the last full hour, the others up to yesterday. The same applies if the other one is not over.
 - Compared values are always sums of `energy`, by hours for a day and by days otherwise. Finished amounts would not say where something is missing.
 - The difference is that of the numbers shown, so that it can be checked. It is not coloured as good or bad: for sold and bought it would be the opposite, and for the house neither. A percentage is only added if the other value is at least 1 kWh, both lengths are the same within 1 %, and it is at most 200 %.
 - **If the energy of one side is incomplete, there is no difference** (「－※」), and a note with the same sign says why. This concerns a gap at the start or end, the first reading of the home within the period, a replaced device, and a reset during a gap, if more than 1 % of the period and more than 3 minutes are affected. A gap in the middle does not matter. If a single quantity is missing, only that one has no difference.
 - **Hours are compared by the clock**, not by their order. Where the clocks change, one has nothing beside it, and the bubble says so. Counted from midnight, all later ones would be beside a wrong hour.
+- Where a legend is narrow, it only says 「比較」 or 「前日」, since the dates are above the charts.
 - The other period is paler and wider behind the present one, with an outline or a dashed line of enough contrast.
 
 ### 「詳しく」
@@ -89,9 +112,23 @@ The web app is in Japanese only. Its everyday screens are 「現在」 (the pres
 - **Only hours that are completely known get a colour.** Others are grey and hatched, and future ones empty. `knownHours.ts` decides this for both parts.
 - The shades are steps, so that they can be compared with the legend. Their range covers 99 % of the values, so that charging a car once does not make everything else look the same.
 - **No sentence says more than the data can support**: the busiest hour of the average day is named only if all 24 hours have 5 days, and equal numbers count as equal.
-- Shares add up to 100 %, and a small amount is 「1 % 未満」, not 0 %. The axis of the capacity starts at 0, so that a small loss does not look dramatic.
+- Shares add up to 100 %, and a small amount is 「1%未満」, not 0 %. The axis of the capacity starts at 0, so that a small loss does not look dramatic, and so does that of the health, whose course is shown only if it has changed.
 - A public holiday counts as a weekday, because the app has no calendar of them.
 - The parts of the used energy are only those that follow from counters. Those of the generated energy have one estimate, 「直接使った分」, with a note that says what it assumes. If it cannot be right, the parts at home are 「－」 and their place in the bar is hatched, while 「売電」 and 「自家消費率」 stay.
+
+### Reports
+
+The history is for looking things up, a report is for reading: one page about a month or a year, which begins with a sentence and can be printed. Addresses are `/sites/1/history/report/2026-11` and `/sites/1/history/report/2026`.
+
+- **Only for months and years that are over.** Up to the 8th day after the end it says until when values can still change.
+- The way there is a button in the history of a month or a year. In the first 7 days of a month, 「現在」 also has a line about the new ones.
+- **Every sentence comes from a rule in `report/statements.ts`**, is neutral, and says no more than was measured. Nothing is praised, and no reason is guessed.
+- That there was no fault or restraint is limited to what was measured if readings are missing. That there was no time without the grid is never said, because the [data cannot tell](data.md#tiers).
+- Missing times come from `periods`, never from counting readings: only so can their days be named.
+- Other times are compared by the rules of the comparison. If the home began within the period, the report says from when on it speaks, and compares nothing.
+- All shares have one rule (`ownOf`), so that nothing is 「99%以上」 in one place and 100% in another.
+- From today one says 「去年」, from the period on the screen 「前年」. An old report would name the wrong year otherwise.
+- **Printing** is always light, on A4: one page for a month, two for a year. An installed app on an iPhone cannot print, so there is no button.
 
 ## Settings, account and administration
 
@@ -115,7 +152,8 @@ The web app is in Japanese only. Its everyday screens are 「現在」 (the pres
 - Colour is never the only sign. With high contrast of the system (`forced-colors`), surfaces get borders, and the colours of data stay.
 - Movement stops if the system asks for less of it. Dark mode follows the system.
 - A control that has reached its end is `aria-disabled`, not `disabled`; otherwise it would lose the focus. If something with the focus disappears, the focus goes to what took its place.
-- **A number and its unit stay on one line.** Use `withUnit` and `tight` of `web/src/format.ts`, or `&nbsp;`; `text.test.ts` finds what was forgotten. Safari even breaks lines within 「12月」.
+- **A number and its unit stay on one line.** Use `withUnit` of `web/src/format.ts`. Safari even breaks lines within 「12月」.
+- **No space between Japanese and numbers or Latin letters**: 「約2時間」, 「62%」, 「aliceさん」. Only units in Latin letters have one (「5.2 kWh」), and two things that merely stand beside each other, such as a date and a time (`sideBySide`). `text.test.ts` finds what breaks either rule.
 - Colours, sizes, radii and distances are only in `tokens.css`, and shared parts in `web/src/ui/`. Style sheets of a screen only place them. Areas and distances separate things, not outlines. Tiles with totals have a padding of `12px 14px` at every width.
 - What fills a row or goes around it (hover, pressed, focus) has the shape of the row: square, with the radius of the card only at the first and the last one.
 - A list to choose from is our own with a mouse (`ui/ListBox.tsx`), because that of macOS is not aligned with its control, and that of the system on a phone. The same goes for choosing a day or a week (`history/Calendar.tsx`).
@@ -167,10 +205,24 @@ Texts are short, polite (「です・ます」) and explain the technology only 
 | 取り消す, 解除する, 失効させる, 外す | For, in this order, an invitation, sharing, a credential, the device. Who sees a shared home does 「共有から抜ける」 | 住まいから抜ける |
 | 確認する, 再起動する, バージョン | Check, restart, version | 確かめる, 起動し直す, 版 |
 | 含まれている | Of the energy of some time that is in a total or a bar | 「含む」 at the end of a sentence, 入っている |
-| 途切れる | Of times without readings. 「一部欠測」 is only the mark beside a heading | 欠測 |
+| 途切れる, 測定の途切れ | Of times without readings. 「一部欠測」 is only the mark beside a heading | 欠測 |
 | 消費 | What the house uses, in every place, also in the middle of the picture of the flows | – |
 | 発電, 買電, 売電, 充電, 放電, 残量 | Generated, bought, sold, charged, discharged, charge | – |
 | 直接使った分 | Generated energy that was neither charged nor sold. Together with 「充電」, it is what 「自家消費率」 counts | 自家消費 (has both), 直接消費 |
 | 電力, 電力量 | Power in kW, energy in kWh | – |
 | 自給率, 自家消費率 | Self-sufficiency, self-consumption | – |
+| 自立運転, 自立運転中 | The home runs without the grid. 「自立」 only as the name of a lane | 停電中 |
+| 電力会社との接続 | In 「システム」: 「接続中」 or 「自立運転中」. 「系統」 is only the place in the picture of the flows | 連系中 |
+| 電池の健康度 | State of health in percent | 健康状態, 劣化状態, SOH |
+| 異常なし, 異常あり | What the device reports of faults | 正常 |
+| 別の機器を検出, 複数の機器を検出, 応答なし | What the collector found, in 「システム」 | 別の機器 alone |
+| 現在 | The name of the screen, also as a dashboard. For the moment itself 「今」 | 看板, ダッシュボード |
+| 全画面で表示, 全画面表示を終了, メニューを表示 | Begins the full view, ends it, and ends it where the browser has not given all of the screen | – |
+| 前日比 | On the dashboard | 昨日比 |
+| ポイント | Difference of two percentages | pt, % |
+| 11月30日の週 | A week, by its first day | 「11月30日～」 alone |
+| レポート | Of a month or a year | 月報, 年報 |
+| ハイライト, 出来事 | Parts of a report, with 「この月の」 or 「この年の」 | 記録, which is only what is stored |
+| 発電が最も多かった日 | Also with 消費, 買電 and 月 | 最も発電した日, 最も買電した月 |
+| 10日分, 計10日 | A number of days where a date could stand | 「10日」 alone |
 | グリーンモード, 売電モード, 蓄電池充電, その他のモード | Green mode, selling mode, manual charging, any other one. The first three are the names of the vendor's app | – |

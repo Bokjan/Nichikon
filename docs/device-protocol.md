@@ -530,7 +530,7 @@ To compare with a display, note the screen of the ES-R8 or the app together with
 | 12 | `BE000` in `86` | When the screen shows a fault or a notice | Does the value change, and does it correspond to the code on the screen? |
 | 13 | Battery `F2`, solar `F0` and `F1` | When a setting such as the charging limit is changed on the ES-R8 or in the app | Compare the values before and after, and relate the changed bytes to the setting |
 | 14 | `F0` in AI mode and under external control | When that mode is used | Record the value of `F0` |
-| 15 | Values in a power cut (`DB`, `D0`, `F5`) | In a real power cut. Do not cause one | Does the grid connection become `01` (independent)? What is the first value of `F5`? |
+| 15 | Values in a power cut (`DB`, `D0`, `F5`) | In a real power cut. Do not cause one | Does the grid connection become `01` (independent)? What is the first value of `F5`? 「現在」 and the history already show `01` of the PCS as 「自立運転」, which was only tried with the simulator |
 | 16 | Solar `D1` during restraint | While the screen shows restraint | Which of `41` to `43` is it, and does it return to `44`? Record `E0` as well |
 | 17 | Fault description (`89`) | When the screen shows a fault | Does `88` become `41`? In which object is `89` not 0, and does it correspond to the code on the screen? |
 

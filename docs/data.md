@@ -20,6 +20,8 @@ How raw values become what the pages show. The properties themselves, and how ce
 | Times of the mode | Battery `F8` | Vendor specific, confirmed for both automatic modes |
 | Output restraint | Solar `D1` | Not observed during restraint |
 | Fault, fault code | `88` and `89` of battery, solar and PCS | Only observed without a fault. `88` decides whether there is one. The code is the first `89` other than 0 in this order, and is only read once a minute. The vendor's code `86` stays in the raw values |
+| Health of the battery | Battery `E5` | Calculated by the device, in whole percent. Values above 100 count as missing. Not compared with a display |
+| Connection to the grid | PCS `D0` | `00` and `02` are connected, `01` is without the grid, anything else is missing. [Not observed in a power cut](device-protocol.md#12-open-questions). The same property of the solar object, and `DB` of the battery, stay in the raw values |
 | For comparison only | Battery `D8`, `D6`, PCS `E7`, solar `E3` | Stored, but not used for anything |
 
 - Power is in W and energy in Wh, both as whole numbers. Counters are cumulative.
@@ -71,11 +73,12 @@ Readings of every second are not stored. The server collects them in memory, and
 | Raw values | What was received, also properties that the server does not know. About 80 MB for a home in 30 days | 30 days | Decoding again after a correction, new values |
 | 1 minute | Everything at the full minute, and average, lowest and highest power. About 130,000 rows and 35 MB for a home in 90 days | 90 days | Curves of a day |
 | 15 minutes | Power, energy, charge, mode, marks | 3 years | Curves of a week, days older than 90 days |
-| 1 hour, 1 day | Energy, charge and marks. Hours also have the last charge (in percent and as energy) and mode, and the highest power | For ever | Months, years, everything, heat map |
+| 1 hour, 1 day | Energy, charge and marks. Both have the last health of the battery and the number of readings without the grid. Hours also have the last charge (in percent and as energy) and mode, and the highest power | For ever | Months, years, everything, heat map |
 
-The times can be set (`--retention-1m-days` and so on). `migrations/0003_rollups.sql` explains every column of the rollups, but for one that was added in `0005_dischargeable_last.sql`.
+The times can be set (`--retention-1m-days` and so on). `migrations/0003_rollups.sql` explains every column of the rollups, but for those added in `0005_dischargeable_last.sql` and `0006_health_and_grid.sql`.
 
-- **Whatever the history shows has to be in the hourly data**, because the finer tiers are deleted. So hours keep the number of readings with a fault, with restraint and with an empty battery, the last fault code, the last charge, the energy that was left then, and the last mode. Days do not repeat what the hours can tell.
+- **Whatever the history shows has to be in the hourly data**, because the finer tiers are deleted. So hours keep the number of readings with a fault, with restraint and with an empty battery, the last fault code, the last charge, the energy that was left then, and the last mode. Days do not repeat what the hours can tell, except for the health, because years are made of days.
+- **A reading that does not say whether there is a grid is not counted** as one without it. So these numbers can show that a home ran without the grid, but never that it did not.
 - **Rollups** are calculated by a job that runs every 5 seconds. Whatever stores or changes a reading marks the 15-minute bucket, and the job goes on to the hour and the day. So late readings take the same way as new ones.
 - **Deleting** is dropping whole months (in UTC), so data stays up to a month longer. A month is not dropped as long as a rollup that needs it is missing. The last counters before it are kept in `energy_baselines`, so that the energy of a collector that was away for months is not lost.
 - Collectors can send readings of the last 7 days. This is much less than the 90 days of the minutes, so what is needed for calculating again is always there.
@@ -87,7 +90,8 @@ The times can be set (`--retention-1m-days` and so on). `migrations/0003_rollups
 - Whether data has been deleted is found out by looking at the oldest partition and whether there are hourly data before it. The settings cannot tell: months stay longer, and raising a limit does not bring data back.
 - **Hourly data has no average power.** It is the energy divided by the time in which it flowed, which is estimated from the number of readings and `gap_from`. If more than 3 minutes are missing or added, there is no value, because it would be the power of another time. The remaining error is about 5 %.
 - **3 minutes** is the general limit for what does not count as missing: about as long as a restart of the collector or a short interruption takes. It is `TOLERANCE` in `crates/server/src/api/tier.rs`, and the pages use the same value.
-- `periods` lists times of restraint, faults, modes and missing readings. In the coarser tiers, one reading with a fault or restraint marks the whole step, so that short faults do not vanish with age. A step counts as missing if it has less than half of its readings. If only empty steps counted, a long gap across two steps would not be seen. If every missing reading counted, a home with a bad connection would always have a gap. An hourly step can hide a gap of exactly 60 minutes. At most the newest 500 of each kind are returned, counted for each kind, so that frequent restraint does not hide a rare fault.
+- **`gap_from` is `null` for every ordinary bucket**, so in the first one with data it does not mean that there was nothing before. Where a home begins is told by `extent`.
+- `periods` lists times of restraint, faults, without the grid, modes and missing readings. In the coarser tiers, one reading with a fault, with restraint or without the grid marks the whole step, so that short faults do not vanish with age. A step counts as missing if it has less than half of its readings. If only empty steps counted, a long gap across two steps would not be seen. If every missing reading counted, a home with a bad connection would always have a gap. An hourly step can hide a gap of exactly 60 minutes. At most the newest 500 of each kind are returned, counted for each kind, so that frequent restraint does not hide a rare fault.
 - `expected_samples` starts with the first reading of a home; otherwise the day, month and year of the start would seem incomplete for ever.
 - **Highest power** is taken from the hours, so it stays the same when finer data is deleted. Only its time gets coarser.
 - **Formulas exist only once.** Self-sufficiency and self-consumption are calculated only in the web app (`web/src/energy/shares.ts`), because it needs them for parts of periods as well. The efficiency of the battery and whether a period is incomplete are calculated only by the server, which knows about replaced devices and the charge before the period.
@@ -99,6 +103,7 @@ The times can be set (`--retention-1m-days` and so on). `migrations/0003_rollups
 - **The newest live reading comes from memory**; otherwise a page that was just opened would show a value up to a minute old.
 - **The server calculates the age of a value** (`age_s`), corrected by the clock difference from `hello`, and the page adds the time since then. So wrong clocks of collectors and browsers do not matter. An older reading never replaces a newer one, by the same corrected time.
 - **`connection`** is `connecting` for 10 seconds after a connection was lost, and for 60 seconds after the server was started if the collector had been connected before. Otherwise, every restart of the server would tell people to check their internet connection. 60 seconds is the [longest pause of a collector](collector.md#connection-to-the-server) and some time to connect.
+- **Health and connection to the grid** are asked for once a minute, so they belong to the state and not to the live readings. They are those of the newest stored reading, and `null` as soon as it is 3 minutes old.
 - The stream is registered before the present state is read. In the other order, a change in between would be lost.
 
 ## Estimates and derived values
@@ -113,10 +118,12 @@ Totals and main charts only show what follows directly from measurements and cou
 | Time with an empty battery | Readings with `A5` = 0, a minute each | Too short if readings are missing |
 | Efficiency of the battery | (discharged + increase of the charge) ÷ charged. The increase is the difference in percent × capacity, from the last charge before the period | Only if at least 5 times the capacity was charged; otherwise rounding would matter too much. None after a reset, an impossible value or a replaced device |
 | Capacity | Highest `A3` of the period | Calculated by the device, not measured |
+| Full charges (「満充電の約19回分」) | discharged ÷ capacity | How many full batteries the discharged energy is, not how often the battery was full |
 | Average day | Average for each hour of the day | Only hours whose energy is completely known, and at least 5 days |
-| Time until empty or full (「約 4 時間で空」) | `A5` or `A4` ÷ average power of the last 15 minutes | None below 100 W, if the standard deviation is more than half of the average, or with fewer than 10 readings. Up to 24 hours for empty, but only 3 for full, because charging ends with the sun |
+| Best days and months of a report | The highest value as it is shown, so several can share it | Only days and months whose energy is completely known, and at least 5 days or 3 months |
+| Time until empty or full (「約4時間で空」) | `A5` or `A4` ÷ average power of the last 15 minutes | None below 100 W, if the standard deviation is more than half of the average, or with fewer than 10 readings. Up to 24 hours for empty, but only 3 for full, because charging ends with the sun |
 | Incomplete period (「一部欠測」) | Fewer than 95 % of the expected readings | Concerns charge, highest power and time with an empty battery, not energy |
 
 There is no efficiency of the solar panels, such as (used directly + charged + sold) ÷ generated. The generated energy of the device (`E1`) is already the output of the PCS plus what was charged ([measured](device-protocol.md#74-solar-027901)), so the losses of the panels are not in it. With the counter for charging about 5 % too high, the result was 101.4 % on a sunny day (from 9:35 on) and 88.8 % on a cloudy one in December 2026.
 
-The numbers 5 times, 5 days, 95 % and those for the remaining time are first guesses, to be adjusted with experience.
+The numbers 5 times, 5 days, 3 months, 95 % and those for the remaining time are first guesses, to be adjusted with experience.

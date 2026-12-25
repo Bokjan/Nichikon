@@ -1,8 +1,10 @@
 # Roadmap
 
-What is still to be done. As of 2026-12-25.
+What is still to be done. As of 2026-12-26.
 
 Done are the reference of the device, collector, server and rollups (stages 0 and 1), login, API and 「現在」 (2a), 「履歴」 (2b), accounts, homes, sharing, administration and the installable app (3), and the [server](deployment.md) with its backup (first part of 4). Since 2026-12-25 the server is in use, with a collector on a Raspberry Pi. With the release of the collector, the first version is complete.
+
+Added since then are the health of the battery and times without the grid, 「現在」 as a dashboard, comparison with any period, and reports of months and years.
 
 ## Release of the collector
 
@@ -25,6 +27,7 @@ The numbers are those of the [open questions](device-protocol.md#12-open-questio
 | Properties that are not updated in standby | 7 | Flows, energy |
 | Energy that can still be charged and discharged, compared with the display | 9 | Remaining time |
 | Solar `D1` during restraint | 16 | Marks for restraint |
+| Connection to the grid in a power cut | 15 | 「自立運転」 everywhere |
 | Fault code (`89`) during a fault | 17 | Marks for faults, notifications |
 | `F5` while a large load such as a kettle is switched on and off. Stop the collector and run `tools/nichicon_el.py watch -i 1`. Is there a single value far above the load, or a negative one, right after switching? | – | [Highest power](data.md#power-within-a-minute) |
 | The device while it is read every second for a long time: slow or missing answers, the vendor's app. The first 24 hours were without trouble, even with two collectors on two computers for a while. If there is any, make the interval longer in the server | – | Everything |
@@ -49,6 +52,10 @@ On real phones, which need HTTPS for the installed app:
 | Updating the server | iPhone, Android | Is a closed app new when it is opened? Does 「現在」 reload after 5 minutes without a touch? Does 「履歴」 only show a notice? |
 | Opening an invitation from a messenger | iPhone, Android | Does it open in the browser or the app? Can one join and return in both? |
 | 「ライセンス」 | iPhone | Can one return from there? |
+| Choosing a period to compare with | iPhone, Android | Does the calendar open after the list of the system, and can it be closed? |
+| Printing a report | iPhone, Android | Is it light and complete? A month should be one page of A4, a year two |
+
+On a large display: does it stay awake in the full view, and can everything be read from a distance? Safari and Firefox have not been tried with the dashboard and the reports at all.
 
 ## Later
 
@@ -74,11 +81,11 @@ Needs the costs and some months of data.
 
 - What another mode, or charging at cheap times, would have cost.
 - A hint if clearly less is generated than usual.
-- Capacity and efficiency of the battery over the years.
+- Efficiency of the battery over the years. Its capacity and health are already in the history.
 
 ### 4. Small things, at any time
 
-CSV export, a full-screen view for a tablet on the wall, integration with Home Assistant.
+CSV export, notes on days (such as a new appliance) that appear in the charts, integration with Home Assistant.
 
 ## Not planned
 

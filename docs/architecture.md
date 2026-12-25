@@ -70,6 +70,7 @@ More decisions that shape the whole:
 - **Permission is per home and person**, not per family or group. See [security.md](security.md).
 - **No e-mail.** It would need an external service and its settings. Invitations and links for a new password are passed on by people.
 - **Homes and accounts cannot be deleted** in the first version. This is why their number is limited.
+- **Reports are calculated in the browser**, from the same answers as the history, and stored nowhere. So the two cannot disagree, late readings need no special treatment, and a corrected rule also applies to old reports.
 - **The API document and the prepared queries are committed.** The web app can be built without Rust, the server without a database, and a change of the API can be seen in the diff.
 - **The pages are part of the server program.** Nothing has to be deployed separately, and pages and API always have the same version. Without the feature `web`, the server builds without the web app.
 
