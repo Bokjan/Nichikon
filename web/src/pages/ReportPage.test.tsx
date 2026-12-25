@@ -440,6 +440,9 @@ describe('there is no report', () => {
     cleanup();
     expect(await at('2027', 'この年はまだ来ていません')).toContain('2027年が終わると');
     expect(action('2025年のレポートを表示')).toBe(YEAR);
+    cleanup();
+    // Of another year, the month alone would be the wrong one.
+    expect(await at('2030-01', 'この月はまだ来ていません')).toContain('2030年1月が終わると');
   });
 
   it('before the first record', async () => {

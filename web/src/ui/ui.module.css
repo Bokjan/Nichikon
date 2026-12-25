@@ -105,6 +105,14 @@
   cursor: default;
 }
 
+/* The system does not know that it cannot be used. */
+@media (forced-colors: active) {
+  .button[aria-disabled="true"] {
+    border-color: GrayText;
+    color: GrayText;
+  }
+}
+
 /* For what has to be done with some thought. As high as a finger needs, and with words. */
 .action {
   display: inline-flex;

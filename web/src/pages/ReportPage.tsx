@@ -214,7 +214,8 @@ function NoReport({ site, period, today, first }: NoReportProps) {
   if (today < to) {
     const last = beside(periodOf(kind, today), -1, limits);
     const { year, month } = partsOf(from);
-    const text = kind === 'month' ? withUnit(month, '月') : withUnit(year, '年');
+    const isThisYear = kind === 'month' && year === partsOf(today).year;
+    const text = isThisYear ? withUnit(month, '月') : titleOf(period);
     return (
       <Message
         title={from > today ? `${self}はまだ来ていません` : `${self}のレポートはまだありません`}

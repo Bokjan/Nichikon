@@ -79,6 +79,7 @@
 .places > li > * {
   display: grid;
   place-content: center;
+  justify-items: center;
   height: 100%;
   border-radius: var(--radius-small);
   white-space: nowrap;
@@ -90,9 +91,8 @@
 
 /* Below its number, where both of them have room in a twelfth of a phone. */
 .limit {
-  font-size: 0.85em;
+  font-size: 0.75em;
   line-height: 1;
-  text-align: center;
 }
 
 /* 「10月」 to 「12月」 would touch each other. */
