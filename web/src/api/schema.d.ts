@@ -1221,6 +1221,8 @@ export interface components {
         Power: {
             /** @description Positive when charging, negative when discharging. */
             battery_power_w: (number | null)[];
+            /** @description What the battery could still deliver, on the AC side, at the last reading of the step that has it. */
+            dischargeable_wh: (number | null)[];
             /**
              * Format: date-time
              * @description End of the period. If that is in the future, the arrays end earlier, at the present.

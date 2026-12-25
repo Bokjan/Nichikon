@@ -97,7 +97,8 @@ pub struct Input {
     pub is_faulty: bool,
     /// Never 0.
     pub fault_code: Option<i32>,
-    pub is_empty: bool,
+    /// What the battery could still deliver, in Wh.
+    pub dischargeable: Option<i32>,
     /// The code of the device.
     pub mode: Option<i16>,
     pub discharge_capacity: Option<i32>,
@@ -130,6 +131,7 @@ pub struct Summary {
     pub soc_min: Option<i16>,
     pub soc_max: Option<i16>,
     pub soc_last: Option<i16>,
+    pub dischargeable_last: Option<i32>,
     pub mode_last: Option<i16>,
     /// The highest one.
     pub discharge_capacity: Option<i32>,
@@ -169,7 +171,7 @@ pub fn summarize(
         samples: moments.len() as i32,
         restrained: count(|r| r.is_restrained),
         faulty: count(|r| r.is_faulty),
-        empty: count(|r| r.is_empty),
+        empty: count(|r| r.dischargeable == Some(0)),
         fault_code_last: moments.iter().rev().find_map(|r| r.fault_code),
         battery_power: range(moments.iter().filter_map(|r| r.battery_power)),
         pv_power: range(moments.iter().filter_map(|r| r.pv_power)),
@@ -178,6 +180,7 @@ pub fn summarize(
         soc_min: moments.iter().filter_map(|r| r.soc).min(),
         soc_max: moments.iter().filter_map(|r| r.soc).max(),
         soc_last: moments.iter().rev().find_map(|r| r.soc),
+        dischargeable_last: moments.iter().rev().find_map(|r| r.dischargeable),
         mode_last: moments.iter().rev().find_map(|r| r.mode),
         discharge_capacity: moments.iter().filter_map(|r| r.discharge_capacity).max(),
         ..Summary::default()

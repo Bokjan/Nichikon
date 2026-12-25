@@ -66,6 +66,7 @@ export function powerOf(
     grid_power_w: [],
     battery_power_w: [],
     soc_percent: [],
+    dischargeable_wh: [],
     ...change,
   };
 }

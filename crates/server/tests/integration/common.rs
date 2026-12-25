@@ -889,10 +889,11 @@ impl Storage {
         .unwrap()
     }
 
-    /// The last charge of an hour.
-    pub async fn hour_soc_last(&self, start: Timestamp) -> Option<i16> {
-        sqlx::query_scalar(
-            "SELECT soc_last FROM rollup_1h WHERE site_id = $1 AND bucket_start = $2",
+    /// The last charge of an hour, in percent and as energy.
+    pub async fn hour_charge_last(&self, start: Timestamp) -> (Option<i16>, Option<i32>) {
+        sqlx::query_as(
+            "SELECT soc_last, dischargeable_last FROM rollup_1h
+             WHERE site_id = $1 AND bucket_start = $2",
         )
         .bind(self.site.0)
         .bind(start.to_sqlx())

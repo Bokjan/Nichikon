@@ -49,6 +49,8 @@ pub struct Power {
     battery_power_w: Vec<Option<i32>>,
     /// If a step has several readings, the charge at its last one.
     soc_percent: Vec<Option<i32>>,
+    /// What the battery could still deliver, on the AC side, at the last reading of the step that has it.
+    dischargeable_wh: Vec<Option<i32>>,
 }
 
 /// Power and charge over time
@@ -132,6 +134,7 @@ struct Values {
     grid: Option<i32>,
     battery: Option<i32>,
     soc: Option<i32>,
+    dischargeable: Option<i32>,
 }
 
 impl Power {
@@ -162,6 +165,7 @@ impl Power {
             grid_power_w: vec![None; length],
             battery_power_w: vec![None; length],
             soc_percent: vec![None; length],
+            dischargeable_wh: vec![None; length],
         }
     }
 
@@ -183,11 +187,12 @@ impl Power {
         self.grid_power_w[index] = values.grid;
         self.battery_power_w[index] = values.battery;
         self.soc_percent[index] = values.soc;
+        self.dischargeable_wh[index] = values.dischargeable;
     }
 
     async fn read_minutes(&mut self, pool: &PgPool, site: SiteId) -> sqlx::Result<()> {
         let rows = sqlx::query!(
-            "SELECT ts, soc_percent,
+            "SELECT ts, soc_percent, dischargeable_wh,
                     coalesce(pv_power_avg, pv_power_w) AS pv,
                     coalesce(pv_power_max, pv_power_w) AS pv_max,
                     coalesce(house_power_avg, house_power_w) AS house,
@@ -210,6 +215,7 @@ impl Power {
                 grid: row.grid,
                 battery: row.battery,
                 soc: row.soc_percent.map(i32::from),
+                dischargeable: row.dischargeable_wh,
             };
             self.set(self.index(row.ts.to_jiff()), values);
         }
@@ -219,7 +225,7 @@ impl Power {
     async fn read_quarters(&mut self, pool: &PgPool, site: SiteId) -> sqlx::Result<()> {
         let rows = sqlx::query!(
             "SELECT bucket_start, pv_power_avg, pv_power_max, house_power_avg, house_power_max,
-                    grid_power_avg, battery_power_avg, soc_last
+                    grid_power_avg, battery_power_avg, soc_last, dischargeable_last
              FROM rollup_15m WHERE site_id = $1 AND bucket_start >= $2 AND bucket_start < $3",
             site.0,
             self.start.to_sqlx(),
@@ -237,6 +243,7 @@ impl Power {
                 grid: whole(row.grid_power_avg),
                 battery: whole(row.battery_power_avg),
                 soc: row.soc_last.map(i32::from),
+                dischargeable: row.dischargeable_last,
             };
             self.set(self.index(row.bucket_start.to_jiff()), values);
         }
@@ -252,7 +259,8 @@ impl Power {
     ) -> sqlx::Result<()> {
         let rows = sqlx::query!(
             "SELECT bucket_start, samples, pv_wh, house_wh, bought_wh, sold_wh, charged_wh,
-                    discharged_wh, soc_last, gap_from, pv_power_max, house_power_max
+                    discharged_wh, soc_last, dischargeable_last, gap_from, pv_power_max,
+                    house_power_max
              FROM rollup_1h WHERE site_id = $1 AND bucket_start >= $2 AND bucket_start < $3
              ORDER BY bucket_start",
             site.0,
@@ -279,6 +287,7 @@ impl Power {
                 grid: between(row.sold_wh, row.bought_wh),
                 battery: between(row.charged_wh, row.discharged_wh),
                 soc: row.soc_last.map(i32::from),
+                dischargeable: row.dischargeable_last,
             };
             self.set(self.index(bucket.start), values);
         }

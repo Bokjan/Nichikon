@@ -1,11 +1,12 @@
 //! Migrations that were added after the first deployment, with the data that was there before.
 
-use nichikon_server::{UserId, accounts, db};
-use sqlx::{Connection as _, PgConnection};
+use jiff::Timestamp;
+use nichikon_server::{UserId, accounts, db, partitions};
+use sqlx::{Connection as _, PgConnection, PgPool};
 
 use crate::{
     browser::{ACCOUNT, PASSWORD, SITES},
-    common::{run_server, with_database_url},
+    common::{Storage, Values, at, minutes, run_server, with_database_url},
 };
 
 /// Brings the database to an earlier version.
@@ -82,6 +83,94 @@ async fn users_from_before_exact_names_stay() {
             },
         )
         .await;
+    })
+    .await;
+}
+
+/// The same as the rollups calculate for new readings.
+#[tokio::test]
+async fn rollups_from_before_get_the_energy_that_was_left() {
+    const START: &str = "2026-12-10T10:00:00Z";
+    const SHORT_HOUR: &str = "2026-04-04T15:00:00Z";
+    with_database_url(async |url| {
+        let read = async |pool: &PgPool, table: &str| {
+            let query = format!(
+                "SELECT site_id, extract(epoch FROM bucket_start - '{START}')::bigint / 60,
+                        dischargeable_last
+                 FROM {table} ORDER BY 1, 2"
+            );
+            sqlx::query_as::<_, (i64, i64, Option<i32>)>(sqlx::AssertSqlSafe(query))
+                .fetch_all(pool)
+                .await
+                .unwrap()
+        };
+        let pool = db::connect(&url).await.unwrap();
+        partitions::create_upcoming(&pool, Timestamp::now())
+            .await
+            .unwrap();
+        partitions::create_upcoming(&pool, at(SHORT_HOUR))
+            .await
+            .unwrap();
+        let mut sites = Vec::new();
+        for (zone, start, more) in [
+            ("Asia/Tokyo", START, 0),
+            // Its hours begin at half past.
+            ("Asia/Kolkata", START, 5),
+            // The clocks go back by half an hour, so the first hour has only 30 minutes.
+            ("Australia/Lord_Howe", SHORT_HOUR, 10),
+        ] {
+            let storage = Storage::new(pool.clone(), zone).await;
+            let samples = [
+                (0, Some(4000)),
+                (14, Some(3000)),
+                (15, Some(3500)),
+                (29, None),
+                (31, Some(2000)),
+                (46, None),
+                (60, Some(1000)),
+                (130, None),
+            ]
+            .map(|(minute, wh)| {
+                let values = Values {
+                    dischargeable: wh.map(|wh| wh + more),
+                    ..Values::default()
+                };
+                values.at(at(start) + minutes(minute))
+            });
+            storage.store(&samples).await;
+            storage.roll_up().await;
+            sites.push(storage.site.0);
+        }
+        let quarters = read(&pool, "rollup_15m").await;
+        let hours = read(&pool, "rollup_1h").await;
+        let of = |rows: &[(i64, i64, Option<i32>)], site| -> Vec<_> {
+            let own = rows.iter().filter(|(id, ..)| *id == site);
+            own.map(|(_, minute, wh)| (*minute, *wh)).collect()
+        };
+        let expected = [(0, Some(2000)), (60, Some(1000)), (120, None)];
+        assert_eq!(of(&hours, sites[0]), expected);
+        let expected = [(-30, Some(3505)), (30, Some(1005)), (90, None)];
+        assert_eq!(of(&hours, sites[1]), expected);
+        let first = (at(SHORT_HOUR) - at(START)).as_mins();
+        let expected = [(0, Some(3510)), (30, Some(1010)), (90, None)];
+        assert_eq!(
+            of(&hours, sites[2]),
+            expected.map(|(minute, wh)| (first + minute, wh))
+        );
+
+        sqlx::raw_sql(
+            "ALTER TABLE rollup_15m DROP COLUMN dischargeable_last;
+             ALTER TABLE rollup_1h DROP COLUMN dischargeable_last;
+             DELETE FROM _sqlx_migrations WHERE version = 5",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        pool.close().await;
+        let pool = db::connect(&url).await.unwrap();
+        assert_eq!(read(&pool, "rollup_15m").await, quarters);
+        assert_eq!(read(&pool, "rollup_1h").await, hours);
+        pool.close().await;
     })
     .await;
 }

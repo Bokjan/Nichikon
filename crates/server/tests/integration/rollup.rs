@@ -599,14 +599,18 @@ async fn the_last_charge_of_an_hour_comes_from_the_last_quarter_that_has_one() {
     with_database(async |pool| {
         let storage = Storage::new(pool, "Asia/Tokyo").await;
         let start = at("2026-12-10T10:00:00Z");
-        let last_after = async |minute, soc| {
+        let last_after = async |minute, soc: Option<u8>| {
             let values = Values {
                 soc,
+                // Another number, to tell them apart.
+                dischargeable: soc.map(|percent| 100 * u32::from(percent)),
                 ..Values::default()
             };
             storage.store(&[values.at(start + minutes(minute))]).await;
             storage.roll_up().await;
-            storage.hour_soc_last(start).await
+            let (percent, wh) = storage.hour_charge_last(start).await;
+            assert_eq!(wh, percent.map(|percent| 100 * i32::from(percent)));
+            percent
         };
         assert_eq!(last_after(5, None).await, None);
         assert_eq!(last_after(2, Some(40)).await, Some(40));
@@ -643,7 +647,7 @@ async fn a_quarter_without_readings_does_not_hide_the_last_charge() {
         storage.roll_up().await;
         let last = storage.quarter(start + minutes(45)).await.unwrap();
         assert_eq!(last.samples, 0);
-        assert_eq!(storage.hour_soc_last(start).await, Some(35));
+        assert_eq!(storage.hour_charge_last(start).await.0, Some(35));
     })
     .await;
 }

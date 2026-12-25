@@ -572,6 +572,7 @@ struct Bucket {
     device_replaced: bool,
     /// Does not exist for days.
     soc_last: Option<i16>,
+    dischargeable_last: Option<i32>,
     mode_last: Option<i16>,
     /// Generated and used. Exist only for hours; for quarters, they are among the powers.
     peaks: [Option<i32>; 2],
@@ -588,7 +589,7 @@ fn is_hour(table: &str) -> bool {
     table == "rollup_1h"
 }
 
-/// Whether it has the last charge and the last mode.
+/// Whether it has the last charge, in percent and as energy, and the last mode.
 fn has_last(table: &str) -> bool {
     table != "rollup_1d"
 }
@@ -691,6 +692,7 @@ impl Site {
                 };
                 if has_last(table) {
                     bucket.soc_last = row.get("soc_last");
+                    bucket.dischargeable_last = row.get("dischargeable_last");
                     bucket.mode_last = row.get("mode_last");
                 }
                 if is_hour(table) {
@@ -747,6 +749,10 @@ fn expected(
             if *code != 0 {
                 bucket.fault_code_last = Some(i32::from(*code));
             }
+        }
+        if has_last(table) {
+            let wh = reading.dischargeable.map(u32::cast_signed);
+            bucket.dischargeable_last = wh.or(bucket.dischargeable_last);
         }
         if let Some(mode) = reading.mode
             && has_last(table)

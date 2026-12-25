@@ -238,8 +238,8 @@ GET /sites/{id}/live
     data.estimate: kind minutes
     data.schedule: charge_start charge_stop discharge_start discharge_stop
 GET /sites/{id}/power
-    battery_power_w end grid_power_w house_power_max_w house_power_w pv_power_max_w pv_power_w
-    soc_percent start step_s
+    battery_power_w dischargeable_wh end grid_power_w house_power_max_w house_power_w pv_power_max_w
+    pv_power_w soc_percent start step_s
 GET /sites/{id}/energy
     items: bought_wh charged_wh device_replaced discharge_capacity_wh discharged_wh end energy_until
     items: fault_code faulty gap_from has_data house_wh implausible pv_wh resets restrained samples

@@ -308,12 +308,13 @@ fn numbers(value: &Value) -> Vec<Option<i64>> {
     values.map(Value::as_i64).collect()
 }
 
-const POWERS: [&str; 5] = [
+const POWERS: [&str; 6] = [
     "pv_power_w",
     "house_power_w",
     "grid_power_w",
     "battery_power_w",
     "soc_percent",
+    "dischargeable_wh",
 ];
 
 const MAXIMA: [&str; 2] = ["pv_power_max_w", "house_power_max_w"];
@@ -342,6 +343,7 @@ async fn up_to_two_days_have_every_minute_up_to_the_present() {
                     grid_power: -300,
                     battery_power: -700,
                     soc: (minute != 2).then_some(40),
+                    dischargeable: (minute != 2).then_some(5100),
                     ..Values::default()
                 };
                 values.at(start + minutes(minute))
@@ -365,8 +367,12 @@ async fn up_to_two_days_have_every_minute_up_to_the_present() {
             assert_eq!(pv[..4], [Some(1000), None, Some(1002), None]);
             assert_eq!(pv[718..], [None, Some(1719), Some(1720)]);
             let at_start = POWERS.map(|name| power[name][0].clone());
-            assert_eq!(at_start, [1000, 2000, -300, -700, 40].map(Value::from));
+            assert_eq!(
+                at_start,
+                [1000, 2000, -300, -700, 40, 5100].map(Value::from)
+            );
             assert_eq!(power["soc_percent"][2], Value::Null);
+            assert_eq!(power["dischargeable_wh"][2], Value::Null);
 
             let two_days = ask(
                 server,
@@ -545,6 +551,7 @@ async fn longer_periods_have_averages_of_quarters_that_are_over() {
                     battery_power: 10,
                     house_power: 20,
                     soc: Some(soc),
+                    dischargeable: Some(100 * u32::from(soc)),
                     ..Values::default()
                 };
                 values.at(quarter + minutes(minute))
@@ -565,7 +572,7 @@ async fn longer_periods_have_averages_of_quarters_that_are_over() {
             let last = 2 * 96 + 48;
             assert_eq!(length(&power), last + 1);
             let values = POWERS.map(|name| power[name][last].clone());
-            assert_eq!(values, [101, 20, -101, 10, 52].map(Value::from));
+            assert_eq!(values, [101, 20, -101, 10, 52, 5200].map(Value::from));
             let measured = numbers(&power["pv_power_w"]);
             assert_eq!(measured.iter().flatten().count(), 1);
 
@@ -604,6 +611,7 @@ async fn days_whose_data_has_been_dropped_are_coarser() {
                     pv_power: 400,
                     house_power: 300,
                     soc: Some(40),
+                    dischargeable: Some(9000 - 10 * minute as u32),
                     ..Values::counters(wh)
                 };
                 values.at(day + minutes(minute))
@@ -635,6 +643,9 @@ async fn days_whose_data_has_been_dropped_are_coarser() {
             let (step, power) = steps("2026-03-10", "2026-03-11").await;
             assert_eq!((step, length(&power)), (900, 96));
             assert_eq!(numbers(&power["pv_power_w"])[..2], [Some(400); 2]);
+            // At the last reading of each quarter.
+            let left = numbers(&power["dischargeable_wh"]);
+            assert_eq!(left[..2], [Some(8860), Some(8710)]);
             // It ends where there still is a table for minutes.
             assert_eq!(steps("2026-03-09", "2026-03-11").await.0, 900);
             // Nothing has ever been measured on these days, so nothing has been lost.
@@ -667,6 +678,9 @@ async fn days_whose_data_has_been_dropped_are_coarser() {
                 assert_eq!(start("battery_power_w"), expected(-1200));
                 assert_eq!(start("soc_percent")[..7], [Some(40); 7]);
                 assert_eq!(start("soc_percent")[7], None);
+                let left = [8410, 7810, 7800, 6610, 6010, 5410, 5050].map(Some);
+                assert_eq!(start("dischargeable_wh")[..7], left);
+                assert_eq!(start("dischargeable_wh")[7], None);
             }
         },
     )

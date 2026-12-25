@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT bucket_start, pv_power_avg, pv_power_max, house_power_avg, house_power_max,\n                    grid_power_avg, battery_power_avg, soc_last\n             FROM rollup_15m WHERE site_id = $1 AND bucket_start >= $2 AND bucket_start < $3",
+  "query": "SELECT bucket_start, pv_power_avg, pv_power_max, house_power_avg, house_power_max,\n                    grid_power_avg, battery_power_avg, soc_last, dischargeable_last\n             FROM rollup_15m WHERE site_id = $1 AND bucket_start >= $2 AND bucket_start < $3",
   "describe": {
     "columns": [
       {
@@ -90,6 +90,17 @@
             "name": "soc_last"
           }
         }
+      },
+      {
+        "ordinal": 8,
+        "name": "dischargeable_last",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "rollup_15m",
+            "name": "dischargeable_last"
+          }
+        }
       }
     ],
     "parameters": {
@@ -107,8 +118,9 @@
       true,
       true,
       true,
+      true,
       true
     ]
   },
-  "hash": "f70df62dcf7da371efcac557a2b969f7daad00478961e00264d5356b69789c96"
+  "hash": "198db6b3fc6e37a393aaf760a6a006ce2edd599d1ffe9e1f8a4fa0af3931989b"
 }

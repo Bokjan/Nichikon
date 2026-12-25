@@ -185,7 +185,7 @@ fn input((reading, power): &(Reading, MinutePower)) -> Input {
             .is_some_and(OutputRestraint::is_restrained),
         is_faulty: m.fault == Some(true),
         fault_code: m.fault_code.map(i32::from),
-        is_empty: m.dischargeable_wh == Some(0),
+        dischargeable: energy(m.dischargeable_wh),
         mode: m.operation_mode.map(column::from_mode),
         discharge_capacity: energy(m.discharge_capacity_wh),
         counters: [
@@ -274,7 +274,7 @@ async fn calculate_quarter(
             .is_some_and(OutputRestraint::is_restrained),
         is_faulty: row.fault == Some(true),
         fault_code: row.fault_code,
-        is_empty: row.dischargeable_wh == Some(0),
+        dischargeable: row.dischargeable_wh,
         mode: row.operation_mode,
         discharge_capacity: row.discharge_capacity_wh,
         counters: [
@@ -436,7 +436,7 @@ async fn write_quarter(
              pv_power_avg, pv_power_min, pv_power_max,
              grid_power_avg, grid_power_min, grid_power_max,
              house_power_avg, house_power_min, house_power_max,
-             soc_min, soc_max, soc_last, mode_last, discharge_capacity_wh,
+             soc_min, soc_max, soc_last, dischargeable_last, mode_last, discharge_capacity_wh,
              pv_total_wh, bought_total_wh, sold_total_wh, charged_total_wh, discharged_total_wh,
              pcs_in_total_wh, pcs_out_total_wh,
              pv_wh, bought_wh, sold_wh, charged_wh, discharged_wh, pcs_in_wh, pcs_out_wh,
@@ -444,7 +444,7 @@ async fn write_quarter(
          )
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18,
                  $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34,
-                 $35, $36, $37, $38, $39, $40, $41, $42, $43, $44)",
+                 $35, $36, $37, $38, $39, $40, $41, $42, $43, $44, $45)",
         site.0,
         start.to_sqlx(),
         s.samples,
@@ -467,6 +467,7 @@ async fn write_quarter(
         s.soc_min,
         s.soc_max,
         s.soc_last,
+        s.dischargeable_last,
         s.mode_last,
         s.discharge_capacity,
         last[0],
@@ -508,8 +509,8 @@ async fn calculate_hour(
     sqlx::query!(
         "INSERT INTO rollup_1h (
              site_id, bucket_start, samples, restrained, faulty, empty, fault_code_last,
-             pv_power_max, house_power_max, soc_min, soc_max, soc_last, mode_last,
-             discharge_capacity_wh,
+             pv_power_max, house_power_max, soc_min, soc_max, soc_last, dischargeable_last,
+             mode_last, discharge_capacity_wh,
              pv_wh, bought_wh, sold_wh, charged_wh, discharged_wh, pcs_in_wh, pcs_out_wh,
              house_wh, resets, implausible, gap_from, energy_until, device_replaced
          )
@@ -519,6 +520,8 @@ async fn calculate_hour(
                 max(pv_power_max), max(house_power_max), min(soc_min), max(soc_max),
                 (array_agg(soc_last ORDER BY bucket_start DESC)
                     FILTER (WHERE soc_last IS NOT NULL))[1],
+                (array_agg(dischargeable_last ORDER BY bucket_start DESC)
+                    FILTER (WHERE dischargeable_last IS NOT NULL))[1],
                 (array_agg(mode_last ORDER BY bucket_start DESC)
                     FILTER (WHERE mode_last IS NOT NULL))[1],
                 max(discharge_capacity_wh),
@@ -535,7 +538,8 @@ async fn calculate_hour(
              fault_code_last = excluded.fault_code_last,
              pv_power_max = excluded.pv_power_max, house_power_max = excluded.house_power_max,
              soc_min = excluded.soc_min, soc_max = excluded.soc_max,
-             soc_last = excluded.soc_last, mode_last = excluded.mode_last,
+             soc_last = excluded.soc_last,
+             dischargeable_last = excluded.dischargeable_last, mode_last = excluded.mode_last,
              discharge_capacity_wh = excluded.discharge_capacity_wh,
              pv_wh = excluded.pv_wh, bought_wh = excluded.bought_wh, sold_wh = excluded.sold_wh,
              charged_wh = excluded.charged_wh, discharged_wh = excluded.discharged_wh,

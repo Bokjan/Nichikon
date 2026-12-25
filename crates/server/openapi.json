@@ -4423,7 +4423,8 @@
           "house_power_max_w",
           "grid_power_w",
           "battery_power_w",
-          "soc_percent"
+          "soc_percent",
+          "dischargeable_wh"
         ],
         "properties": {
           "battery_power_w": {
@@ -4436,6 +4437,17 @@
               "format": "int32"
             },
             "description": "Positive when charging, negative when discharging."
+          },
+          "dischargeable_wh": {
+            "type": "array",
+            "items": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int32"
+            },
+            "description": "What the battery could still deliver, on the AC side, at the last reading of the step that has it."
           },
           "end": {
             "type": "string",

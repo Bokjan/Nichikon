@@ -71,11 +71,11 @@ Readings of every second are not stored. The server collects them in memory, and
 | Raw values | What was received, also properties that the server does not know. About 80 MB for a home in 30 days | 30 days | Decoding again after a correction, new values |
 | 1 minute | Everything at the full minute, and average, lowest and highest power. About 130,000 rows and 35 MB for a home in 90 days | 90 days | Curves of a day |
 | 15 minutes | Power, energy, charge, mode, marks | 3 years | Curves of a week, days older than 90 days |
-| 1 hour, 1 day | Energy, charge and marks. Hours also have the last charge and mode, and the highest power | For ever | Months, years, everything, heat map |
+| 1 hour, 1 day | Energy, charge and marks. Hours also have the last charge (in percent and as energy) and mode, and the highest power | For ever | Months, years, everything, heat map |
 
-The times can be set (`--retention-1m-days` and so on). `migrations/0003_rollups.sql` explains every column of the rollups.
+The times can be set (`--retention-1m-days` and so on). `migrations/0003_rollups.sql` explains every column of the rollups, but for one that was added in `0005_dischargeable_last.sql`.
 
-- **Whatever the history shows has to be in the hourly data**, because the finer tiers are deleted. So hours keep the number of readings with a fault, with restraint and with an empty battery, the last fault code, the last charge and the last mode. Days do not repeat what the hours can tell.
+- **Whatever the history shows has to be in the hourly data**, because the finer tiers are deleted. So hours keep the number of readings with a fault, with restraint and with an empty battery, the last fault code, the last charge, the energy that was left then, and the last mode. Days do not repeat what the hours can tell.
 - **Rollups** are calculated by a job that runs every 5 seconds. Whatever stores or changes a reading marks the 15-minute bucket, and the job goes on to the hour and the day. So late readings take the same way as new ones.
 - **Deleting** is dropping whole months (in UTC), so data stays up to a month longer. A month is not dropped as long as a rollup that needs it is missing. The last counters before it are kept in `energy_baselines`, so that the energy of a collector that was away for months is not lost.
 - Collectors can send readings of the last 7 days. This is much less than the 90 days of the minutes, so what is needed for calculating again is always there.
