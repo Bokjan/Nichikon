@@ -82,7 +82,7 @@ export const SelfSufficiency = memo(function SelfSufficiency(props: SufficiencyP
         </div>
         <Facts facts={facts} isStale={recent.asOf !== null} />
       </div>
-      <Notes notes={notes} sign="＊" summary={noticeText(notes)} />
+      <Notes notes={notes} sign="＊" summary={noticeText(notes, '値')} />
     </section>
   );
 });
@@ -90,8 +90,8 @@ export const SelfSufficiency = memo(function SelfSufficiency(props: SufficiencyP
 /** 「去年の12月」 */
 const lastYearName = (today: string) => `去年の${tight(partsOf(today).month, '月')}`;
 
-const noticeText = (notes: readonly string[]) =>
-  `実際の値と異なることがあります（理由 ${withUnit(notes.length, '件')}）`;
+const noticeText = (notes: readonly string[], of: '量' | '値') =>
+  `実際の${of}と異なることがあります（理由 ${withUnit(notes.length, '件')}）`;
 
 interface MonthProps {
   recent: RecentData;
@@ -130,7 +130,7 @@ export const Month = memo(function Month({ recent, today, site }: MonthProps) {
           今月の合計を取得できません。自動でもう一度試します。
         </p>
       )}
-      <Notes notes={notes} sign="＊" summary={noticeText(notes)} />
+      <Notes notes={notes} sign="＊" summary={noticeText(notes, '量')} />
     </section>
   );
 });
