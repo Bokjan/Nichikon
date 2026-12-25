@@ -141,8 +141,11 @@ function Title({ text, kind }: { text: string; kind: Kind }) {
 }
 
 interface FormProps {
+  /** With which it begins. */
   period: Period;
   limits: Limits;
+  /** What the button does. A calendar has none. */
+  action?: string;
   onChoose: (date: string) => void;
 }
 
@@ -150,7 +153,7 @@ interface FormProps {
  * Where a period is chosen directly. With a button, because while somebody types a year, browsers already
  * report 0002, 0020 and 0202.
  */
-function PeriodForm({ period, limits, onChoose }: FormProps) {
+export function PeriodForm({ period, limits, action = '表示', onChoose }: FormProps) {
   const { kind, date } = period;
   const isMouse = useMouse();
   const [month, setMonth] = useState(() => within(date, limits));
@@ -181,7 +184,7 @@ function PeriodForm({ period, limits, onChoose }: FormProps) {
           />
         </label>
       )}
-      <button type="submit">表示</button>
+      <button type="submit">{action}</button>
     </form>
   );
 }

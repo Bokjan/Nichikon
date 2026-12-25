@@ -1,6 +1,6 @@
 import { useId } from 'react';
 import { ChevronDownIcon } from '../layout/icons';
-import { ListBox } from './ListBox';
+import { ListBox, type Option } from './ListBox';
 import styles from './Select.module.css';
 import ui from './ui.module.css';
 import { useMouse } from './useMouse';
@@ -8,7 +8,9 @@ import { useMouse } from './useMouse';
 interface Props {
   name: string;
   /** The first one is the usual one. */
-  options: readonly { readonly value: string; readonly name: string }[];
+  options: readonly Option[];
+  /** The longest text that can be chosen at other times, if there is room for that. */
+  longest?: string;
   value: string;
   onChoose: (value: string) => void;
   /** One of a form, with its name above it. Otherwise that is in it, and can have two letters. */
@@ -24,7 +26,8 @@ interface Props {
  * as wide as they like, so there it is our own.
  */
 export function Select(props: Props) {
-  const { name, options, value, onChoose, isField = false, isNameHidden = false } = props;
+  const { name, options, longest, value, onChoose } = props;
+  const { isField = false, isNameHidden = false } = props;
   const isMouse = useMouse();
   const id = useId();
   const nameId = `${id}name`;
@@ -63,6 +66,7 @@ export function Select(props: Props) {
             ))}
           </select>
         )}
+        {longest !== undefined && <span className={styles.room} data-text={longest} />}
         <ChevronDownIcon />
       </div>
     </div>

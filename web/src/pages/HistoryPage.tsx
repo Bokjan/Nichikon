@@ -98,7 +98,7 @@ function Screen({ site, choice, today, minute, isVisible }: ScreenProps) {
   const detailSwitches = useSwitches();
   const { kind, date } = choice;
   const period = useMemo(() => periodOf(kind, date ?? today), [kind, date, today]);
-  const compare = readCompare(useLocation().search);
+  const compare = readCompare(useLocation().search, today);
   const chooseCompare = useChooseCompare(site, choice);
   const extent = useExtent(site, isVisible);
   const firstDay = extent?.first_day ?? null;
@@ -134,7 +134,7 @@ function Screen({ site, choice, today, minute, isVisible }: ScreenProps) {
       <PeriodBar {...{ site, choice, period, limits }} shown={shown.period}>
         {/* Without anything to show, only the room for it is there, so that the page stays where it is. */}
         <div className={styles.controls} data-none={hasNothing || undefined}>
-          <CompareSelect kind={period.kind} chosen={compare} choose={chooseCompare} />
+          <CompareSelect {...{ period, limits }} chosen={compare} choose={chooseCompare} />
           <Segments
             className={styles.views}
             legend="グラフと表の切り替え"

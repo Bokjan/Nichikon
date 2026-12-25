@@ -16,16 +16,39 @@ import {
   withUnit,
 } from '../format';
 import { hasEnergy } from './notes';
-import { type Days, KINDS, type Kind, type Period, periodOf, titleOf } from './period';
+import {
+  chosenIn,
+  type Days,
+  isDate,
+  KINDS,
+  type Kind,
+  type Limits,
+  type Period,
+  periodOf,
+  titleOf,
+  within,
+} from './period';
 
-/** With what a period is compared: with the one before, or with the same one of the year before. */
-export type Compare = 'previous' | 'year';
+/** The period that contains a day. It stays the same while one moves to others. */
+type Fixed = `${number}-${number}-${number}`;
+
+/**
+ * With what a period is compared: with the one before, with the same one of the year before, or with the one that
+ * contains some day.
+ */
+export type Compare = 'previous' | 'year' | Fixed;
+
+export const isFixed = (compare: Compare): compare is Fixed =>
+  compare !== 'previous' && compare !== 'year';
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
 
-/** What can be chosen for each kind of period, and how one speaks of it. */
-export const COMPARES: Record<Kind, readonly { value: Compare; name: string; short: string }[]> = {
+/** What moves along with each kind of period, and how one speaks of it. */
+export const COMPARES: Record<
+  Kind,
+  readonly { value: 'previous' | 'year'; name: string; short: string }[]
+> = {
   day: [
     { value: 'previous', name: '前日', short: '前日' },
     { value: 'year', name: '前年の同じ日', short: '前年' },
@@ -45,21 +68,30 @@ export const COMPARES: Record<Kind, readonly { value: Compare; name: string; sho
 
 const PARAMETER = 'compare';
 
-/** Reads the end of an address. What means nothing there is no comparison. */
-export function readCompare(search: string): Compare | null {
+/**
+ * Reads the end of an address. What means nothing there is no comparison, and neither is a day after `today`. One
+ * before the first record is, and the screen says when the records began.
+ */
+export function readCompare(search: string, today?: string): Compare | null {
   const value = new URLSearchParams(search).get(PARAMETER);
-  return value === 'previous' || value === 'year' ? value : null;
+  if (value === 'previous' || value === 'year') return value;
+  if (value === null || (today !== undefined && value > today)) return null;
+  return compareOn(value);
 }
+
+/** The comparison with the period that contains a day, `null` if there is no such day. */
+export const compareOn = (date: string) => (isDate(date) ? (date as Fixed) : null);
 
 export function compareSearch(compare: Compare | null): string {
   return compare === null ? '' : `?${PARAMETER}=${compare}`;
 }
 
-/** The choice as this kind of period offers it, `null` if that is none. */
-export function offered(kind: Kind, compare: Compare | null) {
-  if (compare === null) return null;
+/** What is chosen, as this kind of period has it. `null` if that is none. */
+export function offered(kind: Kind, compare: Compare | null): Compare | null {
   const choices = COMPARES[kind];
-  return choices.find(({ value }) => value === compare) ?? choices[0] ?? null;
+  if (compare === null || choices.length === 0) return null;
+  if (isFixed(compare)) return compare;
+  return (choices.find(({ value }) => value === compare) ?? choices[0])?.value ?? null;
 }
 
 /** So many weeks before, a week has nearly the same dates, and the same days of the week. */
@@ -68,6 +100,7 @@ const WEEKS_IN_YEAR = 52;
 /** The other period, `null` if there is none: a 29th of February has none in the year before. */
 export function otherOf({ kind, from }: Period, compare: Compare): Period | null {
   const other = (date: string) => periodOf(kind, date);
+  if (kind !== 'all' && isFixed(compare)) return other(compare);
   switch (kind) {
     case 'day': {
       if (compare === 'previous') return other(addDays(from, -1));
@@ -85,9 +118,20 @@ export function otherOf({ kind, from }: Period, compare: Compare): Period | null
   }
 }
 
+/**
+ * The day of another period with which the choice of one begins: the one that was chosen in it, and otherwise the same
+ * one of the week, of the month or of the year.
+ */
+export function dayIn(other: Period, period: Period, compare: Compare | null, limits: Limits) {
+  if (compare && isFixed(compare)) return within(compare, limits);
+  const { kind, date, from } = period;
+  if (kind === 'month' || kind === 'year') return chosenIn(kind, other.from, date, limits);
+  return within(addDays(date, lengthInDays({ from, to: other.from })), limits);
+}
+
 /** Which part of two periods is compared. */
 export type Common =
-  /** Of today, the hours that are over. Which ones that are is up to {@link sameHours}. */
+  /** If one of them is today, the hours of that that are over. Which ones that are is up to {@link sameHours}. */
   | { readonly by: 'hours' }
   | {
       readonly by: 'days';
@@ -98,28 +142,31 @@ export type Common =
     };
 
 /**
- * The part of a period that is over, in whole days, and the same part of the other one: up to the same day
- * of the week, of the month or of the year. `null` if there is no such day yet.
+ * What is over of both, in whole days: all, or up to the same day of the week, of the month or of the year. `null`
+ * if there is no such day yet. Only one of two different periods can contain the present day, but that can be either.
  */
 export function commonOf(period: Period, other: Period, today: string): Common | null {
-  const { kind, from, to } = period;
-  if (today >= to) return { by: 'days', here: period, there: other, isWhole: true };
-  if (kind === 'day' && today === from) return { by: 'hours' };
-  if (today <= from) return null;
+  const isOver = ({ to }: Period) => to <= today;
+  if (isOver(period) && isOver(other)) {
+    return { by: 'days', here: period, there: other, isWhole: true };
+  }
+  const isHere = !isOver(period);
+  const [open, over] = isHere ? [period, other] : [other, period];
+  if (open.kind === 'day' && today === open.from) return { by: 'hours' };
+  if (today <= open.from) return null;
   const yesterday = addDays(today, -1);
+  const years = partsOf(over.from).year - partsOf(open.from).year;
   const last =
-    kind === 'year'
-      ? addMonths(yesterday, -12)
-      : addDays(other.from, lengthInDays({ from, to: yesterday }));
+    open.kind === 'year'
+      ? addMonths(yesterday, 12 * years)
+      : addDays(over.from, lengthInDays({ from: open.from, to: yesterday }));
   const end = addDays(last, 1);
-  // The month before can be shorter.
-  const isBeyond = end > other.to;
-  return {
-    by: 'days',
-    here: { from, to: today },
-    there: { from: other.from, to: isBeyond ? other.to : end },
-    isWhole: false,
-  };
+  const ofOpen = { from: open.from, to: today };
+  // A month that is over can be shorter.
+  const isBeyond = end > over.to;
+  const ofOver = { from: over.from, to: isBeyond ? over.to : end };
+  const [here, there] = isHere ? [ofOpen, ofOver] : [ofOver, ofOpen];
+  return { by: 'days', here, there, isWhole: false };
 }
 
 /** How many days there are. */
@@ -238,7 +285,8 @@ function unknownIn(items: readonly EnergyItem[], of: (item: EnergyItem) => numbe
 const COUNTED_AFTER_MS = 2 * MINUTE_MS;
 
 /**
- * The hours of a day that were over when they were fetched, and those of the other day up to the same time.
+ * The hours of a day that were over when they were fetched, and those of the other day up to the same time. `here`
+ * is the day that is not over.
  * `text` says which ones they are: 0時～13時. `null` if there is none yet.
  */
 export function sameHours(
@@ -497,12 +545,22 @@ const partlyKnown = ({ energy, partial }: Side): string[] =>
 
 /** Above the two columns: how the period and the other one differ, as short as possible. */
 export function columnNames(period: Period, other: Period, compare: Compare): [string, string] {
+  const { kind } = period;
   const [here, there] = [partsOf(period.from), partsOf(other.from)];
   // A week can begin in another year than it ends.
-  if (period.kind === 'week') return [KINDS.week.self, nameOf('week', compare)];
-  if (compare === 'year' || period.kind === 'year')
+  if (kind === 'week') {
+    const { self } = KINDS.week;
+    return [self, isFixed(compare) ? chosenName(other, period) : nameOf(other, period, compare)];
+  }
+  if (compare === 'year' || kind === 'year')
     return [withUnit(here.year, '年'), withUnit(there.year, '年')];
-  return period.kind === 'day'
+  if (isFixed(compare)) {
+    const hasYear = here.year !== there.year;
+    // Only within a month, the day alone tells them apart.
+    if (hasYear || kind === 'month' || here.month !== there.month)
+      return [dateText(period, hasYear), dateText(other, hasYear)];
+  }
+  return kind === 'day'
     ? [withUnit(here.day, '日'), withUnit(there.day, '日')]
     : [withUnit(here.month, '月'), withUnit(there.month, '月')];
 }
@@ -530,14 +588,38 @@ export function otherTitle(other: Period, period: Period, compare: Compare): str
   const title = titleOf(other);
   const { year } = partsOf(other.from);
   const isClear =
-    compare === 'previous' && period.kind !== 'year' && year === partsOf(period.from).year;
+    compare !== 'year' && period.kind !== 'year' && year === partsOf(period.from).year;
   return isClear ? title.replace(withUnit(year, '年'), '') : title;
 }
 
-/** How one speaks of the other period: 「前月」, 「前年」. */
-export function nameOf(kind: Kind, compare: Compare): string {
-  return offered(kind, compare)?.short ?? '';
+/** The date of a period, as short as it can be: 「12月3日」. Of a week, that of its first day: 「11月30日～」. */
+function dateText({ kind, from }: Period, hasYear: boolean): string {
+  const { year, month, day } = partsOf(from);
+  const inYear = withUnit(year, '年');
+  const inMonth = `${hasYear ? inYear : ''}${withUnit(month, '月')}`;
+  const onDay = `${inMonth}${withUnit(day, '日')}`;
+  return { day: onDay, week: `${onDay}～`, month: inMonth, year: inYear, all: '' }[kind];
 }
+
+/** How one speaks of the other period: 「前月」, 「前年」, or 「12月3日」 and 「11月30日の週」 if it was chosen itself. */
+export function nameOf(other: Period, period: Period, compare: Compare): string {
+  const { kind } = period;
+  // 「～」 has nothing after it within a sentence.
+  if (isFixed(compare)) return chosenName(other, period).replace('～', 'の週');
+  const choices = COMPARES[kind];
+  return (choices.find(({ value }) => value === compare) ?? choices[0])?.short ?? '';
+}
+
+/** The other period by its date alone, if it was chosen itself. With its year if that is another one than beside it. */
+export const chosenName = (other: Period, period: Period) =>
+  dateText(other, yearText(other.from, period.from) !== '');
+
+/** The longest one of these, so that there is room for all of them. */
+export const longestNameOf = (kind: Kind) => dateText(periodOf(kind, '2026-12-28'), true);
+
+/** What is before a date of the other period: 「前月」. If that was chosen itself, its name is a date as well. */
+export const labelOf = (other: Period, period: Period, compare: Compare) =>
+  isFixed(compare) ? '比較' : nameOf(other, period, compare);
 
 /** 「2025年」 before a date of the other period if that is another year than beside it, and otherwise nothing. */
 export function yearText(date: string, beside: string): string {
@@ -545,18 +627,10 @@ export function yearText(date: string, beside: string): string {
   return year === partsOf(beside).year ? '' : withUnit(year, '年');
 }
 
-/** The same with its dates, as short as they are clear: 「前月（11月）」, 「前年（2025年12月22日～）」. */
+/** The same with its dates, as short as they are clear: 「前月（11月）」, 「前年（2025年12月22日～）」, 「比較（12月3日）」. */
 export function paleName(other: Period, period: Period, compare: Compare): string {
-  const { year, month, day } = partsOf(other.from);
   // Of a week, the beginning can be in the same year although it is that of the year before.
-  const inYear = compare === 'year' ? withUnit(year, '年') : yearText(other.from, period.from);
-  const inMonth = `${inYear}${withUnit(month, '月')}`;
-  const date = {
-    day: `${inMonth}${withUnit(day, '日')}`,
-    week: `${inMonth}${withUnit(day, '日')}～`,
-    month: inMonth,
-    year: withUnit(year, '年'),
-    all: '',
-  }[period.kind];
-  return `${nameOf(period.kind, compare)}（${date}）`;
+  const hasYear = compare === 'year' || yearText(other.from, period.from) !== '';
+  // Where there is little room, the end is cut off, and what is before the date tells enough.
+  return `${labelOf(other, period, compare)}（${dateText(other, hasYear)}）`;
 }

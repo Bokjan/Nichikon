@@ -107,6 +107,21 @@ it('is used with the keyboard', async () => {
   expect(document.activeElement).toBe(screen.getByRole('button', { name: '次' }));
 });
 
+it('goes on without what would open something', async () => {
+  const options = [...OPTIONS, { value: 'another', name: '月を選ぶ…', isAction: true }];
+  const user = show(<Select name="比較" options={options} value="" onChoose={chosen} />);
+  await user.tab();
+  await user.keyboard('{End}');
+  expect(active()).toBe('月を選ぶ…');
+  await user.keyboard('{Tab}');
+  expect([isOpen(), chosen.mock.calls]).toEqual([false, []]);
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: '次' }));
+  control().focus();
+  await user.keyboard('{End}{Enter}');
+  expect([isOpen(), chosen.mock.calls]).toEqual([false, [['another']]]);
+  expect(control().textContent).toBe('なし');
+});
+
 it('finds what is typed', async () => {
   const months = Array.from({ length: 12 }, (_, index) => {
     const value = String(index + 1);

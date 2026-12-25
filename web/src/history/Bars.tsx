@@ -23,7 +23,7 @@ import { formatDay, formatEnergy, NONE, partsOf, withUnit } from '../format';
 import ui from '../ui/ui.module.css';
 import { useAddress } from './address';
 import styles from './Bars.module.css';
-import { nameOf, paleName, yearText } from './compare';
+import { isFixed, labelOf, nameOf, paleName, yearText } from './compare';
 import { EventNotes, lackingIn } from './EventNotes';
 import { eventsOf, NO_EVENTS, notesOnBars, notesOnTime, onBarAxis, wordsOf } from './events';
 import { Frame } from './Frame';
@@ -44,7 +44,7 @@ import {
   rowsOf,
   shortNameOf,
 } from './rows';
-import { type ComparisonData, hasOther, type PeriodData } from './usePeriod';
+import { type ComparisonData, hasRoom, otherIn, type PeriodData } from './usePeriod';
 
 /** Heights in rem. */
 const HEIGHTS = [11, 8.5, 8.5] as const;
@@ -90,7 +90,7 @@ export const BarCourse = memo(function BarCourse(props: SectionProps) {
   const drawn = value === null ? (hasFailed ? null : picture) : data;
   const { unit } = KINDS[period.kind];
   const { each, it } = UNITS[unit];
-  const height = stackHeight(hasOther(data) ? COMPARED_HEIGHTS : HEIGHTS);
+  const height = stackHeight(hasRoom(data.comparison) ? COMPARED_HEIGHTS : HEIGHTS);
   return (
     <Frame
       {...{ period, asOf, site, hasFailed, height }}
@@ -151,7 +151,8 @@ function Bars(props: Props) {
   // Only something new may draw the bars again, and neither the finger that slides over them nor an answer
   // that says the same as the one before.
   const isOpen = rows.at(-1)?.isOpen ?? false;
-  const other = comparison?.other && !comparison.isBefore ? comparison.other : null;
+  const other = otherIn(comparison);
+  const isApart = hasRoom(comparison);
   const compare = comparison?.compare ?? null;
   const others = comparison?.items?.value ?? null;
   const otherAsked = comparison?.items?.time ?? null;
@@ -169,17 +170,26 @@ function Bars(props: Props) {
   );
   const pairs = useMemo(() => pairsOf(places, otherPlaces), [places, otherPlaces]);
   const count = places.length;
-  // The other month can be longer, or shorter.
-  const lastPair = pairs.reduce<number>((last, at, index) => (at === null ? last : index), -1);
+  // The other month can be longer, or shorter, and it can be the one that is not over.
+  const othersCount = others?.length ?? 0;
+  const lastPair = pairs.reduce<number>(
+    (last, at, index) => (at === null || at >= othersCount ? last : index),
+    -1,
+  );
+  const isOtherOpen = otherRows[pairs[lastPair] ?? -1]?.isOpen ?? false;
   const label = other && compare ? paleName(other, period, compare) : null;
   const charts = useMemo(() => {
     const shown = items.slice(firstShown(period, items));
-    if (label === null) return chartsOf(shown, isOpen, unit);
+    if (!isApart) return chartsOf(shown, isOpen, unit);
     const beside = pairs
       .slice(0, lastPair + 1)
       .map((index) => (index === null ? null : (others?.[index] ?? null)));
-    return comparedChartsOf(shown, isOpen, beside, label, unit);
-  }, [period, items, isOpen, label, others, pairs, lastPair, unit]);
+    const both = [
+      { items: shown, isOpen },
+      { items: beside, isOpen: isOtherOpen },
+    ];
+    return comparedChartsOf(both, label, unit);
+  }, [period, items, isOpen, label, isApart, others, isOtherOpen, pairs, lastPair, unit]);
   const marked = props.events?.value ?? null;
   const markedAt = props.events?.time ?? 0;
   const events = useMemo(
@@ -187,7 +197,8 @@ function Bars(props: Props) {
     [marked, markedAt],
   );
   const lanes = onBarAxis(events, rows);
-  const otherName = other && compare ? nameOf(period.kind, compare) : undefined;
+  const otherName = other && compare ? nameOf(other, period, compare) : undefined;
+  const otherLabel = other && compare ? labelOf(other, period, compare) : '';
   const lines = useMemo(
     () => places.flatMap((place, index) => (hasLine(place, index, unit) ? [index] : [])),
     [unit, places],
@@ -237,8 +248,12 @@ function Bars(props: Props) {
         : '';
     // Beside a day that has only begun, all of another one looks like a lot.
     const all = rows[index]?.isOpen ? `（${UNITS[unit].all}）` : '';
-    const text = `${otherName}：${year}${day}${fullNameOf(theirs, unit)}`;
-    return `${text}${otherAt(index) ? all : '（測定値なし）'}`;
+    const row = otherRows[pairs[index] ?? -1];
+    // The hour is the same, and with it, there would not be enough room on a phone.
+    if (!row) return `${otherLabel}：${year}${day.trim() || fullNameOf(theirs, unit)}（これから）`;
+    const text = `${otherLabel}：${year}${day}${fullNameOf(theirs, unit)}`;
+    if (row.isOpen) return `${text}（途中）`;
+    return `${text}${hasEnergy(row.item) ? all : '（測定値なし）'}`;
   };
   const canOpen = (index: number) => addressAt(index) !== null;
   const remarksAt = (index: number) => {
@@ -262,7 +277,8 @@ function Bars(props: Props) {
     <>
       <p className={ui.hidden}>
         {summaryOf(rows, unit)}
-        {label !== null && `${label}の値も並べて表示しています。`}
+        {label !== null &&
+          `${compare && isFixed(compare) ? otherName : label}の値も並べて表示しています。`}
       </p>
       <BarStack
         {...{ charts, switches, count, lines, left, page, lanes, last }}
@@ -411,29 +427,22 @@ interface Shown {
   readonly isOpen: boolean;
 }
 
-/** The charts with the bars of another period behind them, on the scale that fits both. */
-function comparedChartsOf(
-  items: Items,
-  isOpen: boolean,
-  others: Items,
-  name: string,
-  unit: Unit,
-): BarsOf[] {
-  const both = [
-    { items, isOpen },
-    { items: others, isOpen: false },
-  ];
+/**
+ * The charts with the bars of another period behind them, on the scale that fits both. Without a name, there is no
+ * other period, and only the room for it.
+ */
+function comparedChartsOf(both: readonly Shown[], name: string | null, unit: Unit): BarsOf[] {
   return FLOWS.map((flow, index) => {
     const height = COMPARED_HEIGHTS[index] ?? 0;
-    const pale = { place: flow.place, name };
-    if ('down' in flow) return { ...bothWays(flow, height, both, unit), pale };
+    const pale = name === null ? {} : { pale: { place: flow.place, name } };
+    if ('down' in flow) return { ...bothWays(flow, height, both, unit), ...pale };
     const lists = both.map(
       ({ items, isOpen }): Weighed => ({
         ...{ values: amountsOf(items, flow.up), isSummed: areSummed(items), isOpen },
       }),
     );
     return {
-      ...{ keys: flow.keys, pale, unit: 'kWh', height, write },
+      ...{ keys: flow.keys, ...pale, unit: 'kWh', height, write },
       series: lists.map(({ values }, index) => ({
         ...{ ...flow.colors, values: inKwh(values), isPale: index > 0 },
       })),

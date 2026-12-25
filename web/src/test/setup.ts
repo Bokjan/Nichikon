@@ -19,13 +19,18 @@ afterEach(() => {
   localStorage.clear();
 });
 
-// jsdom has the element, but not what makes it a dialog.
+// jsdom has the element, but not what makes it a dialog. The focus returns to where it was.
+const openers = new WeakMap<HTMLDialogElement, Element | null>();
 HTMLDialogElement.prototype.showModal = function () {
+  openers.set(this, document.activeElement);
   this.open = true;
+  this.querySelector<HTMLElement>('button, input, [tabindex="0"]')?.focus();
 };
 HTMLDialogElement.prototype.close = function () {
   if (!this.open) return;
   this.open = false;
+  const opener = openers.get(this);
+  if (opener instanceof HTMLElement) opener.focus();
   this.dispatchEvent(new Event('close'));
 };
 

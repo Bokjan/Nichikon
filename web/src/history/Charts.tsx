@@ -34,12 +34,12 @@ import { addDays, dateIn, formatDay, partsOf, withUnit } from '../format';
 import ui from '../ui/ui.module.css';
 import { useAddress } from './address';
 import styles from './Charts.module.css';
-import { nameOf, paleName, yearText } from './compare';
+import { labelOf, nameOf, paleName, yearText } from './compare';
 import { EventNotes, lackingIn } from './EventNotes';
 import { eventsOf, NO_EVENTS, notesOnTime, onTimeAxis, wordsAt } from './events';
 import { Frame } from './Frame';
 import { type Days, KINDS, type Period } from './period';
-import { type ComparisonData, hasOther, type PeriodData, usePartOfWeek } from './usePeriod';
+import { type ComparisonData, hasRoom, otherIn, type PeriodData, usePartOfWeek } from './usePeriod';
 
 const MINUTE_MS = 60_000;
 
@@ -70,7 +70,7 @@ export const Course = memo(function Course(props: CourseProps) {
   const { value: power, hasFailed } = all;
   const curves = power ?? (hasFailed ? null : (picture?.power?.value ?? null));
   const isWeek = period.kind === 'week';
-  const height = stackHeight(hasOther(data) ? COMPARED_HEIGHTS : HEIGHTS);
+  const height = stackHeight(hasRoom(data.comparison) ? COMPARED_HEIGHTS : HEIGHTS);
 
   const zoom = useZoom(`${period.kind} ${period.from}`);
   const starts = useMemo(
@@ -192,13 +192,15 @@ function Charts(props: Props) {
   const length = (end - start) / MINUTE_MS;
   // Only something new may draw the charts again, and not the finger that slides over them.
   const offset = (limitsOf(drawn).start - start) / MINUTE_MS;
-  const other = comparison?.other && !comparison.isBefore ? comparison.other : null;
+  const other = otherIn(comparison);
+  const isApart = hasRoom(comparison);
   const compare = comparison?.compare ?? null;
   const values = comparison?.power?.value ?? null;
+  const valuesAt = comparison?.power?.time ?? 0;
   const label = other && compare ? paleName(other, period, compare) : null;
   const charts = useMemo(
-    () => (label === null ? chartsOf(drawn) : comparedChartsOf(drawn, offset, values, label)),
-    [drawn, offset, values, label],
+    () => (isApart ? comparedChartsOf(drawn, offset, values, label) : chartsOf(drawn)),
+    [drawn, offset, values, label, isApart],
   );
   const marked = props.events?.value ?? null;
   const markedAt = props.events?.time ?? 0;
@@ -206,13 +208,17 @@ function Charts(props: Props) {
     () => (marked ? eventsOf(marked, markedAt) : NO_EVENTS),
     [marked, markedAt],
   );
-  const otherName = other && compare ? nameOf(period.kind, compare) : undefined;
+  const otherName = other && compare ? nameOf(other, period, compare) : undefined;
+  const otherLabel = other && compare ? labelOf(other, period, compare) : '';
   const { marks, lanes } = useMemo(() => onTimeAxis(events, start), [events, start]);
   /** The step of the other period at the same place on the axis, which can be longer or shorter. */
   const otherAt = (index: number) => {
     if (!values) return null;
     const at = Math.floor((offset * 60 + index * drawn.step_s) / values.step_s);
-    return at < values.pv_power_w.length ? at : null;
+    if (at < values.pv_power_w.length) return { at, isToCome: false };
+    // It can be the one that is not over.
+    const time = timeAt(values, at);
+    return valuesAt < time && time < limitsOf(values).end ? { at, isToCome: true } : null;
   };
   const view = useMemo(() => zoom.span ?? { from: 0, to: length }, [zoom.span, length]);
   const ticks = useMemo(
@@ -251,19 +257,25 @@ function Charts(props: Props) {
         hasTickLines
         timeOf={(index) => stepText(drawn, index, timeZone, isWeek)}
         rowsAt={(index) => {
-          const at = otherAt(index);
+          const rows = rowsAt(drawn, index);
+          const there = otherAt(index);
+          if (!other) return rows;
           return comparedRows(
-            rowsAt(drawn, index),
-            values && at !== null ? rowsAt(values, at) : null,
+            rows,
+            values && there && !there.isToCome ? rowsAt(values, there.at) : null,
           );
         }}
         otherTimeOf={(index) => {
-          const at = otherAt(index);
-          if (!values || at === null) return undefined;
+          const there = otherAt(index);
+          if (!values || !there) return undefined;
+          const { at, isToCome } = there;
           const [date = '', beside = ''] = [timeAt(values, at), timeAt(drawn, index)].map((time) =>
             dateIn(time, timeZone),
           );
-          return `${otherName}：${yearText(date, beside)}${stepText(values, at, timeZone, true)}`;
+          const year = yearText(date, beside);
+          // The time is the same, and with it, there would not be enough room on a phone.
+          if (isToCome) return `${otherLabel}：${year}${formatDay(date)}（これから）`;
+          return `${otherLabel}：${year}${stepText(values, at, timeZone, true)}`;
         }}
         otherName={otherName}
         remarksAt={(index, isShown) => {
@@ -292,12 +304,11 @@ function Charts(props: Props) {
 function comparedRows(rows: readonly Value[], others: readonly Value[] | null): Value[] {
   return rows.map((row, index) => {
     const other = others?.[index];
-    if (!other) return row;
+    // They would be a third number for the same. Also where the other one has nothing, so that nothing moves.
+    const own = { ...row, most: undefined, also: undefined };
+    if (!other) return own;
     return {
-      ...row,
-      // It would be a third number for the same.
-      most: undefined,
-      also: undefined,
+      ...own,
       other: other.name === row.name ? other.value : `${other.name} ${other.value}`,
     };
   });
@@ -334,7 +345,7 @@ function comparedChartsOf(
   power: Power,
   offset: number,
   other: Power | null,
-  name: string,
+  name: string | null,
 ): Chart[] {
   const [mine, theirs] = [meaningsOf(power), other && meaningsOf(other)];
   const stepMinutes = (other?.step_s ?? 0) / 60;
@@ -347,13 +358,15 @@ function comparedChartsOf(
     ) as [number, number];
     return values.slice(Math.max(Math.floor(first), 0), Math.max(Math.ceil(last), 0));
   };
+  /** Without a name, there is no other period, and only the room for it. */
+  const paleOf = (place: Key['place']) => (name === null ? {} : { pale: { place, name } });
   const flows = COMPARED.map((one, position): Chart => {
     const { place, keys, colors, of } = one;
     const isSigned = 'isSigned' in one;
     const inUnit = isSigned ? inSignedKw : inKw;
     const [values, others] = [of(power), other && of(other)];
     return {
-      ...{ keys, pale: { place, name }, unit: 'kW' },
+      ...{ keys, ...paleOf(place), unit: 'kW' },
       height: COMPARED_HEIGHTS[position] ?? 0,
       series: [
         { ...colors, values: inUnit(values), isArea: true, meaning: mine.power },
@@ -370,7 +383,7 @@ function comparedChartsOf(
   });
   const charge: Chart = {
     ...chargeOf(power),
-    pale: { place: 'battery', name },
+    ...paleOf('battery'),
   };
   return [
     ...flows,

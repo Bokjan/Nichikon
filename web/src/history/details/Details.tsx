@@ -5,7 +5,7 @@ import { ChevronDownIcon } from '../../layout/icons';
 import { useWide } from '../../layout/useWide';
 import ui from '../../ui/ui.module.css';
 import { KINDS, type Limits } from '../period';
-import { hasOther, type PeriodData, useHours } from '../usePeriod';
+import { otherIn, type PeriodData, useHours } from '../usePeriod';
 import { AverageDay } from './AverageDay';
 import { Battery } from './Battery';
 import styles from './Details.module.css';
@@ -71,7 +71,9 @@ export default memo(function Details(props: Props) {
         <h2 id="details" className={ui.title}>
           詳しく
         </h2>
-        {hasOther(data) && <p className={ui.remark}>{KINDS[period.kind].self}だけの値です。</p>}
+        {otherIn(data.comparison) && (
+          <p className={ui.remark}>{KINDS[period.kind].self}だけの値です。</p>
+        )}
       </div>
       <div
         className={isWide ? styles.items : `${ui.card} ${ui.group} ${styles.items}`}

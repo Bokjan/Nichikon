@@ -10,7 +10,7 @@ import { elapsedSince, now, type ServerClock } from '../live/clock';
 import { useSession } from '../session/context';
 import type { Session } from '../session/session';
 import { type Common, type Compare, commonOf, offered, otherOf } from './compare';
-import { type Days, KINDS, type Kind, type Limits, type Period } from './period';
+import { type Days, isSame, KINDS, type Kind, type Limits, type Period } from './period';
 
 const MINUTE_MS = 60_000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
@@ -40,18 +40,25 @@ export interface PeriodData {
   readonly isSettled: boolean;
 }
 
-/** Whether the charts have room for another period, also while its values are not there. */
-export function hasOther({ comparison }: PeriodData): boolean {
+/**
+ * Whether the charts have room for another period, also while its values are not there. Also if it is the same one:
+ * that is only on the way past it, and nothing should move there.
+ */
+export function hasRoom(comparison: ComparisonData | null): boolean {
   return comparison !== null && comparison.other !== null && !comparison.isBefore;
 }
 
+/** The other period if there is one to show beside this one. */
+export const otherIn = (comparison: ComparisonData | null): Period | null =>
+  comparison !== null && hasRoom(comparison) && !comparison.isSame ? comparison.other : null;
+
 /**
  * Whether the comparison has the totals of all of the period, which then do not have to be there twice. As long
- * as that is not over, it has only a part of them.
+ * as one of the two is not over, it has only a part of them.
  */
 export function comparesAll(data: PeriodData): boolean {
   const common = data.comparison?.common;
-  return hasOther(data) && common?.by === 'days' && common.isWhole;
+  return hasRoom(data.comparison) && common?.by === 'days' && common.isWhole;
 }
 
 /** Another period beside the one on the screen. */
@@ -61,6 +68,8 @@ export interface ComparisonData {
   readonly other: Period | null;
   /** Whether that was before the first record. Then, nothing is fetched. */
   readonly isBefore: boolean;
+  /** Whether it is the period itself. Then, nothing is compared or fetched. */
+  readonly isSame: boolean;
   /** Which part of both is compared. `null` as long as there is none that is over. */
   readonly common: Common | null;
   /** The same as those of the period: for its charts, and by hour, day or month. */
@@ -153,10 +162,11 @@ function useComparison(
 ): { comparison: ComparisonData | null; isSettled: boolean } {
   const { clock } = useSession();
   const { kind } = period;
-  const chosen = offered(kind, compare)?.value ?? null;
+  const chosen = offered(kind, compare);
   const other = useMemo(() => chosen && otherOf(period, chosen), [period, chosen]);
   const isBefore = other !== null && first !== null && other.to <= first;
-  const isWanted = other !== null && !isBefore;
+  const isItself = other !== null && isSame(period, other);
+  const isWanted = other !== null && !isBefore && !isItself;
   const common = useMemo(
     () => (other ? commonOf(period, other, today) : null),
     [period, other, today],
@@ -178,7 +188,7 @@ function useComparison(
   const comparison = useMemo(
     (): ComparisonData | null =>
       chosen && {
-        ...{ compare: chosen, other, isBefore, common },
+        ...{ compare: chosen, other, isBefore, isSame: isItself, common },
         power: wants.power ? power.part : null,
         items: isWanted ? items.part : null,
         days: wants.days ? { here: here.part, there: there.part } : null,
@@ -187,6 +197,7 @@ function useComparison(
       chosen,
       other,
       isBefore,
+      isItself,
       common,
       isWanted,
       wants.power,

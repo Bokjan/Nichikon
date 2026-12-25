@@ -127,6 +127,16 @@ async function press(name: string | RegExp) {
   fireEvent.click(element);
   await pass(0);
 }
+const beOnPhone = () =>
+  vi.stubGlobal('matchMedia', () => ({
+    matches: false,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
+const openDialog = () => document.querySelector<HTMLDialogElement>('dialog[open]');
+/** Of the dialog that is open. The others are there as well, but nobody can see them. */
+const dateField = () =>
+  within(openDialog() as HTMLElement).getByLabelText<HTMLInputElement>('日付');
 const isOff = (name: string) => button(name).getAttribute('aria-disabled') === 'true';
 /** The period that the screen says to be about. */
 const title = () => button(/(日付|月|年)を選ぶ$/).textContent;
@@ -352,14 +362,10 @@ describe('moving', () => {
   });
 
   it('goes to a day in the field of a phone, once that is confirmed', async () => {
-    vi.stubGlobal('matchMedia', () => ({
-      matches: false,
-      addEventListener: () => {},
-      removeEventListener: () => {},
-    }));
+    beOnPhone();
     await open('/sites/1/history/day/2026-12-20');
     await press(/日付を選ぶ/);
-    const input = screen.getByLabelText<HTMLInputElement>('日付');
+    const input = dateField();
     expect([input.value, input.min, input.max]).toEqual(['2026-12-20', '2021-12-25', '2026-12-24']);
     fireEvent.change(input, { target: { value: '2025-03-04' } });
     expect(address()).toBe('/sites/1/history/day/2026-12-20');
@@ -2084,7 +2090,7 @@ describe('comparing', () => {
     await open('/sites/1/history/month/2026-11-10');
     expect(server.periods).toHaveLength(3);
     expect(chosen()).toBe('なし');
-    expect(names()).toEqual(['なし', '前月', '前年の同じ月']);
+    expect(names()).toEqual(['なし', '前月', '前年の同じ月', '月を選ぶ…']);
     expect(screen.queryByRole('region', { name: '比較' })).toBeNull();
     await choose('前年の同じ月');
     expect(address()).toBe('/sites/1/history/month/2026-11-10?compare=year');
@@ -2464,6 +2470,297 @@ describe('comparing', () => {
     expect(value()).toMatch(/^0:03、/);
     fireEvent.keyDown(screen.getByRole('slider'), { key: 'End' });
     expect(value()).toMatch(/^23:59、発電 －（前日 0.70 kW）/);
+  });
+
+  it('is with any day that is pressed in the calendar', async () => {
+    await open('/sites/1/history/day/2026-12-20');
+    expect(names()).toEqual(['なし', '前日', '前年の同じ日', '日付を選ぶ…']);
+    await choose('日付を選ぶ…');
+    // Nothing is chosen yet.
+    expect(address()).toBe('/sites/1/history/day/2026-12-20');
+    expect(within(openDialog() as HTMLElement).getByRole('heading').textContent).toBe(
+      '比較する日を選ぶ',
+    );
+    expect(document.activeElement).toBe(button('2026年12月19日（土）'));
+    expect(button('2026年12月25日（金）').getAttribute('aria-disabled')).toBe('true');
+    await press('2026年12月3日（木）');
+    expect(address()).toBe('/sites/1/history/day/2026-12-20?compare=2026-12-03');
+    expect([openDialog(), document.activeElement]).toEqual([null, compareList()]);
+    expect(chosen()).toBe('12月3日');
+    expect(comparison()).toContain('対象：12月3日（木）');
+    expect(course()).toContain('発電比較（12月3日）（kW）');
+    // It can be chosen again, and begins with what is compared.
+    expect(names()).toEqual(['なし', '前日', '前年の同じ日', '12月3日', '日付を選ぶ…']);
+    await choose('日付を選ぶ…');
+    expect(document.activeElement).toBe(button('2026年12月3日（木）'));
+    await press('前の月');
+    await press('閉じる');
+    expect(address()).toBe('/sites/1/history/day/2026-12-20?compare=2026-12-03');
+    expect([chosen(), document.activeElement]).toEqual(['12月3日', compareList()]);
+    // What is only looked at is forgotten.
+    await choose('日付を選ぶ…');
+    expect(document.activeElement).toBe(button('2026年12月3日（木）'));
+    // Later than the one on the screen.
+    await press('2026年12月23日（水）');
+    expect(address()).toBe('/sites/1/history/day/2026-12-20?compare=2026-12-23');
+    expect(comparison()).toContain('対象：12月23日（水）');
+    await choose('前日');
+    expect(names()).toHaveLength(4);
+  });
+
+  it('is with any day of the field of a phone', async () => {
+    beOnPhone();
+    await open('/sites/1/history/week/2026-12-10?compare=previous');
+    await choose('日付を選ぶ…');
+    expect((compareList() as HTMLSelectElement).value).toBe('previous');
+    expect([dateField().value, dateField().min, dateField().max]).toEqual([
+      ...['2026-12-03', '2021-12-25', '2026-12-24'],
+    ]);
+    fireEvent.change(dateField(), { target: { value: '2025-03-04' } });
+    await press('比較');
+    expect(address()).toBe('/sites/1/history/week/2026-12-10?compare=2025-03-04');
+    expect([openDialog(), document.activeElement]).toEqual([null, compareList()]);
+    expect((compareList() as HTMLSelectElement).selectedOptions[0]?.text).toBe('2025年3月3日～');
+    expect(comparison()).toContain('対象：2025年3月3日（月）～3月9日（日）');
+  });
+
+  it('is with any month and any year', async () => {
+    await open('/sites/1/history/month/2026-03-31');
+    await choose('月を選ぶ…');
+    // As with the month itself, one goes there with a button.
+    expect(control('月').textContent).toBe('2月');
+    chooseIn('月', '10月');
+    await press('比較');
+    expect(address()).toBe('/sites/1/history/month/2026-03-31?compare=2026-10-28');
+    expect([chosen(), difference('発電')?.[0]]).toEqual(['10月', '382.5']);
+    await press('年');
+    expect(names()).toEqual(['なし', '前年', '2026年', '年を選ぶ…']);
+    await choose('年を選ぶ…');
+    chooseIn('年', '2023年');
+    await press('比較');
+    expect(address()).toBe('/sites/1/history/year/2026-03-31?compare=2023-10-28');
+    expect(comparison()).toContain('対象：2023年、途中のため1月1日～12月23日で比較');
+  });
+
+  it('is opened and closed with the keyboard', async () => {
+    await open('/sites/1/history/day/2026-12-20');
+    act(() => compareList().focus());
+    const press = (key: string) =>
+      fireEvent.keyDown(document.activeElement as HTMLElement, { key });
+    press('End');
+    press('Enter');
+    expect(document.activeElement).toBe(button('2026年12月19日（土）'));
+    // What a browser does with Escape.
+    act(() => openDialog()?.close());
+    await pass(0);
+    expect(document.activeElement).toBe(compareList());
+    expect(address()).toBe('/sites/1/history/day/2026-12-20');
+  });
+
+  it('stays with the day that was chosen on the way to other periods and kinds', async () => {
+    await open('/sites/1/history/day/2026-01-02?compare=2026-12-03');
+    await press('前の日');
+    await press('前の日');
+    expect(address()).toBe('/sites/1/history/day/2025-12-31?compare=2026-12-03');
+    expect([chosen(), comparison()]).toEqual([
+      ...['2026年12月3日', expect.stringContaining('対象：2026年12月3日（木）')],
+    ]);
+    await press('週');
+    expect(address()).toBe('/sites/1/history/week/2025-12-31?compare=2026-12-03');
+    expect(comparison()).toContain('対象：2026年11月30日（月）～12月6日（日）');
+    await press('月');
+    expect(comparison()).toContain('対象：2026年12月、途中のため1日～23日で比較');
+    await press('年');
+    expect(comparison()).toContain('対象：2026年、途中のため1月1日～12月23日で比較');
+    await press('全期間');
+    expect(screen.queryByRole('combobox', { name: '比較' })).toBeNull();
+    await press('日');
+    expect(address()).toBe('/sites/1/history/day/2025-12-31?compare=2026-12-03');
+    expect(chosen()).toBe('2026年12月3日');
+  });
+
+  it.each(['2026-12-25', '2026-02-30', '2026-12-3', 'yesterday'])(
+    'is off if there is no such day in the address, or not yet: %s',
+    async (date) => {
+      await open(`/sites/1/history/day/2026-12-20?compare=${date}`);
+      expect(chosen()).toBe('なし');
+      expect(screen.queryByRole('region', { name: '比較' })).toBeNull();
+      expect(server.periods).toHaveLength(4);
+    },
+  );
+
+  it('says when the records began if the day in the address is before that', async () => {
+    await open('/sites/1/history/day/2026-12-20?compare=2021-12-24');
+    expect(chosen()).toBe('2021年12月24日');
+    expect(comparison()).toContain(
+      '2021年12月24日（金）の記録はありません。記録は2021年12月25日（土）に始まりました。',
+    );
+    expect(drawn.at(-1)?.series).toHaveLength(1);
+  });
+
+  it('says so if both are the same, and keeps the place of everything', async () => {
+    await open('/sites/1/history/day/2026-12-04?compare=2026-12-03');
+    const charts = () => course().match(/（kW）/g);
+    // Beside the button that has the same.
+    expect(charts()).toHaveLength(5);
+    await press('前の日');
+    expect(address()).toBe('/sites/1/history/day/2026-12-03?compare=2026-12-03');
+    expect(comparison()).toContain('同じ日です。比較する日を選び直してください。');
+    expect(comparison()).not.toMatch(/対象|差|－/);
+    expect(difference('発電')?.map((cell) => cell.trim())).toEqual(['12.3', '', '']);
+    // One line in each chart. They are as many as beside another day, and nothing more is fetched.
+    expect(drawn.slice(-5).map(({ series }) => series.length)).toEqual([1, 1, 1, 1, 1]);
+    expect(charts()).toHaveLength(5);
+    expect(course()).not.toContain('12月3日');
+    expect(value()).not.toContain('12月3日');
+    expect(server.periods.filter((name) => name === 'energy 2026-12-03 2026-12-04 hour')).toEqual([
+      'energy 2026-12-03 2026-12-04 hour',
+    ]);
+    await press('電力量（kWh）');
+    // The bars stay as narrow as beside others.
+    const pale = bars.slice(-4).flatMap(({ series }) => series.filter(({ isPale }) => isPale));
+    expect(pale.map(({ values }) => values)).toEqual([[], [], [], [], [], []]);
+    await press('前の日');
+    expect(comparison()).toContain('対象：12月3日（木）');
+    for (const [kind, name] of [
+      ['週', '週'],
+      ['月', '月'],
+      ['年', '年'],
+    ] as const) {
+      await press(kind);
+      expect(comparison()).toContain(`同じ${name}です。比較する${name}を選び直してください。`);
+    }
+  });
+
+  it('is up to the last full hour of the present day if that is the other one', async () => {
+    const hours = { '2026-12-23': 1000, '2026-12-24': 3000 };
+    server.items = (start, unit) => {
+      const date = new Date(Date.parse(start) + 9 * 60 * MINUTE).toISOString().slice(0, 10);
+      return {
+        ...{ gap_from: start, samples: unit === 'hour' ? 60 : 1440 },
+        pv_wh: hours[date as keyof typeof hours] ?? 0,
+      };
+    };
+    await open('/sites/1/history/day/2026-12-23?compare=2026-12-24');
+    expect(comparison()).toContain('対象：12月24日（木）、途中のため0時～11時で比較');
+    expect(difference('発電')).toEqual([...['11.0', '33.0', expect.stringMatching(/−22.0 −67%$/)]]);
+    // All of the day itself is above.
+    expect(totals()).toContain('発電12.3 kWh');
+    await pass(3 * MINUTE);
+    expect(comparison()).toContain('0時～12時');
+    expect(difference('発電')?.slice(0, 2)).toEqual(['12.0', '36.0']);
+  });
+
+  it('is up to yesterday if the other one is not over', async () => {
+    await open('/sites/1/history/month/2026-10-10?compare=2026-12-24');
+    expect(comparison()).toContain('対象：12月、途中のため1日～23日で比較');
+    // 23 days of each.
+    expect(difference('発電')).toEqual(['283.8', '283.8', '同じ±0.0']);
+    expect(totals()).toContain('発電12.3 kWh');
+    await press('週');
+    expect(comparison()).toContain('途中のため月曜日～水曜日で比較');
+    expect(difference('発電')?.slice(0, 2)).toEqual(['37.0', '37.0']);
+    cleanup();
+    server.periods.length = 0;
+    await open('/sites/1/history/year/2024-10-10?compare=2026-12-24');
+    expect(server.periods.filter((name) => name.endsWith(' day')).sort()).toEqual([
+      'energy 2024-01-01 2024-12-24 day',
+      'energy 2026-01-01 2026-12-24 day',
+    ]);
+    expect(comparison()).toContain('途中のため1月1日～12月23日で比較');
+    // The year 2024 has a day more.
+    expect(comparison()).not.toContain('期間の長さが違う');
+  });
+
+  it('says of each which part it is if the other one is longer, and is not over', async () => {
+    vi.setSystemTime(Date.parse('2026-03-31T03:00:00Z'));
+    server.extent = { first_day: '2021-12-25', last_day: '2026-03-31' };
+    await open('/sites/1/history/month/2026-02-10?compare=2026-03-31');
+    expect(comparison()).toContain('対象：3月、途中のためこの月は1日～28日、3月は1日～30日で比較');
+    expect(comparison()).toContain('期間の長さが違うため（28日と30日）、');
+    expect(difference('発電')?.[2]).not.toContain('%');
+  });
+
+  it('waits after midnight for the end of the other one as well', async () => {
+    vi.setSystemTime(Date.parse('2026-12-24T14:57:00Z'));
+    await open('/sites/1/history/month/2026-11-10?compare=2026-12-24');
+    expect(comparison()).toContain('1日～23日');
+    server.overrides.set('GET /api/v1/sites/1/energy', () => failure(503, 'unavailable'));
+    await pass(4 * MINUTE);
+    expect(comparison()).toContain('1日～24日');
+    expect(difference('発電')?.slice(0, 2)).toEqual(['－', '－']);
+    server.overrides.clear();
+    await pass(2 * MINUTE);
+    expect(difference('発電')?.slice(0, 2)).toEqual(['296.2', '296.2']);
+  });
+
+  it('waits for something that is over in the other one, and says of which', async () => {
+    vi.setSystemTime(Date.parse('2026-11-30T15:30:00Z'));
+    await open('/sites/1/history/month/2026-11-10?compare=2026-12-01');
+    expect(comparison()).toContain('12月の最初の1日が終わると比較できます。');
+    await press('日');
+    expect(comparison()).toContain('12月1日の最初の1時間が終わると比較できます。');
+  });
+
+  it('says what is still to come of the other one', async () => {
+    await open('/sites/1/history/month/2026-10-10?compare=2026-12-24');
+    expect(value()).toMatch(
+      /^10月31日（土）、発電 12.3 kWh、.*、比較：12月31日（木）（これから）$/,
+    );
+    expect(bars.at(-4)?.series.map(({ values }) => values.length)).toEqual([31, 24]);
+    for (let day = 31; day > 24; day--) {
+      fireEvent.keyDown(screen.getByRole('slider'), { key: 'ArrowLeft' });
+    }
+    expect(value()).toMatch(/（12月 12.3 kWh）.*、比較：12月24日（木）（途中）$/);
+    cleanup();
+    server.curves = () => ({ pv_power_w: Array(1440).fill(700) });
+    server.overrides.set('GET /api/v1/sites/1/power', () => {
+      const isToday = server.periods.at(-1)?.includes('2026-12-24 ');
+      return json(
+        powerOf(isToday ? '2026-12-24' : '2026-12-23', {
+          ...{ pv_power_w: Array(isToday ? 720 : 1440).fill(700) },
+        }),
+      );
+    });
+    await open('/sites/1/history/day/2026-12-23?compare=2026-12-24');
+    expect(value()).toMatch(/^23:59、発電 0.70 kW、.*、比較：12月24日（木）（これから）$/);
+    fireEvent.keyDown(screen.getByRole('slider'), { key: 'Home' });
+    expect(value()).toMatch(
+      /^0:00、発電 0.70 kW（12月24日 0.70 kW）.*、比較：12月24日（木） 0:00$/,
+    );
+  });
+
+  it('is by the clock with a day of 23 or 25 hours, also if that is not over', async () => {
+    server.users.alice = {
+      password: '',
+      sites: [{ ...HOME, timezone: 'Europe/Berlin' }],
+    };
+    // Each hour has 1 kWh.
+    const starts: Record<string, [string, number]> = {
+      '2026-03-29': ['2026-03-28T23:00:00Z', 23],
+      '2026-10-24': ['2026-10-23T22:00:00Z', 24],
+      '2026-10-25': ['2026-10-24T22:00:00Z', 25],
+    };
+    server.overrides.set('GET /api/v1/sites/1/energy', () => {
+      const [start = '', count = 0] = starts[server.periods.at(-1)?.split(' ')[1] ?? ''] ?? [];
+      const all = Array.from({ length: count }, (_, index) => {
+        const [from, to] = [index, index + 1].map((hour) =>
+          new Date(Date.parse(start) + hour * 60 * MINUTE).toISOString(),
+        ) as [string, string];
+        const known = { ...KNOWN, samples: 60, pv_wh: 1000, gap_from: from, energy_until: to };
+        return { ...energyOf('2026-10-25', known), start: from, end: to };
+      });
+      return json({ items: all.filter(({ start }) => Date.parse(start) <= Date.now()) });
+    });
+    await open('/sites/1/history/day/2026-03-29?compare=2026-10-25');
+    expect(difference('発電')?.slice(0, 2)).toEqual(['23.0', '25.0']);
+    expect(comparison()).toContain('期間の長さが違うため（23時間と25時間）、');
+    cleanup();
+    // 4:30 on the day on which the clocks went back: five hours are over there, and four of another day.
+    vi.setSystemTime(Date.parse('2026-10-25T03:30:00Z'));
+    await open('/sites/1/history/day/2026-10-24?compare=2026-10-25');
+    expect(comparison()).toContain('途中のため0時～4時で比較');
+    expect(difference('発電')?.slice(0, 2)).toEqual(['4.0', '5.0']);
   });
 
   it('leaves the period as it is while the other one is loading, or fails', async () => {

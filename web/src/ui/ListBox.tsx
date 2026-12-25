@@ -9,10 +9,17 @@ import {
 import { CheckIcon } from '../layout/icons';
 import styles from './ListBox.module.css';
 
+export interface Option {
+  readonly value: string;
+  readonly name: string;
+  /** Whether it is no value, but opens something. Going on with Tab is not enough for that. */
+  readonly isAction?: boolean;
+}
+
 interface Props {
   /** The element with the name of the choice. */
   nameId: string;
-  options: readonly { readonly value: string; readonly name: string }[];
+  options: readonly Option[];
   value: string;
   onChoose: (value: string) => void;
   /** Of the control, and what the style sheet of its owner has to know about it. */
@@ -97,7 +104,8 @@ export function ListBox(props: Props) {
     const { key } = event;
     if (event.ctrlKey || event.metaKey) return;
     if (active !== null && (key === 'Enter' || key === ' ' || key === 'Tab')) {
-      choose(active);
+      if (key === 'Tab' && options[active]?.isAction) close();
+      else choose(active);
       // The focus goes on as it would without a list.
       if (key === 'Tab') return;
     } else if (active !== null && key === 'Escape') {

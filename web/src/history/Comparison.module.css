@@ -10,6 +10,7 @@
 
 .part {
   display: inline-block;
+  white-space: nowrap;
 }
 
 .note {
@@ -35,10 +36,20 @@
   white-space: nowrap;
 }
 
-.table thead th {
+.table thead > tr > * {
   color: var(--text-muted);
   font-size: var(--type-small);
   font-weight: 400;
+  vertical-align: bottom;
+}
+
+.table thead th {
+  white-space: normal;
+}
+
+.room::before {
+  content: attr(data-text);
+  visibility: hidden;
 }
 
 .table :is(th, td):first-child {
@@ -118,6 +129,13 @@
   white-space: nowrap;
 }
 
+/* The year is above the rest in both columns, so that the others share the room that is left. */
+@container (max-width: 26rem) {
+  .table .part {
+    display: block;
+  }
+}
+
 /* On phones, amounts of a year have four digits before the point, and need all of the width. */
 @container (max-width: 20.5rem) {
   .table :is(th, td) {
@@ -136,7 +154,7 @@
 /* With large text on a small screen, there is no room for the unit beside each name. */
 @container (max-width: 17rem) {
   .table,
-  .table thead th {
+  .table thead > tr > * {
     font-size: min(0.75rem, 6.2cqi);
   }
 

@@ -1,7 +1,9 @@
-import { memo, useMemo } from 'react';
+import { memo, useMemo, useRef, useState } from 'react';
 import type { EnergyItem, Site } from '../api/client';
 import { formatFullDay, withUnit } from '../format';
 import { PLACE_ICONS } from '../layout/icons';
+import { Dialog, type DialogHandle } from '../layout/Sheet';
+import { SPACE } from '../noBreak';
 import { Notes } from '../ui/Notes';
 import { Select } from '../ui/Select';
 import ui from '../ui/ui.module.css';
@@ -10,40 +12,94 @@ import {
   COMPARES,
   type Compare,
   type Comparison as Compared,
+  chosenName,
   columnNames,
+  compareOn,
   compareSides,
+  dayIn,
+  isFixed,
   lengthInDays,
+  longestNameOf,
   type Names,
   nameOf,
   offered,
+  otherOf,
   otherTitle,
   partText,
   sameHours,
   sideOf,
 } from './compare';
-import { type Days, KINDS, type Kind, type Period, titleOf } from './period';
+import { PeriodForm } from './PeriodBar';
+import { type Days, KINDS, type Limits, type Period, periodOf, titleOf } from './period';
 import type { ComparisonData, PeriodData } from './usePeriod';
 
 interface ChoiceProps {
-  kind: Kind;
+  period: Period;
+  limits: Limits;
   /** What the address says. */
   chosen: Compare | null;
   choose: (compare: Compare | null) => void;
 }
 
 /** The choice of another period to compare with. None for all of the time. */
-export function CompareSelect({ kind, chosen, choose }: ChoiceProps) {
-  const choices = COMPARES[kind];
-  if (choices.length === 0) return null;
+export function CompareSelect({ period, limits, chosen, choose }: ChoiceProps) {
+  const dialog = useRef<DialogHandle>(null);
+  /** How often the dialog has been closed. */
+  const [count, setCount] = useState(0);
+  const { kind } = period;
+  const { moves, name } = KINDS[kind];
+  if (!moves) return null;
+  const compare = offered(kind, chosen);
+  const other = compare && otherOf(period, compare);
+  const moving = COMPARES[kind];
+  const options = [
+    { value: '', name: 'なし' },
+    ...moving,
+    // The one that was chosen, beside the way to another one: a phone does not tell when the same is chosen again.
+    ...(compare && other && isFixed(compare)
+      ? [{ value: compare, name: chosenName(other, period) }]
+      : []),
+    { value: ANOTHER, name: `${moves.choose}…`, isAction: true },
+  ];
+  // It begins with what is compared now.
+  const start = other ?? otherOf(period, 'previous') ?? period;
+  const form = periodOf(kind, dayIn(start, period, compare, limits));
   return (
-    <Select
-      name="比較"
-      options={[{ value: '', name: 'なし' }, ...choices]}
-      value={offered(kind, chosen)?.value ?? ''}
-      onChoose={(name) => choose(choices.find(({ value }) => value === name)?.value ?? null)}
-    />
+    <>
+      <Select
+        name="比較"
+        options={options}
+        longest={longestNameOf(kind)}
+        value={compare ?? ''}
+        onChoose={(value) => {
+          if (value === ANOTHER) dialog.current?.open();
+          else choose(moving.find((one) => one.value === value)?.value ?? null);
+        }}
+      />
+      <Dialog
+        ref={dialog}
+        title={`比較する${name}を選ぶ`}
+        onToggle={(isOpen) => !isOpen && setCount((count) => count + 1)}
+      >
+        {(close) => (
+          <PeriodForm
+            key={`${kind} ${form.date} ${count}`}
+            {...{ limits }}
+            period={form}
+            action="比較"
+            onChoose={(date) => {
+              close();
+              choose(compareOn(date));
+            }}
+          />
+        )}
+      </Dialog>
+    </>
   );
 }
+
+/** Stands for the choice that opens the dialog. */
+const ANOTHER = 'another';
 
 interface Props {
   data: PeriodData;
@@ -76,7 +132,7 @@ interface BodyProps {
 const LEAP_DAY = `${withUnit(2, '月')}${withUnit(29, '日')}`;
 
 function Body({ data, comparison, period, firstDay, site }: BodyProps) {
-  const { other, isBefore, compare } = comparison;
+  const { other, isBefore, isSame, compare } = comparison;
   const result = useMemo(
     () => resultOf(data, comparison, firstDay, site.timezone),
     [data, comparison, firstDay, site.timezone],
@@ -91,6 +147,18 @@ function Body({ data, comparison, period, firstDay, site }: BodyProps) {
     );
   }
   const { compared, part, problem } = result;
+  if (isSame) {
+    const { name } = KINDS[period.kind];
+    return (
+      <>
+        <p className={styles.about}>
+          同じ{name}です。比較する{name}を選び直してください。
+        </p>
+        {/* One comes past it on the way through other periods, which have the same rows there. */}
+        {compared && <Differences {...{ period, other, compare, compared, isSame }} />}
+      </>
+    );
+  }
   const isNoted = compared?.rows.some((row) => row.isNoted);
   return (
     <>
@@ -141,17 +209,24 @@ interface Result {
 /** What differs, or in words why that cannot be said now. */
 function resultOf(
   data: PeriodData,
-  { other, common, compare, items, days }: ComparisonData,
+  { other, common, compare, isSame, items, days }: ComparisonData,
   firstDay: string | null,
   timeZone: string,
 ): Result {
   const { period, summary } = data;
   const { kind } = period;
-  const names = { here: KINDS[kind].self, there: nameOf(kind, compare) };
+  const names = { here: KINDS[kind].self, there: other ? nameOf(other, period, compare) : '' };
+  /** Whether the other one is that which is not over, if any is. */
+  const isLater = other !== null && other.from > period.from;
   const early = (what: string) => ({
-    ...{ compared: null, part: null, problem: `最初の${what}が終わると比較できます。` },
+    ...{ compared: null, part: null },
+    problem: `${isLater ? `${names.there}の` : ''}最初の${what}が終わると比較できます。`,
   });
   if (other === null || common === null) return early(withUnit(1, '日'));
+  if (isSame) {
+    const here = summary.value && { ...NOTHING_KNOWN, energy: summary.value.energy };
+    return { compared: compareSides({ here, there: null }, names), part: null, problem: null };
+  }
   const isFirst = ({ from, to }: Days) => firstDay !== null && from <= firstDay && firstDay < to;
   const [mine, theirs] = [days?.here ?? data.items, days?.there ?? items];
 
@@ -168,12 +243,14 @@ function resultOf(
   };
 
   if (common.by === 'hours') {
-    if (mine.value === null || mine.time === null || !theirs?.value) return without(null);
-    const same = sameHours(mine.value, theirs.value, mine.time, timeZone);
+    const [open, over] = isLater ? [theirs, mine] : [mine, theirs];
+    if (!open?.value || open.time === null || !over?.value) return without(null);
+    const same = sameHours(open.value, over.value, open.time, timeZone);
     if (!same) return early(withUnit(1, '時間'));
+    const [here, there] = isLater ? [same.there, same.here] : [same.here, same.there];
     const sides = {
-      here: sideOf(same.here, isFirst(period)),
-      there: sideOf(same.there, isFirst(other)),
+      here: sideOf(here, isFirst(period)),
+      there: sideOf(there, isFirst(other)),
     };
     return {
       ...{ compared: compareSides(sides, partly(names, same.text, same.text)), part: same.text },
@@ -193,9 +270,13 @@ function resultOf(
     theirs?.value ? cut(theirs.value, common.there) : null,
   ];
   // Just after midnight, the last day can be from before that.
-  const end = some?.at(-1)?.end;
-  const isOver = end !== undefined && mine.time !== null && Date.parse(end) <= mine.time;
-  if (!some || !others || !isOver) return without(part);
+  const isOver = (items: readonly EnergyItem[], time: number | null) => {
+    const end = items.at(-1)?.end;
+    return end !== undefined && time !== null && Date.parse(end) <= time;
+  };
+  if (!some || !others || !isOver(some, mine.time) || !isOver(others, theirs?.time ?? null)) {
+    return without(part);
+  }
   return {
     compared: compareSides(
       { here: sideOf(some, isFirst(common.here)), there: sideOf(others, isFirst(common.there)) },
@@ -218,9 +299,11 @@ interface DifferencesProps {
   other: Period;
   compare: Compare;
   compared: Compared;
+  /** Whether both are the same. Then, there is only the room for what would be beside its values. */
+  isSame?: boolean;
 }
 
-function Differences({ period, other, compare, compared }: DifferencesProps) {
+function Differences({ period, other, compare, compared, isSame }: DifferencesProps) {
   const [here, there] = columnNames(period, other, compare);
   return (
     <table className={styles.table}>
@@ -228,9 +311,22 @@ function Differences({ period, other, compare, compared }: DifferencesProps) {
         <tr>
           {/* One unit for all of it. The shares have their own. */}
           <td className={styles.unit}>kWh</td>
-          <th scope="col">{here}</th>
-          <th scope="col">{there}</th>
-          <th scope="col">差</th>
+          <th scope="col">
+            <Name text={here} />
+          </th>
+          {isSame ? (
+            <>
+              <Room text={there} />
+              <td />
+            </>
+          ) : (
+            <>
+              <th scope="col">
+                <Name text={there} />
+              </th>
+              <th scope="col">差</th>
+            </>
+          )}
         </tr>
       </thead>
       <tbody>
@@ -244,15 +340,28 @@ function Differences({ period, other, compare, compared }: DifferencesProps) {
                 {row.place === null && <span className={styles.unit}>%</span>}
               </th>
               <td>{row.here}</td>
-              <td>{row.there}</td>
-              <td>
-                <span className={ui.hidden}>{row.words}</span>
-                <span aria-hidden="true" className={styles.difference}>
-                  {row.difference}
-                  {row.isNoted && '※'}
-                </span>
-                {row.percent !== null && <span className={styles.percent}> {row.percent}</span>}
-              </td>
+              {isSame ? (
+                <>
+                  <Room text={row.here} />
+                  {/* On the smallest phones, a percentage is on a line of its own. */}
+                  <td>
+                    {SPACE}
+                    {row.place && <span className={styles.percent}>{SPACE}</span>}
+                  </td>
+                </>
+              ) : (
+                <>
+                  <td>{row.there}</td>
+                  <td>
+                    <span className={ui.hidden}>{row.words}</span>
+                    <span aria-hidden="true" className={styles.difference}>
+                      {row.difference}
+                      {row.isNoted && '※'}
+                    </span>
+                    {row.percent !== null && <span className={styles.percent}> {row.percent}</span>}
+                  </td>
+                </>
+              )}
             </tr>
           );
         })}
@@ -260,3 +369,14 @@ function Differences({ period, other, compare, compared }: DifferencesProps) {
     </table>
   );
 }
+
+/** A cell without anything in it, as wide as with a text. */
+const Room = ({ text }: { text: string }) => <td className={styles.room} data-text={text} />;
+
+/** With the year above the rest where both do not fit beside each other. */
+const Name = ({ text }: { text: string }) =>
+  text.split(/(?<=年)/).map((part) => (
+    <span key={part} className={styles.part}>
+      {part}
+    </span>
+  ));

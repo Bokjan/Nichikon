@@ -4,10 +4,16 @@ import { addDays, NONE } from '../format';
 import { energyOf } from '../test/server';
 import {
   type Compare,
+  chosenName,
   columnNames,
   commonOf,
+  compareOn,
   compareSearch,
   compareSides,
+  dayIn,
+  labelOf,
+  longestNameOf,
+  nameOf,
   offered,
   otherOf,
   otherTitle,
@@ -25,19 +31,35 @@ const TOKYO = 'Asia/Tokyo';
 
 describe('the choice', () => {
   it('is in the address, and what means nothing there is none', () => {
-    expect(['?compare=previous', '?a=1&compare=year', '?compare=all', ''].map(readCompare)).toEqual(
-      ['previous', 'year', null, null],
-    );
+    expect(
+      ['?compare=previous', '?a=1&compare=year', '?compare=all', ''].map((search) =>
+        readCompare(search),
+      ),
+    ).toEqual(['previous', 'year', null, null]);
     expect([compareSearch('year'), compareSearch(null)]).toEqual(['?compare=year', '']);
+  });
+
+  it('can be a day, unless there is no such day or it has not come yet', () => {
+    const read = (value: string) => readCompare(`?compare=${value}`, '2026-12-24');
+    expect(['2026-12-03', '2026-12-24', '2024-02-29', '2001-01-01'].map(read)).toEqual([
+      ...['2026-12-03', '2026-12-24', '2024-02-29', '2001-01-01'],
+    ]);
+    const wrong = ['2026-12-25', '2026-02-29', '2026-12-3', '2026-12', '0026-12-03', 'x', ''];
+    expect(wrong.map(read)).toEqual(wrong.map(() => null));
+    expect(compareSearch(compareOn('2026-12-03'))).toBe('?compare=2026-12-03');
+    expect(compareOn('2026-02-30')).toBeNull();
   });
 
   it('stays the same for each kind of period as far as it has one', () => {
     const values = (['day', 'week', 'month', 'year', 'all'] as Kind[]).map((kind) =>
-      [offered(kind, 'previous')?.value, offered(kind, 'year')?.value].join(),
+      [offered(kind, 'previous'), offered(kind, 'year')].join(),
     );
     // The year before a year is both.
     expect(values).toEqual(['previous,year', 'previous,year', 'previous,year', 'year,year', ',']);
     expect(offered('day', null)).toBeNull();
+    expect([offered('year', '2026-12-03'), offered('all', '2026-12-03')]).toEqual([
+      ...['2026-12-03', null],
+    ]);
   });
 });
 
@@ -60,6 +82,16 @@ describe('the other period', () => {
     expect(other('day', '2026-12-24', 'year')).toBe('2025-12-24 2025-12-25');
     expect(other('month', '2024-02-29', 'year')).toBe('2023-02-01 2023-03-01');
     expect(other('all', '2026-12-24', 'year')).toBeNull();
+  });
+
+  it('is the one that contains the day that was chosen, wherever one is', () => {
+    expect(other('day', '2026-12-24', '2024-02-29')).toBe('2024-02-29 2024-03-01');
+    expect(other('day', '2024-02-29', '2026-12-03')).toBe('2026-12-03 2026-12-04');
+    // A Sunday.
+    expect(other('week', '2026-01-01', '2026-12-06')).toBe('2026-11-30 2026-12-07');
+    expect(other('month', '2024-02-29', '2026-12-31')).toBe('2026-12-01 2027-01-01');
+    expect(other('year', '2020-05-01', '2024-02-29')).toBe('2024-01-01 2025-01-01');
+    expect(other('all', '2020-05-01', '2024-02-29')).toBeNull();
   });
 
   it('does not exist for the 29th of February', () => {
@@ -114,6 +146,37 @@ describe('the same part of both', () => {
     expect(common('month', '2026-12-02', '2026-12-02')).toBe(
       '2026-12-01 2026-12-02 / 2026-11-01 2026-11-02',
     );
+  });
+
+  it('ends as early if the other one is that which is not over', () => {
+    expect(common('day', '2026-12-23', '2026-12-24', '2026-12-24')).toBe('hours');
+    // Thursday.
+    expect(common('week', '2026-12-10', '2026-12-24', '2026-12-24')).toBe(
+      '2026-12-07 2026-12-10 / 2026-12-21 2026-12-24',
+    );
+    expect(common('month', '2026-11-05', '2026-12-24', '2026-12-24')).toBe(
+      '2026-11-01 2026-11-24 / 2026-12-01 2026-12-24',
+    );
+    // By the date, across the 29th of February of one of them.
+    expect(common('year', '2024-11-05', '2026-12-24', '2026-12-24')).toBe(
+      '2024-01-01 2024-12-24 / 2026-01-01 2026-12-24',
+    );
+    expect(common('year', '2021-11-05', '2024-03-01', '2024-01-05')).toBe(
+      '2021-01-01 2021-03-01 / 2024-01-01 2024-03-01',
+    );
+    expect(common('month', '2026-02-05', '2026-03-31', '2026-03-01')).toBe(
+      '2026-02-01 2026-03-01 / 2026-03-01 2026-03-31',
+    );
+    // On its first day, nothing is over of it.
+    expect(common('month', '2026-11-05', '2026-12-01', '2026-12-01')).toBeNull();
+    expect(common('week', '2026-12-10', '2026-12-21', '2026-12-21')).toBeNull();
+  });
+
+  it('is all of both if a later one is over, whatever their lengths', () => {
+    expect(common('month', '2026-02-05', '2026-12-24', '2026-10-31')).toBe(
+      '2026-02-01 2026-03-01 / 2026-10-01 2026-11-01 whole',
+    );
+    expect(common('day', '2026-02-05', '2026-12-24', '2026-12-23')).toContain('whole');
   });
 
   it('ends with a shorter month', () => {
@@ -609,6 +672,62 @@ it('names both periods as short as they are clear', () => {
   expect([yearText('2025-12-31', '2026-01-01'), yearText('2026-01-01', '2026-12-31')]).toEqual([
     ...['2025年', ''],
   ]);
+});
+
+it('names a period that was chosen by its date, with the year only if that is another one', () => {
+  const names = (kind: Kind, date: string, compare: Compare) => {
+    const period = periodOf(kind, date);
+    const other = otherOf(period, compare);
+    if (!other) return null;
+    return [
+      chosenName(other, period),
+      ...[nameOf(other, period, compare), paleName(other, period, compare)],
+      ...[labelOf(other, period, compare), otherTitle(other, period, compare)],
+      columnNames(period, other, compare).join(),
+    ];
+  };
+  const same = (name: string) => [name, name, `比較（${name}）`, '比較'];
+  expect(names('day', '2026-12-24', '2026-12-03')).toEqual([
+    ...same('12月3日'),
+    ...['12月3日（木）', '24日,3日'],
+  ]);
+  expect(names('day', '2026-11-03', '2026-12-03')?.at(-1)).toBe('11月3日,12月3日');
+  expect(names('day', '2025-12-24', '2026-12-03')).toEqual([
+    ...same('2026年12月3日'),
+    ...['2026年12月3日（木）', '2025年12月24日,2026年12月3日'],
+  ]);
+  expect(names('week', '2026-12-24', '2026-12-03')).toEqual([
+    ...['11月30日～', '11月30日の週', '比較（11月30日～）', '比較'],
+    ...['11月30日（月）～12月6日（日）', 'この週,11月30日～'],
+  ]);
+  expect(names('month', '2026-02-24', '2026-12-03')).toEqual([
+    ...same('12月'),
+    ...['12月', '2月,12月'],
+  ]);
+  expect(names('month', '2025-02-24', '2026-12-03')).toEqual([
+    ...same('2026年12月'),
+    ...['2026年12月', '2025年2月,2026年12月'],
+  ]);
+  expect(names('year', '2022-02-24', '2026-12-03')).toEqual([
+    ...same('2026年'),
+    ...['2026年', '2022年,2026年'],
+  ]);
+  const longest = (['day', 'week', 'month', 'year'] as Kind[]).map(longestNameOf);
+  expect(longest).toEqual(['2026年12月28日', '2026年12月28日～', '2026年12月', '2026年']);
+});
+
+it('begins the choice of another period with what is compared, on the same day of it', () => {
+  const limits = { first: '2022-01-10', today: '2026-12-24' };
+  const start = (kind: Kind, date: string, compare: Compare) => {
+    const period = periodOf(kind, date);
+    return dayIn(otherOf(period, compare) ?? period, period, compare, limits);
+  };
+  expect(start('day', '2026-12-24', 'previous')).toBe('2026-12-23');
+  expect(start('week', '2026-12-24', 'year')).toBe('2025-12-25');
+  expect(start('month', '2026-03-31', 'previous')).toBe('2026-02-28');
+  expect(start('year', '2022-12-24', 'year')).toBe('2022-01-10');
+  expect(start('month', '2026-03-31', '2026-10-05')).toBe('2026-10-05');
+  expect(start('month', '2026-03-31', '2021-10-05')).toBe('2022-01-10');
 });
 
 it('writes the year of the other period where it is not clear', () => {

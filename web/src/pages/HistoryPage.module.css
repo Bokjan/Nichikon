@@ -64,6 +64,13 @@
   }
 }
 
+/* Beside the comparison. */
+@media (max-width: 21.5em) {
+  .views button {
+    min-width: 3rem;
+  }
+}
+
 @media (min-width: 60em) {
   .head {
     margin-bottom: 12px;

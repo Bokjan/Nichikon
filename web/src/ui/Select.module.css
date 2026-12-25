@@ -1,4 +1,8 @@
 .select {
+  /* Before the name, between it and the value, and after that, where the arrow is. */
+  --before: 14px;
+  --between: 10px;
+  --after: 38px;
   display: inline-grid;
   align-items: center;
   min-width: 0;
@@ -19,7 +23,7 @@
 
 .select > .name {
   z-index: 1;
-  padding-left: 14px;
+  padding-left: var(--before);
   color: var(--text-muted);
   pointer-events: none;
 }
@@ -30,7 +34,7 @@
   min-width: 0;
 }
 
-.control > :is(.box, svg) {
+.control > :is(.box, .room, svg) {
   grid-area: 1 / 1;
 }
 
@@ -38,7 +42,7 @@
   z-index: 1;
   justify-self: end;
   width: 16px;
-  margin-right: 14px;
+  margin-right: var(--before, 14px);
   color: var(--text-muted);
   pointer-events: none;
 }
@@ -48,7 +52,7 @@
   min-width: 0;
   min-height: var(--target);
   /* The arrow is behind it. */
-  padding: 0 38px 0 12px;
+  padding: 0 var(--after, 38px) 0 12px;
   border: 1px solid var(--border-control);
   border-radius: var(--radius);
   appearance: none;
@@ -62,9 +66,30 @@
   font-size: var(--type-body);
 }
 
+/* As wide as the control would be with this text. */
+.room {
+  min-width: 0;
+  overflow: hidden;
+  /* With the border. */
+  padding: 0 calc(var(--after, 38px) + 1px) 0 13px;
+  visibility: hidden;
+  white-space: nowrap;
+}
+
+.room::before {
+  display: block;
+  height: 0;
+  content: attr(data-text);
+  font-weight: 600;
+}
+
+.select .room {
+  padding-left: calc(2em + var(--before) + var(--between) + 1px);
+}
+
 .select .box {
   /* Two letters are before it. */
-  padding-left: calc(2em + 24px);
+  padding-left: calc(2em + var(--before) + var(--between));
   /* Lower than what a finger can use, and as wide as a card. */
   border: solid transparent;
   border-width: 2px 1px;
@@ -90,6 +115,16 @@
 .box option {
   background: var(--card);
   font-weight: 400;
+}
+
+/* On the smallest phones, there is something beside it. */
+@media (max-width: 21.5em) {
+  .select {
+    --before: 8px;
+    --between: 6px;
+    --after: 28px;
+    font-size: var(--type-small);
+  }
 }
 
 @media (forced-colors: active) {
