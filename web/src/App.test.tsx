@@ -536,9 +536,9 @@ describe('a sheet', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('closes when the screen becomes so wide that its button is hidden', async () => {
-    const { button } = await openSheet();
-    const rects = vi.spyOn(button, 'getClientRects');
+  it('closes when the screen becomes so wide that its place is hidden', async () => {
+    const { sheet } = await openSheet();
+    const rects = vi.spyOn(sheet, 'getClientRects');
     rects.mockReturnValue([{}] as unknown as DOMRectList);
     window.dispatchEvent(new Event('resize'));
     expect(screen.queryByRole('dialog')).not.toBeNull();
