@@ -86,7 +86,7 @@
 }
 
 /* The same with larger numbers, which are narrower there: only as long as all six would not fit beside each other. */
-@container (width < 41rem) {
+@container (width < 43rem) {
   .totals[data-large] > .tiles {
     --columns: 3;
     grid-template-rows: repeat(2, auto);
@@ -106,7 +106,7 @@
   }
 }
 
-@container (width >= 41rem) {
+@container (width >= 43rem) {
   .totals[data-large] > .tiles {
     --columns: 6;
   }
@@ -183,9 +183,9 @@
   line-height: 1.2;
 }
 
-/* All six in a row have to fit where they just do. */
+/* All six in a row have to fit where they just do, with their units: 「99.9 kWh」. */
 .totals[data-large] .number {
-  font-size: clamp(1.375rem, 3.4cqi, 1.75rem);
+  font-size: clamp(1.375rem, 4.4cqi - 0.52rem, 1.75rem);
 }
 
 .than {
@@ -198,11 +198,6 @@
 .unit {
   color: var(--text-muted);
   font-size: var(--type-small);
-}
-
-/* On a line of its own rather than cut in two. */
-.count {
-  display: inline-block;
 }
 
 .failure {

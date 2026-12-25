@@ -13,7 +13,7 @@ import {
   roomFor,
   type Row as Value,
 } from '../charts/parts';
-import { formatDay, formatEnergy, partsOf, sideBySide, withUnit } from '../format';
+import { formatDay, formatEnergy, partsOf, withUnit } from '../format';
 import { gapNotes } from '../history/gaps';
 import { hasEnergy, MARKS, type Mark } from '../history/notes';
 import { PAIR, pairOf, writeKwh } from '../history/pair';
@@ -157,12 +157,13 @@ function Bars({ rows, site, isOld }: BarsProps) {
         {rows.map(({ date, marks }, index) => {
           const { day, weekdayName } = partsOf(date ?? '');
           const address = addressAt(index);
-          const text = isToday(index) ? '今日' : sideBySide(String(day), weekdayName);
           const label = isToday(index) ? '今日' : formatDay(date ?? '');
           return (
             <li key={date} style={{ left: leftAt(index / count), width: widthOf(1 / count) }}>
               {address === null ? (
-                <span>{text}</span>
+                <span>
+                  {day} <span>{weekdayName}</span>
+                </span>
               ) : (
                 <Link
                   to={address}
@@ -171,7 +172,13 @@ function Bars({ rows, site, isOld }: BarsProps) {
                   data-today={(isToday(index) && !isOld) || undefined}
                 >
                   <span className={styles.name}>
-                    {text}
+                    {isToday(index) ? (
+                      '今日'
+                    ) : (
+                      <>
+                        {day} <span>{weekdayName}</span>
+                      </>
+                    )}
                     {marks.length > 0 && <span className={styles.mark}>＊</span>}
                   </span>
                 </Link>
@@ -180,11 +187,7 @@ function Bars({ rows, site, isOld }: BarsProps) {
           );
         })}
       </ol>
-      <Notes
-        notes={notes}
-        sign="＊"
-        summary={`値に注意が必要な日があります（${withUnit(notes.length, '件')}）`}
-      />
+      <Notes notes={notes} sign="＊" summary="値に注意が必要な日があります" />
     </>
   );
 }

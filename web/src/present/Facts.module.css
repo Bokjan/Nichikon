@@ -63,3 +63,12 @@
   grid-template-columns: repeat(2, auto);
   gap: 0.25rem 1.25rem;
 }
+
+/* Two amounts with five digits only fit beside each other without it. It is in the heading then. */
+:root[data-dashboard="low"] .facts[data-pairs] .unit {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}

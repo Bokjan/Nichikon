@@ -48,11 +48,7 @@ export const Totals = memo(function Totals(props: Props) {
       failure={hasFailed ? '今日の合計を取得できません。自動でもう一度試します。' : null}
       isLarge={isLarge}
     >
-      <Notes
-        notes={notes}
-        sign="※"
-        summary={`昨日と比べるときの注意（${withUnit(notes.length, '件')}）`}
-      />
+      <Notes notes={notes} sign="※" summary="昨日と比べるときの注意" />
     </Amounts>
   );
 });

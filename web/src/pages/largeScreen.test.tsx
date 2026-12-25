@@ -650,7 +650,9 @@ describe('the full view', () => {
 it('has the name of the home, and only one of each heading', async () => {
   await open();
   sendReading();
-  expect(screen.getByRole('heading', { level: 1, name: HOME.name })).toBeDefined();
+  const heading = screen.getByRole('heading', { level: 1, name: HOME.name });
+  // Where the end of a long one is cut off, this has all of it.
+  expect(within(heading).getByTitle(HOME.name)).toBeDefined();
   const names = screen.getAllByRole('heading').map(({ textContent }) => textContent);
   expect(new Set(names).size).toBe(names.length);
 });

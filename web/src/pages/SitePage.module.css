@@ -158,13 +158,27 @@
 
 /* One line, with the clock at the other end. As high as with the buttons, which are not always there. */
 :root[data-dashboard] .head {
+  flex-wrap: nowrap;
   gap: 0.25rem 1rem;
   min-height: 2.75rem;
   margin-bottom: 1rem;
   padding: 0;
 }
 
+/* All of a long name would push the buttons onto another line, and the page would have to be scrolled. */
+:root[data-dashboard] .title {
+  min-width: 6rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:root[data-dashboard] .head > :is(.others, div) {
+  flex-shrink: 0;
+}
+
 :root[data-dashboard] .status {
-  flex: 1;
+  flex: 1 0 auto;
+  flex-wrap: nowrap;
   margin: 0;
 }

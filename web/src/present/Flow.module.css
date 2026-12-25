@@ -364,7 +364,8 @@
   --middle: calc(var(--node) * 1.1);
 
   grid-template-rows: auto minmax(2.5rem, 1fr) auto minmax(2.5rem, 1fr) auto;
-  grid-template-columns: var(--node) minmax(1rem, 1fr) var(--middle) minmax(9rem, 1.7fr);
+  /* The line to the grid is longer than its arrow at the highest power. */
+  grid-template-columns: var(--node) minmax(3rem, 1fr) var(--middle) minmax(7.5rem, 1.7fr);
   max-width: none;
   max-height: calc(var(--node) * 5.6);
 }

@@ -65,11 +65,20 @@
   margin-left: auto;
 }
 
+/* The unit for all amounts below it, on a low dashboard. */
+.once {
+  display: none;
+}
+
 .failure {
   margin-top: 0.5rem;
 }
 
 /* On a low dashboard. */
+:root[data-dashboard="low"] .once {
+  display: block;
+}
+
 :root[data-dashboard="low"] .today {
   width: 5.75rem;
 }

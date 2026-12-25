@@ -181,12 +181,7 @@ function Body({ data, comparison, period, firstDay, site }: BodyProps) {
             notes={compared.notes}
             // Beside each difference that is not there, so that it leads here.
             {...(isNoted && { sign: '※' })}
-            summary={
-              <>
-                {isNoted ? '差を表示できない理由など' : '比較するときの注意'}（
-                {withUnit(compared.notes.length, '件')}）
-              </>
-            }
+            summary={isNoted ? '差を表示できない理由など' : '比較するときの注意'}
           />
         </>
       )}

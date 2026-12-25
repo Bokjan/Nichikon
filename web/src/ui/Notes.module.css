@@ -25,6 +25,10 @@
   cursor: pointer;
 }
 
+.count {
+  white-space: nowrap;
+}
+
 .notes summary::-webkit-details-marker {
   display: none;
 }

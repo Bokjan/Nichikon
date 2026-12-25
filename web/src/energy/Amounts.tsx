@@ -95,16 +95,7 @@ export function Amounts(props: Props) {
         </dl>
       )}
       {failure !== null && <p className={`${ui.remark} ${styles.failure}`}>{failure}</p>}
-      <Notes
-        notes={notes}
-        sign="＊"
-        summary={
-          <>
-            実際の量と異なることがあります
-            <span className={styles.count}>（理由{withUnit(notes.length, '件')}）</span>
-          </>
-        }
-      />
+      <Notes notes={notes} sign="＊" summary="実際の量と異なることがあります" counted="理由" />
       {children}
     </section>
   );

@@ -9,14 +9,17 @@
   margin-left: auto;
 }
 
+/* The weekday below its day: beside it, the space between the two would look like that between two days. */
 .labels {
   position: relative;
   flex: none;
-  height: 1.75rem;
+  height: 2rem;
   margin: 0;
   padding: 0;
   font-size: var(--type-tiny);
   font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  text-align: center;
   list-style: none;
 }
 
@@ -53,8 +56,17 @@
   }
 }
 
+.labels > li > * span {
+  display: block;
+}
+
 .name {
   position: relative;
+}
+
+/* On a low dashboard. */
+:root[data-dashboard="low"] .labels {
+  height: 1.75rem;
 }
 
 /* Beside the name and not in its line, which stays in the middle below the bars. */

@@ -122,7 +122,10 @@ function Screen({ site, live }: { site: Site; live: LiveSnapshot }) {
   return (
     <>
       <div className={styles.head}>
-        <Heading title={site.name} className={styles.title} />
+        <Heading title={site.name} className={styles.title}>
+          {/* On a dashboard, the end of a long one is cut off. */}
+          <span title={site.name}>{site.name}</span>
+        </Heading>
         <SharedMark site={site} />
         {isFull && <OtherSites />}
         <Status

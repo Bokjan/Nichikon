@@ -60,6 +60,19 @@
   white-space: nowrap;
 }
 
+/* In the only line above a dashboard. In January there are two of them, and without room beside each other they have to
+   be below each other within its height. A finger needs more. */
+:root[data-dashboard] .line {
+  align-items: center;
+  min-width: min-content;
+}
+
+@media (pointer: fine) {
+  :root[data-dashboard] .line a {
+    min-height: calc(var(--target) / 2);
+  }
+}
+
 @media (hover: hover) {
   .row:hover {
     background: var(--surface);
