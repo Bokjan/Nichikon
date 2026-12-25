@@ -57,6 +57,7 @@
 
 .ways {
   display: flex;
+  flex-wrap: wrap;
   gap: calc(8 * var(--px));
 }
 

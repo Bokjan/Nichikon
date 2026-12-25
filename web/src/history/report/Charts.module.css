@@ -52,6 +52,13 @@
   transform: translateX(-50%);
 }
 
+/* Large text on a phone: only every sixth hour has room. */
+@container (max-width: 15rem) {
+  .tick:nth-of-type(even) {
+    display: none;
+  }
+}
+
 .bars {
   display: grid;
 }

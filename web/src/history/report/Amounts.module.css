@@ -133,3 +133,23 @@
   print-color-adjust: exact;
   content: "";
 }
+
+/* Large text on a phone. All numbers have to fit beside each other. */
+@container (max-width: 15rem) {
+  .amounts :is(thead, tbody) :is(th, td) {
+    padding-inline: 0.1rem;
+    font-size: 4.6cqi;
+  }
+
+  .amounts tbody th > svg {
+    display: none;
+  }
+
+  .keys > div {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .keys dt {
+    grid-column: 1 / -1;
+  }
+}

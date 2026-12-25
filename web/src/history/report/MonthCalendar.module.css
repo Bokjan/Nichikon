@@ -24,8 +24,10 @@
   min-height: max(var(--target), 3.1rem);
   padding: 0.2rem 0;
   border-radius: calc(6 * var(--px));
-  font-size: var(--type-body);
+  /* With large text on a phone, a number would not fit into its cell. */
+  font-size: min(var(--type-body), 4.9cqi);
   line-height: 1.25;
+  white-space: nowrap;
   forced-color-adjust: none;
   print-color-adjust: exact;
 }
@@ -45,14 +47,14 @@ span.day {
   align-items: center;
   justify-content: center;
   gap: 0.35em;
-  font-size: 0.6875rem;
+  font-size: min(0.6875rem, 3.6cqi);
 }
 
 .dot {
   display: inline-block;
   flex: none;
-  width: 0.55rem;
-  height: 0.55rem;
+  width: min(0.55rem, 2.8cqi);
+  height: min(0.55rem, 2.8cqi);
   border-radius: 50%;
   background: currentcolor;
   forced-color-adjust: none;
