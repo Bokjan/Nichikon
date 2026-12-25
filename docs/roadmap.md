@@ -2,12 +2,14 @@
 
 What is still to be done. As of 2026-12-25.
 
-Done are the reference of the device, collector, server and rollups (stages 0 and 1), login, API and 「現在」 (2a), 「履歴」 (2b), accounts, homes, sharing, administration and the installable app (3), and the [server](deployment.md) with its backup (first part of 4). With the release of the collector, the first version is complete.
+Done are the reference of the device, collector, server and rollups (stages 0 and 1), login, API and 「現在」 (2a), 「履歴」 (2b), accounts, homes, sharing, administration and the installable app (3), and the [server](deployment.md) with its backup (first part of 4). Since 2026-12-25 the server is in use, with a collector on a Raspberry Pi. With the release of the collector, the first version is complete.
 
 ## Release of the collector
 
 - The first [release](development.md#release-builds). Until it is published, the commands on the settings page lead nowhere.
-- Before that, start `.github/workflows/collector.yml` by hand and try the [installation](collector.md#installation) on a Raspberry Pi, a Mac and Windows. So far it was only tested with a made-up system, and the code for Windows was only compiled. What matters most: does the service find the real device, does it come back after a restart of the computer, and are unsent readings still there after an update?
+- Before that, start `.github/workflows/collector.yml` by hand. It has never run.
+- Then try the [installation](collector.md#installation) on a Mac and on Windows. There it was only tested with a made-up system, and the code for Windows was only compiled. Does the service find the real device?
+- On a Raspberry Pi with 64-bit Debian 13, `nichikon-collector install` was run with a program built by hand. The service finds the real device, delivers, and comes back after it was killed. Still open there: a restart of the computer, an update with unsent readings, and `install.sh`, which downloads the program.
 
 It is done when somebody can install both parts on a new Raspberry Pi and a new server by following the instructions. The server with a Caddy of its own (`compose.caddy.yaml`) has not been tried yet, only the one behind a shared proxy.
 
@@ -17,7 +19,7 @@ The numbers are those of the [open questions](device-protocol.md#12-open-questio
 
 | Check | No. | Matters for |
 |---|---|---|
-| 「現在」 by day while generating, charging, discharging and selling: values, names, direction of the arrows | – | Flows, totals and curves of today |
+| 「現在」 while selling: values, names, direction of the arrows. Generating, charging and discharging were right | – | Flows, totals and curves of today |
 | Values while selling, sold energy | 2, 4 | Everything about selling, self-consumption |
 | PCS `E0` with an empty battery and while charging from the grid | 6 | Energy used by the house |
 | Properties that are not updated in standby | 7 | Flows, energy |
@@ -25,19 +27,15 @@ The numbers are those of the [open questions](device-protocol.md#12-open-questio
 | Solar `D1` during restraint | 16 | Marks for restraint |
 | Fault code (`89`) during a fault | 17 | Marks for faults, notifications |
 | `F5` while a large load such as a kettle is switched on and off. Stop the collector and run `tools/nichicon_el.py watch -i 1`. Is there a single value far above the load, or a negative one, right after switching? | – | [Highest power](data.md#power-within-a-minute) |
-| The device while it is read every second for a long time: slow or missing answers, the vendor's app. If there is trouble, make the interval longer in the server | – | Everything |
+| The device while it is read every second for a long time: slow or missing answers, the vendor's app. The first 24 hours were without trouble, even with two collectors on two computers for a while. If there is any, make the interval longer in the server | – | Everything |
 
 ## Checks with the deployed server
 
-The server is reached through HTTPS now, which was not possible during development. To be checked there:
+The server is reached through HTTPS now, which was not possible during development. Login and changes with the real host name, the connection of a collector, and the log of the proxy (no access log, cookies hidden in errors) have been checked. Still open:
 
 | Subject | What to check |
 |---|---|
-| Cookie | Is the cookie with `Secure` and `__Host-` stored and sent through the proxy? |
-| Requests from other sites | Are changes from the own pages accepted with the real host name? If the proxy changes `Host`, old browsers get 403 for every change |
 | Stream | Does the proxy hold back events? Does an open page end at once after a logout or the end of sharing? |
-| Collector | Does the proxy pass on WebSocket and `Authorization`, and also the 401 for a wrong credential? |
-| Logs | Is the log of the proxy free of cookies, `Authorization` and tokens of links? |
 | Vendor's app | Do the values of a day, a month and a year without gaps agree with it, within the rounding? This needs real history: a full month, and the total of full months for a year. It is the last open condition of 「履歴」 |
 
 On real phones, which need HTTPS for the installed app:

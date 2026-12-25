@@ -341,6 +341,8 @@ For an ESS-T6Z1 it was reported that "house = bought + generated" was true by da
 
 **The third value is most likely not the power of the battery.** The report about the ESS-T6Z1 suspected that, because it was `0` in standby. On this device it was `0` while discharging and while charging too. Use `D3` for the battery.
 
+**While the battery discharges, about 30 W are always bought.** In 1-minute averages of the night from 2026-12-24 to 25, the median was 32 W, and 80 % of the values were between 31 and 33 W, whatever the house used. The counter of bought energy agreed, with about 31 Wh an hour. While charging from the sun it was about 1 W. Presumably the device keeps this margin so that the battery never feeds the grid, which `DB` does not allow. The vendor's app rounds it to 0.0 kW.
+
 ### 8.2 `F6`: bought and sold energy
 
 Eight uint32, 32 bytes. Only the PCS has it.
