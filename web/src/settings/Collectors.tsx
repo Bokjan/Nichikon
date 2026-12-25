@@ -15,6 +15,7 @@ import { Page } from '../ui/Page';
 import { Group } from '../ui/Rows';
 import { Section } from '../ui/Section';
 import { Confirm } from './Confirm';
+import { CONNECTIONS } from './connections';
 import { useDone } from './Done';
 import { NameForm } from './NameForm';
 import { PROBLEMS } from './progress';
@@ -99,12 +100,6 @@ export function Collectors({ settings, updatedAt, now }: Props) {
     </Page>
   );
 }
-
-const CONNECTIONS: Record<Credential['connection'], string> = {
-  online: '接続中',
-  connecting: '接続待ち',
-  offline: '未接続',
-};
 
 /** Of all of them together. One that works is enough. */
 export function collectorState({ credentials }: SiteSettings): string {

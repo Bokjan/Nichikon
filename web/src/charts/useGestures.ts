@@ -336,6 +336,8 @@ export function useGestures({ surface, length, stepMinutes, view, zoom, read, le
   const giveUp = useEffectEvent((event: KeyboardEvent) => {
     // One that closes a dialog has done its work.
     if (event.key !== 'Escape' || (event.target as Partial<Element>).closest?.('dialog')) return;
+    // One press closes one thing, and this is nearer than the view without the menu.
+    event.preventDefault();
     const isSelecting = gesture.current?.kind === 'select';
     end();
     if (!isSelecting) zoom.settle(null);

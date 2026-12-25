@@ -136,8 +136,8 @@ export function Probe(props: Props) {
       select(target);
       reveal(target);
     } else return;
-    // The page would scroll as well.
-    if (event.key !== 'Escape') event.preventDefault();
+    // The page would scroll as well. Escape has done its work if there was something to close.
+    if (event.key !== 'Escape' || selected !== null) event.preventDefault();
   };
 
   const start = selected === null ? 0 : partOf(view, startOf(selected));

@@ -111,6 +111,20 @@ export const BatteryIcon = () => (
   </Icon>
 );
 
+/** The corners of a screen. */
+export const FullIcon = () => (
+  <Icon>
+    <path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" />
+  </Icon>
+);
+
+/** A menu at the side. */
+export const MenuIcon = () => (
+  <Icon>
+    <path d="M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM9.5 4v16" />
+  </Icon>
+);
+
 export const WarningIcon = () => (
   <Icon>
     <path d="M12 4 2.5 20h19zM12 10v4m0 3v.01" />

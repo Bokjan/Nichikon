@@ -71,8 +71,8 @@ export function BarProbe(props: BarProbeProps) {
     else if (event.key === 'Enter') open(said);
     else if (next !== undefined) select(nearest(next));
     else return;
-    // The page would scroll as well.
-    if (event.key !== 'Escape') event.preventDefault();
+    // The page would scroll as well. Escape has done its work if there was something to close.
+    if (event.key !== 'Escape' || selected !== null) event.preventDefault();
   };
 
   const overlay = selected !== null && (

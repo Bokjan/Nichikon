@@ -1,0 +1,45 @@
+/* Follows the width of the card with the flow, as the picture does. */
+.beside {
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.beside :is(.what, .most, .percent) {
+  display: block;
+}
+
+.what {
+  min-height: 1.35em;
+  color: var(--text-muted);
+  font-size: clamp(0.8125rem, 2.7cqi, 1rem);
+}
+
+.most {
+  font-size: clamp(0.9375rem, 3.2cqi, 1.1875rem);
+  font-weight: 600;
+}
+
+.percent {
+  font-size: clamp(2.25rem, 9.6cqi, 3.5rem);
+  font-weight: 600;
+  line-height: 1.15;
+}
+
+.unit {
+  font-size: 0.35em;
+  font-weight: 400;
+}
+
+.state {
+  min-height: 1.35em;
+  /* Rather on two lines than cut off. */
+  white-space: normal;
+  font-size: clamp(0.8125rem, 2.7cqi, 1rem);
+  font-weight: 600;
+}
+
+:where([data-stale]) .beside :is(.percent, .most, .state) {
+  color: var(--text-muted);
+  font-weight: 400;
+}

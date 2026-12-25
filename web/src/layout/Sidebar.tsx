@@ -15,7 +15,7 @@ export function Sidebar({ sites, site }: Props) {
   return (
     <div className={styles.sidebar}>
       <p className={styles.brand}>
-        <img src="/icon.svg" alt="" width="28" height="28" className={ui.icon} />
+        <img src="/icon.svg" alt="" className={`${ui.icon} ${styles.icon}`} />
         Nichikon
       </p>
       {sites.length > 1 && (

@@ -1,0 +1,65 @@
+import type { LiveState, Reading } from '../api/client';
+import { batteryText, estimateText, fillOf } from '../energy/streams';
+import { formatPercent, formatPower, NONE, withUnit } from '../format';
+import ui from '../ui/ui.module.css';
+import { Stored } from './Battery';
+import styles from './beside.module.css';
+import { Ring } from './Ring';
+
+/** The highest power of today beside what it is of. */
+export function MostToday({ of, watts }: { of: string; watts: number | null }) {
+  return (
+    <p className={styles.beside}>
+      <span className={styles.what}>
+        今日の<span className={ui.hidden}>{of}の</span>最大
+      </span>{' '}
+      <span className={styles.most}>{withUnit(formatPower(watts), 'kW')}</span>
+    </p>
+  );
+}
+
+interface Props {
+  reading: Reading | null;
+  /** The values are not those of the present. */
+  isStale: boolean;
+}
+
+/** How much is in the battery, around what flows into it or out of it. */
+export function ChargeRing({ reading, isStale }: Props) {
+  const percent = reading?.soc_percent ?? null;
+  return (
+    <Ring
+      part={percent === null ? null : fillOf(percent)}
+      place="battery"
+      width={5.5}
+      isStale={isStale}
+    />
+  );
+}
+
+/** What the card of the battery has on other screens. */
+export function BatteryFacts(props: Props & { estimate: LiveState['estimate'] }) {
+  const { reading, estimate, isStale } = props;
+  const percent = reading?.soc_percent ?? null;
+  const state = reading && batteryText(reading);
+  const until = reading && !isStale && estimateText(estimate, reading);
+  return (
+    <section aria-labelledby="battery" className={styles.beside}>
+      <h3 id="battery" className={ui.hidden}>
+        蓄電池
+      </h3>
+      <p>
+        <span className={styles.what}>残量 </span>
+        <span className={styles.percent}>
+          {formatPercent(percent)}
+          {percent !== null && <span className={styles.unit}> %</span>}
+        </span>
+      </p>
+      <p className={styles.what}>
+        <Stored reading={reading} className={undefined} />
+      </p>
+      {/* One of them is always there, so that nothing moves. Until when it charges says that it does. */}
+      <p className={styles.state}>{until || state || NONE}</p>
+    </section>
+  );
+}

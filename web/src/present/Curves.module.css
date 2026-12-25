@@ -1,0 +1,6 @@
+/* With the card around it. */
+.filling {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+}

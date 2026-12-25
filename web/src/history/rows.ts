@@ -34,6 +34,12 @@ export function firstShown(period: Period, items: readonly EnergyItem[]): number
   return first === -1 ? items.length : first;
 }
 
+/** Whether the first record of the home is among these items: the first one of them with data knows of nothing before. */
+export function hasBeginning(items: readonly EnergyItem[]): boolean {
+  const first = items.find((item) => item.has_data);
+  return first !== undefined && first.gap_from === null && !first.device_replaced;
+}
+
 /** Everything of a period that has begun, except for what is before {@link firstShown}. */
 export function rowsOf(
   period: Period,
@@ -46,9 +52,8 @@ export function rowsOf(
   const isNew = firstDay !== null && period.from <= firstDay;
   const marks = marksOf(items, asked, isNew);
   const first = items.findIndex((item) => item.has_data);
-  const hasNothingBefore = items[first]?.gap_from === null && !items[first]?.device_replaced;
   // As long as the first day is not known, what has no gap before it tells the same.
-  const isFirst = isNew || (firstDay === null && hasNothingBefore);
+  const isFirst = isNew || (firstDay === null && hasBeginning(items));
   const hours = unit === 'hour' ? hoursOfItems(items, timeZone) : [];
   const rows = items.map((item, index) => ({
     item,

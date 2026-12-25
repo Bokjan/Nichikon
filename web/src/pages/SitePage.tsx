@@ -1,26 +1,38 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useEffect } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { useParams } from 'react-router';
 import type { Site } from '../api/client';
+import { useHomeDate } from '../energy/today';
 import { formatMoment, formatTime } from '../format';
+import { useFullView } from '../layout/fullView';
+import { ChevronDownIcon } from '../layout/icons';
 import { useSites } from '../layout/Layout';
-import { SharedMark } from '../layout/SiteLinks';
+import { Sheet } from '../layout/Sheet';
+import { SharedMark, SiteLinks } from '../layout/SiteLinks';
 import { findSite, rememberSite } from '../layout/sites';
 import type { LiveSnapshot } from '../live/connection';
 import { useIsOlder, useLive } from '../live/useLive';
 import { useMinute } from '../live/useMinute';
 import { Battery } from '../present/Battery';
+import { Clock } from '../present/Clock';
 import { Curves } from '../present/Curves';
 import { judge, noticeText, OLD_S } from '../present/condition';
 import { Flow } from '../present/Flow';
+import { FullViewButtons } from '../present/FullViewButtons';
+import { usePresentLayout } from '../present/layout';
 import { Notice } from '../present/Notice';
 import { Totals } from '../present/Totals';
 import { useToday } from '../present/useToday';
 import { useSession } from '../session/context';
 import ui from '../ui/ui.module.css';
+import { ErrorBoundary } from './ErrorBoundary';
 import { Heading } from './Heading';
 import { SiteNotFoundPage } from './NotFoundPage';
 import styles from './SitePage.module.css';
+
+/** Only for screens with room for them: a phone does not have to load them. */
+const Dashboard = lazy(() => import('../present/Dashboard'));
+const More = lazy(() => import('../present/More'));
 
 /** A few readings may be late or lost. */
 const RECENT_S = 10;
@@ -72,24 +84,52 @@ function Screen({ site, live }: { site: Site; live: LiveSnapshot }) {
   // Without the server, there is nothing to ask. When it is back, this asks at once. A home in which
   // nothing has been installed yet has no data, and only the state tells whether it is one.
   const hasData = live.state !== null && notice !== 'no_collector';
-  const today = useToday(site, isWatched && !live.isLost && hasData, minute);
+  const canFetch = isWatched && !live.isLost && hasData;
+  const today = useToday(site, canFetch, minute);
   const reading = live.reading?.value ?? null;
+  const { isFull } = useFullView();
+  const isIslanded = live.state?.grid === 'islanded';
+  const hasBand = notice !== null || reading?.fault === true || isIslanded;
+  const layout = usePresentLayout({ hasMenu: !isFull, hasBand });
+  const { date } = useHomeDate(site, minute, canFetch && layout !== 'narrow');
   const lastReading = reading && formatMoment(reading.ts, site.timezone, minute);
   // When the collector has just come back, new values are only a moment away.
   const isPast = isStale && (notice !== null || live.state?.collector.connection === 'connecting');
-  const isIslanded = live.state?.grid === 'islanded';
   const isReason = notice === 'no_collector' || notice === 'no_reading';
+  const more = date !== null && { site, live, today, date, minute, isStale, canFetch };
+  const usual = (
+    <div className={styles.content}>
+      <section aria-labelledby="flow" className={`${ui.card} ${styles.flow}`}>
+        <h2 id="flow" className={`${ui.title} ${styles.flowTitle}`}>
+          電力の流れ
+        </h2>
+        <Flow reading={reading} isStale={isStale} />
+      </section>
+      <div className={styles.battery}>
+        <Battery reading={reading} estimate={live.state?.estimate ?? null} isStale={isStale} />
+      </div>
+      <div className={`${ui.card} ${styles.totals}`}>
+        <Totals energy={today.energy} power={today.power.value} site={site} isStale={isStale} />
+      </div>
+      <div className={`${ui.card} ${styles.curves}`}>
+        <Curves power={today.power} site={site} now={minute} />
+      </div>
+    </div>
+  );
   return (
     <>
       <div className={styles.head}>
         <Heading title={site.name} className={styles.title} />
         <SharedMark site={site} />
+        {isFull && <OtherSites />}
         <Status
           site={site}
           live={live}
           lastReading={isStale ? lastReading : null}
           isHidden={notice !== null}
         />
+        {layout === 'dashboard' && <Clock site={site} minute={minute} />}
+        {layout !== 'narrow' && <FullViewButtons />}
       </div>
       <Notice
         kind={isReason ? 'info' : 'warning'}
@@ -108,26 +148,46 @@ function Screen({ site, live }: { site: Site; live: LiveSnapshot }) {
         text={isIslanded ? (isStale ? PAST_ISLANDED : ISLANDED) : null}
         asOf={isStale ? lastReading : null}
       />
-      {notice !== 'no_collector' && (
-        <div className={styles.content}>
-          <section aria-labelledby="flow" className={`${ui.card} ${styles.flow}`}>
-            <h2 id="flow" className={`${ui.title} ${styles.flowTitle}`}>
-              電力の流れ
-            </h2>
-            <Flow reading={reading} isStale={isStale} />
-          </section>
-          <div className={styles.battery}>
-            <Battery reading={reading} estimate={live.state?.estimate ?? null} isStale={isStale} />
-          </div>
-          <div className={`${ui.card} ${styles.totals}`}>
-            <Totals energy={today.energy} power={today.power.value} site={site} isStale={isStale} />
-          </div>
-          <div className={`${ui.card} ${styles.curves}`}>
-            <Curves power={today.power} site={site} now={minute} />
-          </div>
-        </div>
+      {notice === 'no_collector' ? null : layout === 'dashboard' && more ? (
+        // If it cannot be loaded, there is still everything that a phone has.
+        <ErrorBoundary fallback={usual}>
+          <Suspense>
+            <Dashboard {...more} />
+          </Suspense>
+        </ErrorBoundary>
+      ) : (
+        <>
+          {usual}
+          {layout !== 'narrow' && more && (
+            <ErrorBoundary fallback={null}>
+              <Suspense>
+                <More {...more} />
+              </Suspense>
+            </ErrorBoundary>
+          )}
+        </>
       )}
     </>
+  );
+}
+
+/** The homes to choose from, as long as there is no menu with them. */
+function OtherSites() {
+  const sites = useSites();
+  if (sites.length < 2) return null;
+  return (
+    <Sheet
+      title="住まいの切り替え"
+      buttonLabel="住まいを切り替える"
+      button={<ChevronDownIcon />}
+      buttonClassName={styles.others}
+    >
+      {(close) => (
+        <nav aria-label="住まい">
+          <SiteLinks sites={sites} onSelect={close} />
+        </nav>
+      )}
+    </Sheet>
   );
 }
 

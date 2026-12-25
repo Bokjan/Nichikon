@@ -1,0 +1,19 @@
+.clock {
+  display: flex;
+  align-items: baseline;
+  gap: 0.875rem;
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.date {
+  color: var(--text-muted);
+}
+
+/* To be read from the other side of a room. */
+.time {
+  font-size: 2.25rem;
+  font-weight: 600;
+  line-height: 1;
+}

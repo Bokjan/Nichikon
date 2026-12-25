@@ -137,3 +137,34 @@
     grid-area: 2 / 2 / 4 / 3;
   }
 }
+
+.others {
+  display: grid;
+  place-items: center;
+  width: calc(40 * var(--px));
+  height: calc(40 * var(--px));
+  /* Belongs to the name. */
+  margin-left: calc(-8 * var(--px));
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+}
+
+@media (hover: hover) {
+  .others:hover {
+    background: var(--surface-active);
+  }
+}
+
+/* One line, with the clock at the other end. As high as with the buttons, which are not always there. */
+:root[data-dashboard] .head {
+  gap: 0.25rem 1rem;
+  min-height: 2.75rem;
+  margin-bottom: 1rem;
+  padding: 0;
+}
+
+:root[data-dashboard] .status {
+  flex: 1;
+  margin: 0;
+}

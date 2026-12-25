@@ -16,7 +16,6 @@ interface Props {
 /** How much is in the battery, what it is doing, and for how long it will. */
 export const Battery = memo(function Battery({ reading, estimate, isStale }: Props) {
   const percent = reading?.soc_percent ?? null;
-  const stored = reading && storedEnergy(reading);
   return (
     <section
       aria-labelledby="battery"
@@ -36,16 +35,7 @@ export const Battery = memo(function Battery({ reading, estimate, isStale }: Pro
           {formatPercent(percent)}
           {percent !== null && <span className={styles.unit}> %</span>}
         </span>
-        {stored && (
-          <span className={styles.stored}>
-            <span aria-hidden="true">
-              {stored.left} / {withUnit(stored.full, 'kWh')}
-            </span>
-            <span className={ui.hidden}>
-              、{withUnit(stored.full, 'kWh のうち')} {withUnit(stored.left, 'kWh')}
-            </span>
-          </span>
-        )}
+        <Stored reading={reading} className={styles.stored} />
       </p>
       <div className={styles.level} aria-hidden="true">
         <div className={styles.fill} style={{ transform: `scaleX(${fillOf(percent)})` }} />
@@ -53,3 +43,24 @@ export const Battery = memo(function Battery({ reading, estimate, isStale }: Pro
     </section>
   );
 });
+
+interface StoredProps {
+  reading: Reading | null;
+  className: string | undefined;
+}
+
+/** The energy in the battery and what it is a part of. Nothing if that is not known. */
+export function Stored({ reading, className }: StoredProps) {
+  const stored = reading && storedEnergy(reading);
+  if (!stored) return null;
+  return (
+    <span className={className}>
+      <span aria-hidden="true">
+        {stored.left} / {withUnit(stored.full, 'kWh')}
+      </span>
+      <span className={ui.hidden}>
+        、{withUnit(stored.full, 'kWh のうち')} {withUnit(stored.left, 'kWh')}
+      </span>
+    </span>
+  );
+}

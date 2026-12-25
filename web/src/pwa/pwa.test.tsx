@@ -73,6 +73,16 @@ describe('after an update of the server', () => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
+  it('does so on a wall as well, and finds the view without the menu again', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { entry } = openApp('/sites/1?view=full');
+    await heading('自宅');
+    tell('two');
+    await pass(5.1 * 60_000);
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(entry()).search).toBe('?view=full');
+  });
+
   it('counts from when the page was opened', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     openApp('/sites/1');

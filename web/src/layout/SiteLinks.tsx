@@ -15,8 +15,8 @@ interface Props {
 }
 
 /**
- * The homes to choose from. The screen stays the same, and in the history the day and the comparison as
- * well. The settings of a home that is shared cannot be seen, and the steps for a new home are only for that
+ * The homes to choose from. The screen stays the same, and so does what is chosen on it: in the history the day
+ * and the comparison, and whether 「現在」 has all of the screen. The settings of a home that is shared cannot be seen, and the steps for a new home are only for that
  * one.
  */
 export function SiteLinks({ sites, onSelect }: Props) {
@@ -25,7 +25,7 @@ export function SiteLinks({ sites, onSelect }: Props) {
   const isSettings = screen?.split('/')[0] === 'settings';
   const pathOf = (site: Site) => {
     if (isSettings) return `/sites/${site.id}${site.role === 'owner' ? '/settings' : ''}`;
-    return `/sites/${site.id}${screen ? `/${screen}${search}` : ''}`;
+    return `/sites/${site.id}${screen ? `/${screen}` : ''}${search}`;
   };
   /** Two people can have given their homes the same name. */
   const isAmbiguous = ({ id, name }: Site) =>

@@ -78,10 +78,37 @@
 
 /* or a column, */
 @container (29rem <= width < 57rem) {
-  .tiles[data-count="6"] {
+  .totals:not([data-large]) > .tiles[data-count="6"] {
     --columns: 3;
     grid-template-rows: repeat(2, auto);
     grid-auto-flow: column;
+  }
+}
+
+/* The same with larger numbers, which are narrower there: only as long as all six would not fit beside each other. */
+@container (width < 41rem) {
+  .totals[data-large] > .tiles {
+    --columns: 3;
+    grid-template-rows: repeat(2, auto);
+    grid-auto-flow: column;
+  }
+
+  /* Beside the name, where a tile is wide enough. */
+  .totals[data-large] .tile {
+    position: relative;
+  }
+
+  .totals[data-large] .than {
+    position: absolute;
+    top: calc(12 * var(--px));
+    right: calc(14 * var(--px));
+    line-height: calc(1.4 * var(--type-small));
+  }
+}
+
+@container (width >= 41rem) {
+  .totals[data-large] > .tiles {
+    --columns: 6;
   }
 }
 
@@ -154,6 +181,18 @@
 .tile .number {
   font-size: 1.375rem;
   line-height: 1.2;
+}
+
+/* All six in a row have to fit where they just do. */
+.totals[data-large] .number {
+  font-size: clamp(1.375rem, 3.4cqi, 1.75rem);
+}
+
+.than {
+  color: var(--text-muted);
+  font-size: var(--type-tiny);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .unit {

@@ -1,0 +1,589 @@
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { MemoryRouter, useLocation } from 'react-router';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { App } from '../App';
+import type { EnergyItem, LiveState, Reading } from '../api/client';
+import { SessionStore } from '../session/store';
+import { FakeEventSource, reading, STATE } from '../test/eventSource';
+import { setVisibility } from '../test/page';
+import { FakeServer, failure, HOME, PARENTS } from '../test/server';
+
+// jsdom has no canvas, and the curves are the same as on a phone.
+vi.mock('../charts/LineChart', () => ({ default: () => null }));
+
+/** Loading them takes real time, for which the tests do not wait. */
+beforeAll(async () => {
+  await Promise.all([
+    ...[import('../charts/LineChart'), import('../present/Dashboard')],
+    ...[import('../present/More'), import('./HistoryPage')],
+  ]);
+});
+
+const MINUTE = 60_000;
+/** Half past one in Japan, on a Thursday. */
+const NOW = Date.parse('2026-12-24T04:30:00Z');
+const KNOWN: Partial<EnergyItem> = {
+  ...{ pv_wh: 1000, house_wh: 2000, bought_wh: 500, sold_wh: 200 },
+  ...{ charged_wh: 300, discharged_wh: 400, has_data: true, samples: 60 },
+};
+
+let server: FakeServer;
+/** Of the window, in em of the text size that the user has chosen. */
+let size: { width: number; height: number };
+/** Of the whole screen. */
+let device: { width: number; height: number };
+const sizeChanges = new Set<() => void>();
+
+/** What a style sheet would say. */
+function matches(query: string): boolean {
+  return query.split(' and ').every((part) => {
+    const [, limit, kind, dimension, em] =
+      /\((min|max)-(device-)?(width|height): ([\d.]+)em\)/.exec(part) ?? [];
+    if (limit === undefined) return false;
+    const value = (kind ? device : size)[dimension as 'width' | 'height'];
+    return limit === 'min' ? value >= Number(em) : value <= Number(em);
+  });
+}
+function resize(width: number, height: number) {
+  size = { width, height };
+  act(() => {
+    for (const tell of [...sizeChanges]) tell();
+  });
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: NOW, shouldAdvanceTime: false });
+  size = { width: 120, height: 67.5 };
+  device = size;
+  sizeChanges.clear();
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    get matches() {
+      return matches(query);
+    },
+    addEventListener: (_: string, tell: () => void) => void sizeChanges.add(tell),
+    removeEventListener: (_: string, tell: () => void) => void sizeChanges.delete(tell),
+  }));
+  server = new FakeServer();
+  server.user = 'alice';
+  server.energy = KNOWN;
+  server.items = (start) => ({
+    gap_from: new Date(Date.parse(start) - MINUTE).toISOString(),
+  });
+});
+
+/** Lets time pass. Answers arrive in several steps, each of which takes a moment. */
+async function pass(ms: number) {
+  await act(() => vi.advanceTimersByTimeAsync(ms));
+  for (let i = 0; i < 10; i++) await act(() => vi.advanceTimersByTimeAsync(1));
+}
+
+let address: { pathname: string; search: string };
+function Address() {
+  address = useLocation();
+  return null;
+}
+
+const send = (event: 'state' | 'reading' | 'ping', data?: unknown) =>
+  act(() => FakeEventSource.last.send(event, data));
+const sendReading = (change: Partial<Reading> = {}) =>
+  send('reading', reading({ ts: new Date(Date.now() - 1000).toISOString(), ...change }));
+
+async function open(path = '/sites/1', state: Partial<LiveState> = {}) {
+  render(
+    <MemoryRouter initialEntries={[path]}>
+      <App store={new SessionStore()} />
+      <Address />
+    </MemoryRouter>,
+  );
+  await pass(0);
+  send('state', { ...STATE, ...state });
+  await pass(0);
+}
+
+/** The server says something, as it does every 15 seconds. */
+async function passConnected(ms: number) {
+  for (let left = ms; left > 0; left -= 9000) {
+    send('ping');
+    await pass(Math.min(left, 9000));
+  }
+}
+
+const card = (name: string) => screen.queryByRole('region', { name });
+/** Text of a card, without its line breaks. */
+const text = (name: string) => card(name)?.textContent?.replace(/\s+/g, ' ') ?? '';
+const facts = (name: string) =>
+  within(card(name) as HTMLElement)
+    .getAllByRole('term')
+    .map((term) => `${term.textContent} ${term.nextElementSibling?.textContent}`);
+const isDashboard = () => 'dashboard' in document.documentElement.dataset;
+const CARDS = ['自給率', '最近の 7 日間', '今月', 'システム'];
+/** Those of the energy, without the totals of today. */
+const asked = () => server.periods.filter((one) => /^energy .* (day|hour)$/.test(one));
+
+describe('what there is room for', () => {
+  it('is nothing more on a phone, and nothing more is asked for', async () => {
+    size = { width: 24, height: 50 };
+    await open();
+    for (const name of CARDS) expect(card(name)).toBeNull();
+    await passConnected(30 * MINUTE);
+    expect(new Set(asked())).toEqual(new Set(['energy 2026-12-24 2026-12-25 day']));
+    expect(screen.queryByRole('button', { name: '全画面で表示' })).toBeNull();
+  });
+
+  it('is more below everything else on a small PC', async () => {
+    size = { width: 80, height: 50 };
+    await open();
+    for (const name of CARDS) expect(card(name)).not.toBeNull();
+    expect(card('蓄電池')).not.toBeNull();
+    expect(isDashboard()).toBe(false);
+    expect(screen.queryByText('13:30')).toBeNull();
+    // The hours are only for the comparison with yesterday, which is not there.
+    expect(asked().filter((one) => one.endsWith('hour'))).toEqual([]);
+  });
+
+  it('is a dashboard on a large one, which counts the menu', async () => {
+    size = { width: 99, height: 50 };
+    await open();
+    expect(isDashboard()).toBe(true);
+    for (const name of CARDS) expect(card(name)).not.toBeNull();
+    expect(screen.getByText('13:30')).toBeDefined();
+    resize(98, 50);
+    expect(isDashboard()).toBe(false);
+    resize(99, 49);
+    expect(isDashboard()).toBe(false);
+    resize(99, 50);
+    expect(isDashboard()).toBe(true);
+    resize(40, 50);
+    expect(isDashboard()).toBe(false);
+  });
+
+  it('is only that of this screen: the sizes of the others stay', async () => {
+    await open();
+    expect(isDashboard()).toBe(true);
+    fireEvent.click(screen.getAllByRole('link', { name: '履歴' })[0] as HTMLElement);
+    await pass(0);
+    expect(address.pathname).toBe('/sites/1/history');
+    expect(isDashboard()).toBe(false);
+  });
+
+  it('is less if there is a band above it', async () => {
+    await open();
+    expect(document.documentElement.dataset.dashboard).toBe('');
+    send('state', { ...STATE, grid: 'islanded' });
+    expect(document.documentElement.dataset.dashboard).toBe('low');
+    send('state', STATE);
+    expect(document.documentElement.dataset.dashboard).toBe('');
+  });
+});
+
+describe('the dashboard', () => {
+  it('asks for each thing as often as it changes', async () => {
+    await open();
+    const recent = 'energy 2026-12-01 2026-12-25 day';
+    const lastYear = 'energy 2025-12-01 2026-01-01 day';
+    const [here, there] = [
+      'energy 2026-12-24 2026-12-25 hour',
+      'energy 2026-12-23 2026-12-24 hour',
+    ];
+    const count = () =>
+      [recent, lastYear, here, there].map((one) => asked().filter((other) => other === one).length);
+    expect(count()).toEqual([1, 1, 1, 1]);
+    await passConnected(9 * MINUTE);
+    expect(count()).toEqual([1, 1, 1, 1]);
+    await passConnected(3 * MINUTE);
+    expect(count()).toEqual([2, 1, 1, 1]);
+    // Two minutes after the hour.
+    await passConnected(18 * MINUTE);
+    expect(count().slice(1)).toEqual([1, 1, 1]);
+    await passConnected(4 * MINUTE);
+    expect(count().slice(1)).toEqual([1, 2, 1]);
+  });
+
+  it('asks for nothing while nobody is looking or the server is away', async () => {
+    await open();
+    const before = server.requests.length;
+    act(() => setVisibility('hidden'));
+    await pass(3 * 60 * MINUTE);
+    expect(server.requests.length).toBe(before);
+    act(() => setVisibility('visible'));
+    await pass(0);
+    send('state', STATE);
+    await pass(0);
+    expect(server.requests.length).toBeGreaterThan(before);
+  });
+
+  it('goes over to the next day by itself', async () => {
+    vi.setSystemTime(Date.parse('2026-12-31T14:59:30Z'));
+    await open();
+    expect(screen.getByText('12月31日（木）')).toBeDefined();
+    await passConnected(MINUTE);
+    expect(screen.getByText('1月1日（金）')).toBeDefined();
+    expect(screen.getByText('0:00')).toBeDefined();
+    expect(asked()).toContain('energy 2026-12-26 2027-01-02 day');
+    expect(asked()).toContain('energy 2026-01-01 2026-02-01 day');
+    expect(text('今月')).toContain('1月1日');
+  });
+
+  it('has the time of the server, not that of this computer', async () => {
+    server.now = () => Date.now() + 3 * 60 * MINUTE;
+    await open();
+    expect(screen.getByText('16:30')).toBeDefined();
+  });
+
+  it('has everything of the battery in the flow', async () => {
+    await open('/sites/1', { estimate: { kind: 'full', minutes: 120 } });
+    sendReading({ soc_percent: 56 });
+    expect(text('蓄電池')).toMatch(/残量 56 %.*kWh.*約 2 時間で満充電/);
+    sendReading({ soc_percent: null });
+    expect(text('蓄電池')).toContain('残量 －');
+    sendReading({ battery_power_w: 0 });
+    expect(text('蓄電池')).toContain('待機中');
+  });
+
+  it('has the highest power of today beside the sun and the house', async () => {
+    server.power = { pv_power_w: [0, 3500, 100], house_power_w: [800, 500, 400] };
+    await open();
+    sendReading({ pv_power_w: 200, house_power_w: 1200 });
+    expect(text('電力の流れ')).toContain('今日の発電の最大 3.50 kW');
+    expect(text('電力の流れ')).toContain('今日の消費の最大 1.20 kW');
+  });
+
+  it('shines only as long as the sun does, and the value is of now', async () => {
+    const glow = () => document.querySelector<HTMLElement>('[style*="--strength"]');
+    const strength = () => Number(glow()?.style.getPropertyValue('--strength'));
+    await open();
+    sendReading({ pv_power_w: 1500 });
+    expect(strength()).toBe(0.5);
+    sendReading({ pv_power_w: 9000 });
+    expect(strength()).toBe(1);
+    sendReading({ pv_power_w: 0 });
+    expect(glow()).toBeNull();
+    sendReading({ pv_power_w: 9000 });
+    await passConnected(4 * MINUTE);
+    expect(glow()).toBeNull();
+    // Neither has the ring of the battery its colour.
+    expect(document.querySelectorAll('svg[data-stale]').length).toBe(2);
+  });
+});
+
+describe('today beside yesterday', () => {
+  it('is compared by the hours that are over', async () => {
+    server.items = (start, unit) => ({
+      gap_from: new Date(Date.parse(start) - MINUTE).toISOString(),
+      ...(unit === 'hour' && start >= '2026-12-23T15' ? { pv_wh: 1100 } : {}),
+    });
+    await open();
+    expect(text('今日の合計')).toContain('昨日比は0時～13時');
+    expect(text('今日の合計')).toMatch(/発電1\.0 kWh昨日との差：.*昨日比 \+1\.3/);
+    expect(text('今日の合計')).toMatch(/充電0\.3 kWh.*昨日比 ±0\.0/);
+  });
+
+  it('is left out on the first day', async () => {
+    server.items = (start, unit) => {
+      const first = unit === 'hour' ? '2026-12-24T01' : '2026-12-23T15';
+      if (start < first) return EMPTY;
+      return { gap_from: start.startsWith(first) ? null : start };
+    };
+    await open();
+    expect(text('今日の合計')).not.toContain('昨日');
+    expect(facts('自給率')).toEqual(['今月 75 %']);
+    expect(text('今月')).toContain('12月24日');
+    expect(text('今月')).not.toContain('1日～');
+  });
+
+  it('says why it is missing', async () => {
+    server.items = (start, unit) => {
+      const isGap = unit === 'hour' && start >= '2026-12-23T01' && start < '2026-12-23T06';
+      return isGap ? EMPTY : { gap_from: new Date(Date.parse(start) - MINUTE).toISOString() };
+    };
+    await open();
+    expect(text('今日の合計')).toContain('昨日比 －※');
+    expect(text('今日の合計')).toContain('昨日との差は表示できません');
+    expect(text('今日の合計')).toMatch(/※昨日/);
+  });
+});
+
+/** Nothing was measured. */
+const EMPTY: Partial<EnergyItem> = {
+  ...{ pv_wh: null, house_wh: null, bought_wh: null, sold_wh: null },
+  ...{ charged_wh: null, discharged_wh: null, has_data: false, samples: 0 },
+};
+
+describe('the new cards', () => {
+  it('have the share of today and of other times', async () => {
+    await open();
+    expect(text('自給率')).toContain('今日 75 %');
+    expect(facts('自給率')).toEqual(['昨日 75 %', '今月 75 %', '去年の12月 75 %']);
+  });
+
+  it('leave out the year before if there was nothing', async () => {
+    server.items = (start) => (start < '2026-01-01' ? EMPTY : { gap_from: start });
+    await open();
+    expect(facts('自給率')).toEqual(['昨日 75 %', '今月 75 %']);
+  });
+
+  it('do not take a missing value for 0', async () => {
+    server.items = () => EMPTY;
+    await open();
+    expect(text('自給率')).toContain('今日 －');
+    expect(text('最近の 7 日間')).toContain('最近の 7 日間の測定値はありません。');
+    expect(facts('今月')).toEqual(['発電 －', '消費 －', '買電 －', '売電 －']);
+  });
+
+  it('add up the month, with today', async () => {
+    await open();
+    expect(facts('今月')).toEqual([
+      '発電 24.0 kWh',
+      '消費 48.0 kWh',
+      '買電 12.0 kWh',
+      '売電 4.8 kWh',
+    ]);
+    expect(text('今月')).toContain('12月1日～24日');
+  });
+
+  it('say so if they cannot be fetched, and try again', async () => {
+    server.overrides.set('GET /api/v1/sites/1/energy', () => failure(500, 'internal'));
+    await open();
+    await passConnected(MINUTE);
+    expect(text('最近の 7 日間')).toContain('自動でもう一度試します');
+    expect(text('今月')).toContain('今月の合計を取得できません。自動でもう一度試します。');
+    server.overrides.clear();
+    await passConnected(2 * MINUTE);
+    expect(text('最近の 7 日間')).not.toContain('試します');
+    expect(facts('今月')[0]).toBe('発電 24.0 kWh');
+  });
+
+  it('say how the system is', async () => {
+    await open('/sites/1', { grid: 'islanded', health_percent: null });
+    sendReading();
+    expect(facts('システム')).toEqual([
+      ...['コレクター 接続中', '蓄電システム 正常', '系統 自立運転中', '電池の健康度 －'],
+    ]);
+  });
+});
+
+describe('the last days', () => {
+  const week = () => within(card('最近の 7 日間') as HTMLElement);
+
+  it('lead to their history, today last', async () => {
+    await open();
+    const links = week().getAllByRole('link');
+    expect(links.map(({ textContent }) => textContent)).toEqual([
+      ...['18 金', '19 土', '20 日', '21 月', '22 火', '23 水', '今日'],
+    ]);
+    expect(links[0]?.getAttribute('href')).toBe('/sites/1/history/day/2026-12-18');
+    expect(links[6]?.getAttribute('href')).toBe('/sites/1/history');
+  });
+
+  it('can be read and opened with the keyboard', async () => {
+    await open();
+    const surface = week().getByRole('slider', { name: '日ごとの値' });
+    expect(surface.getAttribute('aria-valuetext')).toBe('今日（途中）、発電 1.0 kWh、消費 2.0 kWh');
+    fireEvent.keyDown(surface, { key: 'ArrowLeft' });
+    expect(surface.getAttribute('aria-valuetext')).toContain('12月23日（水）');
+    fireEvent.keyDown(surface, { key: 'Enter' });
+    expect(address.pathname).toBe('/sites/1/history/day/2026-12-23');
+  });
+
+  it('mark a day without values, and do not lead to one before the first record', async () => {
+    server.items = (start, unit) => {
+      if (unit !== 'day') return {};
+      if (start < '2026-12-19T15' || start.startsWith('2026-12-21')) return EMPTY;
+      return { gap_from: start < '2026-12-20' ? null : start };
+    };
+    await open();
+    expect(week().getAllByRole('link')).toHaveLength(5);
+    const surface = week().getByRole('slider');
+    fireEvent.keyDown(surface, { key: 'ArrowLeft' });
+    fireEvent.keyDown(surface, { key: 'ArrowLeft' });
+    expect(surface.getAttribute('aria-valuetext')).toBe('12月22日（火）、測定値がありません。');
+    expect(document.querySelectorAll('[class*=_missing]')).toHaveLength(1);
+  });
+});
+
+describe('the full view', () => {
+  const button = (name: string) => screen.queryByRole('button', { name });
+  const press = async (name: string) => {
+    fireEvent.click(button(name) as HTMLElement);
+    await pass(0);
+  };
+  /** The one at the side. That of a phone is always there, and only hidden with a style sheet. */
+  const hasMenu = () => screen.queryAllByRole('navigation', { name: 'メニュー' }).length > 1;
+  let element: Element | null;
+  const locks: { release: ReturnType<typeof vi.fn> }[] = [];
+
+  function setFullscreen(next: Element | null) {
+    element = next;
+    act(() => void document.dispatchEvent(new Event('fullscreenchange')));
+  }
+
+  beforeEach(() => {
+    element = null;
+    locks.length = 0;
+    const define = (target: object, name: string, value: PropertyDescriptor) =>
+      Object.defineProperty(target, name, { configurable: true, ...value });
+    define(document, 'fullscreenElement', { get: () => element });
+    define(document, 'fullscreenEnabled', { value: true, writable: true });
+    define(document, 'exitFullscreen', { value: vi.fn(async () => setFullscreen(null)) });
+    define(document.documentElement, 'requestFullscreen', {
+      value: vi.fn(async () => setFullscreen(document.documentElement)),
+    });
+    define(navigator, 'wakeLock', {
+      value: {
+        request: vi.fn(async () => {
+          const lock = { release: vi.fn(async () => {}) };
+          locks.push(lock);
+          return lock;
+        }),
+      },
+    });
+    return () => {
+      for (const name of ['fullscreenElement', 'fullscreenEnabled', 'exitFullscreen'] as const) {
+        Reflect.deleteProperty(document, name);
+      }
+      Reflect.deleteProperty(document.documentElement, 'requestFullscreen');
+      Reflect.deleteProperty(navigator, 'wakeLock');
+    };
+  });
+
+  it('takes away the menu, and keeps the display awake', async () => {
+    await open();
+    expect(hasMenu()).toBe(true);
+    await press('全画面で表示');
+    expect(address.search).toBe('?view=full');
+    expect(hasMenu()).toBe(false);
+    expect(element).toBe(document.documentElement);
+    expect(locks).toHaveLength(1);
+    expect(button('全画面で表示')).toBeNull();
+    // It has taken the place of the one that was pressed.
+    expect(document.activeElement).toBe(button('メニューを表示'));
+    await press('メニューを表示');
+    expect([address.search, hasMenu(), element]).toEqual(['', true, null]);
+    expect(locks[0]?.release).toHaveBeenCalled();
+    expect(document.activeElement).toBe(button('全画面で表示'));
+  });
+
+  it('ends when the browser leaves it by itself', async () => {
+    await open();
+    await press('全画面で表示');
+    setFullscreen(null);
+    await pass(0);
+    expect([address.search, hasMenu()]).toEqual(['', true]);
+  });
+
+  it('stays without the menu after a reload, and offers the rest of the screen again', async () => {
+    await open('/sites/1?view=full');
+    expect(hasMenu()).toBe(false);
+    expect(element).toBeNull();
+    expect(locks).toHaveLength(1);
+    await press('全画面で表示');
+    expect(element).not.toBeNull();
+    expect(address.search).toBe('?view=full');
+  });
+
+  it('ends with Escape, unless that closes something else', async () => {
+    await open('/sites/1?view=full');
+    const surface = within(card('最近の 7 日間') as HTMLElement).getByRole('slider');
+    fireEvent.keyDown(surface, { key: 'ArrowLeft' });
+    fireEvent.keyDown(surface, { key: 'Escape' });
+    await pass(0);
+    expect(address.search).toBe('?view=full');
+    fireEvent.click(button('住まいを切り替える') as HTMLElement);
+    fireEvent.keyDown(screen.getByRole('button', { name: '閉じる' }), { key: 'Escape' });
+    await pass(0);
+    expect(address.search).toBe('?view=full');
+    fireEvent.click(screen.getByRole('button', { name: '閉じる' }));
+    fireEvent.keyDown(surface, { key: 'Escape' });
+    await pass(0);
+    expect(address.search).toBe('');
+  });
+
+  it('goes on with another home', async () => {
+    await open();
+    await press('全画面で表示');
+    fireEvent.click(button('住まいを切り替える') as HTMLElement);
+    const dialog = within(screen.getByRole('dialog', { name: '住まいの切り替え' }));
+    fireEvent.click(dialog.getByRole('link', { name: new RegExp(PARENTS.name) }));
+    await pass(0);
+    expect(address).toMatchObject({ pathname: '/sites/2', search: '?view=full' });
+    expect(hasMenu()).toBe(false);
+    expect(element).not.toBeNull();
+    expect(locks).toHaveLength(1);
+  });
+
+  it('ends on another screen', async () => {
+    await open();
+    await press('全画面で表示');
+    const [day] = within(card('最近の 7 日間') as HTMLElement).getAllByRole('link');
+    fireEvent.click(day as HTMLElement);
+    await pass(0);
+    expect(address.pathname).toBe('/sites/1/history/day/2026-12-18');
+    expect([hasMenu(), element]).toEqual([true, null]);
+    expect(locks[0]?.release).toHaveBeenCalled();
+  });
+
+  it('asks for the display again when somebody comes back', async () => {
+    await open('/sites/1?view=full');
+    act(() => setVisibility('hidden'));
+    await pass(0);
+    act(() => setVisibility('visible'));
+    await pass(0);
+    expect(locks).toHaveLength(2);
+    expect(locks[1]?.release).not.toHaveBeenCalled();
+  });
+
+  it('works without anything of that in the browser', async () => {
+    Reflect.deleteProperty(navigator, 'wakeLock');
+    Reflect.deleteProperty(document.documentElement, 'requestFullscreen');
+    Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, value: undefined });
+    await open();
+    await press('全画面で表示');
+    expect(hasMenu()).toBe(false);
+    expect(button('全画面で表示')).toBeNull();
+    await press('メニューを表示');
+    expect(hasMenu()).toBe(true);
+  });
+
+  it('works if the browser refuses', async () => {
+    const refuse = vi.fn(() => Promise.reject(new TypeError('no')));
+    Object.defineProperty(navigator, 'wakeLock', {
+      configurable: true,
+      value: { request: refuse },
+    });
+    Object.defineProperty(document.documentElement, 'requestFullscreen', {
+      ...{ configurable: true, value: refuse },
+    });
+    await open();
+    await press('全画面で表示');
+    expect(hasMenu()).toBe(false);
+  });
+
+  it('is only offered where there is room for the dashboard', async () => {
+    size = { width: 90, height: 48 };
+    device = { width: 90, height: 56 };
+    await open();
+    // Not in this window, but on all of the screen.
+    expect(button('全画面で表示')).not.toBeNull();
+    device = { width: 80, height: 50 };
+    resize(80, 45);
+    expect(button('全画面で表示')).toBeNull();
+    resize(84, 50);
+    expect(button('全画面で表示')).not.toBeNull();
+  });
+
+  it('does not take the menu away from a phone', async () => {
+    size = { width: 24, height: 50 };
+    await open('/sites/1?view=full');
+    expect(screen.getAllByRole('navigation', { name: 'メニュー' }).length).toBeGreaterThan(0);
+    expect(locks).toEqual([]);
+    expect(button('メニューを表示')).toBeNull();
+  });
+});
+
+it('has the name of the home, and only one of each heading', async () => {
+  await open();
+  sendReading();
+  expect(screen.getByRole('heading', { level: 1, name: HOME.name })).toBeDefined();
+  const names = screen.getAllByRole('heading').map(({ textContent }) => textContent);
+  expect(new Set(names).size).toBe(names.length);
+});

@@ -230,8 +230,8 @@ interface Source<T> {
   readonly fetch: (session: Session, site: Site, days: Days, kind: Kind) => Promise<T>;
   /** Until when there will be something new. */
   readonly endOf: (value: T) => string | number | undefined;
-  /** When there is something new after this, in milliseconds, if that is not each minute. */
-  readonly nextAt?: (value: T) => number;
+  /** When there is something new after this, which was fetched at `time`, if that is not each minute. */
+  readonly nextAt?: (value: T, time: number) => number;
 }
 
 const POWER: Source<Power> = {
@@ -262,13 +262,21 @@ const ITEMS: Source<EnergyItem[]> = {
 };
 
 /**
- * All hours of a month or a year. Only whole ones are used, so there is something new when the last one is over:
- * for a year, each answer has 180 kB.
+ * All hours of a day, a month or a year. Only whole ones are used, so there is something new when the last one is
+ * over: for a year, each answer has 180 kB.
  */
 const HOURS: Source<EnergyItem[]> = {
   ...ITEMS,
   name: 'hours',
   nextAt: (items) => Date.parse(items.at(-1)?.end ?? '') + SETTLED_AFTER_MS || 0,
+};
+
+/** Days beside something that shows the present. That of today is known better from there. */
+const DAYS_EVERY_MS = 10 * MINUTE_MS;
+const DAYS: Source<EnergyItem[]> = {
+  ...ITEMS,
+  name: 'days',
+  nextAt: (_, time) => time + DAYS_EVERY_MS,
 };
 
 /** They do not say themselves when the time ends for which they were asked. */
@@ -312,7 +320,7 @@ function usePart<T>(
       const age = fetched ? ageAtArrival(source, fetched) : -1;
       if (age < SETTLED_AFTER_MS) {
         return fetched && source.nextAt
-          ? Math.max(source.nextAt(fetched.value) - fetched.time, 0)
+          ? Math.max(source.nextAt(fetched.value, fetched.time) - fetched.time, 0)
           : 0;
       }
       return age < FINAL_AFTER_MS ? RECENT_FOR_MS : Number.POSITIVE_INFINITY;
@@ -330,7 +338,7 @@ function usePart<T>(
   const isRetrying = failureCount > 1 && isTemporary(failureReason);
   const value = data?.value ?? null;
   const time = data?.time ?? null;
-  const nextAt = data ? (source.nextAt?.(data.value) ?? 0) : 0;
+  const nextAt = data ? (source.nextAt?.(data.value, data.time) ?? 0) : 0;
   const isDue = useCallback(() => session.clock.now() >= nextAt, [session, nextAt]);
   const isLate = session.clock.now() >= nextAt + OLD_MS;
   const asOf = data && isOpen && isLate && elapsedSince(data.at) >= OLD_MS ? time : null;
@@ -362,12 +370,20 @@ export function usePartOfWeek(site: Site, week: Period, days: Days | null, canFe
   return days ? part : null;
 }
 
-/** Every hour of a month or a year, for what is only there if somebody wants to see it. */
+/** Every hour of a period, for what is only there if somebody wants to see it. */
 export function useHours(site: Site, period: Period, canFetch: boolean): Part<EnergyItem[]> {
   const { clock } = useSession();
   const hours = usePart(HOURS, site, period, canFetch, 'day');
   useRenewal(canFetch, clock, [hours]);
   return hours.part;
+}
+
+/** Some days for 「現在」, up to today or not. */
+export function useDays(site: Site, days: Days, canFetch: boolean): Part<EnergyItem[]> {
+  const { clock } = useSession();
+  const fetching = usePart(DAYS, site, days, canFetch, 'month');
+  useRenewal(canFetch, clock, [fetching]);
+  return fetching.part;
 }
 
 /** The first and the last day with data. `null` until it is known. */

@@ -341,7 +341,8 @@ describe('the keyboard', () => {
     press('ArrowLeft');
     expect(press('Enter')).toEqual(['読み 6', false]);
     expect(open.mock.calls).toEqual([[6]]);
-    expect(press('Escape')).toEqual([null, true]);
+    expect(press('Escape')).toEqual([null, false]);
+    expect(press('Escape'), 'is for somebody else').toEqual([null, true]);
   });
 
   it('does not hear new values again and again', async () => {

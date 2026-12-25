@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { Key } from '../charts/parts';
 import { formatEnergy, formatPercent, withUnit } from '../format';
 import { PLACE_ICONS } from '../layout/icons';
@@ -9,6 +10,8 @@ import styles from './Amounts.module.css';
 export interface Amount extends Key {
   /** In Wh. */
   readonly value: number | null;
+  /** How it differs from another time, to look at and for screen readers. */
+  readonly than?: { readonly text: string; readonly words: string } | undefined;
 }
 
 interface Props {
@@ -30,12 +33,16 @@ interface Props {
   failure: string | null;
   /** They are written somewhere else, and only what has to be known about them is here. */
   isElsewhere?: boolean;
+  /** Whether they are to be read from further away. */
+  isLarge?: boolean;
+  /** Below everything else. */
+  children?: ReactNode;
 }
 
 /** The energy of some time, and what follows from it. */
 export function Amounts(props: Props) {
   const { id, title, time, badge, shares, amounts, isStale, notes, failure } = props;
-  const { isElsewhere = false } = props;
+  const { isElsewhere = false, isLarge = false, children } = props;
   /** Then, a title would stand there alone. Who jumps from one to the next still finds it. */
   const isEmpty = isElsewhere && time === null && !badge && failure === null && notes.length === 0;
   return (
@@ -43,6 +50,7 @@ export function Amounts(props: Props) {
       aria-labelledby={id}
       className={isEmpty ? ui.hidden : styles.totals}
       data-stale={isStale || undefined}
+      data-large={isLarge || undefined}
     >
       <div className={ui.head}>
         <h2 id={id} className={ui.title}>
@@ -51,7 +59,7 @@ export function Amounts(props: Props) {
         </h2>
         {time !== null && <p className={ui.remark}>{time}</p>}
         {badge && <Badge>{badge}</Badge>}
-        {!isElsewhere && (
+        {!isElsewhere && shares.length > 0 && (
           <div className={styles.shares} data-count={shares.length}>
             {shares.map(({ name, value }) => (
               <p key={name} className={styles.share}>
@@ -63,7 +71,7 @@ export function Amounts(props: Props) {
       </div>
       {!isElsewhere && (
         <dl className={styles.tiles} data-count={amounts.length}>
-          {amounts.map(({ place, name, value }) => {
+          {amounts.map(({ place, name, value, than }) => {
             const Icon = PLACE_ICONS[place];
             return (
               <div key={name} className={styles.tile} data-place={place}>
@@ -75,6 +83,12 @@ export function Amounts(props: Props) {
                   <span className={styles.number}>{formatEnergy(value)}</span>
                   {value !== null && <span className={styles.unit}> kWh</span>}
                 </dd>
+                {than && (
+                  <dd className={styles.than}>
+                    <span className={ui.hidden}>{than.words}</span>
+                    <span aria-hidden="true">{than.text}</span>
+                  </dd>
+                )}
               </div>
             );
           })}
@@ -91,6 +105,7 @@ export function Amounts(props: Props) {
           </>
         }
       />
+      {children}
     </section>
   );
 }

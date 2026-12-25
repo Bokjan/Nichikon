@@ -47,3 +47,23 @@
       calc(24 * var(--px) + var(--safe-bottom)) calc(32 * var(--px));
   }
 }
+
+/* 「現在」 without the menu. */
+@media (min-width: 60em) {
+  .layout[data-full] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .layout[data-full] > .main {
+    padding-left: calc(32 * var(--px) + var(--safe-left));
+  }
+}
+
+/* As large as there is room, and what is in it can take all of the height. */
+:root[data-dashboard] .main {
+  display: flex;
+  flex-direction: column;
+  max-width: none;
+  padding: 1rem calc(1.5rem + var(--safe-right)) calc(1.5rem + var(--safe-bottom))
+    calc(1.5rem + var(--safe-left));
+}

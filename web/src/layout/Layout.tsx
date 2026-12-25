@@ -9,6 +9,7 @@ import { UpdateNotice } from '../pwa/UpdateNotice';
 import { useSession, useStore } from '../session/context';
 import { BeforeProvider, useVisited } from '../ui/visited';
 import { BottomBar } from './BottomBar';
+import { FullViewProvider, useFullViewOfLayout } from './fullView';
 import styles from './Layout.module.css';
 import { Sidebar } from './Sidebar';
 import { findSite, firstSite } from './sites';
@@ -24,6 +25,7 @@ export function Layout() {
   const { pathname } = useLocation();
   const before = useVisited();
   const isVisible = useVisible();
+  const view = useFullViewOfLayout();
   const query = useQuery({
     queryKey: ['sites'],
     queryFn: async () => {
@@ -42,17 +44,19 @@ export function Layout() {
   // Beside a screen that belongs to no home, the way back leads to the last one.
   const site = match ? findSite(sites, match.params.id) : firstSite(sites);
   return (
-    <div className={styles.layout}>
+    <div className={styles.layout} data-full={view.isFull || undefined}>
       <a href="#main" className={styles.skip}>
         本文へ移動
       </a>
       <TopBar sites={sites} site={site} />
-      <Sidebar sites={sites} site={site} />
+      {!view.isFull && <Sidebar sites={sites} site={site} />}
       <main id="main" tabIndex={-1} className={styles.main}>
         {query.data ? (
           <ErrorBoundary address={pathname}>
             <BeforeProvider value={before}>
-              <Outlet context={query.data} />
+              <FullViewProvider value={view}>
+                <Outlet context={query.data} />
+              </FullViewProvider>
             </BeforeProvider>
           </ErrorBoundary>
         ) : query.failureCount > 1 ? (

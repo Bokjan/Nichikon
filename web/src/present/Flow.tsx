@@ -1,4 +1,4 @@
-import { type CSSProperties, memo } from 'react';
+import { type CSSProperties, memo, type ReactNode } from 'react';
 import type { Reading } from '../api/client';
 import {
   batteryStream,
@@ -20,6 +20,20 @@ interface Props {
   reading: Reading | null;
   /** Without movement and full colours, because the values are not those of the present. */
   isStale: boolean;
+  /** Where there is room for more. The same object as long as nothing changes in it. */
+  large?: Large;
+}
+
+/** What a dashboard shows in and around the picture. */
+export interface Large {
+  /** In the line of the mode. */
+  readonly title: ReactNode;
+  /** How brightly the sun shines, from 0 to 1. */
+  readonly glow: number;
+  /** Around the battery. */
+  readonly ring: ReactNode;
+  /** To the right of each of them. */
+  readonly beside: Readonly<Record<'solar' | 'house' | 'battery', ReactNode>>;
 }
 
 /**
@@ -29,20 +43,45 @@ interface Props {
  * Each number is one that the device has measured. How much of the solar power goes into the battery,
  * for example, is not known, and so the lines all end at the house.
  */
-export const Flow = memo(function Flow({ reading, isStale }: Props) {
+export const Flow = memo(function Flow({ reading, isStale, large }: Props) {
   const { pv_power_w, grid_power_w, house_power_w, battery_power_w } = reading ?? NOTHING;
   const solar = solarStream(pv_power_w);
   const grid = gridStream(grid_power_w);
   const battery = batteryStream(battery_power_w);
   const used = usedPower(house_power_w);
+  const restraint = reading?.output_restrained && <Badge>出力抑制中</Badge>;
   return (
-    <div className={styles.whole} data-stale={isStale || undefined}>
-      <Mode reading={reading} />
+    <div
+      className={styles.whole}
+      data-stale={isStale || undefined}
+      data-large={large !== undefined || undefined}
+    >
+      {large ? (
+        <div className={styles.top}>
+          {large.title}
+          <Mode reading={reading} />
+        </div>
+      ) : (
+        <Mode reading={reading} />
+      )}
       <div className={styles.flow}>
-        <Node place="solar" stream={solar} watts={pv_power_w} />
-        <p className={styles.restraint}>
-          {reading?.output_restrained && <Badge>出力抑制中</Badge>}
-        </p>
+        <Node place="solar" stream={solar} watts={pv_power_w}>
+          {large && !isStale && solar.direction !== 'none' && (
+            <span
+              className={styles.glow}
+              style={{ '--strength': large.glow } as CSSProperties}
+              aria-hidden="true"
+            />
+          )}
+        </Node>
+        {large ? (
+          <div className={styles.beside} data-place="solar">
+            {large.beside.solar}
+            {restraint && <p>{restraint}</p>}
+          </div>
+        ) : (
+          <p className={styles.restraint}>{restraint}</p>
+        )}
         <Line place="solar" stream={solar} watts={pv_power_w} isMoving={!isStale} />
         <Node place="grid" stream={grid} watts={grid_power_w} />
         <Line place="grid" stream={grid} watts={grid_power_w} isMoving={!isStale} />
@@ -56,8 +95,20 @@ export const Flow = memo(function Flow({ reading, isStale }: Props) {
           }}
           watts={used}
         />
+        {large && (
+          <div className={styles.beside} data-place="house">
+            {large.beside.house}
+          </div>
+        )}
         <Line place="battery" stream={battery} watts={battery_power_w} isMoving={!isStale} />
-        <Node place="battery" stream={battery} watts={battery_power_w} />
+        <Node place="battery" stream={battery} watts={battery_power_w}>
+          {large && <span className={styles.ring}>{large.ring}</span>}
+        </Node>
+        {large && (
+          <div className={styles.beside} data-place="battery">
+            {large.beside.battery}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -74,9 +125,13 @@ interface NodeProps {
   place: keyof typeof PLACE_ICONS;
   stream: Stream;
   watts: number | null;
+  /** Around it. */
+  children?: ReactNode;
 }
 
-function Node({ place, stream: { label, place: color, direction }, watts }: NodeProps) {
+function Node(props: NodeProps) {
+  const { place, watts, children } = props;
+  const { label, place: color, direction } = props.stream;
   const Icon = PLACE_ICONS[place];
   return (
     <p
@@ -90,6 +145,7 @@ function Node({ place, stream: { label, place: color, direction }, watts }: Node
       <span className={styles.number}>{formatPower(watts)}</span>
       {/* Its line stays without it, so that nothing moves. */}
       <span className={styles.unit}>{watts !== null && ' kW'}</span>
+      {children}
     </p>
   );
 }
@@ -122,7 +178,7 @@ function Line({ place, stream: { place: color, direction }, watts, isMoving }: L
       data-arrow={arrow}
       data-unknown={watts === null || undefined}
       data-moving={(isMoving && direction !== 'none') || undefined}
-      style={{ '--thickness': `${thickness(watts)}px` } as CSSProperties}
+      style={{ '--thick': thickness(watts) } as CSSProperties}
       aria-hidden="true"
     >
       <span className={styles.shaft} />

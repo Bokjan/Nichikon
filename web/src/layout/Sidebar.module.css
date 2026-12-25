@@ -27,6 +27,11 @@
   font-weight: 700;
 }
 
+.icon {
+  width: calc(28 * var(--px));
+  height: calc(28 * var(--px));
+}
+
 .title {
   padding: 0 calc(12 * var(--px)) calc(4 * var(--px));
   color: var(--text-muted);

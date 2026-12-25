@@ -162,6 +162,7 @@
 }
 
 .line {
+  --thickness: calc(var(--thick) * var(--px));
   --head-length: calc(var(--thickness) * 0.5 + 8 * var(--px));
   --head-width: calc(var(--thickness) + 10 * var(--px));
   --stripes: calc(-16 * var(--px)) 0;
@@ -340,4 +341,120 @@
     grid-area: 1 / 1 / 2 / 3;
     padding: 0 calc(8 * var(--px)) 0 0;
   }
+}
+
+/*
+ * On a dashboard, with more around each of them, and what is to the right in a column of its own. The sizes follow the
+ * width: the height is what is left, and goes into the lines.
+ */
+.top {
+  display: flex;
+  align-items: baseline;
+  gap: 1rem;
+}
+
+.top > .mode {
+  flex: 1;
+  justify-content: flex-end;
+  font-size: var(--type-small);
+}
+
+.whole[data-large] .flow {
+  --node: clamp(5.5rem, 30cqi - 1rem, 10.75rem);
+  --middle: calc(var(--node) * 1.1);
+
+  grid-template-rows: auto minmax(2.5rem, 1fr) auto minmax(2.5rem, 1fr) auto;
+  grid-template-columns: var(--node) minmax(1rem, 1fr) var(--middle) minmax(9rem, 1.7fr);
+  max-width: none;
+  max-height: calc(var(--node) * 5.6);
+}
+
+.whole[data-large] .node {
+  position: relative;
+  justify-self: center;
+}
+
+.whole[data-large] .node[data-place="house"] {
+  width: var(--middle);
+  height: var(--middle);
+}
+
+/* The line ends at the ring. */
+.whole[data-large] .node[data-place="battery"] {
+  margin-block: calc(var(--node) * 0.12);
+}
+
+.whole[data-large] .node > svg {
+  width: 21%;
+}
+
+.whole[data-large] .name {
+  font-size: clamp(0.875rem, 3cqi, 1.0625rem);
+}
+
+.whole[data-large] .number {
+  font-size: clamp(1.625rem, 7cqi, 2.5rem);
+}
+
+.whole[data-large] .unit {
+  font-size: clamp(0.8125rem, 2.8cqi, 1rem);
+}
+
+/* Thicker with the rest of the picture. */
+.whole[data-large] .line {
+  --thickness: calc(var(--thick) * 1.4 * var(--px));
+}
+
+.ring {
+  position: absolute;
+  inset: calc(var(--node) * -0.12);
+}
+
+/* Behind everything else in the card, and never so bright that a text on it could not be read. */
+.glow {
+  position: absolute;
+  z-index: -1;
+  width: 260%;
+  height: 260%;
+  border-radius: 50%;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in srgb, var(--solar) 32%, transparent),
+    color-mix(in srgb, var(--solar) 14%, transparent) 55%,
+    transparent
+  );
+  opacity: calc(0.35 + 0.65 * var(--strength));
+  transform: scale(calc(0.6 + 0.4 * var(--strength)));
+}
+
+/* A value comes each second, and clouds do not move in steps. */
+@media (prefers-reduced-motion: no-preference) {
+  .glow {
+    transition:
+      opacity 1s linear,
+      transform 1s linear;
+  }
+}
+
+.beside {
+  display: grid;
+  grid-column: 4;
+  align-content: center;
+  justify-items: start;
+  /* Beyond the ring, which is wider than the house. */
+  padding-left: calc(var(--node) * 0.15 + 0.25rem);
+}
+
+.beside[data-place="solar"] {
+  grid-row: 1;
+  /* As wide as the house is more than it. */
+  margin-left: calc(var(--node) * -0.05);
+}
+
+.beside[data-place="house"] {
+  grid-row: 3;
+}
+
+.beside[data-place="battery"] {
+  grid-row: 5;
 }

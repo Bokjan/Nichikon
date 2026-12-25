@@ -1,0 +1,9 @@
+/* In the columns of what is above them. */
+.more {
+  display: grid;
+  /* So that the bars are not lower than what they are for. */
+  grid-template-rows: minmax(17rem, auto) auto;
+  grid-template-columns: minmax(20rem, 2fr) minmax(0, 3fr);
+  gap: var(--gap);
+  margin-top: var(--gap);
+}

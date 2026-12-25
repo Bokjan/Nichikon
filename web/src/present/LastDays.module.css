@@ -1,0 +1,131 @@
+/* Takes the height that is left beside the others. */
+.card {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+}
+
+.legend {
+  margin-left: auto;
+}
+
+.plot {
+  position: relative;
+  flex: 1 0 auto;
+}
+
+/* As in the charts on a canvas. */
+.line {
+  position: absolute;
+  right: 1rem;
+  border-top: 1px solid var(--border);
+}
+
+.line[data-zero] {
+  border-color: var(--border-control);
+}
+
+.number {
+  position: absolute;
+  right: calc(100% + 0.5rem);
+  color: var(--text-muted);
+  font-size: var(--type-tiny);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  white-space: nowrap;
+  transform: translateY(-50%);
+}
+
+.place {
+  position: absolute;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: calc(2 * var(--px));
+}
+
+.bar {
+  width: min(33%, 1.25rem);
+  border-radius: 0.25rem 0.25rem 0 0;
+  /* Without the colours, nothing would be left of it. */
+  forced-color-adjust: none;
+}
+
+/* It goes on beyond the edge. */
+.bar[data-cut] {
+  border-radius: 0;
+}
+
+.labels {
+  position: relative;
+  flex: none;
+  height: 1.75rem;
+  margin: 0;
+  padding: 0;
+  font-size: var(--type-tiny);
+  font-variant-numeric: tabular-nums;
+  list-style: none;
+}
+
+.labels > li {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+
+.labels :is(a, span) {
+  white-space: nowrap;
+}
+
+.labels > li > * {
+  display: grid;
+  place-content: center;
+  height: 100%;
+  border-radius: var(--radius-small);
+  color: var(--text-muted);
+  text-decoration: none;
+}
+
+.labels > li > a {
+  color: var(--text);
+}
+
+.labels > li > a[data-today] {
+  font-weight: 600;
+}
+
+@media (hover: hover) {
+  .labels > li > a:hover {
+    background: var(--surface-active);
+  }
+}
+
+.name {
+  position: relative;
+}
+
+/* Beside the name and not in its line, which stays in the middle below the bars. */
+.mark {
+  position: absolute;
+  top: -0.375rem;
+  left: 100%;
+  font-size: 0.625rem;
+  line-height: 1.4;
+}
+
+/* A finger on anything else beside the charts means the charts. */
+.behind {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  align-items: center;
+  min-height: var(--target);
+  margin: calc(6 * var(--px)) calc(-10 * var(--px)) calc(-6 * var(--px));
+  padding: 0 calc(10 * var(--px));
+  border-top: 1px solid var(--border);
+  color: var(--text);
+  font-weight: 600;
+  text-decoration-color: var(--border-control);
+  text-underline-offset: calc(3 * var(--px));
+  pointer-events: auto;
+}

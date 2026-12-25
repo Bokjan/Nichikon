@@ -241,8 +241,10 @@ describe('the mouse', () => {
     // That one was for the dialog.
     key('Escape', screen.getByText('閉じる'));
     expect(view()).toBe('240～960');
-    key('Escape', document);
+    // Nothing else is closed with the same press.
+    expect(fireEvent.keyDown(document, { key: 'Escape' })).toBe(false);
     expect(view()).toBe('all');
+    expect(fireEvent.keyDown(document, { key: 'Escape' })).toBe(true);
   });
 });
 

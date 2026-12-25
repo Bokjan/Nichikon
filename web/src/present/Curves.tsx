@@ -20,6 +20,7 @@ import { formatMinute } from '../format';
 import { useWide } from '../layout/useWide';
 import { ErrorBoundary } from '../pages/ErrorBoundary';
 import ui from '../ui/ui.module.css';
+import styles from './Curves.module.css';
 import { describeCurves } from './day';
 import type { Today } from './useToday';
 
@@ -27,28 +28,39 @@ import type { Today } from './useToday';
 const POWER_HEIGHT = { narrow: 12, wide: 15 };
 const GRID_HEIGHT = 5.5;
 const CHARGE_HEIGHT = 7.25;
+/** On a dashboard, the least of each, so that all of it still fits on the smallest one. */
+const LEAST_HEIGHTS = [7, 3.5, 4.5] as const;
+/** So many hours are written there: each third one. */
+const DASHBOARD_TICKS = 8;
 
 interface Props {
   power: Today['power'];
   site: Site;
   /** The present minute. */
   now: number;
+  /** Whether they take all of the height that is left on a dashboard. */
+  isFilling?: boolean;
 }
 
 /**
  * The course of the day: what was generated and used, what was sold and bought, and the charge of the battery. The
  * power of the battery is only among the values of a moment: the charge already shows when it goes up and down.
  */
-export const Curves = memo(function Curves({ power: part, site, now }: Props) {
+export const Curves = memo(function Curves(props: Props) {
+  const { power: part, site, now, isFilling = false } = props;
   const { value: power, asOf, hasFailed } = part;
   // Ends with the day.
   const zoom = useZoom(power?.start ?? '');
   const switches = useSwitches();
   const powerHeight = useWide() ? POWER_HEIGHT.wide : POWER_HEIGHT.narrow;
+  const heights = useMemo(
+    () => (isFilling ? LEAST_HEIGHTS : ([powerHeight, GRID_HEIGHT, CHARGE_HEIGHT] as const)),
+    [isFilling, powerHeight],
+  );
   /** With the hours below them. */
-  const height = stackHeight([powerHeight, GRID_HEIGHT, CHARGE_HEIGHT]);
+  const height = stackHeight(heights);
   return (
-    <section aria-labelledby="curves">
+    <section aria-labelledby="curves" className={isFilling ? styles.filling : undefined}>
       <div className={ui.head}>
         <h2 id="curves" className={ui.title}>
           今日の推移
@@ -65,13 +77,15 @@ export const Curves = memo(function Curves({ power: part, site, now }: Props) {
       </div>
       <ErrorBoundary
         fallback={
-          <NoCharts text="グラフを表示できません。画面を再読み込みしてください。" height={height} />
+          <NoCharts
+            text="グラフを表示できません。画面を再読み込みしてください。"
+            {...{ height, isFilling }}
+          />
         }
       >
         {power ? (
           <Charts
-            powerHeight={powerHeight}
-            height={height}
+            {...{ heights, height, isFilling }}
             power={power}
             zoom={zoom}
             switches={switches}
@@ -81,7 +95,7 @@ export const Curves = memo(function Curves({ power: part, site, now }: Props) {
         ) : (
           <NoCharts
             text={hasFailed ? '今日の推移を取得できません。自動でもう一度試します。' : ''}
-            height={height}
+            {...{ height, isFilling }}
           />
         )}
       </ErrorBoundary>
@@ -92,9 +106,10 @@ export const Curves = memo(function Curves({ power: part, site, now }: Props) {
 const MINUTE_MS = 60_000;
 
 interface ChartsProps {
-  powerHeight: number;
-  /** Of all of them. */
+  /** Of each chart, and of all of them with their legends. */
+  heights: readonly [number, number, number];
   height: number;
+  isFilling: boolean;
   power: Power;
   zoom: Zoom;
   switches: Switches;
@@ -103,14 +118,14 @@ interface ChartsProps {
 }
 
 function Charts(props: ChartsProps) {
-  const { powerHeight, height, power, zoom, switches, timeZone, now } = props;
+  const { heights, height, isFilling, power, zoom, switches, timeZone, now } = props;
   const { start, end } = limitsOf(power);
   const length = (end - start) / MINUTE_MS;
   // Only something new may draw the charts again, and not the finger that slides over them.
-  const ticks = useMemo(
-    () => visibleTicks(start, end, timeZone, zoom.span ?? { from: 0, to: length }),
-    [start, end, timeZone, zoom.span, length],
-  );
+  const ticks = useMemo(() => {
+    const view = zoom.span ?? { from: 0, to: length };
+    return visibleTicks(start, end, timeZone, view, [], isFilling ? DASHBOARD_TICKS : undefined);
+  }, [start, end, timeZone, zoom.span, length, isFilling]);
   const charts = useMemo((): Chart[] => {
     const { pv_power_w, house_power_w, grid_power_w, soc_percent } = power;
     const meaning = meaningsOf(power);
@@ -121,7 +136,7 @@ function Charts(props: ChartsProps) {
           { place: 'house', name: '消費' },
         ],
         unit: 'kW',
-        height: powerHeight,
+        height: heights[0],
         series: [
           { color: '--solar', values: inKw(pv_power_w), isArea: true, meaning: meaning.power },
           { color: '--house', values: inKw(house_power_w), meaning: meaning.power },
@@ -136,7 +151,7 @@ function Charts(props: ChartsProps) {
       {
         keys: BOTH_WAYS.grid.keys,
         unit: 'kW',
-        height: GRID_HEIGHT,
+        height: heights[1],
         series: [
           {
             ...BOTH_WAYS.grid.colors,
@@ -148,7 +163,7 @@ function Charts(props: ChartsProps) {
       {
         keys: [{ place: 'battery', name: '蓄電池の残量' }],
         unit: '%',
-        height: CHARGE_HEIGHT,
+        height: heights[2],
         series: [
           { color: '--battery', values: soc_percent, isArea: true, meaning: meaning.charge },
         ],
@@ -156,17 +171,18 @@ function Charts(props: ChartsProps) {
         scaleOf: () => PERCENT_SCALE,
       },
     ];
-  }, [power, powerHeight]);
+  }, [power, heights]);
   const summary = useMemo(() => describeCurves(power, timeZone), [power, timeZone]);
 
   const first = firstMeasured(power);
   const last = lastMeasured(power);
-  if (first === null || last === null) return <NoCharts text={summary} height={height} />;
+  if (first === null || last === null)
+    return <NoCharts text={summary} {...{ height, isFilling }} />;
   return (
     <>
       <p className={ui.hidden}>{summary}</p>
       <Stack
-        {...{ charts, switches, zoom, ticks, length }}
+        {...{ charts, switches, zoom, ticks, length, isFilling }}
         first={(timeAt(power, first) - start) / MINUTE_MS}
         last={(timeAt(power, last) - start) / MINUTE_MS}
         stepMinutes={power.step_s / 60}

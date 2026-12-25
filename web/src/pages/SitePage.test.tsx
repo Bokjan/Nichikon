@@ -35,6 +35,12 @@ beforeEach(() => {
   vi.useFakeTimers({ now: NOON, shouldAdvanceTime: false });
   drawn.length = 0;
   chart.isBroken = false;
+  // A phone. What there is on larger screens is in largeScreen.test.tsx.
+  vi.stubGlobal('matchMedia', () => ({
+    matches: false,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
   server = new FakeServer();
   server.user = 'alice';
 });

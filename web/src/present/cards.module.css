@@ -1,0 +1,78 @@
+.filled {
+  display: flex;
+  flex-direction: column;
+}
+
+.sufficiency {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 1.25rem;
+}
+
+.sufficiency > dl {
+  flex: 1;
+}
+
+/* The share in the middle of its ring. */
+.today {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 8.25rem;
+  aspect-ratio: 1;
+}
+
+.today > svg {
+  position: absolute;
+  inset: 0;
+}
+
+.today > p {
+  display: grid;
+  justify-items: center;
+  line-height: 1.2;
+}
+
+.when {
+  color: var(--text-muted);
+  font-size: var(--type-tiny);
+}
+
+.share {
+  font-size: 1.875rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.unit {
+  font-size: var(--type-medium);
+  font-weight: 400;
+}
+
+.today[data-stale] {
+  color: var(--text-muted);
+}
+
+.today[data-stale] .share {
+  font-weight: 400;
+}
+
+.end {
+  margin-left: auto;
+}
+
+.failure {
+  margin-top: 0.5rem;
+}
+
+/* On a low dashboard. */
+:root[data-dashboard="low"] .today {
+  width: 5.75rem;
+}
+
+:root[data-dashboard="low"] .share {
+  font-size: 1.5rem;
+}

@@ -365,13 +365,10 @@ export function compareSides({ here, there }: Sides, names: Names): Comparison {
       isNoted: false,
     };
   });
-  const shares = SHARES.map(({ name, of, from }): Difference => {
-    // Without all of an amount, its share is not that of the time, and not even nearly.
-    const shareOf = (side: Side | null) =>
-      side && !from.some((amount) => side.partial.includes(amount)) ? of(side.energy) : null;
-    const [a, b] = [shareOf(here), shareOf(there)];
-    const row = { place: null, name, here: formatPercent(a), there: formatPercent(b) };
-    if (!isComparable || a === null || b === null) return { ...row, ...unknown(...from) };
+  const shares = SHARES.map((share): Difference => {
+    const [a, b] = [shareOf(here, share), shareOf(there, share)];
+    const row = { place: null, name: share.name, here: formatPercent(a), there: formatPercent(b) };
+    if (!isComparable || a === null || b === null) return { ...row, ...unknown(...share.from) };
     const difference = Math.round(a) - Math.round(b);
     return {
       ...row,
@@ -384,11 +381,41 @@ export function compareSides({ here, there }: Sides, names: Names): Comparison {
   return { rows: [...amounts, ...shares], notes: [...new Set(notes)] };
 }
 
-/** The shares, and the amounts from which they follow. */
+interface Share {
+  readonly name: string;
+  readonly of: (energy: EnergyItem) => number | null;
+  /** The amounts from which it follows. */
+  readonly from: readonly string[];
+}
+
+const SUFFICIENCY: Share = { name: '自給率', of: selfSufficiency, from: ['消費', '買電'] };
 const SHARES = [
-  { name: '自給率', of: selfSufficiency, from: ['消費', '買電'] },
+  SUFFICIENCY,
   { name: '自家消費率', of: selfConsumption, from: ['発電', '売電'] },
-];
+] satisfies Share[];
+
+/** Without all of an amount, its share is not that of the time, and not even nearly. */
+const shareOf = (side: Side | null, { of, from }: Share) =>
+  side && !from.some((amount) => side.partial.includes(amount)) ? of(side.energy) : null;
+
+/** 「自給率」 of some time, `null` if it is not known. */
+export const sufficiencyOf = (side: Side | null) => shareOf(side, SUFFICIENCY);
+
+/**
+ * What has to be known to read the energy of some time right that is not compared with anything. `isAlone` says that
+ * nothing else is spoken of in the same place.
+ */
+export function notesOnSide(side: Side, name: string, isAlone = false): string[] {
+  if (!hasEnergy(side.energy)) return [];
+  const reasons = obstacles(side, name);
+  return [
+    ...reasons.map(({ text }) => text),
+    partialText(side, name),
+    ...doubtsOf(side.energy)
+      .filter((doubt) => !reasons.some(({ doubts }) => doubts.includes(doubt)))
+      .map((doubt) => (isAlone ? DOUBTS[doubt] : `${name}：${DOUBTS[doubt]}`)),
+  ].filter((note) => note !== null);
+}
 
 const UNKNOWN = {
   difference: NONE,

@@ -85,7 +85,7 @@ export function describePower(power: Power, timeOf: (index: number) => string): 
   const [first, last] = [firstMeasured(power), lastMeasured(power)];
   if (first === null || last === null) return null;
   const highest = (name: string, values: readonly (number | null)[]) => {
-    const most = maximum(values);
+    const most = highestOf(values);
     if (most === null) return '';
     return `${name}は最大 ${withUnit(formatPower(most), 'kW')}（${timeOf(values.indexOf(most))}）。`;
   };
@@ -103,7 +103,7 @@ export function describePower(power: Power, timeOf: (index: number) => string): 
     .join('');
 }
 
-function maximum(values: readonly (number | null)[]): number | null {
+export function highestOf(values: readonly (number | null)[]): number | null {
   return values.reduce(
     (most, value) => (value !== null && value > (most ?? -1) ? value : most),
     null,

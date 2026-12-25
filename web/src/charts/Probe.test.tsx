@@ -82,7 +82,8 @@ it('is used with the keyboard as well, and says the values', () => {
   expect(press('ArrowLeft')).toEqual(['読み 60', false]);
   expect(press('End')).toEqual(['読み 720', false]);
   expect(surface.getAttribute('aria-valuenow')).toBe('720');
-  expect(press('Escape')).toEqual([null, true]);
+  expect(press('Escape')).toEqual([null, false]);
+  expect(press('Escape'), 'is for somebody else').toEqual([null, true]);
   // The way out.
   expect(press('Tab')).toEqual([null, true]);
 });
