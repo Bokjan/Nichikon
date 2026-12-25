@@ -37,7 +37,7 @@ export const Totals = memo(function Totals(props: Props) {
     <Amounts
       id="totals"
       title="今日の合計"
-      time={[time, hours && `昨日比は${hours}`].filter(Boolean).join('・') || null}
+      time={[time, hours && `${hours}を昨日と比較`].filter(Boolean).join('・') || null}
       shares={isLarge ? [] : [{ name: '自給率', value: energy && selfSufficiency(energy) }]}
       amounts={amounts.map(({ place, name, of }) => ({
         ...{ place, name, value: energy && of(energy) },
@@ -64,7 +64,7 @@ function thanYesterday({
 }: Partial<Difference> = {}) {
   const isKnown = difference !== NONE;
   return {
-    text: sideBySide('昨日比', `${difference}${isNoted ? '※' : ''}`),
+    text: sideBySide('前日比', `${difference}${isNoted ? '※' : ''}`),
     words: isKnown ? `昨日との差：${words}` : '昨日との差は表示できません',
   };
 }

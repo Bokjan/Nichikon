@@ -23,8 +23,8 @@ const collector = (change: Partial<LiveState['collector']>) => ({
 it('says of each part how it is', () => {
   expect(systemOf(live(), false)).toEqual([
     { name: 'コレクター', value: '接続中' },
-    { name: '蓄電システム', value: '正常' },
-    { name: '系統', value: '連系中' },
+    { name: '蓄電システム', value: '異常なし' },
+    { name: '電力会社との接続', value: '接続中' },
     { name: '電池の健康度', value: '98%' },
   ]);
   expect(values(live({ grid: 'islanded' }, { fault: true }))).toEqual([
@@ -46,15 +46,15 @@ it('says nothing of the device any more when the rest has run out, shortly befor
   const words = (snapshot: LiveSnapshot) =>
     systemOf(snapshot, false, true).map(({ value }) => value);
   expect(words(gone)).toEqual(['接続中', '－', '－', '－']);
-  expect(words(live())).toEqual(['接続中', '正常', '連系中', '98%']);
+  expect(words(live())).toEqual(['接続中', '異常なし', '接続中', '98%']);
   // A device that never says the rest is there as long as its readings come.
-  expect(values(gone)).toEqual(['接続中', '正常', '－', '－']);
+  expect(values(gone)).toEqual(['接続中', '異常なし', '－', '－']);
 });
 
 it.each([
   [{ device: 'not_found' }, '接続中', '応答なし'],
-  [{ device: 'other_device_found' }, '接続中', '別の機器'],
-  [{ device: 'several_devices_found' }, '接続中', '複数の機器'],
+  [{ device: 'other_device_found' }, '接続中', '別の機器を検出'],
+  [{ device: 'several_devices_found' }, '接続中', '複数の機器を検出'],
   [{ device: 'unknown' }, '接続中', '－'],
   [{ connection: 'connecting' }, '接続待ち', '－'],
   [{ connection: 'offline' }, '未接続', '－'],

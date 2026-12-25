@@ -129,6 +129,12 @@
   white-space: nowrap;
 }
 
+/* A word where the others have a number. Its letters are close together, so that it is hardly wider. */
+.points {
+  font-size: var(--type-tiny);
+  font-feature-settings: "palt";
+}
+
 /*
  * On phones. The year is above the rest in both columns, so that the others share the room that is left: the names take
  * no more than they need. Amounts of a year have four digits before the point.
@@ -144,6 +150,10 @@
 }
 
 @container (min-width: 17.01rem) and (max-width: 26rem) {
+  .points {
+    font-size: 0.6875rem;
+  }
+
   .table tbody {
     font-size: var(--type-medium);
   }
@@ -184,6 +194,10 @@
 
   .table th .unit {
     margin-left: 0;
+  }
+
+  .points {
+    font-size: min(0.625rem, 4.2cqi);
   }
 
   .table th svg {

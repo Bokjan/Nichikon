@@ -74,7 +74,7 @@ export function MonthCalendar({ site, period, rows }: Content) {
       {rows.some(isUnsure) && (
         <p className={styles.note}>
           <span className={own.unsure} aria-hidden="true" />
-          電力量が正確に分からない日です。測定が途切れたときなどに、一部が含まれていないか、ほかの日の分も含まれています。
+          電力量が正確に分からない日です。測定の途切れなどにより、その日の分が一部欠けているか、ほかの日の分が含まれています。
         </p>
       )}
     </section>

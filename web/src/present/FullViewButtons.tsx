@@ -37,7 +37,7 @@ export function FullViewButtons() {
       {isFull && (
         <button type="button" className={ui.button} onClick={run(close)}>
           <MenuIcon />
-          メニューを表示
+          {isFullscreen ? '全画面表示を終了' : 'メニューを表示'}
         </button>
       )}
     </div>

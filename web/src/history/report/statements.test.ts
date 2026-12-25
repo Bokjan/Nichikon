@@ -72,7 +72,7 @@ describe('the conclusion', () => {
   it('says which part was not bought, and that of a year ago', () => {
     expect(conclude({ ago: () => ({ bought_wh: 1000 }) })).toEqual([
       '使った電気の75%を、買わずにまかないました。',
-      '消費240.0 kWhのうち、買電は60.0 kWhでした。',
+      '消費240.0 kWhに対し、買電は60.0 kWhでした。',
       '前年の11月の自給率は88%でした。',
     ]);
     expect(conclude({})).toHaveLength(2);
@@ -81,7 +81,7 @@ describe('the conclusion', () => {
 
   it('does not round to nothing or to all', () => {
     expect(conclude({ days: () => ({ bought_wh: 7990 }) })[0]).toBe(
-      '使った電気の1%未満を、買わずにまかないました。',
+      '買わずにまかなえたのは、使った電気の1%未満でした。',
     );
     expect(conclude({ days: () => ({ bought_wh: 10 }) })[0]).toBe(
       '使った電気の99%以上を、買わずにまかないました。',
@@ -92,7 +92,7 @@ describe('the conclusion', () => {
     const change: Change = () => ({ bought_wh: 32 });
     expect(conclude({ days: change, ago: change })).toEqual([
       '使った電気の99%以上を、買わずにまかないました。',
-      '消費240.0 kWhのうち、買電は1.0 kWhでした。',
+      '消費240.0 kWhに対し、買電は1.0 kWhでした。',
       '前年の11月の自給率は99%以上でした。',
     ]);
   });
@@ -103,11 +103,11 @@ describe('the conclusion', () => {
       '消費は240.0 kWhで、買電はありませんでした。',
     ]);
     expect(conclude({ days: () => ({ bought_wh: 8000 }) })).toEqual([
-      '使った電気と同じ量を買いました。',
+      '買った電気の量は、使った量と同じでした。',
       '消費240.0 kWhに対し、買電は240.0 kWhでした。',
     ]);
     expect(conclude({ days: () => ({ bought_wh: 9000 }) })).toEqual([
-      '買った電気が、使った電気より多くなりました。',
+      '買った電気の量が、使った量を上回りました。',
       '消費240.0 kWhに対し、買電は270.0 kWhでした。',
       '買電には、蓄電池への充電などに使った分も含まれています。',
     ]);
@@ -139,7 +139,7 @@ describe('the conclusion', () => {
     const days: Change = (date) => (date < first ? null : {});
     expect(conclude({ days, first, ago: () => ({}) })).toEqual([
       '使った電気の75%を、買わずにまかないました。',
-      '11月24日（火）からの消費56.0 kWhのうち、買電は14.0 kWhでした。',
+      '11月24日（火）からの消費56.0 kWhに対し、買電は14.0 kWhでした。',
     ]);
   });
 
@@ -148,13 +148,13 @@ describe('the conclusion', () => {
     const days: Change = (date) =>
       date < first ? null : date === '2026-11-20' ? { device_replaced: true, samples: 600 } : {};
     expect(conclude({ days, first })[2]).toBe(
-      '電力量は実際と異なることがあります。理由は「電力量」の＊にあります。',
+      '電力量は実際と異なることがあります。理由は、下の「電力量」の＊に書いてあります。',
     );
   });
 
   it('is from the whole month if the first record was at its start', () => {
     expect(conclude({ first: '2026-11-01' })[1]).toBe(
-      '消費240.0 kWhのうち、買電は60.0 kWhでした。',
+      '消費240.0 kWhに対し、買電は60.0 kWhでした。',
     );
   });
 
@@ -162,7 +162,7 @@ describe('the conclusion', () => {
     const days: Change = (date) =>
       date === '2026-11-27' ? { resets: 1, gap_from: '2026-11-26T03:00:00Z' } : {};
     expect(conclude({ days, ago: () => ({}) }).slice(2)).toEqual([
-      '電力量は実際と異なることがあります。理由は「電力量」の＊にあります。',
+      '電力量は実際と異なることがあります。理由は、下の「電力量」の＊に書いてあります。',
     ]);
   });
 
@@ -236,7 +236,7 @@ describe('records', () => {
     const highest = highestAmount(known, (item) => item.pv_wh);
     expect(highest?.text).toBe('20.0 kWh');
     expect(dates(highest?.rows)).toEqual(['2026-11-09']);
-    expect(leftOutText(all, 'day')).toBe('電力量が正確に分からない日（4日）は除いています。');
+    expect(leftOutText(all, 'day')).toBe('電力量が正確に分からない日は除いています（4日分）。');
   });
 
   it('are of all days that show the same', () => {
@@ -304,17 +304,17 @@ describe('what did not happen', () => {
   };
 
   it('is said if everything was measured', () => {
-    expect(absent(() => ({}))).toBe('異常、出力抑制はありませんでした。');
+    expect(absent(() => ({}))).toBe('異常も出力抑制もありませんでした。');
     expect(absent(() => ({ faulty: 3 }))).toBe('出力抑制はありませんでした。');
     expect(absent(() => ({ faulty: 3, restrained: 1 }))).toBeNull();
   });
 
   it('is only about what was measured if anything is missing', () => {
-    const text = '測定できた時間内では、異常、出力抑制はありませんでした。';
+    const text = '測定できた範囲では、異常も出力抑制もありませんでした。';
     expect(absent((date) => (date === '2026-11-05' ? null : {}))).toBe(text);
     expect(absent((date) => (date < '2026-11-24' ? null : {}), [], '2026-11-24')).toBe(text);
     // Nothing is missing if the first record was at the very beginning.
-    expect(absent(() => ({}), [], '2026-11-01')).toBe('異常、出力抑制はありませんでした。');
+    expect(absent(() => ({}), [], '2026-11-01')).toBe('異常も出力抑制もありませんでした。');
   });
 
   it('is not said about the grid, of which nobody knows for how long the device said nothing', () => {
@@ -364,7 +364,7 @@ describe('missing readings', () => {
       '測定できた時間は、この月の99%以上です。',
     );
     expect(measuredText(summary(43_200), 'この月', '11月24日（火）')).toBe(
-      '測定できた時間は、11月24日（火）に始めてからの100%です。',
+      '測定できた時間は、測定を始めた11月24日（火）以降の100%です。',
     );
     expect(measuredText(summaryOf(energyOf('2026-11-01')), 'この月', null)).toBeNull();
   });

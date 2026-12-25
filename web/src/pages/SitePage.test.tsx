@@ -498,7 +498,7 @@ describe('operation without the grid', () => {
     expect(notices()).toEqual([]);
     send('state', ISLANDED);
     expect(notices()).toEqual([
-      '自立運転中です電力会社からの電気を使わずに動いています。停電のときなどに切り替わります。',
+      '自立運転中です蓄電システムが、電力会社からの電気を使わずに動いています。停電などのときに、この運転になります。',
     ]);
     expect(kindOf(/自立運転中/)).toBe('warning');
     expect(isDimmed()).toBe(false);
@@ -516,7 +516,7 @@ describe('operation without the grid', () => {
     send('state', { ...ISLANDED, collector: { ...STATE.collector, connection: 'offline' } });
     expect(notices()).toHaveLength(2);
     expect(notices()[1]).toContain('自立運転中でした（11:59時点）');
-    expect(notices()[1]).toContain('動いていました');
+    expect(notices()[1]).toContain('動いていました。今の状態は分かりません。');
   });
 
   it('is not claimed for the present either while nobody knows why the values are old', async () => {

@@ -62,7 +62,7 @@ function One({ name, peak, isNone, data, site }: OneProps) {
   if (!isFlowing(peak.power_w)) {
     const about = isNone
       ? `${name}はありませんでした。`
-      : `測定できた時間内では、${name}はありませんでした。`;
+      : `測定できた範囲では、${name}はありませんでした。`;
     return <Fact name={name} value={null} about={about} />;
   }
   const { timezone } = site;

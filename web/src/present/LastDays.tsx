@@ -187,7 +187,7 @@ function Bars({ rows, site, isOld }: BarsProps) {
           );
         })}
       </ol>
-      <Notes notes={notes} sign="＊" summary="値に注意が必要な日があります" />
+      <Notes notes={notes} sign="＊" summary="注意が必要な値があります" />
     </>
   );
 }

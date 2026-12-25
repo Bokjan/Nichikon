@@ -276,9 +276,9 @@ describe('today beside yesterday', () => {
       ...(unit === 'hour' && start >= '2026-12-23T15' ? { pv_wh: 1100 } : {}),
     });
     await open();
-    expect(text('今日の合計')).toContain('昨日比は0時～13時');
-    expect(text('今日の合計')).toMatch(/発電1\.0 kWh昨日との差：.*昨日比 \+1\.3/);
-    expect(text('今日の合計')).toMatch(/充電0\.3 kWh.*昨日比 ±0\.0/);
+    expect(text('今日の合計')).toContain('0時～13時を昨日と比較');
+    expect(text('今日の合計')).toMatch(/発電1\.0 kWh昨日との差：.*前日比 \+1\.3/);
+    expect(text('今日の合計')).toMatch(/充電0\.3 kWh.*前日比 ±0\.0/);
   });
 
   it('is left out on the first day', async () => {
@@ -302,7 +302,7 @@ describe('today beside yesterday', () => {
       ...(starts.some((one) => start.startsWith(one)) && { samples: unit === 'hour' ? 40 : 900 }),
     });
     await open();
-    expect(text('今日の合計')).toMatch(/充電0\.3 kWh.*昨日比 ±0\.0/);
+    expect(text('今日の合計')).toMatch(/充電0\.3 kWh.*前日比 ±0\.0/);
     for (const name of ['今日の合計', '自給率', '今月']) {
       expect(text(name)).not.toMatch(/※|＊|途中から/);
     }
@@ -329,7 +329,7 @@ describe('today beside yesterday', () => {
       return { ...complete(unit), ...(isAfter && { gap_from: '2026-12-23T01:00:00Z' }) };
     };
     await open();
-    expect(text('今日の合計')).toContain('昨日比 －※');
+    expect(text('今日の合計')).toContain('前日比 －※');
     expect(text('今日の合計')).toContain('昨日との差は表示できません');
     expect(text('今日の合計')).toMatch(/※昨日/);
   });
@@ -422,7 +422,12 @@ describe('the new cards', () => {
     await open('/sites/1', { grid: 'islanded', health_percent: null });
     sendReading();
     expect(facts('システム')).toEqual([
-      ...['コレクター 接続中', '蓄電システム 正常', '系統 自立運転中', '電池の健康度 －'],
+      ...[
+        'コレクター 接続中',
+        '蓄電システム 異常なし',
+        '電力会社との接続 自立運転中',
+        '電池の健康度 －',
+      ],
     ]);
   });
 });
@@ -522,9 +527,10 @@ describe('the full view', () => {
     expect(element).toBe(document.documentElement);
     expect(locks).toHaveLength(1);
     expect(button('全画面で表示')).toBeNull();
-    // It has taken the place of the one that was pressed.
-    expect(document.activeElement).toBe(button('メニューを表示'));
-    await press('メニューを表示');
+    // It has taken the place of the one that was pressed, and says what it ends.
+    expect(button('メニューを表示')).toBeNull();
+    expect(document.activeElement).toBe(button('全画面表示を終了'));
+    await press('全画面表示を終了');
     expect([address.search, hasMenu(), element]).toEqual(['', true, null]);
     expect(locks[0]?.release).toHaveBeenCalled();
     expect(document.activeElement).toBe(button('全画面で表示'));
@@ -543,6 +549,8 @@ describe('the full view', () => {
     expect(hasMenu()).toBe(false);
     expect(element).toBeNull();
     expect(locks).toHaveLength(1);
+    expect(button('メニューを表示')).not.toBeNull();
+    expect(button('全画面表示を終了')).toBeNull();
     await press('全画面で表示');
     expect(element).not.toBeNull();
     expect(address.search).toBe('?view=full');

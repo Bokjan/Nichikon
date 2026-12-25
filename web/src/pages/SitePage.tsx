@@ -71,11 +71,13 @@ const PAST_FAULT = { ...FAULT, title: '機器に異常がありました' };
 /** The device does not say why, so nothing here may say that there is a power cut. */
 const ISLANDED = {
   title: '自立運転中です',
-  advice: '電力会社からの電気を使わずに動いています。停電のときなどに切り替わります。',
+  advice:
+    '蓄電システムが、電力会社からの電気を使わずに動いています。停電などのときに、この運転になります。',
 };
+/** Whether it still does cannot be known, and this has to say so. */
 const PAST_ISLANDED = {
   title: '自立運転中でした',
-  advice: '電力会社からの電気を使わずに動いていました。停電のときなどに切り替わります。',
+  advice: '蓄電システムが、電力会社からの電気を使わずに動いていました。今の状態は分かりません。',
 };
 
 function Screen({ site, live }: { site: Site; live: LiveSnapshot }) {

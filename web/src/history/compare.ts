@@ -327,6 +327,8 @@ export interface Difference {
   readonly there: string;
   /** With its sign. {@link NONE} if there is none, or if it would mislead. */
   readonly difference: string;
+  /** Written small after the difference if that is not in the unit of the table. */
+  readonly unit: string | null;
   /** 「15%」 with its sign, where that means something. */
   readonly percent: string | null;
   /** The difference in words. */
@@ -404,7 +406,7 @@ export function compareSides({ here, there }: Sides, names: Names): Comparison {
       text !== otherText;
     return {
       ...row,
-      difference: signed(difference, 1),
+      ...{ difference: signed(difference, 1), unit: null },
       percent: isTelling ? withUnit(signed(percent, 0), '%') : null,
       words: words(difference, withUnit(Math.abs(difference).toFixed(1), 'kWh')),
       isNoted: false,
@@ -417,7 +419,7 @@ export function compareSides({ here, there }: Sides, names: Names): Comparison {
     const difference = Math.round(a) - Math.round(b);
     return {
       ...row,
-      difference: withUnit(signed(difference, 0), 'pt'),
+      ...{ difference: signed(difference, 0), unit: 'ポイント' },
       percent: null,
       words: words(difference, withUnit(Math.abs(difference), 'ポイント'), '高い', '低い'),
       isNoted: false,
@@ -467,6 +469,7 @@ export const isWhole = (side: Side) => obstacles(side, '').length === 0;
 
 const UNKNOWN = {
   difference: NONE,
+  unit: null,
   percent: null,
   words: '差は表示できません',
   isNoted: false,
@@ -535,7 +538,7 @@ function obstacles(side: Side, name: string, isHere = false): Reason[] {
 /** Which amounts are not all of it. */
 export function partialText(side: Side, name: string): string | null {
   const some = partlyKnown(side);
-  return some.length === 0 ? null : `${name}の${some.join('、')}は、一部の値が欠けています。`;
+  return some.length === 0 ? null : `${name}の${some.join('・')}は、一部の値が欠けています。`;
 }
 
 /** Of an amount that is not known at all, there is no value either. */
@@ -593,20 +596,19 @@ export function otherTitle(other: Period, period: Period, compare: Compare): str
   return isClear ? title.replace(withUnit(year, '年'), '') : title;
 }
 
-/** The date of a period, as short as it can be: 「12月3日」. Of a week, that of its first day: 「11月30日～」. */
+/** The date of a period, as short as it can be: 「12月3日」. Of a week, that of its first day: 「11月30日の週」. */
 function dateText({ kind, from }: Period, hasYear: boolean): string {
   const { year, month, day } = partsOf(from);
   const inYear = withUnit(year, '年');
   const inMonth = `${hasYear ? inYear : ''}${withUnit(month, '月')}`;
   const onDay = `${inMonth}${withUnit(day, '日')}`;
-  return { day: onDay, week: `${onDay}～`, month: inMonth, year: inYear, all: '' }[kind];
+  return { day: onDay, week: `${onDay}の週`, month: inMonth, year: inYear, all: '' }[kind];
 }
 
 /** How one speaks of the other period: 「前月」, 「前年」, or 「12月3日」 and 「11月30日の週」 if it was chosen itself. */
 export function nameOf(other: Period, period: Period, compare: Compare): string {
   const { kind } = period;
-  // 「～」 has nothing after it within a sentence.
-  if (isFixed(compare)) return chosenName(other, period).replace('～', 'の週');
+  if (isFixed(compare)) return chosenName(other, period);
   const choices = COMPARES[kind];
   return (choices.find(({ value }) => value === compare) ?? choices[0])?.short ?? '';
 }
@@ -628,7 +630,7 @@ export function yearText(date: string, beside: string): string {
   return year === partsOf(beside).year ? '' : withUnit(year, '年');
 }
 
-/** The same with its dates, as short as they are clear: 「前月（11月）」, 「前年（2025年12月22日～）」, 「比較（12月3日）」. */
+/** The same with its dates, as short as they are clear: 「前月（11月）」, 「前年（2025年12月22日の週）」, 「比較（12月3日）」. */
 export function paleName(other: Period, period: Period, compare: Compare): string {
   // Of a week, the beginning can be in the same year although it is that of the year before.
   const hasYear = compare === 'year' || yearText(other.from, period.from) !== '';

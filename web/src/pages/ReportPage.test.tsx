@@ -74,7 +74,7 @@ describe('the report of a month', () => {
     expect(text(await region('まとめ'))).toContain('使った電気の75%を、買わずにまかないました。');
     const names = titles();
     expect(names).toEqual([
-      ...['電力量', '発電と消費の内訳', '毎日の発電', 'この月の記録', '出来事'],
+      ...['電力量', '発電と消費の内訳', '毎日の発電', 'この月のハイライト', 'この月の出来事'],
       ...['平均的な一日', '蓄電池'],
     ]);
     expect(screen.getByText(/測定できた時間は、この月の100%です。/)).toBeDefined();
@@ -127,14 +127,21 @@ describe('the report of a month', () => {
       truncated: [],
     };
     openApp(NOVEMBER);
-    const records = await region('この月の記録');
-    expect(text(records)).toContain('最も発電した日25.0 kWh');
+    const records = await region('この月のハイライト');
+    expect(text(records)).toContain('発電が最も多かった日25.0 kWh');
     expect(linkTo(records, '9日（月）')).toBe('/sites/1/history/day/2026-11-09');
     expect(linkTo(records, /^15日/)).toBe('/sites/1/history/day/2026-11-15');
-    const events = await region('出来事');
+    const events = await region('この月の出来事');
     await waitFor(() => expect(text(events)).toContain('異常（コード101）9日合計1時間30分'));
     expect(linkTo(events, '9日')).toBe('/sites/1/history/day/2026-11-09');
     expect(text(events)).toContain('出力抑制はありませんでした。');
+  });
+
+  it('says how many days have the same highest value if they are many, and not as if it were a date', async () => {
+    openApp(NOVEMBER);
+    const records = await region('この月のハイライト');
+    expect(text(records)).toContain('発電が最も多かった日10.0 kWh計30日');
+    expect(text(records)).toContain('自給率90%以上の日数0日30日のうち');
   });
 
   it('lists the times without readings that the server names, and their total', async () => {
@@ -144,8 +151,10 @@ describe('the report of a month', () => {
     server.items = (_, unit) => ({ samples: (MINUTES[unit] ?? 0) - 1 });
     server.energy = { ...server.energy, samples: 43_170 };
     openApp(NOVEMBER);
-    await waitFor(async () => expect(text(await region('出来事'))).toContain('ありませんでした'));
-    expect(text(await region('出来事'))).not.toContain('測定の途切れ');
+    await waitFor(async () =>
+      expect(text(await region('この月の出来事'))).toContain('ありませんでした'),
+    );
+    expect(text(await region('この月の出来事'))).not.toContain('測定の途切れ');
     cleanup();
     server.events = {
       periods: [
@@ -155,13 +164,13 @@ describe('the report of a month', () => {
       truncated: [],
     };
     openApp(NOVEMBER);
-    const events = await region('出来事');
+    const events = await region('この月の出来事');
     await waitFor(() => expect(text(events)).toContain('測定の途切れ9日19日合計1時間30分'));
     cleanup();
     // The older ones are not among them, and nor would they be in the total.
     server.events = { ...server.events, truncated: ['missing'] };
     openApp(NOVEMBER);
-    const some = await region('出来事');
+    const some = await region('この月の出来事');
     await waitFor(() => expect(text(some)).toContain('測定の途切れ9日19日'));
     expect(text(some)).not.toContain('合計');
   });
@@ -222,14 +231,14 @@ describe('the report of a month', () => {
     expect(text(await region('まとめ'))).toContain('11月24日（火）からの消費');
     const calendar = await region('毎日の発電');
     expect(within(calendar).getAllByRole('link')).toHaveLength(7);
-    expect(screen.getByText(/11月24日（火）に始めてからの/)).toBeDefined();
+    expect(screen.getByText(/測定を始めた11月24日（火）以降の/)).toBeDefined();
     expect(button('前の月のレポート').getAttribute('aria-disabled')).toBe('true');
   });
 
   it('says in the first days after it that it can still change', async () => {
     setNow('2026-12-08T03:00:00Z');
     openApp(NOVEMBER);
-    const late = /遅れて届く測定値があるため、12月8日（火）までは値が変わることがあります。/;
+    const late = /測定値が遅れて届くことがあるため、12月8日（火）までは値が変わる場合があります。/;
     expect(await screen.findByText(late)).toBeDefined();
     cleanup();
     setNow('2026-12-09T03:00:00Z');
@@ -251,7 +260,14 @@ describe('the report of a year', () => {
     await region('まとめ');
     const names = titles();
     expect(names).toEqual([
-      ...['電力量', '発電と消費の内訳', '毎月の発電と消費', 'この年の記録', '出来事', '蓄電池'],
+      ...[
+        '電力量',
+        '発電と消費の内訳',
+        '毎月の発電と消費',
+        'この年のハイライト',
+        'この年の出来事',
+        '蓄電池',
+      ],
     ]);
     const months = await region('毎月の発電と消費');
     expect(within(months).getAllByRole('link')).toHaveLength(12);
@@ -270,10 +286,10 @@ describe('the report of a year', () => {
       ...(unit === 'month' && start === '2025-08-31T15:00:00.000Z' && { bought_wh: 6000 }),
     });
     openApp(YEAR);
-    const records = await region('この年の記録');
-    expect(text(records)).toContain('最も買電した月6.0 kWh9月');
-    expect(text(records)).toContain('自給率が最も高い月95%5月');
-    expect(text(records)).toContain('自給率が最も低い月25%9月');
+    const records = await region('この年のハイライト');
+    expect(text(records)).toContain('買電が最も多かった月6.0 kWh9月');
+    expect(text(records)).toContain('自給率が最も高かった月95%5月');
+    expect(text(records)).toContain('自給率が最も低かった月25%9月');
   });
 
   it('has no share of 100% beside a conclusion of less', async () => {
@@ -285,7 +301,7 @@ describe('the report of a year', () => {
     expect(text(january as HTMLElement)).toBe('1月10.0 kWh8.0 kWh99%以上');
     // The unit is above the numbers.
     expect(text(months)).toContain('自給率（%）99以上');
-    expect(text(await region('この年の記録'))).toContain('自給率が最も高い月99%以上');
+    expect(text(await region('この年のハイライト'))).toContain('自給率が最も高かった月99%以上');
   });
 
   it('has the course of the battery only if it has changed', async () => {
@@ -438,11 +454,11 @@ describe('there is no report', () => {
     expect(page).toContain('12月が終わると表示されます。');
     expect(action('2026年11月のレポートを表示')).toBe(NOVEMBER);
     cleanup();
-    expect(await at('2027', 'この年はまだ来ていません')).toContain('2027年が終わると');
+    expect(await at('2027', 'この年はまだ始まっていません')).toContain('2027年が終わると');
     expect(action('2025年のレポートを表示')).toBe(YEAR);
     cleanup();
     // Of another year, the month alone would be the wrong one.
-    expect(await at('2030-01', 'この月はまだ来ていません')).toContain('2030年1月が終わると');
+    expect(await at('2030-01', 'この月はまだ始まっていません')).toContain('2030年1月が終わると');
   });
 
   it('before the first record', async () => {
@@ -452,7 +468,7 @@ describe('there is no report', () => {
     cleanup();
     server.extent = { first_day: null, last_day: null };
     await at('2026-11', 'まだ記録がありません');
-    expect(action('現在を表示')).toBe('/sites/1');
+    expect(action('「現在」を開く')).toBe('/sites/1');
   });
 
   it('if nothing was measured', async () => {

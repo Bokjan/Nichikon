@@ -41,7 +41,7 @@ export function Absence({ data: { period, summary }, extent, today, site }: Prop
   }
   if (period.from > today) {
     return (
-      <Text title={`${self}はまだ来ていません`}>
+      <Text title={`${self}はまだ始まっていません`}>
         「{moves.present}」を押すと、{moves.present}の記録を表示します。
       </Text>
     );

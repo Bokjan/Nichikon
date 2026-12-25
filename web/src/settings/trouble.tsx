@@ -114,8 +114,8 @@ export const TROUBLES: readonly Trouble[] = [
     said: 'no connection so far',
     help: (
       <>
-        コレクターを動かしているコンピューターで{window.location.origin}
-        を開けることと、時計が合っていることを確認してください。つながると、自動で動き始めます。
+        コレクターを動かしているコンピューターで「{window.location.origin}
+        」を開けることと、時計が合っていることを確認してください。つながると、自動で動き始めます。
       </>
     ),
   },

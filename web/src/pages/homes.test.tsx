@@ -826,7 +826,7 @@ describe('the settings', () => {
     for (const [said, help] of [
       ['the server refused the credential', '認証情報が違うか'],
       ['another program on this computer uses the UDP port', '別のソフト'],
-      ['no connection so far', 'https://battery.exampleを開けることと'],
+      ['no connection so far', '「https://battery.example」を開けることと'],
     ] as const) {
       expect(main().getByText(said).nextElementSibling?.textContent).toContain(help);
     }

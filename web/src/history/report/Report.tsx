@@ -74,7 +74,7 @@ export function Report({ data, site, limits }: Props) {
       <p className={styles.end} data-wide>
         {measuredText(summary, KINDS[period.kind].self, beginning)}
         {until !== null &&
-          `遅れて届く測定値があるため、${withUnit(formatDay(until), 'までは')}値が変わることがあります。`}
+          `測定値が遅れて届くことがあるため、${withUnit(formatDay(until), 'までは')}値が変わる場合があります。`}
       </p>
     </div>
   );

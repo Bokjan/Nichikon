@@ -43,7 +43,7 @@ export function Battery({ data, period, summary, rows, limits }: Content) {
         >
           {charges !== null &&
             (charges === 0
-              ? `満充電${withUnit(1, '回分未満')}`
+              ? `満充電の${withUnit(1, '回分未満')}`
               : `満充電の約${withUnit(charges, '回分')}`)}
         </Fact>
         <Fact name="空だった時間" value={empty?.time ?? null}>

@@ -5,7 +5,7 @@ import { CONNECTIONS } from '../settings/connections';
 import { OLD_S } from './condition';
 
 const GRID: Record<NonNullable<LiveState['grid']>, string> = {
-  connected: '連系中',
+  connected: '接続中',
   islanded: '自立運転中',
 };
 
@@ -14,8 +14,8 @@ type Found = LiveState['collector']['device'];
 const DEVICES: Record<Exclude<Found, 'found'>, string> = {
   unknown: NONE,
   not_found: '応答なし',
-  other_device_found: '別の機器',
-  several_devices_found: '複数の機器',
+  other_device_found: '別の機器を検出',
+  several_devices_found: '複数の機器を検出',
 };
 
 /**
@@ -45,12 +45,12 @@ export function systemOf(
     if (connection !== 'online') return NONE;
     if (device !== 'found') return DEVICES[device] ?? NONE;
     const fault = isOver ? null : (reading?.value.fault ?? null);
-    return fault === null ? NONE : fault ? '異常あり' : '正常';
+    return fault === null ? NONE : fault ? '異常あり' : '異常なし';
   };
   return [
     { name: 'コレクター', value: connection ? CONNECTIONS[connection] : NONE },
     { name: '蓄電システム', value: deviceText() },
-    { name: '系統', value: grid === null ? NONE : GRID[grid] },
+    { name: '電力会社との接続', value: grid === null ? NONE : GRID[grid] },
     { name: '電池の健康度', value: withUnit(formatPercent(health), '%') },
   ];
 }

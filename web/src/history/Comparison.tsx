@@ -152,7 +152,7 @@ function Body({ data, comparison, period, firstDay, site }: BodyProps) {
     return (
       <>
         <p className={styles.about}>
-          同じ{name}です。比較する{name}を選び直してください。
+          表示中の{name}と同じです。比較するには、別の{name}を選んでください。
         </p>
         {/* One comes past it on the way through other periods, which have the same rows there. */}
         {compared && <Differences {...{ period, other, compare, compared, isSame }} />}
@@ -341,7 +341,7 @@ function Differences({ period, other, compare, compared, isSame }: DifferencesPr
                   {/* On the smallest phones, a percentage is on a line of its own. */}
                   <td>
                     {SPACE}
-                    {row.place && <span className={styles.percent}>{SPACE}</span>}
+                    <span className={row.place ? styles.percent : pointsClass}>{SPACE}</span>
                   </td>
                 </>
               ) : (
@@ -353,6 +353,12 @@ function Differences({ period, other, compare, compared, isSame }: DifferencesPr
                       {row.difference}
                       {row.isNoted && '※'}
                     </span>
+                    {row.unit !== null && (
+                      <span aria-hidden="true" className={pointsClass}>
+                        {' '}
+                        {row.unit}
+                      </span>
+                    )}
                     {row.percent !== null && <span className={styles.percent}> {row.percent}</span>}
                   </td>
                 </>
@@ -365,13 +371,24 @@ function Differences({ period, other, compare, compared, isSame }: DifferencesPr
   );
 }
 
-/** A cell without anything in it, as wide as with a text. */
-const Room = ({ text }: { text: string }) => <td className={styles.room} data-text={text} />;
+/** Of the word after the difference of two shares. */
+const pointsClass = `${styles.percent} ${styles.points}`;
 
-/** With the year above the rest where both do not fit beside each other. */
+/** A cell without anything in it, as wide and as high as with a text. */
+const Room = ({ text }: { text: string }) => (
+  <td>
+    {partsOf(text).map((part) => (
+      <span key={part} className={`${styles.part} ${styles.room}`} data-text={part} />
+    ))}
+  </td>
+);
+
 const Name = ({ text }: { text: string }) =>
-  text.split(/(?<=年)/).map((part) => (
+  partsOf(text).map((part) => (
     <span key={part} className={styles.part}>
       {part}
     </span>
   ));
+
+/** The year, the rest, and what makes it a week. They are below each other where they do not fit on one line. */
+const partsOf = (text: string) => text.split(/(?<=年)|(?<=日)(?=の週)/);

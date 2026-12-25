@@ -205,7 +205,7 @@ describe('the address', () => {
 
   it('says of a day that has not come yet that it has not, and asks for nothing', async () => {
     await open('/sites/1/history/day/2026-12-25');
-    expect(screen.getByText('この日はまだ来ていません')).toBeDefined();
+    expect(screen.getByText('この日はまだ始まっていません')).toBeDefined();
     expect(server.periods).toEqual([]);
     expect([isOff('次の日'), isOff('前の日'), isOff('今日')]).toEqual([true, false, false]);
     await press('前の日');
@@ -1197,7 +1197,7 @@ describe('longer periods', () => {
     expect(address()).toBe('/sites/1/history/year/2021-12-25');
     cleanup();
     await open('/sites/1/history/month/2027-01-01');
-    expect(screen.getByText('この月はまだ来ていません')).toBeDefined();
+    expect(screen.getByText('この月はまだ始まっていません')).toBeDefined();
   });
 
   it('say so if there are readings, but no energy', async () => {
@@ -2098,6 +2098,7 @@ describe('comparing', () => {
     expect(server.periods.slice(3)).toEqual(['energy 2025-11-01 2025-12-01 day']);
     expect(comparison()).toContain('対象：2025年11月');
     expect(difference('発電')).toEqual(['370.2', '740.4', '370.2 kWh少ない−370.2 −50%']);
+    expect(difference('自給率')).toEqual(['75', '75', '同じ±0 ポイント']);
     await choose('なし');
     expect(address()).toBe('/sites/1/history/month/2026-11-10');
     expect(screen.queryByRole('region', { name: '比較' })).toBeNull();
@@ -2287,7 +2288,7 @@ describe('comparing', () => {
     expect(isGone()).toBe(false);
     cleanup();
     await open('/sites/1/history/day/2027-01-05');
-    expect(screen.getByText('この日はまだ来ていません')).toBeDefined();
+    expect(screen.getByText('この日はまだ始まっていません')).toBeDefined();
     expect(isGone()).toBe(true);
   });
 
@@ -2520,7 +2521,7 @@ describe('comparing', () => {
     await press('比較');
     expect(address()).toBe('/sites/1/history/week/2026-12-10?compare=2025-03-04');
     expect([openDialog(), document.activeElement]).toEqual([null, compareList()]);
-    expect((compareList() as HTMLSelectElement).selectedOptions[0]?.text).toBe('2025年3月3日～');
+    expect((compareList() as HTMLSelectElement).selectedOptions[0]?.text).toBe('2025年3月3日の週');
     expect(comparison()).toContain('対象：2025年3月3日（月）～3月9日（日）');
   });
 
@@ -2605,7 +2606,7 @@ describe('comparing', () => {
     expect(charts()).toHaveLength(5);
     await press('前の日');
     expect(address()).toBe('/sites/1/history/day/2026-12-03?compare=2026-12-03');
-    expect(comparison()).toContain('同じ日です。比較する日を選び直してください。');
+    expect(comparison()).toContain('表示中の日と同じです。比較するには、別の日を選んでください。');
     expect(comparison()).not.toMatch(/対象|差|－/);
     expect(difference('発電')?.map((cell) => cell.trim())).toEqual(['12.3', '', '']);
     // One line in each chart. They are as many as beside another day, and nothing more is fetched.
@@ -2628,7 +2629,9 @@ describe('comparing', () => {
       ['年', '年'],
     ] as const) {
       await press(kind);
-      expect(comparison()).toContain(`同じ${name}です。比較する${name}を選び直してください。`);
+      expect(comparison()).toContain(
+        `表示中の${name}と同じです。比較するには、別の${name}を選んでください。`,
+      );
     }
   });
 

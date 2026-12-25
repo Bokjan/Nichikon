@@ -76,7 +76,7 @@ export function conclusionOf({ period, energy, whole, yearAgo, beginning }: Know
     // Of a beginning, the sentence itself speaks, but not of anything else.
     ...(isAll || (beginning !== null && isWhole({ ...whole, late: 0 }))
       ? []
-      : ['電力量は実際と異なることがあります。理由は「電力量」の＊にあります。']),
+      : ['電力量は実際と異なることがあります。理由は、下の「電力量」の＊に書いてあります。']),
   ];
   const { parts, problem } = sourceOf(energy);
   if (problem === 'nothing' || parts === null) {
@@ -88,16 +88,17 @@ export function conclusionOf({ period, energy, whole, yearAgo, beginning }: Know
       ],
     };
   }
-  const amounts = `${from}消費${kwh(used)}`;
+  // Not as a part of it: what was bought can also have gone into the battery.
+  const amounts = `${from}消費${kwh(used)}に対し、買電は${kwh(bought)}でした。`;
   if (parts.own.percent === 0) {
     const isMore = problem === 'more_bought' && formatEnergy(used) !== formatEnergy(bought);
     return {
       start: isMore
-        ? '買った電気が、使った電気より多くなりました。'
-        : '使った電気と同じ量を買いました。',
+        ? '買った電気の量が、使った量を上回りました。'
+        : '買った電気の量は、使った量と同じでした。',
       ...{ number: null, end: '' },
       details: [
-        `${amounts}に対し、買電は${kwh(bought)}でした。`,
+        amounts,
         ...(isMore ? ['買電には、蓄電池への充電などに使った分も含まれています。'] : []),
         ...more,
       ],
@@ -109,9 +110,19 @@ export function conclusionOf({ period, energy, whole, yearAgo, beginning }: Know
       details: [`${from}消費は${kwh(used)}で、買電はありませんでした。`, ...more],
     };
   }
+  if (parts.own.percent < 1) {
+    return {
+      ...{
+        start: '買わずにまかなえたのは、使った電気の',
+        number: parts.own.share,
+        end: 'でした。',
+      },
+      details: [amounts, ...more],
+    };
+  }
   return {
     ...{ start: '使った電気の', number: parts.own.share, end: 'を、買わずにまかないました。' },
-    details: [`${amounts}のうち、買電は${kwh(bought)}でした。`, ...more],
+    details: [amounts, ...more],
   };
 }
 
@@ -235,8 +246,9 @@ export function tooFewText(count: number, unit: 'day' | 'month'): string | null 
 export function leftOutText(rows: readonly Row[], unit: 'day' | 'month'): string | null {
   const count = rows.filter((row) => !row.isBefore && !isKnown(row)).length;
   if (count === 0) return null;
-  const text = withUnit(count, unit === 'day' ? '日' : 'か月');
-  return `電力量が正確に分からない${unit === 'day' ? '日' : '月'}（${text}）は除いています。`;
+  // 「10日」 alone would be the tenth.
+  const text = withUnit(count, unit === 'day' ? '日分' : 'か月分');
+  return `電力量が正確に分からない${unit === 'day' ? '日' : '月'}は除いています（${text}）。`;
 }
 
 /** For how many minutes there is no reading, single ones included. */
@@ -259,7 +271,8 @@ export function absentText(
     .map((kind) => COUNTED[kind]);
   if (names.length === 0 || summary.energy.samples === 0) return null;
   const isAll = missingMinutes(summary) <= TOLERANCE_MS / MINUTE_MS && !isNew;
-  return `${isAll ? '' : '測定できた時間内では、'}${names.join('、')}はありませんでした。`;
+  const none = names.length > 1 ? names.map((name) => `${name}も`).join('') : `${names[0]}は`;
+  return `${isAll ? '' : '測定できた範囲では、'}${none}ありませんでした。`;
 }
 
 /** 「測定できた時間は、この月の99%以上です。」 */
@@ -270,6 +283,6 @@ export function measuredText(
 ): string | null {
   if (expected_samples <= 0) return null;
   const share = shareText(Math.min((energy.samples / expected_samples) * 100, 100));
-  const of = beginning === null ? `${self}の` : `${beginning}に始めてからの`;
+  const of = beginning === null ? `${self}の` : `測定を始めた${withUnit(beginning, '以降の')}`;
   return `測定できた時間は、${of}${withUnit(share, 'です。')}`;
 }

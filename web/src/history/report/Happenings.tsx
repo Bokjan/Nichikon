@@ -4,7 +4,7 @@ import ui from '../../ui/ui.module.css';
 import { longText } from '../details/capacity';
 import { lackingIn } from '../EventNotes';
 import { eventsOf, missingIn, unusualIn } from '../events';
-import { addressOf } from '../period';
+import { addressOf, KINDS } from '../period';
 import { type Row, runsOf } from '../rows';
 import { type Content, choiceOf } from './content';
 import facts from './Facts.module.css';
@@ -32,7 +32,7 @@ export function Happenings({ data, site, limits, period, summary, rows, whole }:
     <section aria-labelledby="happenings" className={ui.card}>
       <div className={ui.head}>
         <h2 id="happenings" className={ui.title}>
-          出来事
+          {KINDS[period.kind].self}の出来事
         </h2>
       </div>
       <dl className={facts.happenings}>

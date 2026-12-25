@@ -68,7 +68,7 @@ export function Battery({ data, limits, site }: Props) {
         <Fact
           name="電池の健康度"
           value={health === null ? null : withUnit(health, '%')}
-          about={`機器が計算した値です（期間内の最後）。${withUnit(100, '%')}は劣化がない状態です。`}
+          about={`機器が計算した、期間内の最後の値です。${withUnit(100, '%')}は劣化がない状態です。`}
         />
       </dl>
       {(period.kind === 'year' || period.kind === 'all') &&

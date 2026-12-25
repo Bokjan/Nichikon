@@ -65,7 +65,7 @@ export function AverageDay({ data, site, limits, period }: Content) {
         <NoCharts
           text={
             averages
-              ? `電力量が分かる日が${enough}に満たないため、表示できません。`
+              ? `電力量が分かる日が${withUnit(LEAST_DAYS, '日')}に満たないため、表示できません。`
               : '取得できません。自動でもう一度試します。'
           }
           height={6}
@@ -82,7 +82,7 @@ function textOf(averages: Averages): string {
   const all = averages.flatMap(({ name, average }) => {
     const highest = highestOf(average);
     if (!highest) return [];
-    return [`${name}は${hoursText(highest.hours)}（${inKwh(highest.value)}）`];
+    return [`${name}が${hoursText(highest.hours)}（${inKwh(highest.value)}）`];
   });
   return all.length === 0 ? '' : `最も多い時間帯は、${all.join('、')}です。`;
 }

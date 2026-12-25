@@ -37,7 +37,7 @@ const MOST_ALIKE = 3;
 /** What stood out: single days, in a year also its months, and the highest power. */
 export function Records({ site, period, summary, rows, days }: Content) {
   const isMonth = period.kind === 'month';
-  const title = isMonth ? 'この月の記録' : 'この年の記録';
+  const title = isMonth ? 'この月のハイライト' : 'この年のハイライト';
   const known = days.filter(isKnown);
   const shared = known.filter((row) => shareOf(row) !== null);
   const months = isMonth ? [] : rows.filter(isKnown);
@@ -51,7 +51,8 @@ export function Records({ site, period, summary, rows, days }: Content) {
       {count >= LEAST[unit] &&
         found &&
         (found.rows.length > MOST_ALIKE
-          ? withUnit(found.rows.length, unit === 'day' ? '日' : 'か月')
+          ? // Without 「計」, 「5日」 would be the fifth.
+            `計${withUnit(found.rows.length, unit === 'day' ? '日' : 'か月')}`
           : found.rows.map(({ date }) => (
               <Link key={date} to={addressOf(site.id, choiceOf(date ?? '', unit))}>
                 {nameOf(date ?? '', unit)}
@@ -86,35 +87,35 @@ export function Records({ site, period, summary, rows, days }: Content) {
         {!isMonth && (
           <>
             {one(
-              '最も発電した月',
+              '発電が最も多かった月',
               highestAmount(months, (i) => i.pv_wh),
               'month',
               months.length,
             )}
             {one(
-              '最も買電した月',
+              '買電が最も多かった月',
               highestAmount(months, (i) => i.bought_wh),
               'month',
               months.length,
             )}
-            {one('自給率が最も高い月', extremeShare(months, 1), 'month', months.length)}
-            {one('自給率が最も低い月', extremeShare(months, -1), 'month', months.length)}
+            {one('自給率が最も高かった月', extremeShare(months, 1), 'month', months.length)}
+            {one('自給率が最も低かった月', extremeShare(months, -1), 'month', months.length)}
           </>
         )}
         {one(
-          '最も発電した日',
+          '発電が最も多かった日',
           highestAmount(known, (i) => i.pv_wh),
           'day',
           known.length,
         )}
         {one(
-          '最も使った日',
+          '消費が最も多かった日',
           highestAmount(known, (i) => i.house_wh),
           'day',
           known.length,
         )}
         <Fact
-          name={`自給率${withUnit(MOSTLY_PERCENT, '%以上の日')}`}
+          name={`自給率${withUnit(MOSTLY_PERCENT, '%以上の日数')}`}
           value={
             shared.length < LEAST.day ? null : withUnit(shared.filter(isMostlyOwn).length, '日')
           }

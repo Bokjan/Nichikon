@@ -689,7 +689,7 @@ describe('the battery and the peaks', () => {
     ]);
     expect(facts(BATTERY)[1]?.[2]).toBe('測定できた時間の10%です。');
     expect(facts(BATTERY)[3]?.[2]).toContain('実際に測ったものではありません');
-    expect(facts(BATTERY)[4]?.[2]).toContain('機器が計算した値です');
+    expect(facts(BATTERY)[4]?.[2]).toContain('機器が計算した、期間内の最後の値です');
     expect(text(item(BATTERY))).not.toContain('一部欠測');
   });
 
@@ -809,7 +809,7 @@ describe('the battery and the peaks', () => {
     await open('/sites/1/history/day/2026-12-01');
     expect(facts(PEAKS)).toEqual([
       ['消費', '－', '測定値がありません。'],
-      ['発電', '－', '測定できた時間内では、発電はありませんでした。'],
+      ['発電', '－', '測定できた範囲では、発電はありませんでした。'],
     ]);
     expect(text(item(PEAKS))).not.toContain('時刻がこの範囲');
     expect(text(item(PEAKS))).toContain('一部欠測');
@@ -819,9 +819,9 @@ describe('the battery and the peaks', () => {
   it.each([
     [40, false, '発電はありませんでした。'],
     // While nobody measured, the counter went on.
-    [22_400, false, '測定できた時間内では、発電はありませんでした。'],
-    [null, false, '測定できた時間内では、発電はありませんでした。'],
-    [0, true, '測定できた時間内では、発電はありませんでした。'],
+    [22_400, false, '測定できた範囲では、発電はありませんでした。'],
+    [null, false, '測定できた範囲では、発電はありませんでした。'],
+    [0, true, '測定できた範囲では、発電はありませんでした。'],
   ])('says that there was no generation only if the counter agrees: %s', async (...given) => {
     const [pv_wh, is_partial, about] = given;
     server.energy = { ...KNOWN, pv_wh };

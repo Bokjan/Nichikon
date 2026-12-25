@@ -444,8 +444,8 @@ describe('what differs', () => {
       { here: side(...NOVEMBER, here), there: side(...SEPTEMBER, there) },
       NAMES,
     );
-    const { difference, percent, words } = rows.find((row) => row.name === name) ?? {};
-    return [difference, percent, words];
+    const { difference, percent, words, unit } = rows.find((row) => row.name === name) ?? {};
+    return [`${difference}${unit ?? ''}`, percent, words];
   };
 
   it('has a sign, a percentage and words', () => {
@@ -483,13 +483,13 @@ describe('what differs', () => {
       { house_wh: 10_000, bought_wh: 3000 },
       { house_wh: 10_000, bought_wh: 5000 },
     ];
-    expect(row(here, there, '自給率')).toEqual(['+20 pt', null, '20ポイント高い']);
-    expect(row(there, here, '自給率')).toEqual(['−20 pt', null, '20ポイント低い']);
+    expect(row(here, there, '自給率')).toEqual(['+20ポイント', null, '20ポイント高い']);
+    expect(row(there, here, '自給率')).toEqual(['−20ポイント', null, '20ポイント低い']);
     expect(row({ pv_wh: 0 }, {}, '自家消費率')[0]).toBe(NONE);
     // 69.6 and 65.4 are shown as 70 and 65.
     expect(
       row({ house_wh: 1000, bought_wh: 304 }, { house_wh: 1000, bought_wh: 346 }, '自給率')[0],
-    ).toBe('+5 pt');
+    ).toBe('+5ポイント');
   });
 
   it('is not known as long as one of them is not there, which leaves the other one', () => {
@@ -659,13 +659,13 @@ it('names both periods as short as they are clear', () => {
   expect(names('day', '2026-12-24', 'previous')).toEqual(['24日', '23日', '前日（12月23日）']);
   expect(names('day', '2026-01-01', 'previous')?.[2]).toBe('前日（2025年12月31日）');
   expect(names('week', '2026-12-24', 'previous')).toEqual([
-    ...['この週', '前週', '前週（12月14日～）'],
+    ...['この週', '前週', '前週（12月14日の週）'],
   ]);
   expect(names('week', '2026-12-24', 'year')).toEqual([
-    ...['この週', '前年', '前年（2025年12月22日～）'],
+    ...['この週', '前年', '前年（2025年12月22日の週）'],
   ]);
   // Both begin in the same year.
-  expect(names('week', '2025-01-01', 'year')?.[2]).toBe('前年（2024年1月1日～）');
+  expect(names('week', '2025-01-01', 'year')?.[2]).toBe('前年（2024年1月1日の週）');
   expect(names('month', '2026-01-05', 'previous')).toEqual(['1月', '12月', '前月（2025年12月）']);
   expect(names('month', '2026-12-05', 'year')).toEqual(['2026年', '2025年', '前年（2025年12月）']);
   expect(names('year', '2026-12-05', 'previous')).toEqual(['2026年', '2025年', '前年（2025年）']);
@@ -697,8 +697,8 @@ it('names a period that was chosen by its date, with the year only if that is an
     ...['2026年12月3日（木）', '2025年12月24日,2026年12月3日'],
   ]);
   expect(names('week', '2026-12-24', '2026-12-03')).toEqual([
-    ...['11月30日～', '11月30日の週', '比較（11月30日～）', '比較'],
-    ...['11月30日（月）～12月6日（日）', 'この週,11月30日～'],
+    ...same('11月30日の週'),
+    ...['11月30日（月）～12月6日（日）', 'この週,11月30日の週'],
   ]);
   expect(names('month', '2026-02-24', '2026-12-03')).toEqual([
     ...same('12月'),
@@ -713,7 +713,7 @@ it('names a period that was chosen by its date, with the year only if that is an
     ...['2026年', '2022年,2026年'],
   ]);
   const longest = (['day', 'week', 'month', 'year'] as Kind[]).map(longestNameOf);
-  expect(longest).toEqual(['2026年12月28日', '2026年12月28日～', '2026年12月', '2026年']);
+  expect(longest).toEqual(['2026年12月28日', '2026年12月28日の週', '2026年12月', '2026年']);
 });
 
 it('begins the choice of another period with what is compared, on the same day of it', () => {

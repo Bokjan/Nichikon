@@ -38,7 +38,7 @@ export function ReportPage() {
     return (
       <Message
         title="このレポートは表示できません"
-        text="アドレスの年か月が正しくありません。"
+        text="アドレスの年月が正しくありません。"
         action={{ label: '履歴を表示', run: addressOf(site.id, { kind: 'month', date: null }) }}
       />
     );
@@ -191,8 +191,8 @@ function NoReport({ site, period, today, first }: NoReportProps) {
     return (
       <Message
         title="まだ記録がありません"
-        text={`測定を始めた後、${name}が終わるとレポートが表示されます。`}
-        action={{ label: '現在を表示', run: `/sites/${site.id}` }}
+        text={`測定を始めた${name}が終わると、レポートが表示されます。`}
+        action={{ label: '「現在」を開く', run: `/sites/${site.id}` }}
       />
     );
   }
@@ -218,7 +218,7 @@ function NoReport({ site, period, today, first }: NoReportProps) {
     const text = isThisYear ? withUnit(month, '月') : titleOf(period);
     return (
       <Message
-        title={from > today ? `${self}はまだ来ていません` : `${self}のレポートはまだありません`}
+        title={from > today ? `${self}はまだ始まっていません` : `${self}のレポートはまだありません`}
         text={`${text}が終わると表示されます。`}
         action={
           last
