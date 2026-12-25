@@ -126,7 +126,10 @@ says_not() {
 }
 sql() { PGOPTIONS="-c client_min_messages=warning" "$pg/psql" -XqAt -v ON_ERROR_STOP=1 -U nichikon -d "$1" -c "$2"; }
 server() { cat "$work/state/server" 2>/dev/null || echo stopped; }
-backups() { find "$home/backups" -name 'nichikon-*.dump' | wc -l | tr -d ' '; }
+backups() {
+    find -H "$home/backups" -maxdepth 1 -type f | grep -cE '/nichikon-[0-9]{8}T[0-9]{6}Z\.dump$' || true
+}
+suspicious() { find -H "$home/backups" -name 'nichikon-2*.suspicious'; }
 databases() { sql postgres "SELECT string_agg(datname, ' ' ORDER BY datname) FROM pg_database WHERE datname LIKE 'nichikon%'"; }
 
 # --- Deployment ---------------------------------------------------------------------------------------------
@@ -184,6 +187,7 @@ add_users() {
 FAKE_MACHINE=aarch64
 second=$(commit second)
 expect "an update" 0 "To go back: cd $home && ./start.sh $first" deploy somebody@battery.example.com
+case $output in *"backups/keep.dump"*) ;; *) same "the hint about the backup" "$output" "with keep.dump" ;; esac
 same "the server" "$(server)" "$second"
 same "the program" "$(cat "$home/image/nichikon-server")" aarch64-unknown-linux-musl
 same "the password" "$(sed -n 's/^POSTGRES_PASSWORD=//p' "$home/.env")" "$password"
@@ -215,14 +219,22 @@ expect "a check" 0 2000 backup --check "$good"
 head -c 20000 "$good" >"$work/some.dump"
 expect "a check of a part" 1 "" backup --check "$work/some.dump"
 
-# Older than 14 days, and younger.
-old=$home/backups/nichikon-20200101T000000Z.dump
-recent=$home/backups/nichikon-20200102T000000Z.dump
-cp "$good" "$old"
-cp "$good" "$recent"
-days_ago() { python3 -c "import time; print(time.strftime('%Y%m%d%H%M', time.localtime(time.time() - $1 * 86400)))"; }
-touch -t "$(days_ago 15)" "$old"
-touch -t "$(days_ago 13)" "$recent"
+cp "$good" "$work/good.dump"
+
+# With the good one, there are 16. Their files are the newer, the older their names are.
+dated() { echo "$home/backups/nichikon-202001${1}T000000Z.dump"; }
+for day in 15 14 13 12 11 10 09 08 07 06 05 04 03 02 01; do
+    cp "$good" "$(dated "$day")"
+    touch -t "202101$((32 - ${day#0}))0000" "$(dated "$day")"
+done
+# Of somebody else. Some come first in the order of the names, some last.
+mkdir "$home/backups/kept"
+for name in nichikon-20200101T000000Z-kept.dump nichikon-2020.dump "nichikon-before the move.dump" \
+    nichikon-20200101T000000Z.dump.copy my-nichikon-20200101T000000Z.dump \
+    kept/nichikon-20200101T000000Z.dump nichikon-kept.suspicious; do
+    echo mine >"$home/backups/$name"
+done
+foreign() { grep -rlx mine "$home/backups/" | wc -l | tr -d ' '; }
 
 for code in 0 1; do
     expect "a broken dump with code $code" 1 "backup failed" with BROKEN=pg_dump with BROKEN_CODE=$code backup
@@ -230,21 +242,67 @@ done
 sleep 1
 sql nichikon "BEGIN; CREATE TABLE users_before AS SELECT * FROM users; TRUNCATE users CASCADE; COMMIT"
 expect "a backup without users" 1 "no backup deleted" backup
-suspicious=$(find "$home/backups" -name '*.suspicious')
-same "backups after failures" "$(backups)" 3
-same "suspicious ones" "$(find "$home/backups" -name '*.suspicious' | wc -l | tr -d ' ')" 1
+first_suspicious=$(suspicious)
+same "backups after failures" "$(backups)" 16
+same "suspicious ones" "$(suspicious | wc -l | tr -d ' ')" 1
 same "leftovers" "$(find "$home/backups" -name '.*.dump*' -o -name '.nichikon*' | wc -l | tr -d ' ')" 0
 sql nichikon "INSERT INTO users OVERRIDING SYSTEM VALUE SELECT * FROM users_before LIMIT 1; DROP TABLE users_before"
 sleep 1
 expect "a backup that is far too small" 1 "no backup deleted" backup
-same "suspicious ones after the second" "$(find "$home/backups" -name '*.suspicious' | wc -l | tr -d ' ')" 1
-[ ! -e "$suspicious" ] || same "the older suspicious one" there deleted
+same "backups after another" "$(backups)" 16
+same "suspicious ones after the second" "$(suspicious | wc -l | tr -d ' ')" 1
+[ ! -e "$first_suspicious" ] || same "the older suspicious one" there deleted
 add_users again 1999
 sleep 1
 expect "the next good backup" 0 "2000 users" backup
-[ ! -e "$old" ] || same "the backup of 15 days ago" there deleted
-[ -e "$recent" ] || same "the backup of 13 days ago" deleted there
-same "backups" "$(backups)" 3
+same "backups after 17" "$(backups)" 14
+for day in 01 02 03; do
+    [ ! -e "$(dated $day)" ] || same "the backup of day $day" there deleted
+done
+[ -e "$(dated 04)" ] || same "the backup of day 04" deleted there
+sleep 1
+expect "one more" 0 "2000 users" backup
+same "backups after 15" "$(backups)" 14
+[ ! -e "$(dated 04)" ] || same "the backup of day 04" there deleted
+[ -e "$(dated 05)" ] || same "the backup of day 05" deleted there
+rm "$(dated 14)"
+sleep 1
+expect "the fourteenth" 0 "2000 users" backup
+same "backups after 14" "$(backups)" 14
+[ -e "$(dated 05)" ] || same "the oldest of 14" deleted there
+
+# The clock was wrong for a while.
+for day in 01 02 03 04 05 06 07 08 09 10 11 12 13 14; do
+    cp "$good" "$home/backups/nichikon-209901${day}T000000Z.dump"
+done
+sleep 1
+expect "a backup with later ones" 0 "2000 users" backup
+made=$(echo "$output" | sed -n 's/.*backup made: \([^,]*\),.*/\1/p')
+[ -f "$home/$made" ] || same "the new backup" deleted there
+same "backups with later ones" "$(backups)" 14
+same "files of somebody else" "$(foreign)" 7
+
+# On another disk.
+rm "$home/backups/nichikon-2099"*
+mv "$home/backups" "$work/disk"
+ln -s "$work/disk" "$home/backups"
+for day in 01 02 03 04 05 06 07 08 09 10 11 12 13 14; do
+    cp "$work/good.dump" "$(dated "$day")"
+done
+sleep 1
+expect "a backup through a link" 0 "2000 users" backup
+same "backups through a link" "$(backups)" 14
+[ ! -e "$(dated 01)" ] || same "the oldest one through a link" there deleted
+large=$home/backups/nichikon-20980101T000000Z.dump
+head -c 5000000 /dev/zero >"$large"
+for _ in 1 2; do
+    sleep 1
+    expect "one that is too small, through a link" 1 "no backup deleted" backup
+done
+same "suspicious ones through a link" "$(suspicious | wc -l | tr -d ' ')" 1
+rm "$large"
+same "files of somebody else through a link" "$(foreign)" 7
+cp "$work/good.dump" "$good"
 
 # --- Restore ------------------------------------------------------------------------------------------------
 restore() { "$shell" "$home/restore.sh" "$@"; }

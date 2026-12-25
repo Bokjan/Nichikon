@@ -74,7 +74,11 @@ The version is the commit. `docker compose ps` shows it as part of the image, an
 
 `start.sh` makes a backup, starts the version and waits until it is healthy. Without a backup, it changes nothing. If the version does not work, it shows the log and how to go back to the last one that became healthy, but does not go back by itself.
 
-**After a new migration, an earlier version refuses to start**, because it does not know the database. Repairing it with a newer version loses nothing, so prefer that. Otherwise go back in two steps: start the earlier version, which fails, then restore the backup that was made before the update, with `--replace`. All readings since then are lost.
+**After a new migration, an earlier version refuses to start**, because it does not know the database. Repairing it with a newer version loses nothing, so prefer that. Otherwise, all readings since the update are lost:
+
+1. Give the backup from before the update another name, such as `mv backups/<file> backups/keep.dump`. The next step makes one more backup, which could delete it as the oldest.
+2. Start the earlier version, which fails.
+3. Run `./restore.sh --replace backups/keep.dump`.
 
 PostgreSQL gets its corrections with `docker compose pull nichikon-postgres && docker compose up --detach`.
 
@@ -92,7 +96,7 @@ PostgreSQL gets its corrections with `docker compose pull nichikon-postgres && d
 15 3 * * *  $HOME/nichikon/backup.sh >>$HOME/nichikon/backups/backup.log 2>&1     # crontab -e
 ```
 
-Create `backups/` by calling `./backup.sh` once by hand. Every backup is read completely after it was written. The backups of the last 14 days are kept, but none is deleted if the new one failed or has far less in it than the last one. The exit code is then not 0, and of files that look as if data was missing, only the newest is kept, as `.suspicious`.
+Create `backups/` by calling `./backup.sh` once by hand. Every backup is read completely after it was written. The newest 14 are kept, whatever their age. Backups made by hand or before an update count too, so several updates in a day use up places. If the new one failed or has far less in it than the last one, none is deleted and the exit code is not 0. Of files that look as if data was missing, only the newest is kept, as `.suspicious`. Files with other names are never deleted, so renaming a backup keeps it for good.
 
 **The files contain everything that the server knows** about homes and accounts, though no password or token that could be used. Only their owner can read them. They are on the same disk as the database, so copy them to another place regularly.
 
