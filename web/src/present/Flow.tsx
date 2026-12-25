@@ -49,7 +49,11 @@ export const Flow = memo(function Flow({ reading, isStale }: Props) {
         <Node
           place="house"
           // Not a line of its own, but what comes out of the others.
-          stream={{ label: '消費', direction: isFlowing(used) ? 'to_house' : 'none' }}
+          stream={{
+            label: '消費',
+            place: 'house',
+            direction: isFlowing(used) ? 'to_house' : 'none',
+          }}
           watts={used}
         />
         <Line place="battery" stream={battery} watts={battery_power_w} isMoving={!isStale} />
@@ -72,10 +76,15 @@ interface NodeProps {
   watts: number | null;
 }
 
-function Node({ place, stream: { label, direction }, watts }: NodeProps) {
+function Node({ place, stream: { label, place: color, direction }, watts }: NodeProps) {
   const Icon = PLACE_ICONS[place];
   return (
-    <p className={styles.node} data-place={place} data-idle={direction === 'none' || undefined}>
+    <p
+      className={styles.node}
+      data-place={place}
+      data-color={color}
+      data-idle={direction === 'none' || undefined}
+    >
       <Icon />
       <span className={styles.name}>{label}</span>{' '}
       <span className={styles.number}>{formatPower(watts)}</span>
@@ -101,7 +110,7 @@ interface LineProps {
  * Decoration: the names of the nodes already say where the power flows. If that is not known, there
  * is no line at all, since a thin one says that nothing flows.
  */
-function Line({ place, stream: { direction }, watts, isMoving }: LineProps) {
+function Line({ place, stream: { place: color, direction }, watts, isMoving }: LineProps) {
   const towards = TOWARDS_HOUSE[place];
   const arrow =
     direction === 'none' ? 'none' : direction === 'to_house' ? towards : OPPOSITE[towards];
@@ -109,6 +118,7 @@ function Line({ place, stream: { direction }, watts, isMoving }: LineProps) {
     <span
       className={styles.line}
       data-place={place}
+      data-color={color}
       data-arrow={arrow}
       data-unknown={watts === null || undefined}
       data-moving={(isMoving && direction !== 'none') || undefined}

@@ -124,10 +124,15 @@ export const InfoIcon = () => (
   </Icon>
 );
 
-/** The four things between which power flows, each with its icon everywhere. */
+/**
+ * The four things between which power flows, each with its icon everywhere. What flows the other way, to the grid
+ * and from the battery, only has another colour.
+ */
 export const PLACE_ICONS = {
   solar: SunIcon,
   grid: GridIcon,
+  sold: GridIcon,
   house: HouseIcon,
   battery: BatteryIcon,
+  discharged: BatteryIcon,
 } as const;

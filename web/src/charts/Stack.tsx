@@ -3,7 +3,7 @@ import type { Scale, Tick } from './axis';
 import { HOURS_HEIGHT, leftAt, NO_HOURS_HEIGHT, PLOT } from './geometry';
 import { Lanes, lanesHeight, Marks } from './Marks';
 import type { Lane, Mark } from './markTypes';
-import { PLACE } from './meaning';
+import { colorAt, PLACE } from './meaning';
 import type { Series } from './option';
 import { Probe } from './Probe';
 import {
@@ -172,6 +172,7 @@ export function Stack(props: Props) {
               >
                 <LineChart
                   {...{ series, scale, stepMinutes, offset, view, ticks, hasTickLines, hasHours }}
+                  height={chart.height}
                 />
               </Plot>
             </div>
@@ -229,7 +230,8 @@ function Plot(props: PlotProps) {
       <Suspense>{props.children}</Suspense>
       <PresentLine {...{ present, bottom, isNamed }} />
       {index !== null &&
-        series.map(({ color, values, meaning = 'moment', isPale, stepMinutes }) => {
+        series.map((one) => {
+          const { color, values, meaning = 'moment', isPale, stepMinutes } = one;
           // Those of another period have steps of their own.
           const own = stepMinutes === undefined ? index : Math.floor((minute ?? 0) / stepMinutes);
           const value = values[own] ?? null;
@@ -247,7 +249,7 @@ function Plot(props: PlotProps) {
               style={{
                 left: leftAt(part),
                 top: `${PLOT.top + inner * (1 - (value - min) / (scale.max - min))}rem`,
-                background: `var(${color})`,
+                background: `var(${colorAt(one, value)})`,
               }}
             />
           );

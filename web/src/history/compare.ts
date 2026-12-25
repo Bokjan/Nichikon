@@ -1,4 +1,5 @@
 import type { EnergyItem } from '../api/client';
+import type { Key } from '../charts/parts';
 import { AMOUNTS } from '../energy/columns';
 import { DOUBTS, type Doubt, doubtsOf } from '../energy/doubts';
 import { limitsOf, TOLERANCE_MS } from '../energy/power';
@@ -275,7 +276,7 @@ const LEAST_WH = 1000;
 const MOST_PERCENT = 200;
 
 export interface Difference {
-  readonly place: 'solar' | 'house' | 'grid' | 'battery' | null;
+  readonly place: Key['place'] | null;
   readonly name: string;
   readonly here: string;
   readonly there: string;

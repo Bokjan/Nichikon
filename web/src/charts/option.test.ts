@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { colorAt } from './meaning';
 import { type Bars, barOption, lineOption, near, toPoints } from './option';
 
 it('interrupts a line where nothing was measured', () => {
@@ -25,7 +26,7 @@ it('takes its colours from the style sheets and does not join over gaps', () => 
   const option = lineOption(
     {
       series: [{ color: '--solar', values: [1, null, 0], isArea: true }],
-      stepMinutes: 1,
+      ...{ stepMinutes: 1, height: 10 },
       view: { from: 0, to: 1380 },
       ticks: [
         { at: 0, label: '0時' },
@@ -68,7 +69,7 @@ it('goes both ways from 0, which stands out', () => {
   const option = lineOption(
     {
       series: [{ color: '--grid', values: [1], meaning: 'average' }],
-      stepMinutes: 60,
+      ...{ stepMinutes: 60, height: 10 },
       view: { from: 0, to: 1440 },
       ticks: [
         { at: 0, label: '' },
@@ -97,6 +98,54 @@ it('goes both ways from 0, which stands out', () => {
   expect((option.series as { step?: string }[])[0]?.step).toBe('end');
 });
 
+it('has another colour on one side of 0, also in its area and in a dot', () => {
+  const styleOf = (sides: { above?: '--sold'; below?: '--discharged' }) => {
+    const { series } = lineOption(
+      {
+        series: [{ color: '--grid', ...sides, values: [2, null, 0, null, -1], isArea: true }],
+        ...{ stepMinutes: 1, view: { from: 0, to: 5 }, ticks: [] },
+        // 10 pixels in a rem: the plot goes from 5 to 95, and 0 is at 65.
+        ...{ scale: { min: -1, max: 2, interval: 1 }, hasHours: false, height: 10 },
+      },
+      { color: (name) => name, font: 'f', fontSize: 12, rem: 10 },
+    );
+    type Colored = { itemStyle: { color: string } };
+    const [line] = series as {
+      lineStyle: { color: unknown };
+      areaStyle: { color: unknown };
+      data: (Colored | unknown[])[];
+    }[];
+    expect(line?.areaStyle.color).toEqual(line?.lineStyle.color);
+    const dots = line?.data.flatMap((point) => ('itemStyle' in point ? [point] : []));
+    return { color: line?.lineStyle.color, dots: dots?.map(({ itemStyle }) => itemStyle.color) };
+  };
+  expect(styleOf({})).toEqual({ color: '--grid', dots: ['--grid', '--grid', '--grid'] });
+  // Beside the line along 0, which is 2 pixels wide and has the usual colour.
+  const change = (offset: number, upper: string, lower: string) =>
+    expect.objectContaining({
+      ...{ y: 0, y2: 100, global: true },
+      colorStops: [
+        { offset: 0, color: upper },
+        { offset, color: upper },
+        { offset, color: lower },
+        { offset: 1, color: lower },
+      ],
+    });
+  expect(styleOf({ above: '--sold' })).toEqual({
+    color: change(0.64, '--sold', '--grid'),
+    dots: ['--sold', '--grid', '--grid'],
+  });
+  expect(styleOf({ below: '--discharged' })).toEqual({
+    color: change(0.66, '--grid', '--discharged'),
+    dots: ['--grid', '--grid', '--discharged'],
+  });
+  // What is shown as 0.00 kW is neither, as in its name.
+  const both = { color: '--grid', above: '--sold', below: '--discharged', values: [] } as const;
+  expect([0.005, 0.004, -0.004, -0.005].map((value) => colorAt(both, value))).toEqual([
+    ...['--sold', '--grid', '--grid', '--discharged'],
+  ]);
+});
+
 it('draws only what is visible, and goes on to the next value on each side', () => {
   const points = toPoints([1, 2, 3, null, 5, 6, 7], 1, 'moment', 100);
   expect(points[0]).toEqual([100, 1]);
@@ -114,7 +163,7 @@ it('has a line at the first and the last time, unless they are at the edges', ()
   const edges = (from: number, to: number) => {
     const theme = { color: (name: string) => name, font: 'f', fontSize: 12, rem: 16 };
     const lines = {
-      ...{ series: [], stepMinutes: 1, scale: { max: 1, interval: 1 }, hasHours: true },
+      ...{ series: [], stepMinutes: 1, scale: { max: 1, interval: 1 }, hasHours: true, height: 10 },
       ...{ view: { from, to }, hasTickLines: true },
       ticks: [60, 120].map((at) => ({ at, label: '' })),
     };
@@ -132,7 +181,7 @@ it('has a stronger line where a day begins, whether or not the first one is draw
     const theme = { color: (name: string) => name, font: 'f', fontSize: 12, rem: 16 };
     const ticks = [720, 1440, 2160].map((at) => ({ at, label: '', isDay: at === 1440 }));
     const lines = {
-      ...{ series: [], stepMinutes: 1, scale: { max: 1, interval: 1 }, hasHours: true },
+      ...{ series: [], stepMinutes: 1, scale: { max: 1, interval: 1 }, hasHours: true, height: 10 },
       ...{ view: { from, to: 2200 }, ticks, hasTickLines: true },
     };
     const { splitLine } = lineOption(lines, theme).xAxis as {
@@ -160,7 +209,7 @@ it('draws a line of another period with its own steps, behind and with dashes', 
         { color: '--solar', values: [3, 4], meaning: 'average', isPale: true, stepMinutes: 15 },
       ],
       ...{ stepMinutes: 1, offset: 10, ticks: [], view: { from: 0, to: 60 } },
-      ...{ scale: { max: 4, interval: 1 }, hasHours: false },
+      ...{ scale: { max: 4, interval: 1 }, hasHours: false, height: 10 },
     },
     { color: (name) => name, font: 'f', fontSize: 12, rem: 16 },
   );

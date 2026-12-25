@@ -474,6 +474,10 @@ describe('what is shown', () => {
       0.5 + 7.5,
       0.5 + 5.25 * 0.58,
     ]);
+    // What was discharged has a colour of its own, unlike what was bought.
+    expect(dots.map(({ style }) => style.background)).toEqual(
+      ['solar', 'house', 'grid', 'discharged', 'battery'].map((name) => `var(--${name})`),
+    );
     // Moving over them does not draw them again.
     expect(drawn).toHaveLength(4);
   });
@@ -495,7 +499,7 @@ describe('what is shown', () => {
     server.power = { ...POWER, grid_power_w: [-500, 1000], battery_power_w: [-800, 800] };
     server.power = { ...server.power, pv_power_w: [0, 0], house_power_w: [0, 0] };
     await open();
-    expect(course()).toMatch(/上が売電、下が買電（kW）.*上が充電、下が放電（kW）/);
+    expect(course()).toMatch(/上が売電下が買電（kW）.*上が充電下が放電（kW）/);
     // What is above 0 in the charts, and what is below.
     expect(value()).toContain('売電 1.00 kW、充電 0.80 kW');
     fireEvent.keyDown(screen.getByRole('slider'), { key: 'Home' });
@@ -737,12 +741,12 @@ describe('longer periods', () => {
         ['--house', undefined, 0],
       ],
       [
-        ['--grid', 'up', 3.085],
+        ['--sold', 'up', 3.085],
         ['--grid', 'down', 2.5],
       ],
       [
         ['--battery', 'up', 4],
-        ['--battery', 'down', 3.5],
+        ['--discharged', 'down', 3.5],
       ],
     ]);
     expect(bars.map(({ scale }) => [scale.min ?? 0, scale.max])).toEqual([
@@ -1894,6 +1898,15 @@ describe('comparing', () => {
     expect(value()).not.toContain('途切れ');
   });
 
+  it('leaves out the kWh of the battery, for which there is no room', async () => {
+    server.power = { ...POWER, dischargeable_wh: [5000, 5100, null, 5240] };
+    await open('/sites/1/history/day');
+    expect(value()).toContain('残量 42 %（5.2 kWh）');
+    await choose('前日');
+    expect(value()).toMatch(/残量 42 %（前日 /);
+    expect(value()).not.toContain('kWh');
+  });
+
   it('names what flowed the other way in the other period', async () => {
     server.curves = (from) => ({ grid_power_w: [from < '2026' ? 1000 : -500] });
     await open('/sites/1/history/day/2026-12-20?compare=year');
@@ -2038,16 +2051,16 @@ describe('comparing', () => {
         ['--house', undefined, true],
       ],
       [
-        ['--grid', 'up', false],
+        ['--sold', 'up', false],
         ['--grid', 'down', false],
-        ['--grid', 'up', true],
+        ['--sold', 'up', true],
         ['--grid', 'down', true],
       ],
       [
         ['--battery', 'up', false],
-        ['--battery', 'down', false],
+        ['--discharged', 'down', false],
         ['--battery', 'up', true],
-        ['--battery', 'down', true],
+        ['--discharged', 'down', true],
       ],
     ]);
     expect(last[0]?.scale.max).toBe(30);

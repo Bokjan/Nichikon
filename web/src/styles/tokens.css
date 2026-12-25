@@ -1,11 +1,12 @@
 /*
  * Colours, sizes and fonts. Everything else refers to these.
  *
- * Each of the four colours stands for one thing on every screen, and for nothing else. They are for
+ * Each of the six colours stands for one thing on every screen, and for nothing else. They are for
  * lines and areas: as text, they would not have enough contrast. So buttons and links are neutral.
+ * The grid has that of what is bought, and the battery that of its charge and of what is charged.
  *
  * Against the card and the surface, each has a contrast of at least 3:1. Any two of them can
- * be told apart, also with the common forms of colour blindness: at least 12 in OKLab x 100, where 8
+ * be told apart, also with the common forms of colour blindness: at least 9 in OKLab x 100, where 8
  * is enough, and 18 for everybody else, where 15 is enough.
  */
 :root {
@@ -13,7 +14,9 @@
 
   --solar: #d9551a;
   --grid: #257de0;
+  --sold: #a7016d;
   --battery: #089678;
+  --discharged: #515800;
   --house: #5c25b9;
 
   /*
@@ -94,7 +97,9 @@
   :root {
     --solar: #e76624;
     --grid: #5ca1f3;
+    --sold: #fdb0d4;
     --battery: #00a888;
+    --discharged: #99e51c;
     --house: #7e55f0;
 
     --solar-shades: #34231c #652d12 #943800 #be4c04 #e26729 #f5946b #fec6ae;

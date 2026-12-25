@@ -10,13 +10,13 @@ import {
 } from '../charts/axis';
 import { leftAt, visiblePart, widthOf } from '../charts/geometry';
 import type { Meaning } from '../charts/meaning';
-import type { Color } from '../charts/option';
+import type { Series } from '../charts/option';
 import { type Key, NoCharts, stackHeight, type Row as Value } from '../charts/parts';
 import { type Chart, Stack } from '../charts/Stack';
 import { partOf, type Span } from '../charts/span';
 import { useZoom, type Zoom } from '../charts/useZoom';
 import { ZoomBar } from '../charts/ZoomBar';
-import { inKw, inSignedKw, meaningsOf, rowsAt } from '../energy/curves';
+import { BOTH_WAYS, inKw, inSignedKw, meaningsOf, rowsAt } from '../energy/curves';
 import {
   describePower,
   firstMeasured,
@@ -248,8 +248,8 @@ function Charts(props: Props) {
         rowsAt={(index) => {
           const at = otherAt(index);
           return comparedRows(
-            rowsAt(drawn, index, true),
-            values && at !== null ? rowsAt(values, at, true) : null,
+            rowsAt(drawn, index),
+            values && at !== null ? rowsAt(values, at) : null,
           );
         }}
         otherTimeOf={(index) => {
@@ -292,30 +292,31 @@ function comparedRows(rows: readonly Value[], others: readonly Value[] | null): 
       ...row,
       // It would be a third number for the same.
       most: undefined,
+      also: undefined,
       other: other.name === row.name ? other.value : `${other.name} ${other.value}`,
     };
   });
 }
 
+type Colors = Pick<Series, 'color' | 'above' | 'below'>;
+
 /** What the charts show if there is another period behind them, in their order. */
 const COMPARED = [
-  { key: { place: 'solar', name: '発電' }, color: '--solar', of: (power) => power.pv_power_w },
-  { key: { place: 'house', name: '消費' }, color: '--house', of: (power) => power.house_power_w },
   {
-    ...{ key: { place: 'grid', name: '上が売電、下が買電' }, color: '--grid', isSigned: true },
-    of: (power) => power.grid_power_w,
+    ...{ place: 'solar', keys: [{ place: 'solar', name: '発電' }], colors: { color: '--solar' } },
+    of: (power) => power.pv_power_w,
   },
   {
-    ...{
-      key: { place: 'battery', name: '上が充電、下が放電' },
-      color: '--battery',
-      isSigned: true,
-    },
-    of: (power) => power.battery_power_w,
+    ...{ place: 'house', keys: [{ place: 'house', name: '消費' }], colors: { color: '--house' } },
+    of: (power) => power.house_power_w,
   },
+  { place: 'grid', ...BOTH_WAYS.grid, isSigned: true, of: (power) => power.grid_power_w },
+  { place: 'battery', ...BOTH_WAYS.battery, isSigned: true, of: (power) => power.battery_power_w },
 ] as const satisfies readonly {
-  key: Key;
-  color: Color;
+  /** That of the other period. */
+  place: Key['place'];
+  keys: readonly Key[];
+  colors: Colors;
   isSigned?: boolean;
   of: (power: Power) => readonly (number | null)[];
 }[];
@@ -332,8 +333,8 @@ function comparedChartsOf(
 ): Chart[] {
   const [mine, theirs] = [meaningsOf(power), other && meaningsOf(other)];
   const stepMinutes = (other?.step_s ?? 0) / 60;
-  const behind = (color: Color, values: readonly (number | null)[] | null, meaning?: Meaning) =>
-    values && meaning ? [{ color, values, meaning, isPale: true, stepMinutes }] : [];
+  const behind = (colors: Colors, values: readonly (number | null)[] | null, meaning?: Meaning) =>
+    values && meaning ? [{ ...colors, values, meaning, isPale: true, stepMinutes }] : [];
   /** The steps of the other period within some of this one. */
   const partOfOther = (values: readonly (number | null)[], from: number, to: number) => {
     const [first, last] = [from, to].map(
@@ -342,16 +343,16 @@ function comparedChartsOf(
     return values.slice(Math.max(Math.floor(first), 0), Math.max(Math.ceil(last), 0));
   };
   const flows = COMPARED.map((one, position): Chart => {
-    const { key, color, of } = one;
+    const { place, keys, colors, of } = one;
     const isSigned = 'isSigned' in one;
     const inUnit = isSigned ? inSignedKw : inKw;
     const [values, others] = [of(power), other && of(other)];
     return {
-      ...{ keys: [key], pale: { place: key.place, name }, unit: 'kW' },
+      ...{ keys, pale: { place, name }, unit: 'kW' },
       height: COMPARED_HEIGHTS[position] ?? 0,
       series: [
-        { color, values: inUnit(values), isArea: true, meaning: mine.power },
-        ...behind(color, others && inUnit(others), theirs?.power),
+        { ...colors, values: inUnit(values), isArea: true, meaning: mine.power },
+        ...behind(colors, others && inUnit(others), theirs?.power),
       ],
       scaleOf: (from, to) => {
         const all = [values.slice(from, to), others ? partOfOther(others, from, to) : []];
@@ -369,7 +370,7 @@ function comparedChartsOf(
       ...charge,
       series: [
         ...charge.series,
-        ...behind('--battery', other?.soc_percent ?? null, theirs?.charge),
+        ...behind({ color: '--battery' }, other?.soc_percent ?? null, theirs?.charge),
       ],
     },
   ];
@@ -412,17 +413,17 @@ function chartsOf(power: Power): Chart[] {
         powerScale([pv_power_w.slice(from, to), house_power_w.slice(from, to)]),
     },
     {
-      keys: [{ place: 'grid', name: '上が売電、下が買電' }],
+      keys: BOTH_WAYS.grid.keys,
       unit: 'kW',
       height: HEIGHTS[1],
-      series: [{ color: '--grid', values: inSignedKw(grid_power_w), ...shape }],
+      series: [{ ...BOTH_WAYS.grid.colors, values: inSignedKw(grid_power_w), ...shape }],
       scaleOf: (from, to) => signedPowerScale(grid_power_w.slice(from, to)),
     },
     {
-      keys: [{ place: 'battery', name: '上が充電、下が放電' }],
+      keys: BOTH_WAYS.battery.keys,
       unit: 'kW',
       height: HEIGHTS[2],
-      series: [{ color: '--battery', values: inSignedKw(battery_power_w), ...shape }],
+      series: [{ ...BOTH_WAYS.battery.colors, values: inSignedKw(battery_power_w), ...shape }],
       scaleOf: (from, to) => signedPowerScale(battery_power_w.slice(from, to)),
     },
     chargeOf(power),

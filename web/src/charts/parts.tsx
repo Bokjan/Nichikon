@@ -4,9 +4,12 @@ import styles from './parts.module.css';
 
 /** What charts below each other have in common, whether they consist of lines or of bars. */
 
-/** Something with a name, in the colour of one of the four parties. */
+/**
+ * Something with a name, in the colour of one of the four parties, or in that of what was sold or discharged.
+ * What was bought has the colour of the grid, and what was charged that of the battery.
+ */
 export interface Key {
-  readonly place: 'solar' | 'house' | 'grid' | 'battery';
+  readonly place: 'solar' | 'house' | 'grid' | 'sold' | 'battery' | 'discharged';
   readonly name: string;
 }
 
@@ -15,6 +18,8 @@ export interface Row extends Key {
   readonly value: string;
   /** How high it was within the step, in kW, if that is worth mentioning. */
   readonly most?: string | undefined;
+  /** The same in another unit, in place of `most`. */
+  readonly also?: string | undefined;
   /** The same of another period. */
   readonly other?: string | undefined;
 }
@@ -35,15 +40,19 @@ export function stackHeight(heights: readonly number[]): number {
 
 const mostText = (most: string) => `最大 ${most}`;
 
+/** What is between the name and the value. */
+const besideOf = ({ most, also }: Row) => (most ? mostText(most) : also);
+
 /** A row for screen readers. */
-export function inWords({ name, value, most, other }: Row, compared?: string): string {
-  const also = [
+export function inWords({ name, value, most, also, other }: Row, compared?: string): string {
+  const beside = [
     most && mostText(withUnit(most, 'kW')),
+    also,
     other !== undefined && `${compared} ${other}`,
   ]
     .filter(Boolean)
     .join('、');
-  return `${name} ${value}${also ? `（${also}）` : ''}`;
+  return `${name} ${value}${beside ? `（${beside}）` : ''}`;
 }
 
 interface LegendProps {
@@ -110,7 +119,7 @@ export interface Reading {
   readonly otherTime?: string | undefined;
 }
 
-const COLUMNS = ['name', 'most', 'value', 'other'] as const;
+const COLUMNS = ['name', 'beside', 'value', 'other'] as const;
 
 /** What has to fit beside a chart at any of its places: the texts above the values, and those of each column. */
 export interface Room {
@@ -136,7 +145,7 @@ export function roomFor(readings: readonly Reading[]): Room {
     otherTimes: texts(({ otherTime }) => [otherTime]),
     columns: {
       name: column(({ name }) => name),
-      most: column(({ most }) => most && mostText(most)),
+      beside: column(besideOf),
       value: column(({ value }) => value),
       other: column(({ other }) => other),
     },
@@ -169,14 +178,14 @@ export function Readout({ time, rows, otherTime, room, isOfBars }: ReadoutProps)
       {room.otherTimes.length > 0 && <p className={styles.other}>{otherTime ?? '\u00a0'}</p>}
       <table className={styles.values}>
         <tbody>
-          {rows.map(({ place, name, value, most, other }) => (
-            <tr key={name}>
-              <td className={styles.key} data-place={place} data-bar={isOfBars}>
-                {name}
+          {rows.map((row) => (
+            <tr key={row.name}>
+              <td className={styles.key} data-place={row.place} data-bar={isOfBars}>
+                {row.name}
               </td>
-              <td className={styles.most}>{most && mostText(most)}</td>
-              <td className={styles.value}>{value}</td>
-              {isCompared && <td className={styles.other}>{other ?? NONE}</td>}
+              <td className={styles.beside}>{besideOf(row)}</td>
+              <td className={styles.value}>{row.value}</td>
+              {isCompared && <td className={styles.other}>{row.other ?? NONE}</td>}
             </tr>
           ))}
         </tbody>
@@ -185,7 +194,7 @@ export function Readout({ time, rows, otherTime, room, isOfBars }: ReadoutProps)
             // biome-ignore lint/suspicious/noArrayIndexKey: that is what they are
             <tr key={index}>
               <Reserved className={styles.key} text={columns.name[index]} />
-              <Reserved className={styles.most} text={columns.most[index]} />
+              <Reserved className={styles.beside} text={columns.beside[index]} />
               <Reserved className={styles.value} text={columns.value[index]} />
               {isCompared && <Reserved className={styles.other} text={columns.other[index]} />}
             </tr>

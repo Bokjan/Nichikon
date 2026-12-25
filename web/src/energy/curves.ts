@@ -1,7 +1,8 @@
 import type { Power } from '../api/client';
 import type { Meaning } from '../charts/meaning';
-import type { Row } from '../charts/parts';
-import { formatPercent, formatPower, usedPower, withUnit } from '../format';
+import type { Series } from '../charts/option';
+import type { Key, Row } from '../charts/parts';
+import { formatEnergy, formatPercent, formatPower, usedPower, withUnit } from '../format';
 import { isAveraged } from './power';
 import { batteryStream, gridStream } from './streams';
 
@@ -25,6 +26,27 @@ export function inSignedKw(values: readonly (number | null)[]): (number | null)[
   return values.map((value) => value && value / 1000);
 }
 
+/** What goes both ways, on the two sides of 0: how its charts name and colour it, for lines and for bars. */
+export const BOTH_WAYS = {
+  grid: {
+    keys: [
+      { place: 'sold', name: '上が売電' },
+      { place: 'grid', name: '下が買電' },
+    ],
+    colors: { color: '--grid', above: '--sold' },
+  },
+  battery: {
+    keys: [
+      { place: 'battery', name: '上が充電' },
+      { place: 'discharged', name: '下が放電' },
+    ],
+    colors: { color: '--battery', below: '--discharged' },
+  },
+} as const satisfies Record<
+  string,
+  { keys: readonly Key[]; colors: Pick<Series, 'color' | 'above' | 'below'> }
+>;
+
 /** From here on, the highest power within a minute is worth mentioning beside its average. */
 const LEAST_EXCESS_W = 200;
 const LEAST_EXCESS = 0.1;
@@ -43,17 +65,15 @@ function mostAt(power: Power, average: number | null, most: number | null): stri
 
 /**
  * What was measured at a step, in words. What the house uses is calculated, and never shown as less
- * than nothing. `hasExchange` adds what went to and from the grid and the battery.
+ * than nothing.
  */
-export function rowsAt(power: Power, index: number, hasExchange = false): Row[] {
+export function rowsAt(power: Power, index: number): Row[] {
   const at = (values: readonly (number | null)[]) => values[index] ?? null;
   const inWords = (watts: number | null) => withUnit(formatPower(watts), 'kW');
   const [solar, house] = [at(power.pv_power_w), usedPower(at(power.house_power_w))];
   const [grid, battery] = [at(power.grid_power_w), at(power.battery_power_w)];
-  const exchange: Row[] = [
-    { place: 'grid', name: gridStream(grid).label, value: inWords(grid) },
-    { place: 'battery', name: batteryStream(battery).label, value: inWords(battery) },
-  ];
+  const [exchange, storage] = [gridStream(grid), batteryStream(battery)];
+  const left = at(power.dischargeable_wh);
   return [
     {
       place: 'solar',
@@ -67,11 +87,13 @@ export function rowsAt(power: Power, index: number, hasExchange = false): Row[] 
       value: inWords(house),
       most: mostAt(power, house, at(power.house_power_max_w)),
     },
-    ...(hasExchange ? exchange : []),
+    { place: exchange.place, name: exchange.label, value: inWords(grid) },
+    { place: storage.place, name: storage.label, value: inWords(battery) },
     {
       place: 'battery',
       name: '残量',
       value: withUnit(formatPercent(at(power.soc_percent)), '%'),
+      also: left === null ? undefined : withUnit(formatEnergy(left), 'kWh'),
     },
   ];
 }

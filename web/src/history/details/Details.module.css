@@ -324,6 +324,10 @@
   --color: var(--grid);
 }
 
+:is(.parts, .keys) [data-place="sold"] {
+  --color: var(--sold);
+}
+
 .about {
   display: block;
   color: var(--text-muted);

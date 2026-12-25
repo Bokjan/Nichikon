@@ -139,8 +139,16 @@
   --color: var(--grid);
 }
 
+.tile[data-place="sold"] {
+  --color: var(--sold);
+}
+
 .tile[data-place="battery"] {
   --color: var(--battery);
+}
+
+.tile[data-place="discharged"] {
+  --color: var(--discharged);
 }
 
 .tile .number {

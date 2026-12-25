@@ -4,16 +4,19 @@ import type { ComposeOption } from 'echarts/core';
 import type { Scale, Tick } from './axis';
 import { limitOf } from './cut';
 import { HOURS_HEIGHT, NO_HOURS_HEIGHT, PLOT } from './geometry';
-import { type Meaning, PLACE } from './meaning';
+import { colorAt, type Meaning, PLACE } from './meaning';
 import type { Span } from './span';
 
 export type Option = ComposeOption<GridComponentOption | LineSeriesOption | BarSeriesOption>;
 
 /** Name of a colour in tokens.css. It stands for the same thing everywhere. */
-export type Color = '--solar' | '--house' | '--grid' | '--battery';
+export type Color = '--solar' | '--house' | '--grid' | '--sold' | '--battery' | '--discharged';
 
 export interface Series {
   readonly color: Color;
+  /** For something that goes both ways: the colour of what is above 0 or below it, if that is another one. */
+  readonly above?: Color;
+  readonly below?: Color;
   /** One for each step. `null` interrupts the line. */
   readonly values: readonly (number | null)[];
   /** Also fills the area between it and 0, lightly. */
@@ -35,6 +38,8 @@ export interface Lines {
   /** Those that are visible. */
   readonly ticks: readonly Tick[];
   readonly scale: Scale;
+  /** Of the chart, in rem. */
+  readonly height: number;
   /** Whether the hours are written below it. In a stack, only the last chart has them. */
   readonly hasHours: boolean;
   /** Whether there is a line at each of the ticks, from the top to the bottom. */
@@ -51,10 +56,10 @@ export interface Theme {
 }
 
 /** Describes lines over some time for ECharts. */
-export function lineOption(
-  { series, stepMinutes, offset = 0, view, ticks, scale, hasHours, hasTickLines = false }: Lines,
-  theme: Theme,
-): Option {
+export function lineOption(lines: Lines, theme: Theme): Option {
+  const { series, stepMinutes, offset = 0, view, ticks, scale, hasHours } = lines;
+  const { hasTickLines = false } = lines;
+  const bottom = hasHours ? HOURS_HEIGHT : NO_HOURS_HEIGHT;
   const text = textOf(theme);
   const line = { color: theme.color('--border'), width: 1 };
   const at = ticks.map((tick) => tick.at);
@@ -67,7 +72,7 @@ export function lineOption(
   return {
     // Something new comes once a minute, and it is one point.
     animation: false,
-    grid: gridOf(theme, hasHours ? HOURS_HEIGHT : NO_HOURS_HEIGHT),
+    grid: gridOf(theme, bottom),
     xAxis: {
       type: 'value',
       min: view.from,
@@ -90,29 +95,63 @@ export function lineOption(
       },
     },
     yAxis: valueAxis(scale, theme),
-    series: series.map(({ color, values, isArea, meaning = 'moment', isPale, ...own }) => ({
-      type: 'line',
-      data: near(
-        own.stepMinutes === undefined
+    series: series.map((one) => {
+      const { values, isArea, meaning = 'moment', isPale } = one;
+      const points =
+        one.stepMinutes === undefined
           ? toPoints(values, stepMinutes, meaning, offset)
-          : toPoints(values, own.stepMinutes, meaning),
-        view,
-      ),
-      ...(meaning === 'average' && { step: 'end' }),
-      symbol: 'none',
-      silent: true,
-      emphasis: { disabled: true },
-      // Behind the others, whatever their order.
-      ...(isPale && { z: 1 }),
-      lineStyle: {
-        color: theme.color(color),
-        ...(isPale
-          ? { width: 1.5, type: [4, 3], opacity: PALE_LINE }
-          : { width: 2, join: 'round', cap: 'round' }),
-      },
-      itemStyle: { color: theme.color(color) },
-      ...(isArea && { areaStyle: { color: theme.color(color), opacity: 0.15 } }),
-    })),
+          : toPoints(values, one.stepMinutes, meaning);
+      const width = isPale ? 1.5 : 2;
+      const color = colorOf(one, lines, theme, bottom, width);
+      return {
+        type: 'line',
+        data: near(points, view).map((point) =>
+          Array.isArray(point)
+            ? point
+            : { ...point, itemStyle: { color: theme.color(colorAt(one, point.value[1] ?? 0)) } },
+        ),
+        ...(meaning === 'average' && { step: 'end' }),
+        symbol: 'none',
+        silent: true,
+        emphasis: { disabled: true },
+        // Behind the others, whatever their order.
+        ...(isPale && { z: 1 }),
+        lineStyle: {
+          ...{ color, width },
+          ...(isPale ? { type: [4, 3], opacity: PALE_LINE } : { join: 'round', cap: 'round' }),
+        },
+        ...(isArea && { areaStyle: { color, opacity: 0.15 } }),
+      };
+    }),
+  };
+}
+
+/**
+ * The colour of a line, which changes at 0 if it goes both ways. Along 0, where nothing flows, it has a single one
+ * over all of its width.
+ */
+function colorOf(
+  { color, above, below }: Series,
+  { scale: { min = 0, max }, height }: Lines,
+  theme: Theme,
+  bottom: number,
+  width: number,
+) {
+  if (!above && !below) return theme.color(color);
+  const zero = (PLOT.top + ((height - PLOT.top - bottom) * max) / (max - min)) * theme.rem;
+  const whole = height * theme.rem;
+  const change = (zero + (above ? -width / 2 : width / 2)) / whole;
+  const [upper, lower] = [theme.color(above ?? color), theme.color(below ?? color)];
+  return {
+    ...{ type: 'linear' as const, x: 0, y: 0, x2: 0, y2: whole },
+    // In pixels of the canvas, and not in parts of the line.
+    global: true,
+    colorStops: [
+      { offset: 0, color: upper },
+      { offset: change, color: upper },
+      { offset: change, color: lower },
+      { offset: 1, color: lower },
+    ],
   };
 }
 

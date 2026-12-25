@@ -15,13 +15,13 @@ export function Flows({ summary }: { summary: Fetched<Summary> }) {
         place="solar"
         name="発電"
         split={destinationOf(energy)}
-        {...{ own: '家で使った分', grid: '売電', share: '自家消費率' }}
+        {...{ own: '家で使った分', gridPlace: 'sold', grid: '売電', share: '自家消費率' }}
       />
       <Divided
         place="house"
         name="消費"
         split={sourceOf(energy)}
-        {...{ own: '自給分', grid: '買電', share: '自給率' }}
+        {...{ own: '自給分', gridPlace: 'grid', grid: '買電', share: '自給率' }}
       />
       <p className={styles.note}>
         「家で使った分」には、蓄電池への充電と、変換で失われた分も含まれます。「自給分」は、太陽光と蓄電池でまかなった分です。
@@ -36,6 +36,7 @@ interface Props {
   split: Split;
   /** How the two parts are called, and the share of the first one. */
   own: string;
+  gridPlace: 'grid' | 'sold';
   grid: string;
   share: string;
 }
@@ -47,12 +48,12 @@ const PROBLEMS: Record<NonNullable<Split['problem']>, (name: string) => string> 
   more_bought: () => '蓄電池への充電などで、買電が消費を上回りました。',
 };
 
-/** An amount as a bar of two parts. The one of the grid has its colour in both. */
-function Divided({ place, name, split, own, grid, share }: Props) {
+/** An amount as a bar of two parts. The one of the grid has the colour of what was bought or sold. */
+function Divided({ place, name, split, own, gridPlace, grid, share }: Props) {
   const { total, parts, problem } = split;
   const rows = parts && [
     { ...parts.own, place, name: own, about: `（${share}）` },
-    { ...parts.grid, place: 'grid', name: grid, about: '' },
+    { ...parts.grid, place: gridPlace, name: grid, about: '' },
   ];
   return (
     <div className={styles.divided}>

@@ -14,18 +14,22 @@ import {
 } from './streams';
 
 it('says with the name and the arrow where the power flows', () => {
-  expect(solarStream(1000)).toEqual({ label: '太陽光', direction: 'to_house' });
-  expect(gridStream(-1000)).toEqual({ label: '買電', direction: 'to_house' });
-  expect(gridStream(1000)).toEqual({ label: '売電', direction: 'from_house' });
-  expect(batteryStream(-1000)).toEqual({ label: '放電', direction: 'to_house' });
-  expect(batteryStream(1000)).toEqual({ label: '充電', direction: 'from_house' });
+  expect(solarStream(1000)).toEqual({ label: '太陽光', place: 'solar', direction: 'to_house' });
+  expect(gridStream(-1000)).toEqual({ label: '買電', place: 'grid', direction: 'to_house' });
+  expect(gridStream(1000)).toEqual({ label: '売電', place: 'sold', direction: 'from_house' });
+  expect(batteryStream(-1000)).toEqual({
+    label: '放電',
+    place: 'discharged',
+    direction: 'to_house',
+  });
+  expect(batteryStream(1000)).toEqual({ label: '充電', place: 'battery', direction: 'from_house' });
 });
 
 it('has no direction for what is shown as 0.00 kW, or not known', () => {
   for (const watts of [0, 4, -4, null]) {
-    expect(solarStream(watts)).toEqual({ label: '太陽光', direction: 'none' });
-    expect(gridStream(watts)).toEqual({ label: '系統', direction: 'none' });
-    expect(batteryStream(watts)).toEqual({ label: '蓄電池', direction: 'none' });
+    expect(solarStream(watts)).toEqual({ label: '太陽光', place: 'solar', direction: 'none' });
+    expect(gridStream(watts)).toEqual({ label: '系統', place: 'grid', direction: 'none' });
+    expect(batteryStream(watts)).toEqual({ label: '蓄電池', place: 'battery', direction: 'none' });
   }
   expect(gridStream(-5).direction).toBe('to_house');
   expect(gridStream(5).direction).toBe('from_house');

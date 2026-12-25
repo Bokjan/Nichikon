@@ -3,13 +3,13 @@
   align-items: center;
   gap: 12px;
   /* The longest one has to fit beside its unit on a small phone, however large the text is. */
-  font-size: min(0.8125rem, 6.5vw);
+  font-size: min(0.8125rem, 5.7vw);
   white-space: nowrap;
 }
 
 /* With another key beside it. */
 .legend:has([data-pale]) {
-  font-size: min(0.8125rem, 5.2vw);
+  font-size: min(0.8125rem, 4.8vw);
 }
 
 /* What does not fit is said beside the values as well. */
@@ -49,8 +49,16 @@
   --color: var(--grid);
 }
 
+.key[data-place="sold"] {
+  --color: var(--sold);
+}
+
 .key[data-place="battery"] {
   --color: var(--battery);
+}
+
+.key[data-place="discharged"] {
+  --color: var(--discharged);
 }
 
 /* Its name is to the right, where nothing has been measured yet. */
@@ -105,10 +113,10 @@
   text-align: right;
 }
 
-.values .most {
+.values .beside {
   padding-left: 12px;
   color: var(--text-muted);
-  font-size: min(var(--type-tiny), 5vw);
+  font-size: min(var(--type-tiny), 4.8vw);
   font-variant-numeric: tabular-nums;
   text-align: right;
 }

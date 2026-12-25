@@ -44,6 +44,19 @@
   content: "";
 }
 
+/* As calm as breathing, and never gone. */
+@media (prefers-reduced-motion: no-preference) {
+  .live::before {
+    animation: blink 2s ease-in-out infinite;
+  }
+}
+
+@keyframes blink {
+  50% {
+    opacity: 0.2;
+  }
+}
+
 .connecting {
   animation: appear 0s 1s both;
 }

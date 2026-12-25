@@ -1,11 +1,11 @@
 import { memo, useMemo } from 'react';
 import type { Power, Site } from '../api/client';
-import { PERCENT_SCALE, powerScale, visibleTicks } from '../charts/axis';
+import { PERCENT_SCALE, powerScale, signedPowerScale, visibleTicks } from '../charts/axis';
 import { NoCharts, stackHeight } from '../charts/parts';
 import { type Chart, Stack } from '../charts/Stack';
 import { useZoom, type Zoom } from '../charts/useZoom';
 import { ZoomBar } from '../charts/ZoomBar';
-import { inKw, meaningsOf, rowsAt } from '../energy/curves';
+import { BOTH_WAYS, inKw, inSignedKw, meaningsOf, rowsAt } from '../energy/curves';
 import {
   firstMeasured,
   lastMeasured,
@@ -24,6 +24,7 @@ import type { Today } from './useToday';
 
 /** Heights of the charts in rem. On a wide screen, there is more room than on the way down a phone. */
 const POWER_HEIGHT = { narrow: 12, wide: 15 };
+const GRID_HEIGHT = 5.5;
 const CHARGE_HEIGHT = 7.25;
 
 interface Props {
@@ -33,14 +34,17 @@ interface Props {
   now: number;
 }
 
-/** The course of the day: what was generated and used, and below it the charge of the battery. */
+/**
+ * The course of the day: what was generated and used, what was sold and bought, and the charge of the battery. The
+ * power of the battery is only among the values of a moment: the charge already shows when it goes up and down.
+ */
 export const Curves = memo(function Curves({ power: part, site, now }: Props) {
   const { value: power, asOf, hasFailed } = part;
   // Ends with the day.
   const zoom = useZoom(power?.start ?? '');
   const powerHeight = useWide() ? POWER_HEIGHT.wide : POWER_HEIGHT.narrow;
   /** With the hours below them. */
-  const height = stackHeight([powerHeight, CHARGE_HEIGHT]);
+  const height = stackHeight([powerHeight, GRID_HEIGHT, CHARGE_HEIGHT]);
   return (
     <section aria-labelledby="curves">
       <div className={ui.head}>
@@ -86,7 +90,7 @@ const MINUTE_MS = 60_000;
 
 interface ChartsProps {
   powerHeight: number;
-  /** Of both. */
+  /** Of all of them. */
   height: number;
   power: Power;
   zoom: Zoom;
@@ -103,7 +107,7 @@ function Charts({ powerHeight, height, power, zoom, timeZone, now }: ChartsProps
     [start, end, timeZone, zoom.span, length],
   );
   const charts = useMemo((): Chart[] => {
-    const { pv_power_w, house_power_w, soc_percent } = power;
+    const { pv_power_w, house_power_w, grid_power_w, soc_percent } = power;
     const meaning = meaningsOf(power);
     return [
       {
@@ -119,6 +123,18 @@ function Charts({ powerHeight, height, power, zoom, timeZone, now }: ChartsProps
         ],
         scaleOf: (from, to) =>
           powerScale([pv_power_w.slice(from, to), house_power_w.slice(from, to)]),
+      },
+      {
+        keys: BOTH_WAYS.grid.keys,
+        unit: 'kW',
+        height: GRID_HEIGHT,
+        series: [
+          {
+            ...BOTH_WAYS.grid.colors,
+            ...{ values: inSignedKw(grid_power_w), isArea: true, meaning: meaning.power },
+          },
+        ],
+        scaleOf: (from, to) => signedPowerScale(grid_power_w.slice(from, to)),
       },
       {
         keys: [{ place: 'battery', name: '蓄電池の残量' }],

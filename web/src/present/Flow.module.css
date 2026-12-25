@@ -130,6 +130,15 @@
   --color: var(--battery);
 }
 
+/* What flows the other way has a colour of its own, as everywhere. */
+:is(.node, .line)[data-color="sold"] {
+  --color: var(--sold);
+}
+
+:is(.node, .line)[data-color="discharged"] {
+  --color: var(--discharged);
+}
+
 .node[data-place="solar"] {
   grid-area: 1 / 3;
 }

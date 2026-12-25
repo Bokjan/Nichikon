@@ -1,4 +1,5 @@
 import type { LiveState, Reading } from '../api/client';
+import type { Key } from '../charts/parts';
 import { formatEnergy, isFlowing, withUnit } from '../format';
 
 /** Where power flows on the line between the house and something else. */
@@ -6,27 +7,29 @@ export type Direction = 'to_house' | 'from_house' | 'none';
 
 export interface Stream {
   readonly label: string;
+  /** Whose colour it has. */
+  readonly place: Key['place'];
   readonly direction: Direction;
 }
 
 export function solarStream(watts: number | null): Stream {
-  return { label: '太陽光', direction: isFlowing(watts) ? 'to_house' : 'none' };
+  return { label: '太陽光', place: 'solar', direction: isFlowing(watts) ? 'to_house' : 'none' };
 }
 
 /** Negative is bought, positive is sold. */
 export function gridStream(watts: number | null): Stream {
-  if (!isFlowing(watts)) return { label: '系統', direction: 'none' };
+  if (!isFlowing(watts)) return { label: '系統', place: 'grid', direction: 'none' };
   return watts < 0
-    ? { label: '買電', direction: 'to_house' }
-    : { label: '売電', direction: 'from_house' };
+    ? { label: '買電', place: 'grid', direction: 'to_house' }
+    : { label: '売電', place: 'sold', direction: 'from_house' };
 }
 
 /** Positive is charged, negative is discharged. */
 export function batteryStream(watts: number | null): Stream {
-  if (!isFlowing(watts)) return { label: '蓄電池', direction: 'none' };
+  if (!isFlowing(watts)) return { label: '蓄電池', place: 'battery', direction: 'none' };
   return watts < 0
-    ? { label: '放電', direction: 'to_house' }
-    : { label: '充電', direction: 'from_house' };
+    ? { label: '放電', place: 'discharged', direction: 'to_house' }
+    : { label: '充電', place: 'battery', direction: 'from_house' };
 }
 
 const THINNEST_PX = 2;

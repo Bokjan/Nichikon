@@ -531,7 +531,10 @@ describe('the totals and curves of today', () => {
     server.power = {
       pv_power_w: [0, 1500, null, -3],
       house_power_w: [500, 400, null, 2100],
+      grid_power_w: [-500, 1100, null, 0],
+      battery_power_w: [0, 0, null, -2100],
       soc_percent: [40, 41, null, 42],
+      dischargeable_wh: [5200, 5330, null, 5460],
     };
   });
 
@@ -540,18 +543,23 @@ describe('the totals and curves of today', () => {
     expect(totals()).toContain('自給率 75 %');
     expect(totals()).toContain('発電12.3 kWh消費10.0 kWh買電2.5 kWh売電0.1 kWh');
     expect(totals()).not.toContain('＊');
-    const [power, charge] = drawn;
+    const [power, grid, charge] = drawn;
     expect(power?.series.map(({ values }) => values)).toEqual([
       [0, 1.5, null, 0],
       [0.5, 0.4, null, 2.1],
     ]);
+    expect(grid?.series).toHaveLength(1);
+    expect(grid?.series[0]).toMatchObject({
+      ...{ color: '--grid', above: '--sold', values: [-0.5, 1.1, null, 0] },
+    });
+    expect(section('今日の推移')).toContain('上が売電下が買電（kW）');
     expect(charge?.series[0]?.values).toEqual([40, 41, null, 42]);
-    expect(power?.ticks).toBe(charge?.ticks);
-    expect([power?.stepMinutes, charge?.stepMinutes]).toEqual([1, 1]);
+    expect(new Set(drawn.map(({ ticks }) => ticks)).size).toBe(1);
+    expect(drawn.map(({ stepMinutes }) => stepMinutes)).toEqual([1, 1, 1]);
     expect(section('今日の推移')).toContain('発電は最大 1.50 kW（0:01）。');
     const slider = screen.getByRole('slider', { name: '時刻ごとの値' });
     expect(slider.getAttribute('aria-valuetext')).toBe(
-      '0:03、発電 0.00 kW、消費 2.10 kW、残量 42 %',
+      '0:03、発電 0.00 kW、消費 2.10 kW、系統 0.00 kW、放電 2.10 kW、残量 42 %（5.5 kWh）',
     );
   });
 
@@ -568,14 +576,14 @@ describe('the totals and curves of today', () => {
     const slider = screen.getByRole('slider', { name: '時刻ごとの値' });
     fireEvent.keyDown(slider, { key: 'Home' });
     expect(slider.getAttribute('aria-valuetext')).toBe(
-      '0:00、発電 0.00 kW、消費 0.50 kW、残量 40 %',
+      '0:00、発電 0.00 kW、消費 0.50 kW、買電 0.50 kW、蓄電池 0.00 kW、残量 40 %（5.2 kWh）',
     );
-    expect(document.querySelectorAll('table td:not([class*=_room_])')).toHaveLength(9);
+    expect(document.querySelectorAll('table td:not([class*=_room_])')).toHaveLength(15);
     // Less than four hours are visible then, and the keys go from minute to minute.
     for (let i = 0; i < 3; i++) fireEvent.keyDown(slider, { key: '+' });
     fireEvent.keyDown(slider, { key: 'ArrowRight' });
     expect(slider.getAttribute('aria-valuetext')).toBe(
-      '0:01、発電 1.50 kW、消費 0.40 kW（最大 1.90 kW）、残量 41 %',
+      '0:01、発電 1.50 kW、消費 0.40 kW（最大 1.90 kW）、売電 1.10 kW、蓄電池 0.00 kW、残量 41 %（5.3 kWh）',
     );
     const cells = [...document.querySelectorAll('table td:not([class*=_room_])')].map(
       (cell) => cell.textContent,
@@ -583,7 +591,9 @@ describe('the totals and curves of today', () => {
     expect(cells).toEqual([
       ...['発電', '', '1.50 kW'],
       ...['消費', '最大 1.90', '0.40 kW'],
-      ...['残量', '', '41 %'],
+      ...['売電', '', '1.10 kW'],
+      ...['蓄電池', '', '0.00 kW'],
+      ...['残量', '5.3 kWh', '41 %'],
     ]);
   });
 
@@ -691,7 +701,7 @@ describe('the totals and curves of today', () => {
 
   it('do not draw the charts again with each reading', async () => {
     await openConnected();
-    expect(drawn).toHaveLength(2);
+    expect(drawn).toHaveLength(3);
     for (let i = 0; i < 5; i++) {
       sendReading({ pv_power_w: i * 1000 });
       await pass(2000);
@@ -701,31 +711,31 @@ describe('the totals and curves of today', () => {
     await pass(10_000);
     expect(totals()).toContain('発電12.5 kWh');
     expect(requests()).toBe(2);
-    expect(drawn).toHaveLength(2);
+    expect(drawn).toHaveLength(3);
     // Nor when only the line at the present time moves.
     const line = () => screen.getByText('今').style.left;
     const before = line();
     await passConnected(60_000);
     expect(line()).not.toBe(before);
-    expect(drawn).toHaveLength(2);
+    expect(drawn).toHaveLength(3);
   });
 
   it('can be zoomed, which stays until the day is over', async () => {
     vi.setSystemTime(Date.parse('2026-12-24T14:57:40Z'));
     await openConnected();
-    const views = () => drawn.slice(-2).map(({ view }) => [view.from, view.to]);
+    const views = () => drawn.slice(-3).map(({ view }) => [view.from, view.to]);
     const bar = () => screen.getByText('元に戻す').previousElementSibling?.textContent;
     zoomTo(0.25, 0.5);
-    expect([views(), bar()]).toEqual([new Array(2).fill([360, 720]), '6:00～12:00']);
+    expect([views(), bar()]).toEqual([new Array(3).fill([360, 720]), '6:00～12:00']);
     server.power = { ...server.power, pv_power_w: [0, 1500, null, -3, 700] };
     await passConnected(70_000);
-    expect(drawn.at(-2)?.series[0]?.values).toHaveLength(5);
+    expect(drawn.at(-3)?.series[0]?.values).toHaveLength(5);
     sendReading();
-    expect(views()).toEqual(new Array(2).fill([360, 720]));
+    expect(views()).toEqual(new Array(3).fill([360, 720]));
     expect(totals()).toContain('今日の合計');
     await passConnected(80_000);
     expect(server.dates.power.at(-1)).toBe('2026-12-25');
-    expect(views()).toEqual(new Array(2).fill([0, 1440]));
+    expect(views()).toEqual(new Array(3).fill([0, 1440]));
   });
 
   it('are those of the new day after midnight', async () => {

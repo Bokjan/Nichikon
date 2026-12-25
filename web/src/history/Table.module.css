@@ -73,8 +73,16 @@
   --color: var(--grid);
 }
 
+.table [data-place="sold"] {
+  --color: var(--sold);
+}
+
 .table [data-place="battery"] {
   --color: var(--battery);
+}
+
+.table [data-place="discharged"] {
+  --color: var(--discharged);
 }
 
 .table a {

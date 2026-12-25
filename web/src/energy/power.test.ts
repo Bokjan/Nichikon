@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { inWords } from '../charts/parts';
 import { powerOf } from '../test/server';
 import { rowsAt } from './curves';
 import { firstMeasured, lastMeasured, stepText } from './power';
@@ -23,15 +24,19 @@ it('has the values at a moment, and does not make up those that are missing', ()
     grid_power_w: [-1200, 4],
     battery_power_w: [800, null],
     soc_percent: [9, 8],
+    dischargeable_wh: [1240, null],
   });
-  const textAt = (index: number, hasExchange?: boolean) =>
-    rowsAt(power, index, hasExchange).map(({ name, value }) => `${name} ${value}`);
+  const textAt = (index: number) => rowsAt(power, index).map((row) => inWords(row));
   // What the house uses is calculated, and so a little less than nothing.
-  expect(textAt(0)).toEqual(['発電 0.00 kW', '消費 0.00 kW', '残量 9 %']);
-  expect(textAt(1)).toEqual(['発電 1.50 kW', '消費 －', '残量 8 %']);
   // The name says the direction, and there is none if nothing flows.
-  expect(textAt(0, true).slice(2, 4)).toEqual(['買電 1.20 kW', '充電 0.80 kW']);
-  expect(textAt(1, true).slice(2, 4)).toEqual(['系統 0.00 kW', '蓄電池 －']);
+  expect(textAt(0)).toEqual([
+    ...['発電 0.00 kW', '消費 0.00 kW', '買電 1.20 kW', '充電 0.80 kW'],
+    '残量 9 %（1.2 kWh）',
+  ]);
+  expect(textAt(1)).toEqual([
+    ...['発電 1.50 kW', '消費 －', '系統 0.00 kW', '蓄電池 －'],
+    '残量 8 %',
+  ]);
 });
 
 describe('the highest power within a minute', () => {
@@ -69,7 +74,7 @@ describe('the highest power within a minute', () => {
       grid_power_w: [0],
       battery_power_w: [0],
     });
-    const most = rowsAt(power, 0, true).map((row) => row.most);
+    const most = rowsAt(power, 0).map((row) => row.most);
     expect(most).toEqual(['3.00', '2.00', undefined, undefined, undefined]);
   });
 });

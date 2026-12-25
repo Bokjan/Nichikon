@@ -6,7 +6,7 @@ The web app is in Japanese only. Its everyday screens are 「現在」 (the pres
 
 - **An old value must never look like a present one.** See the next section.
 - **A missing value is not made up.** A line has a gap where nothing was measured, a missing amount is 「－」, and an amount that is only partly right has a mark and an explanation.
-- **One colour stands for one thing on every screen**: orange for solar, blue for the grid, green for the battery, purple for the house. A name is always beside it, and everything else, such as buttons, marks and differences, is neutral. The colours are in `web/src/styles/tokens.css`, with a contrast of at least 3:1 and tested for colour blindness; check both light and dark after a change. The vendor's app uses the same colour for different things, which is hard to read.
+- **One colour stands for one thing on every screen**: orange for solar, blue for the grid and what is bought, green for the battery and what is charged, purple for the house. What is sold (pink) and discharged (yellow-green) differs from its opposite in totals, tables, bubbles and charts, and in the picture of the flows. A name is always beside it, and everything else, such as buttons, marks and differences, is neutral. The colours are in `web/src/styles/tokens.css`, with a contrast of at least 3:1 and tested for colour blindness; check both light and dark after a change. The vendor's app uses the same colour for different things, which is hard to read.
 - **Units never change**: power in kW with two decimals, energy in kWh with one. A value that jumps between W and kW is misread.
 - **The same thing has the same name everywhere** ([glossary](#glossary)).
 - **Nothing moves while somebody reads or touches it.** The place for a value is there before the value, and a number may change its length without moving anything else.
@@ -31,6 +31,8 @@ The web app is in Japanese only. Its everyday screens are 「現在」 (the pres
 ## The present
 
 - The picture has the house in the middle, and solar, grid and battery around it. It shows only measured values, so nothing has to be estimated, such as how much solar power goes into the battery.
+- 「リアルタイム」 has a dot that fades in and out every 2 seconds, to show that the values are alive.
+- 「今日の推移」 is shorter than the day in the history: it has no chart for the power of the battery, because the charge already shows it, but the bubble has all values.
 - The direction of a flow is shown with arrows, a slow movement and the name (「買電」 or 「売電」, 「充電」 or 「放電」), its size with the width of the line, up to 6 kW. What is shown as 0.00 kW is a thin grey line. If a value is not known, there is no line, because a thin one means that nothing flows.
 - 「充電中」, 「放電中」 and 「待機中」 follow the measured power, not the state that the device reports, which changes later and would contradict the picture.
 - The charge in percent is that of the device (`E4`), as in the vendor's app. The energy beside it is what can really be used (`A5` of `A3`), not the rated capacity, which can never be used completely. The two can differ by a few points.
@@ -47,9 +49,10 @@ The web app is in Japanese only. Its everyday screens are 「現在」 (the pres
 
 ### Charts
 
-- Quantities with different units never share a chart with two axes. Charts below each other share the time axis. Opposites, such as sold and bought, are above and below the same zero line, without a minus sign.
+- Quantities with different units never share a chart with two axes. Charts below each other share the time axis. Opposites, such as sold and bought, are above and below the same zero line, without a minus sign and each in its own colour. A line along 0 has that of the grid or the battery.
 - Averages of 15 minutes and of hours are drawn as steps. A slanted line would show changes that were not measured. The charge is drawn at the end of its step, because it is the last value.
 - **Highest values**: the line is the average. For minutes, the highest value is added if it is at least 200 W and 10 % above the average; otherwise a kettle would seem small. For longer steps it is nearly always higher, so only the summary for screen readers has it.
+- **The charge** has its energy (`A5`) beside the percentage in the bubble, as measured and not calculated from the percentage. Beside another period there is no room for it.
 - **Bars** have a place for days that are still to come. A day without a reading is hatched, since a missing bar would look like 0. Days before the first reading are not missing and stay empty.
 - **A bar after a gap is cut** if it contains the energy of the gap and is more than 1.5 times the scale of the normal bars, and has its value written beside it. Otherwise, one bar would make all others tiny. The energy is not divided among the days, because nobody knows when it flowed.
 - The charge is not shown for months and years: nearly every day goes from empty to full.
@@ -60,7 +63,7 @@ The web app is in Japanese only. Its everyday screens are 「現在」 (the pres
 
 ### Marks and tables
 
-- Restraint, faults, missing readings and other modes are marked behind and below the charts in neutral shades and patterns, never in one of the four colours. Green mode is normal and not marked. In 「全期間」 there are no marks, since nearly every year would have one.
+- Restraint, faults, missing readings and other modes are marked behind and below the charts in neutral shades and patterns, never in one of these colours. Green mode is normal and not marked. In 「全期間」 there are no marks, since nearly every year would have one.
 - The length of restraint and faults always comes from the number of readings in `energy`. Times from `periods` can include minutes without readings, and two sources would show two lengths.
 - A fault code is shown as a number, because its meaning is not public.
 - Rows with incomplete energy have a numbered mark with an explanation below. The table replaces the charts for screen readers, so rows and columns have headers. There is no row with a total: it is above, and could differ by a minute.

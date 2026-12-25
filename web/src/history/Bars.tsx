@@ -4,7 +4,7 @@ import type { EnergyItem, Periods, Site } from '../api/client';
 import { energyScale, signedEnergyScale } from '../charts/axis';
 import { BarStack, type BarsOf } from '../charts/BarStack';
 import { leftAt, PLOT, WIDE_LEFT, widthOf } from '../charts/geometry';
-import type { Color } from '../charts/option';
+import type { Series } from '../charts/option';
 import {
   inWords,
   type Key,
@@ -16,6 +16,7 @@ import {
   type Row as Value,
 } from '../charts/parts';
 import { AMOUNTS } from '../energy/columns';
+import { BOTH_WAYS } from '../energy/curves';
 import type { Part } from '../energy/update';
 import { formatEnergy, NONE, partsOf, tight, withUnit } from '../format';
 import ui from '../ui/ui.module.css';
@@ -284,21 +285,31 @@ const inKwh = (values: Values) => values.map((value) => value && value / 1000);
 
 const write = (value: number) => formatEnergy(Math.round(value * 1000));
 
+type Colors = Pick<Series, 'color' | 'above' | 'below'>;
+
 /** The charts of one quantity, or of two that go opposite ways. */
 const FLOWS = [
-  { key: { place: 'solar', name: '発電' }, color: '--solar', up: (item) => item.pv_wh },
-  { key: { place: 'house', name: '消費' }, color: '--house', up: (item) => item.house_wh },
   {
-    ...{ key: { place: 'grid', name: '上が売電、下が買電' }, color: '--grid' },
+    ...{ place: 'solar', keys: [{ place: 'solar', name: '発電' }], colors: { color: '--solar' } },
+    up: (item) => item.pv_wh,
+  },
+  {
+    ...{ place: 'house', keys: [{ place: 'house', name: '消費' }], colors: { color: '--house' } },
+    up: (item) => item.house_wh,
+  },
+  {
+    ...{ place: 'grid', ...BOTH_WAYS.grid },
     ...{ up: (item) => item.sold_wh, down: (item) => item.bought_wh },
   },
   {
-    ...{ key: { place: 'battery', name: '上が充電、下が放電' }, color: '--battery' },
+    ...{ place: 'battery', ...BOTH_WAYS.battery },
     ...{ up: (item) => item.charged_wh, down: (item) => item.discharged_wh },
   },
 ] as const satisfies readonly {
-  key: Key;
-  color: Color;
+  /** That of the other period. */
+  place: Key['place'];
+  keys: readonly Key[];
+  colors: Colors;
   up: (item: EnergyItem) => number | null;
   down?: (item: EnergyItem) => number | null;
 }[];
@@ -313,8 +324,11 @@ function chartsOf(items: readonly EnergyItem[], isOpen: boolean): BarsOf[] {
   const both = [of(solar.up), of(house.up)];
   return [
     {
-      ...{ keys: [solar.key, house.key], unit: 'kWh', height: HEIGHTS[0], write },
-      series: [solar, house].map(({ color, up }) => ({ color, values: inKwh(of(up).values) })),
+      ...{ keys: [...solar.keys, ...house.keys], unit: 'kWh', height: HEIGHTS[0], write },
+      series: [solar, house].map(({ colors, up }) => ({
+        ...colors,
+        values: inKwh(of(up).values),
+      })),
       scale: fitting(both, energyScale),
     },
     ...others.map((flow, index) => bothWays(flow, HEIGHTS[index + 1] ?? 0, [{ items, isOpen }])),
@@ -340,7 +354,7 @@ function comparedChartsOf(
   ];
   return FLOWS.map((flow, index) => {
     const height = COMPARED_HEIGHTS[index] ?? 0;
-    const pale = { place: flow.key.place, name };
+    const pale = { place: flow.place, name };
     if ('down' in flow) return { ...bothWays(flow, height, both), pale };
     const lists = both.map(
       ({ items, isOpen }): Weighed => ({
@@ -348,9 +362,9 @@ function comparedChartsOf(
       }),
     );
     return {
-      ...{ keys: [flow.key], pale, unit: 'kWh', height, write },
+      ...{ keys: flow.keys, pale, unit: 'kWh', height, write },
       series: lists.map(({ values }, index) => ({
-        ...{ color: flow.color, values: inKwh(values), isPale: index > 0 },
+        ...{ ...flow.colors, values: inKwh(values), isPale: index > 0 },
       })),
       scale: fitting(lists, energyScale),
     };
@@ -360,7 +374,8 @@ function comparedChartsOf(
 type BothWays = Extract<(typeof FLOWS)[number], { down: unknown }>;
 
 /** A chart of what went one way above 0, and of what went the other way below. */
-function bothWays({ key, color, up, down }: BothWays, height: number, all: readonly Shown[]) {
+function bothWays({ keys, colors, up, down }: BothWays, height: number, all: readonly Shown[]) {
+  const { color, above = color, below = color }: Colors = colors;
   const sides = all.flatMap(({ items, isOpen }, index) => {
     const isSummed = items.map(includesGap);
     const isPale = index > 0;
@@ -370,9 +385,14 @@ function bothWays({ key, color, up, down }: BothWays, height: number, all: reado
     ];
   });
   return {
-    ...{ keys: [key], unit: 'kWh', height, write },
+    ...{ keys, unit: 'kWh', height, write },
     series: sides.map(({ side, values, isPale }) => ({
-      ...{ color, values: inKwh(values), side, ...(isPale && { isPale }) },
+      ...{
+        color: side === 'up' ? above : below,
+        values: inKwh(values),
+        side,
+        ...(isPale && { isPale }),
+      },
     })),
     scale: fitting(sides, (lists) => {
       const of = (wanted: 'up' | 'down') =>

@@ -28,7 +28,7 @@ export const Totals = memo(function Totals({ energy: part, power, site, isStale 
         { place: 'solar', name: '発電', value: energy?.pv_wh ?? null },
         { place: 'house', name: '消費', value: energy?.house_wh ?? null },
         { place: 'grid', name: '買電', value: energy?.bought_wh ?? null },
-        { place: 'grid', name: '売電', value: energy?.sold_wh ?? null },
+        { place: 'sold', name: '売電', value: energy?.sold_wh ?? null },
       ]}
       isStale={isStale || asOf !== null}
       notes={energy ? notesOn(energy, power, site.timezone) : []}
