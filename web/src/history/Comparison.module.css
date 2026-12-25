@@ -47,6 +47,21 @@
   text-align: left;
 }
 
+@media (hover: hover) {
+  .table tbody tr:hover > * {
+    background: var(--surface-active);
+  }
+
+  /* A little beyond the text, which begins and ends at the edge. */
+  .table tbody tr:hover > :first-child {
+    box-shadow: -6px 0 0 var(--surface-active);
+  }
+
+  .table tbody tr:hover > :last-child {
+    box-shadow: 6px 0 0 var(--surface-active);
+  }
+}
+
 .table th svg {
   width: 16px;
   height: 16px;

@@ -93,6 +93,22 @@
   text-underline-offset: 3px;
 }
 
+/* All of the row, also the name, which has a background of its own. */
+@media (hover: hover) {
+  .table tbody tr:hover > * {
+    background: var(--surface-active);
+  }
+
+  /* A little beyond the text, which begins and ends at the edge. */
+  .table tbody tr:hover > :first-child {
+    box-shadow: -6px 0 0 var(--surface-active);
+  }
+
+  .table tbody tr:hover > :last-child {
+    box-shadow: 6px 0 0 var(--surface-active);
+  }
+}
+
 /* So that one sees at once when there was something. */
 .table [data-zero] {
   color: var(--text-muted);

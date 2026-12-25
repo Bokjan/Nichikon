@@ -67,6 +67,7 @@ The web app is in Japanese only. Its everyday screens are 「現在」 (the pres
 - The length of restraint and faults always comes from the number of readings in `energy`. Times from `periods` can include minutes without readings, and two sources would show two lengths.
 - A fault code is shown as a number, because its meaning is not public.
 - Rows with incomplete energy have a numbered mark with an explanation below. The table replaces the charts for screen readers, so rows and columns have headers. There is no row with a total: it is above, and could differ by a minute.
+- With a mouse, the row below it is highlighted, up to a little beyond its text.
 - What a mark means for the energy is explained once, with the totals. Tables and bubbles only name the fact.
 
 ### Comparison
