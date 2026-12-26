@@ -76,7 +76,11 @@ export default function Scene({
           sunSide={sun.x < places.house.x ? 'left' : 'right'}
         />
         <Garden places={places} />
-        <BatteryUnit places={places} percent={reading?.soc_percent ?? null} />
+        <BatteryUnit
+          places={places}
+          percent={reading?.soc_percent ?? null}
+          change={isStale ? 'none' : batteryStream(reading?.battery_power_w ?? null).direction}
+        />
         <Sunlight {...{ id, places, sun }} sunshine={hour?.isDay ? sunshine : 0} />
         <path className={styles.earth} d={`M0 ${round(ground)}h${round(width)}v${strip}H0z`} />
       </svg>

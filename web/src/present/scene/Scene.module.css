@@ -379,6 +379,12 @@
   transform-origin: bottom;
 }
 
+/* Only seen while it moves. */
+.rising {
+  fill: #ffffff;
+  opacity: 0;
+}
+
 .unknown {
   fill: none;
   stroke: var(--border-control);
@@ -476,7 +482,7 @@
 .head {
   fill: var(--color);
   transform: translate(var(--x), var(--y))
-    scale(calc(var(--thick) + 9 * var(--scale)), calc(var(--thick) * 0.5 + 7 * var(--scale)));
+    scale(calc(var(--thick) + 11 * var(--scale)), calc(var(--thick) * 0.45 + 9 * var(--scale)));
 }
 
 .line[data-idle] .head {
@@ -496,14 +502,14 @@
   stroke-width: calc(1.6px * var(--scale));
 }
 
-/* A light on a line, with a brighter middle. Without movement there is none. */
 .moving {
-  fill: none;
-  stroke: #ffffff;
-  stroke-linecap: round;
-  stroke-opacity: 0.45;
-  stroke-width: max(1.4px, calc(var(--thick) * 0.42px));
-  opacity: 0;
+  transform: translateX(calc(var(--way) * var(--place)));
+}
+
+/* In the colour of what is behind the line, as if it was cut out: every line has enough contrast to that. */
+.mark {
+  fill: var(--card);
+  transform: scale(calc(var(--thick) * var(--sense)), var(--thick));
 }
 
 /* The texts. */
@@ -677,6 +683,14 @@
   .moving {
     animation: go var(--time) linear var(--delay) infinite;
   }
+
+  .rising {
+    animation: rise 2.8s ease-in-out infinite;
+  }
+
+  .rising[data-change="to_house"] {
+    animation-direction: reverse;
+  }
 }
 
 @keyframes twinkle {
@@ -703,12 +717,36 @@
 }
 
 @keyframes go {
-  20%,
-  80% {
+  from {
+    opacity: 0;
+    transform: none;
+  }
+
+  15%,
+  85% {
     opacity: 1;
   }
 
   to {
+    opacity: 0;
     transform: translateX(var(--way));
+  }
+}
+
+/* From the bottom of the charge to its top. */
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(31px);
+  }
+
+  25%,
+  70% {
+    opacity: 0.6;
+  }
+
+  to {
+    opacity: 0;
+    transform: none;
   }
 }

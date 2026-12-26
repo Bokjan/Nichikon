@@ -18,3 +18,34 @@
 .ring[data-stale] .part {
   stroke: var(--border-control);
 }
+
+/* Only seen while it moves. */
+.light {
+  stroke: #ffffff;
+  stroke-linecap: round;
+  opacity: 0;
+  transform: rotate(-90deg);
+  transform-origin: 50px 50px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .light {
+    animation: go 2.8s ease-in-out infinite;
+  }
+
+  .light[data-change="to_house"] {
+    animation-direction: reverse;
+  }
+}
+
+/* From the top to the end of the part. */
+@keyframes go {
+  25%,
+  75% {
+    opacity: 0.55;
+  }
+
+  to {
+    transform: rotate(calc(var(--way) - 90deg));
+  }
+}

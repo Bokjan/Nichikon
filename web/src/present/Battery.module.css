@@ -46,6 +46,7 @@
 }
 
 .level {
+  position: relative;
   height: calc(12 * var(--px));
   margin-top: calc(8 * var(--px));
   overflow: hidden;
@@ -60,6 +61,50 @@
   height: 100%;
   background: var(--battery);
   transform-origin: left;
+}
+
+/* Only on the filled part, or it would look like more of it. Without movement nothing is seen of it. */
+.change {
+  position: absolute;
+  inset: 0 auto 0 0;
+  overflow: hidden;
+}
+
+/* Brightest at its front, so that a glance is enough to see where it goes. */
+.change::after {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to right, transparent 25%, rgb(255 255 255 / 55%) 92%, transparent);
+  content: "";
+  transform: translateX(-100%);
+}
+
+.change[data-change="to_house"]::after {
+  background: linear-gradient(to left, transparent 25%, rgb(255 255 255 / 55%) 92%, transparent);
+  transform: translateX(100%);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .change::after {
+    animation: change 2.8s ease-in-out infinite;
+  }
+
+  .change[data-change="to_house"]::after {
+    animation-name: change-back;
+  }
+}
+
+/* From beyond one end to beyond the other. */
+@keyframes change {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes change-back {
+  to {
+    transform: translateX(-100%);
+  }
 }
 
 /* Not as if it were empty. */

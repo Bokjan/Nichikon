@@ -57,6 +57,8 @@ The web app is in Japanese only. Its everyday screens are 「現在」 (the pres
 - **「風景」 is decoration around the same numbers.** Light and panels follow the generated power, the windows the used one. The hour is that of the home, by the clock of the server. Sunrise and sunset are those of the middle of Japan, up to an hour off elsewhere, and there is no weather. Old values have no hour, sun, light or movement. A battery with an unknown charge is hatched and not empty.
 - In 「風景」 the texts are placed first, and the sky gets what is left. Its colours are not data, so they are in its own style sheet and not in `tokens.css`.
 - The light is brightest at the sun and nearly white. Brightest at the roof, it looked like steam, and in a warm colour like smoke.
+- In 「風景」 a line with a flow is never thin, and small arrows go along it, because it is short and has much around it. Its direction has to be clear at a glance.
+- **While the battery is charged or discharged, a light goes along its charge**, in the bar, the ring and the cabinet of 「風景」: onwards when it grows, back when it shrinks. It stays on the filled part, since beyond that it would look like more charge.
 - **They may be open all day**, so only position and opacity move. An animated `stroke-dashoffset` around corners is painted for every frame. New values change attributes and never begin a movement again.
 
 ### As a dashboard

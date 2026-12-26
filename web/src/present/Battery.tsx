@@ -1,6 +1,6 @@
 import { memo } from 'react';
 import type { LiveState, Reading } from '../api/client';
-import { batteryText, estimateText, fillOf, storedEnergy } from '../energy/streams';
+import { batteryStream, batteryText, estimateText, fillOf, storedEnergy } from '../energy/streams';
 import { formatPercent, withUnit } from '../format';
 import ui from '../ui/ui.module.css';
 import styles from './Battery.module.css';
@@ -37,13 +37,15 @@ export const Battery = memo(function Battery({ reading, estimate, isStale }: Pro
         </span>
         <Stored reading={reading} className={styles.stored} />
       </p>
-      <Level percent={percent} isStale={isStale} />
+      <Level reading={reading} isStale={isStale} />
     </section>
   );
 });
 
-/** The charge as a bar. */
-export function Level({ percent, isStale }: { percent: number | null; isStale: boolean }) {
+/** The charge as a bar. While it changes, a light goes along it: to the right if it grows, to the left if it shrinks. */
+export function Level({ reading, isStale }: Pick<Props, 'reading' | 'isStale'>) {
+  const percent = reading?.soc_percent ?? null;
+  const { direction } = batteryStream(reading?.battery_power_w ?? null);
   return (
     <div
       className={styles.level}
@@ -52,6 +54,13 @@ export function Level({ percent, isStale }: { percent: number | null; isStale: b
       aria-hidden="true"
     >
       <div className={styles.fill} style={{ transform: `scaleX(${fillOf(percent)})` }} />
+      {percent !== null && direction !== 'none' && !isStale && (
+        <div
+          className={styles.change}
+          data-change={direction}
+          style={{ width: `${fillOf(percent) * 100}%` }}
+        />
+      )}
     </div>
   );
 }

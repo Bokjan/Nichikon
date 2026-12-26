@@ -10,11 +10,15 @@ import styles from './Scene.module.css';
 const ENTRY = 62;
 const WALLS = { left: -104, width: 204 };
 /** From the tip of an arrow to its line, which ends within it: less than the length of the smallest arrow. */
-const TIP = 7;
+const TIP = 9;
 
-/** Between two lights on a line, and how far they go in a second. */
-const APART = 80;
-const SPEED = 20;
+/** Between two marks on a line, and how far they go in a second. */
+const APART = 42;
+const SPEED = 24;
+
+/** Wider than in the other pictures, since here a line is short and has much around it. Without a flow it stays thin. */
+const widthOf = (watts: number | null) =>
+  isFlowing(watts) ? 6 + 0.6 * thickness(watts) : thickness(watts);
 
 const WIDTHS = ['--grid-width', '--used-width', '--battery-width'];
 
@@ -38,7 +42,7 @@ export function Lines({ places, reading, isStale, isOff }: Props) {
   const { strip } = depthsOf(places);
   const inHouse = (x: number) => house.x + x * house.scale;
   const lines = useRef<SVGSVGElement>(null);
-  useSmooth([grid_power_w, used, battery_power_w].map(thickness), (widths) => {
+  useSmooth([grid_power_w, used, battery_power_w].map(widthOf), (widths) => {
     for (const [index, name] of WIDTHS.entries()) {
       lines.current?.style.setProperty(name, String(round(widths[index] ?? 0)));
     }
@@ -126,7 +130,7 @@ function Line({ of, from, to, stream, isKnown, places, isStale, isOff }: LinePro
         style={{ '--x': `${round(end)}px`, '--y': `${strip}px` } as CSSProperties}
       />
       {isFlowing && !isStale && (
-        <Lights
+        <Marks
           y={line}
           // Along the level part, from its end that the power comes from.
           {...(end === to
@@ -139,10 +143,11 @@ function Line({ of, from, to, stream, isKnown, places, isStale, isOff }: LinePro
 }
 
 /**
- * Soft lights that go along a line, one after the other. They come and go where it is level. Only their position and
- * opacity change, for which nothing has to be painted.
+ * Small arrows that go along a line, one after the other, so that its direction can be seen at a glance. They come and
+ * go where it is level. Only their position and opacity change, for which nothing has to be painted. Without movement
+ * they stand on it.
  */
-function Lights({ from, to, y }: { from: number; to: number; y: number }) {
+function Marks({ from, to, y }: { from: number; to: number; y: number }) {
   const way = Math.abs(to - from);
   const count = Math.max(1, Math.round(way / APART));
   const seconds = Math.max(way, APART) / SPEED;
@@ -154,13 +159,15 @@ function Lights({ from, to, y }: { from: number; to: number; y: number }) {
         style={
           {
             '--way': `${round(to - from)}px`,
+            '--place': (index + 0.5) / count,
+            '--sense': Math.sign(to - from),
             '--time': `${round(seconds)}s`,
             '--delay': `${round((-index * seconds) / count)}s`,
           } as CSSProperties
         }
       >
-        <path d="M-10 0h20" />
-        <path d="M-4 0h8" />
+        {/* As high as the line is wide would be 1. */}
+        <path className={styles.mark} d="M-.52-.52 0 0-.52.52H-.16L.36 0-.16-.52z" />
       </g>
     </g>
   ));

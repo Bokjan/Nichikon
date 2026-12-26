@@ -238,6 +238,33 @@ describe.each(PICTURES.map(({ id }) => id))('the picture %s', (id) => {
   });
 });
 
+describe('the light on the charge of the battery', () => {
+  const lights = () =>
+    [...card().querySelectorAll<HTMLElement>('[data-change]')].map((one) => one.dataset.change);
+  /** The scenery has it in the cabinet as well, and on a phone the bar is in a card of its own. */
+  const PLACES = { standard: 1, merged: 1, scene: 2 };
+
+  it.each(Object.entries(PLACES))('goes where the power goes in %s', async (id, count) => {
+    const { rerender } = await open(id, { battery_power_w: 430 }, { large: true });
+    expect(lights()).toEqual(Array(count).fill('from_house'));
+    rerender(show({ battery_power_w: -430 }, { large: true }));
+    expect(lights()).toEqual(Array(count).fill('to_house'));
+  });
+
+  it.each(Object.keys(PLACES))('is not there if nothing is known to flow in %s', async (id) => {
+    const { rerender } = await open(id, { battery_power_w: 0 }, { large: true });
+    expect(lights()).toEqual([]);
+    for (const [change, look] of [
+      [{ battery_power_w: null }, {}],
+      [{ battery_power_w: 430, soc_percent: null }, {}],
+      [{ battery_power_w: 430 }, { isStale: true }],
+    ] as const) {
+      rerender(show(change, { large: true, ...look }));
+      expect(lights()).toEqual([]);
+    }
+  });
+});
+
 describe('the scenery', () => {
   const NIGHT = Date.parse('2026-12-24T14:00:00Z');
   const one = (name: string) => card().querySelector(`[class*=_${name}_]`) as SVGElement;
@@ -327,17 +354,20 @@ describe('the scenery', () => {
     expect(one('moving').getAttribute('style')).toBe(moving);
   });
 
-  it('has a line for what is known, and lights on it if something flows', async () => {
-    const lights = (of: string) => line(of).querySelectorAll('[class*=_moving_]').length;
+  it('has a line for what is known, and arrows on it that point where something flows', async () => {
+    const arrows = (of: string) => line(of).querySelectorAll('[class*=_moving_]').length;
     const { rerender } = await open('scene', { grid_power_w: -500, battery_power_w: 0 });
-    expect([lights('grid') > 0, lights('battery')]).toEqual([true, 0]);
+    expect([arrows('grid') > 0, arrows('battery')]).toEqual([true, 0]);
     expect(line('grid').dataset).toMatchObject({ color: 'grid' });
     expect(line('battery').dataset.idle).toBe('true');
     const way = () => one('moving').style.getPropertyValue('--way');
+    const sense = () => one('moving').style.getPropertyValue('--sense');
     expect(way()).not.toContain('-');
+    expect(sense()).toBe('1');
     rerender(show({ grid_power_w: 500, battery_power_w: null, house_power_w: null }));
     expect(line('grid').dataset).toMatchObject({ color: 'sold' });
     expect(way()).toContain('-');
+    expect(sense()).toBe('-1');
     expect(line('battery').dataset.unknown).toBe('true');
     expect(line('used')).toBeNull();
   });

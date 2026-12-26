@@ -1,5 +1,5 @@
 import { type CSSProperties, memo } from 'react';
-import { fillOf } from '../../energy/streams';
+import { type Direction, fillOf } from '../../energy/streams';
 import { type Places, round, round3, stand } from './places';
 import styles from './Scene.module.css';
 
@@ -162,8 +162,15 @@ const GAUGE_HATCHING = Array.from({ length: 7 }, (_, index) => `M-7 ${-43 + inde
   '',
 );
 
+interface BatteryUnitProps {
+  places: Places;
+  percent: number | null;
+  /** Whether it is being charged or discharged. */
+  change: Direction;
+}
+
 /** The battery as the makers build it: a slim cabinet on feet beside the wall, with its charge in a window. */
-export function BatteryUnit({ places, percent }: { places: Places; percent: number | null }) {
+export function BatteryUnit({ places, percent, change }: BatteryUnitProps) {
   const part = fillOf(percent);
   return (
     <g transform={stand(places, places.battery)}>
@@ -179,15 +186,22 @@ export function BatteryUnit({ places, percent }: { places: Places; percent: numb
         <path className={styles.unknown} d={GAUGE_HATCHING} />
       ) : (
         // The least amount can still be seen.
-        <rect
+        <g
           className={styles.level}
-          x="-7"
-          y="-52"
-          width="9"
-          height="40"
-          rx="1"
           style={{ transform: `scaleY(${part > 0 ? round(Math.max(part, 0.04) * 100) / 100 : 0})` }}
-        />
+        >
+          <rect x="-7" y="-52" width="9" height="40" rx="1" />
+          {part > 0 && change !== 'none' && (
+            <rect
+              className={styles.rising}
+              data-change={change}
+              x="-7"
+              y="-52"
+              width="9"
+              height="9"
+            />
+          )}
+        </g>
       )}
     </g>
   );

@@ -1,5 +1,5 @@
 import type { LiveState, Reading } from '../api/client';
-import { batteryText, estimateText, fillOf } from '../energy/streams';
+import { batteryStream, batteryText, estimateText, fillOf } from '../energy/streams';
 import { formatPercent, formatPower, NONE, withUnit } from '../format';
 import ui from '../ui/ui.module.css';
 import { Level, Stored } from './Battery';
@@ -33,6 +33,7 @@ export function ChargeRing({ reading, isStale }: Props) {
       place="battery"
       width={5.5}
       isStale={isStale}
+      change={batteryStream(reading?.battery_power_w ?? null).direction}
     />
   );
 }
@@ -63,7 +64,7 @@ export function BatteryFacts({ reading, estimate, isStale, shape }: FactsProps) 
           {percent !== null && <span className={styles.unit}>%</span>}
         </span>
       </p>
-      {shape && <Level percent={percent} isStale={isStale} />}
+      {shape && <Level reading={reading} isStale={isStale} />}
       <p className={`${styles.what} ${styles.stored}`}>
         <Stored reading={reading} className={undefined} />
       </p>
