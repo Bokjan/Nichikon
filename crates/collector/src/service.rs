@@ -25,7 +25,7 @@ use std::cell::{OnceCell, RefCell};
 use std::env;
 use std::fmt::Display;
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Write};
+use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::process::{ExitCode, Output, Stdio};
 use std::sync::Mutex;
@@ -290,9 +290,15 @@ fn prompt(question: &str) -> io::Result<String> {
 }
 
 fn read_line(_: &str) -> io::Result<String> {
+    first_line(io::stdin().lock())
+}
+
+/// Without a byte order mark, which Windows PowerShell puts before what it sends to a program if the
+/// terminal uses UTF-8.
+fn first_line(mut input: impl BufRead) -> io::Result<String> {
     let mut line = String::new();
-    io::stdin().read_line(&mut line)?;
-    Ok(line)
+    input.read_line(&mut line)?;
+    Ok(line.trim_start_matches('\u{feff}').to_owned())
 }
 
 /// One run of `install`.

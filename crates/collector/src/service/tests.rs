@@ -412,6 +412,15 @@ fn the_whole_command_again_can_change_or_keep_the_credential() {
 }
 
 #[test]
+fn the_credential_can_come_from_windows_powershell() {
+    for input in ["nkc_made-up\n", "\u{feff}nkc_made-up\r\nmore\r\n"] {
+        let line = first_line(input.as_bytes()).unwrap();
+        assert_eq!(line.trim(), TOKEN);
+        assert!(Token::new(&line).is_ok());
+    }
+}
+
+#[test]
 fn address_and_credential_change_together_or_not_at_all() {
     for (new, broken) in [
         (Computer::linux as fn() -> Computer, "systemctl stop"),
