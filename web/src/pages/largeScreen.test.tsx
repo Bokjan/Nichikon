@@ -322,6 +322,16 @@ describe('a phone', () => {
 });
 
 describe('the dashboard', () => {
+  it('gives way to what a phone has if one of its cards fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    bars.isBroken = true;
+    await open();
+    sendReading();
+    expect(screen.getByRole('region', { name: '蓄電池' })).toBeDefined();
+    expect(text('電力の流れ')).toContain('太陽光 3.21 kW');
+    expect(card('最近の7日間')).toBeNull();
+  });
+
   it('asks for each thing as often as it changes', async () => {
     await open();
     const recent = 'energy 2026-12-01 2026-12-25 day';
