@@ -11,7 +11,7 @@ The web app is in Japanese only. Its everyday screens are 「現在」 (the pres
 - **The same thing has the same name everywhere** ([glossary](#glossary)).
 - **Nothing moves while somebody reads or touches it.** The place for a value is there before the value, and a number may change its length without moving anything else.
 - **Phone and computer have the same functions**, only laid out differently.
-- **Somebody who knows the vendor's app should find their way**: the same cross-shaped picture of the flows, the same names of the modes, and everything from its history above 「詳しく」.
+- **Somebody who knows the vendor's app should find their way**: the same cross-shaped picture of the flows at first, the same names of the modes, and everything from its history above 「詳しく」.
 
 ## Old and missing values
 
@@ -30,35 +30,59 @@ The web app is in Japanese only. Its everyday screens are 「現在」 (the pres
 
 ## The present
 
-- The picture has the house in the middle, and solar, grid and battery around it. It shows only measured values, so nothing has to be estimated, such as how much solar power goes into the battery.
+- The flows are shown in one of [three pictures](#pictures-of-the-flows). All show only measured values, so nothing has to be estimated, such as how much solar power goes into the battery.
+- **Every layout has the same content**, except for the full view and the clock, which only a dashboard has. Elsewhere the battery has a card of its own below the picture, and the ring around it has no number, so that the charge is written once.
+- The two requests for the cards at the bottom are made only while somebody is near them, and never by a hidden page. Their place is there before.
 - 「リアルタイム」 has a dot that fades in and out every 2 seconds, to show that the values are alive.
 - 「今日の推移」 is shorter than the day in the history: it has no chart for the power of the battery, because the charge already shows it, but the bubble has all values.
-- The direction of a flow is shown with arrows, a slow movement and the name (「買電」 or 「売電」, 「充電」 or 「放電」), its size with the width of the line, up to 6 kW. What is shown as 0.00 kW is a thin grey line. If a value is not known, there is no line, because a thin one means that nothing flows.
+- The direction of a flow is shown with arrows, a slow movement and the name (「買電」 or 「売電」, 「充電」 or 「放電」), its size with the width of the line, up to 6 kW. What is shown as 0.00 kW is a thin grey line. If a value is not known, there is no line, because a thin one means that nothing flows. (「合流」 has bands instead.)
 - 「充電中」, 「放電中」 and 「待機中」 follow the measured power, not the state that the device reports, which changes later and would contradict the picture.
 - The charge in percent is that of the device (`E4`), as in the vendor's app. The energy beside it is what can really be used (`A5` of `A3`), not the rated capacity, which can never be used completely. The two can differ by a few points.
 - The remaining time is shown only if it fits the present state, since it is calculated from the last 15 minutes. The times of the mode are shown only if they are those of the present mode: during manual charging, the device still gives those of the last automatic one.
 - **Without the grid** there is a band 「自立運転中です」. It never speaks of a power cut, because the device does not say why. If the connection was lost since, it says that the present state is not known.
 - Which day is 「今日」 follows from the clock of the server and the time zone of the home, never from the clock of the browser. At midnight an open page changes to the new day, even without a connection.
 
+- **前日比** compares the hours that are over with the same ones of yesterday, by the rules of the [comparison](#comparison). Beside the heading is which hours these are.
+- Today's totals are newer than the days that the week and the month are made of. They take the place of today there, so that one amount never has two values on the screen. With them, the month and today's bar get old; what is over does not.
+- 「今日の最大」 includes the present reading, since the curves come up to a minute later.
+- 「システム」 says only what is known: 「異常なし」 means that the device reports no fault. After a loss of the connection its values become 「－」 together.
+
+### Pictures of the flows
+
+「標準」 is the cross with the house in the middle, 「合流」 joins what comes in and divides it again, and 「風景」 is a house under the sky. A button in the card changes them. The choice is kept in the browser and not with the account, because a display on a wall and a phone can differ.
+
+- All of them have the same words for screen readers, which a test compares. `present/pictures.tsx` has the list.
+- If a picture cannot be loaded, 「標準」 is shown and the list says so. It is tried again by itself. The same goes for 「風景」 with high contrast, where scenery would only disturb.
+- **「合流」 claims no more than is known.** The bands of a side are shares of the sum of that side, and nothing says which part goes where. If one value of a side is unknown, the side has no shares. 「合計」 is the sum of the sources. It is left out if the two sides differ by more than 0.03 kW, because the values of the device are [read one after the other](device-protocol.md) and often differ a little; with less tolerance it would flicker.
+- **「風景」 is decoration around the same numbers.** Light and panels follow the generated power, the windows the used one. The hour is that of the home, by the clock of the server. Sunrise and sunset are those of the middle of Japan, up to an hour off elsewhere, and there is no weather. Old values have no hour, sun, light or movement. A battery with an unknown charge is hatched and not empty.
+- In 「風景」 the texts are placed first, and the sky gets what is left. Its colours are not data, so they are in its own style sheet and not in `tokens.css`.
+- The light is brightest at the sun and nearly white. Brightest at the roof, it looked like steam, and in a warm colour like smoke.
+- **They may be open all day**, so only position and opacity move. An animated `stroke-dashoffset` around corners is painted for every frame. New values change attributes and never begin a movement again.
+
 ### As a dashboard
 
-On a PC, 「現在」 shows everything at once, as high as the window, so that it can hang on a wall. `present/layout.ts` chooses between three layouts: narrow, wide, and this one from 84 × 50 em on, or 99 × 50 em beside the menu.
+On a PC, 「現在」 shows everything at once, as high as the window, so that it can hang on a wall. `present/layout.ts` chooses between three layouts: narrow, wide, and this one from 84 × 50 em on, 89.5 × 50 em beside the collapsed menu, or 99 × 50 em beside the open one.
 
+- The outer columns are equally wide, so that the charts are in the middle.
 - **The choice follows only from the window and the menu**, never from what is shown. Otherwise, a layout could change what it depends on and flip back and forth.
 - With less height than 62 em, or with a band, everything is closer together. If that is still not enough, the page scrolls and nothing is cut off.
 - Beyond 1920 × 1080 everything grows with the window, through the font size of the page and `--px` (`tokens.css`). So sizes on this screen are in `rem` or `--px`, never in `px`. Nothing becomes smaller than usual.
 - **Numbers that change must not move anything else.** Their places are as wide as the longest value.
-- **前日比** compares the hours that are over with the same ones of yesterday, by the rules of the [comparison](#comparison). Below it is which hours these are.
-- Today's totals are newer than the days that the week and the month are made of. They take the place of today there, so that one amount never has two values on the screen. With them, the month and today's bar get old; what is over does not.
-- 「今日の最大」 includes the present reading, since the curves come up to a minute later.
-- 「システム」 says only what is known: 「異常なし」 means that the device reports no fault. After a loss of the connection its values become 「－」 together.
 - A long name of a home is cut with 「…」 only here, and is complete as a title and for screen readers.
-- A phone loads nothing of all this. It only asks for one row more in the first week of a month, for the line about new [reports](#reports).
 
 **The full view** (「全画面で表示」) hides the menu and keeps the display awake.
 
 - It is `?view=full` in the address, so it survives a reload after an update. The browser does not give all of the screen by itself again, which needs a press of the button.
+- 「メニューを表示」 brings the menu back as it was, open or collapsed.
 - It ends with the button, with Escape and when another screen is opened, but not when another home is chosen. It is offered only if the dashboard has room on the screen without the menu.
+
+## The menu of a PC
+
+- Two cards, level with those of the dashboard. The upper one has the chosen home as the heading of its screens, but only if there are several homes. The lower one has the button to collapse the menu, and the account.
+- **Collapsed, only the icons are left, and none of them moves**: hidden words keep their room. Screen readers keep all words, and the names beside the icons are decoration.
+- The width is not animated, because the charts would be laid out many times.
+- The state is kept in the browser, for all screens and tabs.
+- Homes with the same name have their owner beside them, wherever one can be chosen.
 
 ## The history
 
@@ -80,6 +104,7 @@ On a PC, 「現在」 shows everything at once, as high as the window, so that i
 - **Reading a value** works with the mouse, a finger, and the keyboard, for all charts of a period at once. A finger that just taps should not leave the page, so the bubble stays and has a link to the day. Moving up and down always scrolls the page. The bubble has the same width at all places of a chart, so that it does not jump: `roomFor` finds the widest texts.
 - **Power or energy**: a day and a week begin with the curves of the power, and can show bars of the energy for each hour or day instead. The choice stays for other periods until the history is left. Longer periods have only the bars. An hour has no screen of its own, so nothing about its bar may promise one.
 - **The keys of a legend are switches** if there are several. What is off keeps its place there with an empty mark and a line through its name, and the scale fits what is left. The last one stays on. A direction that is off is cut off at 0, since drawing it as 0 would be a value. The bubble and the summary keep all values. The choice belongs to its chart, stays for other dates and is not stored.
+- The line at the selected place runs behind the legends between the charts, not through their words.
 - The keys lie above the slider, not in it, and fingers have more room than one sees. That reaches into the edge of the charts, but not into the keys beside them. A key behind a bubble cannot be pressed: there, a finger means the charts.
 - **Zoom** (days and weeks): drag with the mouse, two fingers on a phone or trackpad, or `+`, `-` and `0`. Totals and table stay those of the whole period. New values never move the visible part. While a finger moves, the vertical axis stays as it is. The shortest range is 15 minutes, or 6 values. Within a week, a range that lies within two calendar days loads the minutes.
 - Zoom, bubbles and the heat map are not those of ECharts. One bubble has to serve several charts, work with the keyboard, and let the page scroll, and the Content-Security-Policy forbids the default one. The heat map would need thousands of objects. Charts are drawn on a canvas, so they have to be drawn again when the colour scheme changes.
@@ -108,9 +133,9 @@ On a PC, 「現在」 shows everything at once, as high as the window, so that i
 
 ### 「詳しく」
 
-- Heat map and average day are only for months and years. Below that the main charts show more, and for everything there are too many hours. They are loaded when they come into view, or when they are opened on a phone.
+- The heat map is for weeks, months and years, and the average day only for months and years: a week has two days of a weekend, and an hour needs five. For a day the main charts show more, and for everything there are too many hours. Both are loaded when they come into view, or when they are opened on a phone.
 - **Only hours that are completely known get a colour.** Others are grey and hatched, and future ones empty. `knownHours.ts` decides this for both parts.
-- The shades are steps, so that they can be compared with the legend. Their range covers 99 % of the values, so that charging a car once does not make everything else look the same.
+- The shades are steps, so that they can be compared with the legend. Their range covers 99 % of the values, so that charging a car once does not make everything else look the same. So the same shade can mean another amount in another period.
 - **No sentence says more than the data can support**: the busiest hour of the average day is named only if all 24 hours have 5 days, and equal numbers count as equal.
 - Shares add up to 100 %, and a small amount is 「1%未満」, not 0 %. The axis of the capacity starts at 0, so that a small loss does not look dramatic, and so does that of the health, whose course is shown only if it has changed.
 - A public holiday counts as a weekday, because the app has no calendar of them.
@@ -128,7 +153,7 @@ The history is for looking things up, a report is for reading: one page about a 
 - Other times are compared by the rules of the comparison. If the home began within the period, the report says from when on it speaks, and compares nothing.
 - All shares have one rule (`ownOf`), so that nothing is 「99%以上」 in one place and 100% in another.
 - From today one says 「去年」, from the period on the screen 「前年」. An old report would name the wrong year otherwise.
-- **Printing** is always light, on A4: one page for a month, two for a year. An installed app on an iPhone cannot print, so there is no button.
+- **On paper** there is one page of A4 for a month and two for a year. An installed app on an iPhone cannot print, so there is no button.
 
 ## Settings, account and administration
 
@@ -151,6 +176,8 @@ The history is for looking things up, a report is for reading: one page about a 
 - Everything also works with the keyboard and a screen reader: charts are sliders with a summary, and a new period is announced. Values that change all the time are not read out, and a band is read out once.
 - Colour is never the only sign. With high contrast of the system (`forced-colors`), surfaces get borders, and the colours of data stay.
 - Movement stops if the system asks for less of it. Dark mode follows the system.
+- **Paper is always light** and keeps the layout of the screen, with smaller text and the name of the home. The flows are 「標準」 there, and cards that were not loaded are left out, since 「－」 would look like a missing value. Look at a PDF from Chrome after a change, upright and across.
+- A small window of a PC shows the numbers of the picture without scrolling: its card is never higher than the window.
 - A control that has reached its end is `aria-disabled`, not `disabled`; otherwise it would lose the focus. If something with the focus disappears, the focus goes to what took its place.
 - **A number and its unit stay on one line.** Use `withUnit` of `web/src/format.ts`. Safari even breaks lines within 「12月」.
 - **No space between Japanese and numbers or Latin letters**: 「約2時間」, 「62%」, 「aliceさん」. Only units in Latin letters have one (「5.2 kWh」), and two things that merely stand beside each other, such as a date and a time (`sideBySide`). `text.test.ts` finds what breaks either rule.
@@ -218,7 +245,12 @@ Texts are short, polite (「です・ます」) and explain the technology only 
 | 別の機器を検出, 複数の機器を検出, 応答なし | What the collector found, in 「システム」 | 別の機器 alone |
 | 現在 | The name of the screen, also as a dashboard. For the moment itself 「今」 | 看板, ダッシュボード |
 | 全画面で表示, 全画面表示を終了, メニューを表示 | Begins the full view, ends it, and ends it where the browser has not given all of the screen | – |
-| 前日比 | On the dashboard | 昨日比 |
+| メニューをたたむ, メニューを広げる | Only changes the width of the menu | メニューを閉じる, メニューを開く |
+| 図の切り替え, 図を切り替える | The list of the pictures of the flows, and its button | – |
+| 標準, 合流, 風景 | Names of these pictures | – |
+| 合計 | In 「合流」, what comes in altogether | – |
+| aliceさん | A user as the owner of a home, in lists | alice alone |
+| 前日比 | In 「現在」 | 昨日比 |
 | ポイント | Difference of two percentages | pt, % |
 | 11月30日の週 | A week, by its first day | 「11月30日～」 alone |
 | レポート | Of a month or a year | 月報, 年報 |
