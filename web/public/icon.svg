@@ -1,6 +1,31 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <title>Nichikon</title>
-  <rect width="32" height="32" rx="7" fill="#1d2b3a" />
-  <rect x="6" y="16" width="20" height="10" fill="#00b894" />
-  <path d="M16 5.5L26.5 14.5V26.5H5.5V14.5Z" fill="none" stroke="#fff" stroke-width="3" stroke-linejoin="round" />
+  <linearGradient id="sky" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="0" y2="512">
+    <stop offset="0" stop-color="#2f8fe8" />
+    <stop offset="1" stop-color="#c4e8ff" />
+  </linearGradient>
+  <linearGradient id="sun" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="80" y2="310">
+    <stop offset="0" stop-color="#ffe27a" />
+    <stop offset="1" stop-color="#ffb01f" />
+  </linearGradient>
+  <linearGradient id="wall" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="158" y2="512">
+    <stop offset="0" stop-color="#f3f8fd" />
+    <stop offset="1" stop-color="#d3e4f4" />
+  </linearGradient>
+  <linearGradient id="roof" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="140" y2="420">
+    <stop offset="0" stop-color="#2f6fb5" />
+    <stop offset="1" stop-color="#24598f" />
+  </linearGradient>
+  <clipPath id="form"><rect width="512" height="512" rx="112" /></clipPath>
+  <g clip-path="url(#form)">
+    <rect width="512" height="512" fill="url(#sky)" />
+    <circle cx="182" cy="194" r="164" fill="#ffffff" fill-opacity="0.28" />
+    <circle cx="182" cy="194" r="112" fill="url(#sun)" />
+    <!-- The house goes on beyond the edge, for icons that show more around it. -->
+    <path d="M300 158L700 517V700H84V352Z" fill="url(#wall)" />
+    <path d="M50 381L300 158L700 517" fill="none" stroke="url(#roof)" stroke-width="44" stroke-linecap="round" stroke-linejoin="round" />
+    <rect x="216" y="306" width="168" height="38" rx="11" fill="#bcd0e3" />
+    <rect x="216" y="356" width="168" height="38" rx="11" fill="#07a886" />
+    <rect x="216" y="406" width="168" height="38" rx="11" fill="#07a886" />
+  </g>
 </svg>

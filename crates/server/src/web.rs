@@ -520,7 +520,7 @@ mod tests {
         assert!(worker.contains(version.to_str().unwrap()));
         // Browsers refuse to store a file with another content.
         for file in FILES {
-            if file.path.starts_with(HASHED) || file.path == "icon.svg" {
+            if file.path.starts_with(HASHED) || ["icon.svg", "icon-tab.svg"].contains(&file.path) {
                 let hash = base64(&Sha256::digest(file.plain));
                 let entry = format!("\"/{}\":\"sha256-{hash}\"", file.path);
                 assert!(worker.contains(&entry), "{entry}");

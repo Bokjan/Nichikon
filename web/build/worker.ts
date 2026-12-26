@@ -5,8 +5,8 @@ import type { Plugin } from 'vite';
 
 const PAGE = 'index.html';
 const WORKER = 'sw.js';
-/** Of the files in `public/`, those that the page itself shows. */
-const PUBLIC = ['icon.svg'];
+/** Of the files in `public/`, those that the page itself and its tab show. */
+const PUBLIC = ['icon.svg', 'icon-tab.svg'];
 
 /**
  * Tells the service worker (`src/worker/`) which files to store and what is in them, and gives the build a

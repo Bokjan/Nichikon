@@ -251,14 +251,8 @@
   outline-offset: calc(-3 * var(--px));
 }
 
-/* Our icon is a dark tile, which would vanish on what is dark as well. */
 .icon {
   flex: none;
-  border-radius: 22%;
-}
-
-:where(:root[data-scheme="dark"]) .icon {
-  box-shadow: 0 0 0 1px var(--border-control);
 }
 
 /* Only for screen readers. */

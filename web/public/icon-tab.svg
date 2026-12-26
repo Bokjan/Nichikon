@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <title>Nichikon</title>
+  <!-- `icon.svg` for the 16 pixels of a tab: larger forms, and two bars that begin and end between pixels. -->
+  <linearGradient id="sky" x1="0" x2="0" y1="0" y2="1">
+    <stop offset="0" stop-color="#2f8fe8" />
+    <stop offset="1" stop-color="#a9dbff" />
+  </linearGradient>
+  <clipPath id="form"><rect width="32" height="32" rx="7" /></clipPath>
+  <g clip-path="url(#form)">
+    <rect width="32" height="32" fill="url(#sky)" />
+    <circle cx="10.5" cy="10.5" r="7.5" fill="#ffc13d" />
+    <path d="M19 9L46 33H6V20.5Z" fill="#eaf3fb" />
+    <path d="M3 23.2L19 9L46 33" fill="none" stroke="#2a64a3" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" />
+    <rect x="13" y="18" width="12" height="4" rx="0.8" fill="#07a886" />
+    <rect x="13" y="24" width="12" height="4" rx="0.8" fill="#07a886" />
+  </g>
+</svg>

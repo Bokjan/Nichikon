@@ -101,7 +101,7 @@ Never edit these by hand. All of them are committed, except for `web/dist/`.
 | `.sqlx/` | SQL in the code, migrations | `DATABASE_URL=... scripts/sqlx-prepare.sh` |
 | `crates/server/openapi.json` | Server code | `cargo run -p nichikon-server -- openapi > crates/server/openapi.json` |
 | `web/src/api/schema.d.ts` | `openapi.json` | `pnpm --dir web run api` |
-| `web/public/*.png` | `web/public/icon.svg` | `pnpm --dir web icons` |
+| `web/public/*.png` | `web/public/icon.svg` (`icon-tab.svg`, the simple one for tabs, is drawn by hand) | `pnpm --dir web icons` |
 | `web/dist/` | `web/` | `pnpm --dir web build` |
 
 ### SQL and migrations

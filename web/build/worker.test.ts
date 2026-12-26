@@ -49,6 +49,7 @@ it('tells the worker which files there are and what is in them', async () => {
       '/assets/app-1.js': hash('app()'),
       '/assets/app-2.css': hash('p {}'),
       '/icon.svg': hash(readFileSync('public/icon.svg')),
+      '/icon-tab.svg': hash(readFileSync('public/icon-tab.svg')),
     },
   });
 });
