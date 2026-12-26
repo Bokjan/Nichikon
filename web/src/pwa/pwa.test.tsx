@@ -41,13 +41,6 @@ beforeEach(() => {
   sessionStorage.clear();
   setPage('one');
   tell('one');
-  vi.stubGlobal(
-    'IntersectionObserver',
-    class {
-      observe() {}
-      disconnect() {}
-    },
-  );
 });
 
 afterEach(() => {

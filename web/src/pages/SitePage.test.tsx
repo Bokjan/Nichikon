@@ -500,7 +500,8 @@ describe('operation without the grid', () => {
     expect(notices()).toEqual([
       '自立運転中です蓄電システムが、電力会社からの電気を使わずに動いています。停電などのときに、この運転になります。',
     ]);
-    expect(kindOf(/自立運転中/)).toBe('warning');
+    expect(kindOf(/自立運転中です/)).toBe('warning');
+    expect(section('システム')).toContain('系統自立運転中');
     expect(isDimmed()).toBe(false);
     // Readings know nothing of it.
     sendReading();
@@ -589,8 +590,8 @@ describe('the totals and curves of today', () => {
 
   it('are shown', async () => {
     await openConnected();
-    expect(totals()).toContain('自給率 75%');
-    expect(totals()).toContain('発電12.3 kWh消費10.0 kWh買電2.5 kWh売電0.1 kWh');
+    expect(section('自給率')).toContain('今日 75%');
+    expect(totals()).toMatch(/発電12\.3 kWh.*消費10\.0 kWh.*買電2\.5 kWh.*売電0\.1 kWh/);
     expect(totals()).not.toContain('＊');
     const [power, grid, charge] = drawn;
     expect(power?.series.map(({ values }) => values)).toEqual([
@@ -733,8 +734,8 @@ describe('the totals and curves of today', () => {
     sendReading();
     expect(vi.getTimerCount()).toBeGreaterThan(0);
     act(() => setVisibility('hidden'));
-    // Each query looks once whether it is still needed, 5 minutes after it was made.
-    await pass(310_000);
+    // Each query looks once whether it is still needed, up to 30 minutes after it was made.
+    await pass(1_810_000);
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -884,7 +885,9 @@ describe('the totals and curves of today', () => {
         sites: [{ ...HOME, timezone: 'Mars/Olympus' }],
       };
       await openConnected();
-      expect(server.dates).toEqual({ power: dates, energy: dates });
+      expect(server.dates.power).toEqual(dates);
+      // The same is asked once more, to know the date for everything else.
+      expect([...new Set(server.dates.energy)]).toEqual(dates);
       expect(totals()).toContain('発電12.3 kWh');
       expect(section('今日の推移')).toContain('発電は最大');
     },
@@ -923,7 +926,11 @@ describe('the totals and curves of today', () => {
     expect(section('今日の推移')).toContain('発電は最大');
     // It says so until it has worked, also during the next attempt.
     const answer = later();
-    server.overrides.set(energy, answer.wait);
+    server.overrides.set(energy, (request) =>
+      new URL(request.url).searchParams.get('unit') === 'day'
+        ? answer.wait()
+        : failure(500, 'internal'),
+    );
     await passConnected(16_000);
     expect(server.dates.energy).toHaveLength(2);
     expect(totals()).toContain('今日の合計を取得できません');
@@ -931,7 +938,7 @@ describe('the totals and curves of today', () => {
     answer.answer(json({ items: [energyOf('2026-12-24', server.energy)] }));
     await pass(0);
     expect(totals()).toContain('発電12.3 kWh');
-    expect(totals()).not.toContain('取得できません');
+    expect(totals()).not.toContain('今日の合計を取得できません');
   });
 
   it('are curves alone that cannot be fetched, too', async () => {
@@ -964,7 +971,7 @@ describe('the totals and curves of today', () => {
   it('do not show less than nothing', async () => {
     server.energy = { pv_wh: 0, house_wh: -3, bought_wh: 0, sold_wh: 0 };
     await openConnected();
-    expect(totals()).toContain('自給率 －');
+    expect(section('自給率')).toContain('今日 －');
     expect(totals()).toContain('消費0.0 kWh');
   });
 

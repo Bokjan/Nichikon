@@ -25,6 +25,10 @@
   color: var(--text);
 }
 
+.place[data-raised] > .button::after {
+  inset: calc(-5 * var(--px));
+}
+
 /* Twice, so that it counts more than the rule above. */
 @media (hover: hover) {
   .place > .button.button:hover {

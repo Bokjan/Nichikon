@@ -2,7 +2,6 @@ import { memo } from 'react';
 import type { Power, Site } from '../api/client';
 import { Amounts } from '../energy/Amounts';
 import { AMOUNTS } from '../energy/columns';
-import { selfSufficiency } from '../energy/shares';
 import { formatMinute, NONE, sideBySide, withUnit } from '../format';
 import type { Difference } from '../history/compare';
 import { Notes } from '../ui/Notes';
@@ -17,19 +16,16 @@ interface Props {
   site: Site;
   /** They end with the last reading, which was some time ago. */
   isStale: boolean;
-  /**
-   * On a dashboard, there is room for all amounts, with how they differ from those of yesterday. `null` if there is no
-   * yesterday. The share is beside them there.
-   */
-  yesterday?: Versus | null;
+  /** How they differ from those of yesterday. `null` if there is no yesterday. */
+  yesterday: Versus | null;
+  /** On a dashboard. */
+  isLarge?: boolean;
 }
 
-/** What has been generated, used, bought and sold since midnight. */
+/** The energy since midnight. Its share, 「自給率」, has a card of its own. */
 export const Totals = memo(function Totals(props: Props) {
-  const { energy: part, power, site, isStale, yesterday } = props;
+  const { energy: part, power, site, isStale, yesterday, isLarge = false } = props;
   const { value: energy, asOf, hasFailed } = part;
-  const isLarge = yesterday !== undefined;
-  const amounts = isLarge ? AMOUNTS : AMOUNTS.slice(0, MAIN);
   const time = asOf === null ? null : withUnit(formatMinute(asOf, site.timezone), '時点');
   const hours = yesterday?.hours ?? null;
   const notes = yesterday?.notes ?? [];
@@ -38,8 +34,8 @@ export const Totals = memo(function Totals(props: Props) {
       id="totals"
       title="今日の合計"
       time={[time, hours && `${hours}を昨日と比較`].filter(Boolean).join('・') || null}
-      shares={isLarge ? [] : [{ name: '自給率', value: energy && selfSufficiency(energy) }]}
-      amounts={amounts.map(({ place, name, of }) => ({
+      shares={[]}
+      amounts={AMOUNTS.map(({ place, name, of }) => ({
         ...{ place, name, value: energy && of(energy) },
         than: yesterday ? thanYesterday(yesterday.differences?.get(name)) : undefined,
       }))}
@@ -52,9 +48,6 @@ export const Totals = memo(function Totals(props: Props) {
     </Amounts>
   );
 });
-
-/** Generated, used, bought and sold: those that the vendor's app has here as well. */
-const MAIN = 4;
 
 /** As long as there is nothing to compare, the line is there without a value, so that nothing moves. */
 function thanYesterday({

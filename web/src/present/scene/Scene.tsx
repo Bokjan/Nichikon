@@ -38,6 +38,7 @@ export default function Scene({
   isIslanded,
   minute,
   timeZone,
+  highest,
   large,
 }: PictureProps) {
   const id = useId();
@@ -58,7 +59,7 @@ export default function Scene({
   const { strip } = depthsOf(places);
   return (
     <div className={styles.whole} data-stale={isStale || undefined}>
-      <PictureWords reading={reading} {...(large && { large })} />
+      <PictureWords reading={reading} highest={highest} />
       <svg
         className={styles.scenery}
         viewBox={`0 0 ${round(width)} ${round(ground + strip)}`}
@@ -85,7 +86,7 @@ export default function Scene({
           {reading?.output_restrained && <Badge>出力抑制中</Badge>}
         </div>
         <Amount watts={powers.pv_power_w} />
-        {large && <MostToday of="発電" watts={large.highest.solar} />}
+        <MostToday of="発電" watts={highest.solar} />
       </div>
       <div className={styles.space} />
       <div ref={depth} className={styles.depth}>
@@ -100,7 +101,7 @@ export default function Scene({
         <div className={styles.main}>
           <p className={styles.name}>消費</p>
           <Amount watts={used} />
-          {large && <MostToday of="消費" watts={large.highest.house} />}
+          <MostToday of="消費" watts={highest.house} />
         </div>
         <div>
           <p className={styles.name}>{batteryStream(powers.battery_power_w).label}</p>

@@ -1,22 +1,33 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import type { ComponentProps } from 'react';
 import { MemoryRouter, useLocation } from 'react-router';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import type { EnergyItem, LiveState, Reading } from '../api/client';
 import { SessionStore } from '../session/store';
 import { FakeEventSource, reading, STATE } from '../test/eventSource';
+import { come } from '../test/near';
 import { homeLink, setVisibility } from '../test/page';
 import { FakeServer, failure, HOME, PARENTS } from '../test/server';
 
 // jsdom has no canvas, and the curves are the same as on a phone.
 vi.mock('../charts/LineChart', () => ({ default: () => null }));
+const { bars } = vi.hoisted(() => ({ bars: { isBroken: false } }));
+vi.mock('../charts/PlainBars', async (load) => {
+  const { PlainBars } = await load<typeof import('../charts/PlainBars')>();
+  return {
+    PlainBars: (props: ComponentProps<typeof PlainBars>) => {
+      if (bars.isBroken) throw new Error('no bars');
+      return PlainBars(props);
+    },
+  };
+});
 
 /** Loading them takes real time, for which the tests do not wait. */
 beforeAll(async () => {
   await Promise.all([
-    ...[import('../charts/LineChart'), import('../present/Dashboard')],
-    ...[import('../present/More'), import('../present/Merged'), import('../present/scene/Scene')],
-    import('./HistoryPage'),
+    ...[import('../charts/LineChart'), import('./HistoryPage')],
+    ...[import('../present/Merged'), import('../present/scene/Scene')],
   ]);
 });
 
@@ -68,6 +79,7 @@ beforeEach(() => {
     addEventListener: (_: string, tell: () => void) => void sizeChanges.add(tell),
     removeEventListener: (_: string, tell: () => void) => void sizeChanges.delete(tell),
   }));
+  bars.isBroken = false;
   server = new FakeServer();
   server.user = 'alice';
   server.energy = KNOWN;
@@ -124,25 +136,23 @@ const CARDS = ['自給率', '最近の7日間', '今月', 'システム'];
 const asked = () => server.periods.filter((one) => /^energy .* (day|hour)$/.test(one));
 
 describe('what there is room for', () => {
-  it('is nothing more on a phone, and nothing more is asked for', async () => {
+  it('is one column on a phone, with everything but what is for a wall', async () => {
     size = { width: 24, height: 50 };
     await open();
-    for (const name of CARDS) expect(card(name)).toBeNull();
-    await passConnected(30 * MINUTE);
-    expect(new Set(asked())).toEqual(new Set(['energy 2026-12-24 2026-12-25 day']));
-    expect(server.requests.filter((one) => /extent|summary|periods/.test(one))).toEqual([]);
+    expect(isDashboard()).toBe(false);
+    const main = within(screen.getByRole('main'));
+    const names = main.getAllByRole('heading', { level: 2 }).map((one) => one.textContent);
+    expect(names).toEqual(['電力の流れ', '蓄電池', '今日の合計', '今日の推移', ...CARDS]);
     expect(screen.queryByRole('button', { name: '全画面で表示' })).toBeNull();
+    expect(screen.queryByText('13:30')).toBeNull();
   });
 
-  it('is more below everything else on a small PC', async () => {
+  it('is the same in two columns on a small PC', async () => {
     size = { width: 80, height: 50 };
     await open();
-    for (const name of CARDS) expect(card(name)).not.toBeNull();
-    expect(card('蓄電池')).not.toBeNull();
+    for (const name of ['蓄電池', ...CARDS]) expect(card(name)).not.toBeNull();
     expect(isDashboard()).toBe(false);
     expect(screen.queryByText('13:30')).toBeNull();
-    // The hours are only for the comparison with yesterday, which is not there.
-    expect(asked().filter((one) => one.endsWith('hour'))).toEqual([]);
   });
 
   it('is a dashboard on a large one, which counts the menu', async () => {
@@ -195,6 +205,97 @@ describe('what there is room for', () => {
     expect(document.documentElement.dataset.dashboard).toBe('low');
     send('state', STATE);
     expect(document.documentElement.dataset.dashboard).toBe('');
+  });
+});
+
+describe('a phone', () => {
+  const RECENT = 'energy 2026-12-01 2026-12-25 day';
+  const LAST_YEAR = 'energy 2025-12-01 2026-01-01 day';
+  const count = (wanted: string) => asked().filter((one) => one === wanted).length;
+
+  beforeEach(() => {
+    size = { width: 24, height: 50 };
+  });
+
+  it('asks for what is far below only while somebody is near it', async () => {
+    await open();
+    expect(new Set(asked())).toEqual(
+      new Set([
+        'energy 2026-12-24 2026-12-25 day',
+        'energy 2026-12-24 2026-12-25 hour',
+        'energy 2026-12-23 2026-12-24 hour',
+      ]),
+    );
+    // Its place is already there.
+    expect(facts('今月')).toEqual(['発電 －', '消費 －', '買電 －', '売電 －']);
+    await passConnected(30 * MINUTE);
+    expect([count(RECENT), count(LAST_YEAR)]).toEqual([0, 0]);
+    come(true);
+    await pass(0);
+    expect([count(RECENT), count(LAST_YEAR)]).toEqual([1, 1]);
+    expect(facts('今月')[0]).toBe('発電 24.0 kWh');
+    await passConnected(12 * MINUTE);
+    expect([count(RECENT), count(LAST_YEAR)]).toEqual([2, 1]);
+    come(false);
+    await passConnected(30 * MINUTE);
+    expect([count(RECENT), count(LAST_YEAR)]).toEqual([2, 1]);
+    // With the totals of today, it is not old for that.
+    expect(text('今月')).not.toContain('時点');
+    expect(facts('今月')[0]).toBe('発電 24.0 kWh');
+    come(true);
+    await pass(0);
+    expect([count(RECENT), count(LAST_YEAR)]).toEqual([3, 1]);
+  });
+
+  it('asks for nothing while it is hidden, whatever is near', async () => {
+    await open();
+    come(true);
+    await pass(0);
+    const before = server.requests.length;
+    act(() => setVisibility('hidden'));
+    await pass(3 * 60 * MINUTE);
+    expect(server.requests.length).toBe(before);
+  });
+
+  it('has all totals beside yesterday, and the share only in its own card', async () => {
+    await open();
+    expect(text('今日の合計')).toMatch(/充電0\.3 kWh.*前日比 ±0\.0.*放電0\.4 kWh.*前日比 ±0\.0/);
+    expect(text('今日の合計')).not.toContain('自給率');
+    expect(text('自給率')).toContain('今日 75%');
+  });
+
+  it('says the charge once, whatever the picture is, and the highest power in each', async () => {
+    server.power = { pv_power_w: [0, 3500, 100], house_power_w: [800, 500, 400] };
+    for (const picture of ['standard', 'merged', 'scene']) {
+      localStorage.setItem('nichikon.picture', picture);
+      await open('/sites/1', { estimate: { kind: 'full', minutes: 120 } });
+      sendReading({ soc_percent: 56, pv_power_w: 200, house_power_w: 1200 });
+      expect(text('蓄電池')).toMatch(/約2時間で満充電残量 56%/);
+      expect(text('電力の流れ')).not.toContain('56');
+      expect(text('電力の流れ')).toContain('今日の発電の最大 3.50 kW');
+      expect(text('電力の流れ')).toContain('今日の消費の最大 1.20 kW');
+      cleanup();
+    }
+  });
+
+  it('has the ring and the light of the first picture', async () => {
+    await open();
+    sendReading({ pv_power_w: 1500, soc_percent: 56 });
+    const flow = card('電力の流れ') as HTMLElement;
+    expect(flow.querySelector('[style*="--strength"]')).not.toBeNull();
+    const ring = flow.querySelector('[stroke-dasharray]')?.getAttribute('stroke-dasharray');
+    expect(Number.parseFloat(ring ?? '')).toBeCloseTo(56);
+  });
+
+  it('keeps the values of now if one of the cards below fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    bars.isBroken = true;
+    await open();
+    sendReading();
+    come(true);
+    await pass(0);
+    for (const name of CARDS) expect(card(name)).toBeNull();
+    expect(text('電力の流れ')).toContain('太陽光 3.21 kW');
   });
 });
 

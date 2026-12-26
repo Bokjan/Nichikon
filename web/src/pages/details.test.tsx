@@ -6,6 +6,7 @@ import type { EnergyItem } from '../api/client';
 import type { HeatCanvasProps } from '../charts/HeatCanvas';
 import type { Bars } from '../charts/option';
 import { SessionStore } from '../session/store';
+import { come } from '../test/near';
 import { compareWith } from '../test/page';
 import { FakeServer, failure, later } from '../test/server';
 
@@ -55,8 +56,6 @@ let isWide: boolean;
 /** Paper is narrow. */
 let isPrinting: boolean;
 const changes = new Set<() => void>();
-/** Tells every element that is watched whether it is near the screen. */
-let come: (isNear: boolean) => void;
 
 const KNOWN: Partial<EnergyItem> = {
   ...{ pv_wh: 1000, house_wh: 400, bought_wh: 100, sold_wh: 250 },
@@ -75,29 +74,6 @@ beforeEach(() => {
     addEventListener: (_: string, tell: () => void) => void changes.add(tell),
     removeEventListener: (_: string, tell: () => void) => void changes.delete(tell),
   }));
-  const watched = new Set<IntersectionObserverCallback>();
-  come = (isIntersecting) => {
-    act(() => {
-      for (const tell of [...watched]) {
-        tell([{ isIntersecting } as IntersectionObserverEntry], {} as IntersectionObserver);
-      }
-    });
-  };
-  vi.stubGlobal(
-    'IntersectionObserver',
-    class {
-      readonly tell: IntersectionObserverCallback;
-      constructor(tell: IntersectionObserverCallback) {
-        this.tell = tell;
-      }
-      observe() {
-        watched.add(this.tell);
-      }
-      disconnect() {
-        watched.delete(this.tell);
-      }
-    },
-  );
   server = new FakeServer();
   server.user = 'alice';
   server.energy = KNOWN;

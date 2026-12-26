@@ -3,11 +3,15 @@
   flex-direction: column;
 }
 
+/* With large text on a phone, the ring is above the others. */
 .sufficiency {
   display: flex;
   flex: 1;
+  flex-wrap: wrap;
+  align-content: center;
   align-items: center;
-  gap: 1.25rem;
+  justify-content: center;
+  gap: 0.75rem 1.25rem;
 }
 
 .sufficiency > dl {

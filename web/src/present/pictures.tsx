@@ -13,13 +13,14 @@ export interface PictureProps {
   /** The present minute by the clock of the server, and where the clocks of the home are. */
   minute: number;
   timeZone: string;
-  /** On a dashboard. The same object as long as nothing changes in it. */
+  /** Of today. The same object as long as nothing changes in it, as the next one. */
+  highest: Highest;
+  /** On a dashboard. */
   large?: Large;
 }
 
-/** What a dashboard shows in the picture as well. On other screens, the battery has a card of its own. */
+/** What only a dashboard shows in the picture as well. On other screens, the battery has a card of its own. */
 export interface Large {
-  readonly highest: Highest;
   readonly estimate: LiveState['estimate'];
 }
 

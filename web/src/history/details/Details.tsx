@@ -2,6 +2,7 @@ import { memo, type ReactNode, useRef } from 'react';
 import type { Site } from '../../api/client';
 import type { Switches } from '../../charts/switches';
 import { ChevronDownIcon } from '../../layout/icons';
+import { useSeen } from '../../layout/near';
 import { useWide } from '../../layout/useWide';
 import ui from '../../ui/ui.module.css';
 import { KINDS, type Kind, type Limits } from '../period';
@@ -12,7 +13,6 @@ import styles from './Details.module.css';
 import { Flows } from './Flows';
 import { Hours } from './Hours';
 import { Peaks } from './Peaks';
-import { useSeen } from './screen';
 import type { DetailName, DetailsState } from './state';
 import { useDayHours } from './useDayHours';
 

@@ -35,7 +35,7 @@ const LOW = '(max-height: 62em)';
 
 /**
  * - `narrow`: a phone, or a tablet that is held upright.
- * - `wide`: more cards below the others.
+ * - `wide`: the same beside the menu, in two columns.
  * - `dashboard`: everything at once, as high as the window.
  */
 export type PresentLayout = 'narrow' | 'wide' | 'dashboard';

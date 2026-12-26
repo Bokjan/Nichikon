@@ -4,23 +4,19 @@
   gap: calc(8 * var(--px));
   /* The sizes in the pictures follow the width of the card. */
   container-type: inline-size;
-}
-
-.card[data-large] {
   position: relative;
   /* What shines in it stays behind its texts and in front of the card. */
   isolation: isolate;
-  gap: 1rem;
   overflow: hidden;
+}
+
+.card[data-large] {
+  gap: 1rem;
 }
 
 /* The picture goes to the edges. What is above it, and the small texts of the picture, are on its sky then. */
 .card[data-behind] {
   --on-sky: #36404b;
-
-  position: relative;
-  isolation: isolate;
-  overflow: hidden;
 }
 
 @media screen and (prefers-color-scheme: dark) {

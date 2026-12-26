@@ -32,13 +32,6 @@ const setNow = (time: string) => {
 
 beforeEach(() => {
   vi.stubGlobal('EventSource', FakeEventSource);
-  vi.stubGlobal(
-    'IntersectionObserver',
-    class {
-      observe() {}
-      disconnect() {}
-    },
-  );
   isWide = true;
   isInstalled = false;
   vi.stubGlobal('matchMedia', (query: string) => ({

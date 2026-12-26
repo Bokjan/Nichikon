@@ -1,6 +1,7 @@
 import { cleanup } from '@testing-library/react';
 import { afterEach, beforeEach, vi } from 'vitest';
 import { FakeEventSource } from './eventSource';
+import { FakeIntersectionObserver } from './near';
 import { setVisibility } from './page';
 
 // The tests are about the words, so they are written with ordinary spaces and dates. That the real ones keep
@@ -10,6 +11,8 @@ vi.mock('../noBreak', () => ({ SPACE: ' ', JOINER: '' }));
 beforeEach(() => {
   FakeEventSource.all = [];
   vi.stubGlobal('EventSource', FakeEventSource);
+  FakeIntersectionObserver.forget();
+  vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver);
 });
 
 afterEach(() => {

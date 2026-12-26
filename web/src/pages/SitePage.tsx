@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { lazy, Suspense, useEffect } from 'react';
+import { useEffect } from 'react';
 import { useParams } from 'react-router';
 import type { Site } from '../api/client';
 import { useHomeDate } from '../energy/today';
@@ -16,26 +16,19 @@ import { findSite, rememberSite } from '../layout/sites';
 import type { LiveSnapshot } from '../live/connection';
 import { useIsOlder, useLive } from '../live/useLive';
 import { useMinute } from '../live/useMinute';
-import { Battery } from '../present/Battery';
 import { Clock } from '../present/Clock';
-import { Curves } from '../present/Curves';
+import { Columns } from '../present/Columns';
 import { judge, noticeText, OLD_S } from '../present/condition';
-import { FlowCard } from '../present/FlowCard';
+import { Dashboard } from '../present/Dashboard';
 import { FullViewButtons } from '../present/FullViewButtons';
 import { usePresentLayout } from '../present/layout';
 import { Notice } from '../present/Notice';
-import { Totals } from '../present/Totals';
 import { useToday } from '../present/useToday';
 import { useSession } from '../session/context';
-import ui from '../ui/ui.module.css';
 import { ErrorBoundary } from './ErrorBoundary';
 import { Heading } from './Heading';
 import { SiteNotFoundPage } from './NotFoundPage';
 import styles from './SitePage.module.css';
-
-/** Only for screens with room for them: a phone does not have to load them. */
-const Dashboard = lazy(() => import('../present/Dashboard'));
-const More = lazy(() => import('../present/More'));
 
 /** A few readings may be late or lost. */
 const RECENT_S = 10;
@@ -98,34 +91,14 @@ function Screen({ site, live }: { site: Site; live: LiveSnapshot }) {
   const isCollapsed = useCollapsed();
   const menu = isFull ? 'none' : isCollapsed ? 'collapsed' : 'open';
   const layout = usePresentLayout({ menu, hasBand });
-  const { date } = useHomeDate(site, minute, canFetch && layout !== 'narrow');
+  const { date } = useHomeDate(site, minute, canFetch);
   const reports = <NewReports site={site} reports={useNewReports(site, date, canFetch)} />;
   const lastReading = reading && formatMoment(reading.ts, site.timezone, minute);
   // When the collector has just come back, new values are only a moment away.
   const isPast = isStale && (notice !== null || live.state?.collector.connection === 'connecting');
   const isReason = notice === 'no_collector' || notice === 'no_reading';
-  const more = date !== null && { site, live, today, date, minute, isStale, canFetch };
-  const usual = (
-    <div className={styles.content}>
-      <FlowCard
-        reading={reading}
-        isStale={isStale}
-        isIslanded={isIslanded}
-        minute={minute}
-        timeZone={site.timezone}
-        className={styles.flow}
-      />
-      <div className={styles.battery}>
-        <Battery reading={reading} estimate={live.state?.estimate ?? null} isStale={isStale} />
-      </div>
-      <div className={`${ui.card} ${styles.totals}`}>
-        <Totals energy={today.energy} power={today.power.value} site={site} isStale={isStale} />
-      </div>
-      <div className={`${ui.card} ${styles.curves}`}>
-        <Curves power={today.power} site={site} now={minute} />
-      </div>
-    </div>
-  );
+  const shown = { site, live, today, minute, isStale, canFetch };
+  const columns = <Columns {...shown} date={date} />;
   return (
     <>
       <div className={styles.head}>
@@ -163,24 +136,13 @@ function Screen({ site, live }: { site: Site; live: LiveSnapshot }) {
         text={isIslanded ? (isStale ? PAST_ISLANDED : ISLANDED) : null}
         asOf={isStale ? lastReading : null}
       />
-      {notice === 'no_collector' ? null : layout === 'dashboard' && more ? (
-        // If it cannot be loaded, there is still everything that a phone has.
-        <ErrorBoundary fallback={usual}>
-          <Suspense>
-            <Dashboard {...more} />
-          </Suspense>
+      {notice === 'no_collector' ? null : layout === 'dashboard' && date !== null ? (
+        // If something only a dashboard has fails, there is still what a phone has.
+        <ErrorBoundary fallback={columns}>
+          <Dashboard {...shown} date={date} />
         </ErrorBoundary>
       ) : (
-        <>
-          {usual}
-          {layout !== 'narrow' && more && (
-            <ErrorBoundary fallback={null}>
-              <Suspense>
-                <More {...more} />
-              </Suspense>
-            </ErrorBoundary>
-          )}
-        </>
+        columns
       )}
     </>
   );

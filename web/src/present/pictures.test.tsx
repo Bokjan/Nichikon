@@ -3,13 +3,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Reading } from '../api/client';
 import { reading } from '../test/eventSource';
 import { FlowCard } from './FlowCard';
+import type { Highest } from './highest';
 import { type Large, PICTURES, pictureOf } from './pictures';
 
 /** In Japan. */
 const NOON = Date.parse('2026-12-24T03:00:00Z');
 const KEY = 'nichikon.picture';
+const HIGHEST: Highest = { day: '2026-12-24', solar: 4380, house: 3020 };
 const LARGE: Large = {
-  highest: { day: '2026-12-24', solar: 4380, house: 3020 },
   estimate: { kind: 'full', minutes: 120 },
 };
 const SCHEDULE = {
@@ -41,6 +42,7 @@ function show(change: Shown = {}, look: Look = {}) {
       isIslanded={isIslanded}
       minute={minute}
       timeZone="Asia/Tokyo"
+      highest={HIGHEST}
       {...(large && { large: LARGE })}
     />
   );

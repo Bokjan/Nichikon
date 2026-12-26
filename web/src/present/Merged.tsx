@@ -23,7 +23,7 @@ import { useSmooth } from './useSmooth';
  * What comes in from above flows together in the middle and out of it again below, as bands that are as wide as
  * their share. Like the first picture, it does not claim which part goes where, because nothing measures that.
  */
-export default function Merged({ reading, isStale, large }: PictureProps) {
+export default function Merged({ reading, isStale, highest, large }: PictureProps) {
   const powers = reading ?? NO_POWERS;
   const [sources, targets] = [sourcesOf(powers), targetsOf(powers)];
   const total = totalOf(sources, targets);
@@ -44,14 +44,12 @@ export default function Merged({ reading, isStale, large }: PictureProps) {
       data-stale={isStale || undefined}
       data-large={large !== undefined || undefined}
     >
-      <PictureWords reading={reading} {...(large && { large })} />
+      <PictureWords reading={reading} highest={highest} />
       <div className={styles.picture} aria-hidden="true">
         <div className={styles.ends}>
           {sources.map((end) => (
             <Name key={end.name} {...end} isRestrained={reading?.output_restrained === true}>
-              {large && end.place === 'solar' && (
-                <MostToday of="発電" watts={large.highest.solar} />
-              )}
+              {end.place === 'solar' && <MostToday of="発電" watts={highest.solar} />}
             </Name>
           ))}
         </div>
@@ -71,9 +69,7 @@ export default function Merged({ reading, isStale, large }: PictureProps) {
         <div className={styles.ends}>
           {targets.map((end) => (
             <Name key={end.name} {...end}>
-              {large && end.place === 'house' && (
-                <MostToday of="消費" watts={large.highest.house} />
-              )}
+              {end.place === 'house' && <MostToday of="消費" watts={highest.house} />}
             </Name>
           ))}
         </div>

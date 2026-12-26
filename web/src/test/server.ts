@@ -18,7 +18,7 @@ import type {
 import { addDays, addMonths } from '../format';
 import { STATE } from './eventSource';
 
-type Answer = () => Response | Promise<Response>;
+type Answer = (request: Request) => Response | Promise<Response>;
 
 export const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), {
@@ -242,7 +242,7 @@ export class FakeServer {
   readonly requests: string[] = [];
   /** Those to which the answer was an error, with what it said. */
   readonly refused: string[] = [];
-  /** The dates for which the curves and the totals have been asked, in order. */
+  /** The dates for which the curves and the totals of a single day have been asked, in order. */
   readonly dates = { power: [] as string[], energy: [] as string[] };
   /** The periods for which anything has been asked: `power 2026-12-24 2026-12-25`, in order. */
   readonly periods: string[] = [];
@@ -442,12 +442,14 @@ export class FakeServer {
     const { pathname, searchParams } = new URL(request.url);
     const what = pathname.split('/').at(-1);
     const date = searchParams.get('from') ?? '';
-    if (what === 'power' || what === 'energy') this.dates[what].push(date);
     const to = searchParams.get('to') ?? addDays(date || '2000-01-01', 1);
     const unit = searchParams.get('unit');
+    if (what === 'power') this.dates.power.push(date);
+    if (what === 'energy' && unit === 'day' && to === addDays(date, 1))
+      this.dates.energy.push(date);
     if (date) this.periods.push([what, date, to, unit].filter(Boolean).join(' '));
     const override = this.overrides.get(name);
-    if (override) return override();
+    if (override) return override(request);
     if (name === 'POST /api/v1/auth/login') {
       const { username, password } = await request.json();
       if (this.users[username]?.password !== password) return failure(401, 'invalid_credentials');

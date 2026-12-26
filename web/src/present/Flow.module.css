@@ -26,6 +26,7 @@
 }
 
 .node {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -121,12 +122,29 @@
 
 .node[data-place="battery"] {
   grid-area: 5 / 3;
+  /* The line ends at the ring. */
+  margin-block: calc(var(--node) * 0.12);
 }
 
-.restraint {
+.ring {
+  position: absolute;
+  inset: calc(var(--node) * -0.12);
+}
+
+/* What is to be known about a node, to the right of it. */
+.beside {
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  padding-left: calc(10 * var(--px));
+}
+
+.beside[data-place="solar"] {
   grid-area: 1 / 4 / 2 / 6;
-  align-self: center;
-  padding-left: calc(8 * var(--px));
+}
+
+.beside[data-place="house"] {
+  grid-area: 3 / 4 / 4 / 6;
 }
 
 .line {
@@ -263,7 +281,7 @@
 }
 
 /* None of the values is that of now, and so none of them has its colour. */
-.whole[data-stale] :is(.restraint, .node, .node > svg) {
+.whole[data-stale] :is(.node, .node > svg) {
   color: var(--text-muted);
 }
 
@@ -288,7 +306,10 @@
   .flow {
     --node: min(41cqi, 7rem);
 
+    /* With a row for what is below the house. */
+    grid-template-rows: auto minmax(2.25rem, 1fr) auto auto minmax(2.25rem, 1fr) auto;
     grid-template-columns: var(--node) minmax(0, 1fr) var(--node);
+    max-height: none;
   }
 
   .node {
@@ -305,9 +326,32 @@
     font-size: min(0.75rem, 11cqi);
   }
 
-  .restraint {
+  /* They are no circles, and the card below has all of it. */
+  .ring {
+    display: none;
+  }
+
+  .node[data-place="battery"] {
+    grid-row: 6;
+    margin-block: 0;
+  }
+
+  .line[data-place="battery"] {
+    grid-row: 5;
+  }
+
+  .beside[data-place="solar"] {
     grid-area: 1 / 1 / 2 / 3;
-    padding: 0 calc(8 * var(--px)) 0 0;
+    justify-items: end;
+    padding: 0 calc(10 * var(--px)) 0 0;
+    text-align: end;
+  }
+
+  .beside[data-place="house"] {
+    grid-area: 4 / 3;
+    justify-items: center;
+    padding: calc(4 * var(--px)) 0 0;
+    text-align: center;
   }
 }
 
@@ -330,18 +374,12 @@
 
 /* The house is larger than what is above, below and to the left of it. The lines are in the middle of it. */
 .whole[data-large] .node {
-  position: relative;
   place-self: center;
 }
 
 .whole[data-large] .node[data-place="house"] {
   width: var(--middle);
   height: var(--middle);
-}
-
-/* The line ends at the ring. */
-.whole[data-large] .node[data-place="battery"] {
-  margin-block: calc(var(--node) * 0.12);
 }
 
 .whole[data-large] .node > svg {
@@ -360,33 +398,9 @@
   font-size: clamp(0.8125rem, 2.8cqi, 1rem);
 }
 
-/*
- * The smallest card there is, on the smallest screen that has a dashboard. There, the house is as large as the others,
- * so that the line to the grid does not become too short for more than its arrow.
- */
-@container (max-width: 22rem) {
-  .whole[data-large] .flow {
-    --middle: var(--node);
-    --facts: 6.75rem;
-  }
-
-  .whole[data-large] .number {
-    font-size: 1.5rem;
-  }
-
-  .whole[data-large] .beside {
-    padding-left: calc(var(--node) * 0.12 + 0.25rem);
-  }
-}
-
 /* Thicker with the rest of the picture. */
 .whole[data-large] .line {
   --thickness: calc(var(--thick) * 1.4 * var(--px));
-}
-
-.ring {
-  position: absolute;
-  inset: calc(var(--node) * -0.12);
 }
 
 /* Behind everything else in the card, and never so bright that a text on it could not be read. */
@@ -415,25 +429,36 @@
   }
 }
 
-.beside {
-  display: grid;
+.whole[data-large] .beside {
   grid-column: 4;
-  align-content: center;
-  justify-items: start;
   /* Beyond the ring, which is wider than the house. */
   padding-left: calc(var(--node) * 0.15 + 0.25rem);
 }
 
-.beside[data-place="solar"] {
-  grid-row: 1;
+.whole[data-large] .beside[data-place="solar"] {
   /* As wide as the house is more than it. */
   margin-left: calc(var(--node) * -0.05);
 }
 
-.beside[data-place="house"] {
-  grid-row: 3;
+.whole[data-large] .beside[data-place="battery"] {
+  grid-row: 5;
 }
 
-.beside[data-place="battery"] {
-  grid-row: 5;
+/*
+ * The smallest card there is, on the smallest screen that has a dashboard. There, the house is as large as the others,
+ * so that the line to the grid does not become too short for more than its arrow.
+ */
+@container (max-width: 22rem) {
+  .whole[data-large] .flow {
+    --middle: var(--node);
+    --facts: 6.75rem;
+  }
+
+  .whole[data-large] .number {
+    font-size: 1.5rem;
+  }
+
+  .whole[data-large] .beside {
+    padding-left: calc(var(--node) * 0.12 + 0.25rem);
+  }
 }

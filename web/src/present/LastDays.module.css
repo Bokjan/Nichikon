@@ -16,7 +16,8 @@
   height: 2rem;
   margin: 0;
   padding: 0;
-  font-size: var(--type-tiny);
+  /* Large text on the smallest phones: 「今日」 has to stay below its bars. */
+  font-size: min(var(--type-tiny), 3.75vw);
   font-variant-numeric: tabular-nums;
   line-height: 1.2;
   text-align: center;
@@ -67,6 +68,16 @@
 /* On a low dashboard. */
 :root[data-dashboard="low"] .labels {
   height: 1.75rem;
+}
+
+/* Everywhere else, they are also for fingers. What is written stays at the top, below its bars. */
+:root:not([data-dashboard]) .labels {
+  height: max(var(--target), 2.5rem);
+}
+
+:root:not([data-dashboard]) .labels > li > * {
+  align-content: start;
+  padding-top: calc(2 * var(--px));
 }
 
 /* Beside the name and not in its line, which stays in the middle below the bars. */

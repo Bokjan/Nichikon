@@ -116,12 +116,15 @@ export function useRecent(
   }, [before, yearAgo, firstDay]);
   // Today is only as new as its totals. What is over does not become old.
   const asOf = recent && clock.now() - recent.time >= OLD_MS ? recent.time : null;
-  return { value: recent || null, asOf, hasFailed, lastYear };
+  // The same until something changes, so that a new reading does not draw the cards.
+  return useMemo(
+    () => ({ value: recent || null, asOf, hasFailed, lastYear }),
+    [recent, asOf, hasFailed, lastYear],
+  );
 }
 
 /**
- * The first day of the home with data. Without any, that can only be today. `null` until it is known. A phone does not
- * need it.
+ * The first day of the home with data. Without any, that can only be today. `null` until it is known.
  */
 export function useFirstDay(site: Site, today: string, canFetch: boolean): string | null {
   const extent = useExtent(site, canFetch);

@@ -27,13 +27,12 @@ const glowOf = (watts: number) => Math.min(Math.sqrt(watts / BRIGHTEST_W), 1);
  * Each number is one that the device has measured. How much of the solar power goes into the battery,
  * for example, is not known, and so the lines all end at the house.
  */
-export function Flow({ reading, isStale, large }: PictureProps) {
+export function Flow({ reading, isStale, highest, large }: PictureProps) {
   const { pv_power_w, grid_power_w, house_power_w, battery_power_w } = reading ?? NO_POWERS;
   const solar = solarStream(pv_power_w);
   const grid = gridStream(grid_power_w);
   const battery = batteryStream(battery_power_w);
   const used = usedPower(house_power_w);
-  const restraint = reading?.output_restrained && <Badge>出力抑制中</Badge>;
   return (
     <div
       className={styles.whole}
@@ -42,7 +41,7 @@ export function Flow({ reading, isStale, large }: PictureProps) {
     >
       <div className={styles.flow}>
         <Node place="solar" stream={solar} watts={pv_power_w}>
-          {large && !isStale && isFlowing(pv_power_w) && (
+          {!isStale && isFlowing(pv_power_w) && (
             <span
               className={styles.glow}
               style={{ '--strength': glowOf(pv_power_w) } as CSSProperties}
@@ -50,14 +49,14 @@ export function Flow({ reading, isStale, large }: PictureProps) {
             />
           )}
         </Node>
-        {large ? (
-          <div className={styles.beside} data-place="solar">
-            <MostToday of="発電" watts={large.highest.solar} />
-            {restraint && <p>{restraint}</p>}
-          </div>
-        ) : (
-          <p className={styles.restraint}>{restraint}</p>
-        )}
+        <div className={styles.beside} data-place="solar">
+          <MostToday of="発電" watts={highest.solar} />
+          {reading?.output_restrained && (
+            <p>
+              <Badge>出力抑制中</Badge>
+            </p>
+          )}
+        </div>
         <Line place="solar" stream={solar} watts={pv_power_w} isMoving={!isStale} />
         <Node place="grid" stream={grid} watts={grid_power_w} />
         <Line place="grid" stream={grid} watts={grid_power_w} isMoving={!isStale} />
@@ -71,18 +70,15 @@ export function Flow({ reading, isStale, large }: PictureProps) {
           }}
           watts={used}
         />
-        {large && (
-          <div className={styles.beside} data-place="house">
-            <MostToday of="消費" watts={large.highest.house} />
-          </div>
-        )}
+        <div className={styles.beside} data-place="house">
+          <MostToday of="消費" watts={highest.house} />
+        </div>
         <Line place="battery" stream={battery} watts={battery_power_w} isMoving={!isStale} />
         <Node place="battery" stream={battery} watts={battery_power_w}>
-          {large && (
-            <span className={styles.ring}>
-              <ChargeRing reading={reading} isStale={isStale} />
-            </span>
-          )}
+          {/* Without a number, which is beside it or in the card below. */}
+          <span className={styles.ring}>
+            <ChargeRing reading={reading} isStale={isStale} />
+          </span>
         </Node>
         {large && (
           <div className={styles.beside} data-place="battery">
