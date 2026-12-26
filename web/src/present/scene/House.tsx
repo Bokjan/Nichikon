@@ -1,4 +1,5 @@
 import { type CSSProperties, memo } from 'react';
+import { fillOf } from '../../energy/streams';
 import { type Places, round, round3, stand } from './places';
 import styles from './Scene.module.css';
 
@@ -156,9 +157,14 @@ export const Garden = memo(function Garden({ places }: { places: Places }) {
   );
 });
 
+/** All of the window with lines, as everywhere where something is not known. Without any, it would be empty. */
+const GAUGE_HATCHING = Array.from({ length: 7 }, (_, index) => `M-7 ${-43 + index * 5}l9-9`).join(
+  '',
+);
+
 /** The battery as the makers build it: a slim cabinet on feet beside the wall, with its charge in a window. */
 export function BatteryUnit({ places, percent }: { places: Places; percent: number | null }) {
-  const part = Math.min(Math.max(percent ?? 0, 0), 100) / 100;
+  const part = fillOf(percent);
   return (
     <g transform={stand(places, places.battery)}>
       <path className={styles.feet} d="M-12-3h5v3h-5zM7-3h5v3h-5z" />
@@ -169,16 +175,20 @@ export function BatteryUnit({ places, percent }: { places: Places; percent: numb
         d="M-16-63.5a2.5 2.5 0 0 1 2.5-2.5h27a2.5 2.5 0 0 1 2.5 2.5V-61h-32zM9-61h7v58h-7z"
       />
       <rect className={styles.gauge} x="-9" y="-54" width="13" height="44" rx="2" />
-      {/* The least amount can still be seen. */}
-      <rect
-        className={styles.level}
-        x="-7"
-        y="-52"
-        width="9"
-        height="40"
-        rx="1"
-        style={{ transform: `scaleY(${part > 0 ? round(Math.max(part, 0.04) * 100) / 100 : 0})` }}
-      />
+      {percent === null ? (
+        <path className={styles.unknown} d={GAUGE_HATCHING} />
+      ) : (
+        // The least amount can still be seen.
+        <rect
+          className={styles.level}
+          x="-7"
+          y="-52"
+          width="9"
+          height="40"
+          rx="1"
+          style={{ transform: `scaleY(${part > 0 ? round(Math.max(part, 0.04) * 100) / 100 : 0})` }}
+        />
+      )}
     </g>
   );
 }

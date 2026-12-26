@@ -1,12 +1,13 @@
 import { type ReactNode, type RefObject, useRef } from 'react';
 import { NO_POWERS } from '../energy/streams';
-import { formatPower, isFlowing } from '../format';
+import { formatPower, isFlowing, NONE } from '../format';
 import { PLACE_ICONS } from '../layout/icons';
 import { Badge } from '../ui/Badge';
 import {
   EDGES,
   type End,
   edgesOf,
+  isKnown,
   outlineOf,
   sourcesOf,
   targetsOf,
@@ -27,6 +28,8 @@ export default function Merged({ reading, isStale, highest, large }: PictureProp
   const powers = reading ?? NO_POWERS;
   const [sources, targets] = [sourcesOf(powers), targetsOf(powers)];
   const total = totalOf(sources, targets);
+  // Then nothing leads to the middle or away from it.
+  const isEmpty = !isKnown(sources) && !isKnown(targets);
   const above = useRef<HTMLDivElement>(null);
   const below = useRef<HTMLDivElement>(null);
   const middle = useRef<HTMLParagraphElement>(null);
@@ -54,7 +57,7 @@ export default function Merged({ reading, isStale, highest, large }: PictureProp
           ))}
         </div>
         <Bands ref={above} ends={sources} isMoving={!isStale} side="above" />
-        <p ref={middle} className={styles.middle}>
+        <p ref={middle} className={styles.middle} data-empty={isEmpty || undefined}>
           {total !== null && (
             <>
               <span className={styles.what}>合計</span>
@@ -64,6 +67,7 @@ export default function Merged({ reading, isStale, highest, large }: PictureProp
               </span>
             </>
           )}
+          {isEmpty && NONE}
         </p>
         <Bands ref={below} ends={targets} isMoving={!isStale} side="below" />
         <div className={styles.ends}>
@@ -133,7 +137,9 @@ function Bands({ ref, ends, isMoving, side }: BandsProps) {
       ref={ref}
       className={styles.bands}
       data-side={side}
-      data-moving={(isMoving && ends.some(({ watts }) => isFlowing(watts))) || undefined}
+      data-moving={
+        (isMoving && isKnown(ends) && ends.some(({ watts }) => isFlowing(watts))) || undefined
+      }
     >
       <svg {...field} aria-hidden="true">
         {ends.map(({ place }) => (

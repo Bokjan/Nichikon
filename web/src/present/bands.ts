@@ -29,23 +29,32 @@ export const targetsOf = (powers: Powers): readonly End[] => [
   { name: '売電', place: 'sold', watts: oneWay(powers.grid_power_w, 1) },
 ];
 
-const sumOf = (ends: readonly End[]) => ends.reduce((sum, { watts }) => sum + (watts ?? 0), 0);
+/** Of what is shown as more than 0.00. So the sum of a single one is that one, and that of none is nothing. */
+const sumOf = (ends: readonly End[]) =>
+  ends.reduce((sum, { watts }) => sum + (isFlowing(watts) ? watts : 0), 0);
+
+/** Whether all of one side is known. Otherwise, nobody knows either which share of it anything has. */
+export const isKnown = (ends: readonly End[]) => ends.every(({ watts }) => watts !== null);
 
 /**
- * What flows through the middle, as it is written there. `null` if one of the four powers is not known, or if that
- * would contradict what is written above or below: they are not all measured at the same moment, so for a second or
- * two, what comes in can be more or less than what goes out. Between several numbers, a hundredth can be missing
- * because each of them is rounded, but a single one has to be the same.
+ * In hundredths of a kW, as they are shown. The powers are not all measured at the same moment, so the two sides can
+ * differ by this much without anything having changed (`docs/device-protocol.md`, 9.3).
+ */
+const USUAL_DIFFERENCE = 3;
+
+/**
+ * What flows through the middle, as it is written there: the sum of the sources. `null` if one of the four powers is
+ * not known, or if that would contradict what is written above or below: when something is switched on, not all of
+ * them know it yet, and nothing at all is never the same as a little.
  */
 export function totalOf(sources: readonly End[], targets: readonly End[]): string | null {
-  if ([...sources, ...targets].some(({ watts }) => watts === null)) return null;
-  const total = formatPower(sumOf(sources));
-  const fits = (ends: readonly End[]) => {
-    const [first, ...others] = ends.filter(({ watts }) => isFlowing(watts));
-    const isSame = !first || others.length > 0 || formatPower(first.watts) === total;
-    return isSame && formatPower(sumOf(ends)) === total;
-  };
-  return fits(sources) && fits(targets) ? total : null;
+  if (!isKnown(sources) || !isKnown(targets)) return null;
+  const [come, go] = [sources, targets].map((ends) => Math.round(sumOf(ends) / 10)) as [
+    number,
+    number,
+  ];
+  const fits = Math.abs(come - go) <= USUAL_DIFFERENCE && come > 0 === go > 0;
+  return fits ? formatPower(sumOf(sources)) : null;
 }
 
 /** All of this is in percent of the width of the picture. */
@@ -60,9 +69,12 @@ const GAP = 0.8;
 const NARROWEST = 48;
 const WIDEST_FROM_W = 6000;
 
-/** How wide the middle is. By the root, so that it also changes with what a house needs at night. */
+/**
+ * How wide the middle is. By the root, so that it also changes with what a house needs at night. A side of which
+ * something is not known says nothing about it.
+ */
 export function widthOf(sources: readonly End[], targets: readonly End[]): number {
-  const most = Math.max(sumOf(sources), sumOf(targets));
+  const most = Math.max(...[sources, targets].filter(isKnown).map(sumOf), 0);
   return NARROWEST + (100 - NARROWEST) * Math.min(Math.sqrt(most / WIDEST_FROM_W), 1);
 }
 
@@ -71,14 +83,18 @@ export const EDGES = 4;
 
 /**
  * The edges of the bands of one side, {@link EDGES} for each end. Together they are as wide as the middle, and each
- * has its share of their own sum: the two sides can differ a little. What does not flow, or is not known, has no
- * width, but still its place, from where it grows.
+ * has its share of their own sum: the two sides can differ a little. What does not flow has no width, but still its
+ * place, from where it grows. If one of them is not known, none of them has a width: the others would seem to be all
+ * there is.
  */
 export function edgesOf(ends: readonly End[], width: number): number[] {
+  const hasShares = isKnown(ends);
   const count = ends.filter(({ watts }) => isFlowing(watts)).length;
-  const sum = ends.reduce((sum, { watts }) => sum + (isFlowing(watts) ? watts : 0), 0);
+  const sum = sumOf(ends);
   const room = width - (count - 1) * GAP - count * THINNEST;
-  const widths = ends.map(({ watts }) => (isFlowing(watts) ? THINNEST + (room * watts) / sum : 0));
+  const widths = ends.map(({ watts }) =>
+    hasShares && isFlowing(watts) ? THINNEST + (room * watts) / sum : 0,
+  );
   const scale = Math.min(WIDEST_END / Math.max(...widths, WIDEST_END), 1);
   let left = (100 - width) / 2;
   return widths.flatMap((inner, index) => {

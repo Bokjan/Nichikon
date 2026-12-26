@@ -77,27 +77,27 @@
   color: var(--border-control);
 }
 
-[data-place="solar"] {
+.whole [data-place="solar"] {
   --color: var(--solar);
 }
 
-[data-place="grid"] {
+.whole [data-place="grid"] {
   --color: var(--grid);
 }
 
-[data-place="sold"] {
+.whole [data-place="sold"] {
   --color: var(--sold);
 }
 
-[data-place="house"] {
+.whole [data-place="house"] {
   --color: var(--house);
 }
 
-[data-place="battery"] {
+.whole [data-place="battery"] {
   --color: var(--battery);
 }
 
-[data-place="discharged"] {
+.whole [data-place="discharged"] {
   --color: var(--discharged);
 }
 
@@ -181,6 +181,12 @@
   background: var(--surface-active);
   clip-path: inset(0 var(--beside, 0) round var(--radius-small));
   white-space: nowrap;
+}
+
+/* Of nothing that is known. It keeps its place, but is no area that waits for something. */
+.middle[data-empty] {
+  background: none;
+  color: var(--text-muted);
 }
 
 .what {

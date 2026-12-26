@@ -45,7 +45,12 @@ export const Battery = memo(function Battery({ reading, estimate, isStale }: Pro
 /** The charge as a bar. */
 export function Level({ percent, isStale }: { percent: number | null; isStale: boolean }) {
   return (
-    <div className={styles.level} data-stale={isStale || undefined} aria-hidden="true">
+    <div
+      className={styles.level}
+      data-stale={isStale || undefined}
+      data-unknown={percent === null || undefined}
+      aria-hidden="true"
+    >
       <div className={styles.fill} style={{ transform: `scaleX(${fillOf(percent)})` }} />
     </div>
   );

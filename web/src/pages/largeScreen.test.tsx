@@ -357,8 +357,16 @@ describe('the dashboard', () => {
     await open('/sites/1', { estimate: { kind: 'full', minutes: 120 } });
     sendReading({ soc_percent: 56 });
     expect(text('蓄電池')).toMatch(/残量 56%.*kWh.*約2時間で満充電/);
+    const isUnknown = () =>
+      card('電力の流れ')?.querySelector('[class*=_level_][data-unknown]') !== null;
+    localStorage.setItem('nichikon.picture', 'merged');
+    act(() => void window.dispatchEvent(new StorageEvent('storage')));
+    await pass(0);
+    expect(isUnknown()).toBe(false);
     sendReading({ soc_percent: null });
     expect(text('蓄電池')).toContain('残量 －');
+    // As a bar, that is not the same as an empty one.
+    expect(isUnknown()).toBe(true);
     sendReading({ battery_power_w: 0 });
     expect(text('蓄電池')).toContain('待機中');
   });
@@ -369,6 +377,23 @@ describe('the dashboard', () => {
     sendReading({ pv_power_w: 200, house_power_w: 1200 });
     expect(text('電力の流れ')).toContain('今日の発電の最大 3.50 kW');
     expect(text('電力の流れ')).toContain('今日の消費の最大 1.20 kW');
+  });
+
+  it('keeps the highest power when the menu or the window changes the layout', async () => {
+    server.power = { pv_power_w: [0, 800], house_power_w: [400, 300] };
+    await open();
+    const most = () => /今日の発電の最大 ([\d.]+) kW/.exec(text('電力の流れ'))?.[1];
+    // The curves do not have this minute yet.
+    sendReading({ pv_power_w: 5000 });
+    sendReading({ pv_power_w: 100 });
+    expect(most()).toBe('5.00');
+    for (const [width, height, isLarge] of [
+      ...[[80, 50, false] as const, [120, 67.5, true] as const],
+      ...[[24, 50, false] as const],
+    ]) {
+      resize(width, height);
+      expect([isDashboard(), most()]).toEqual([isLarge, '5.00']);
+    }
   });
 
   it('has the picture that was chosen in this browser, for every home and size', async () => {

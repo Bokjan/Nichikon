@@ -54,7 +54,24 @@ describe('the total', () => {
   it('is left out as long as the powers do not add up', () => {
     // A kettle was switched on, and the battery does not know yet.
     expect(total(powers(240, -30, -430, 1900))).toBeNull();
-    expect(total(powers(240, -30, -430, 720))).toBeNull();
+    expect(total(powers(240, -30, -430, 740))).toBeNull();
+    expect(total(powers(240, -30, -430, 660))).toBeNull();
+  });
+
+  it('stays, with what comes in, if they are only not of the same moment', () => {
+    // The most that was measured are 26 W.
+    expect(total(powers(3210, 0, 2000, 1236))).toBe('3.21');
+    expect(total(powers(3210, 0, 2000, 1184))).toBe('3.21');
+    expect(total(powers(240, -30, -430, 730))).toBe('0.70');
+    expect(total(powers(240, -30, -430, 670))).toBe('0.70');
+  });
+
+  it('is not nothing beside something, and not something beside nothing', () => {
+    expect(total(powers(20, 0, 0, 0))).toBeNull();
+    expect(total(powers(0, 0, 0, 20))).toBeNull();
+    // Three times 0.00 above, and together more than that.
+    expect(total(powers(4, -4, -4, 12))).toBeNull();
+    expect(total(powers(4, -4, -4, 4))).toBe('0.00');
   });
 
   it('is left out if one of them is not known, even if the others would fit', () => {
@@ -68,11 +85,11 @@ describe('the total', () => {
     }
   });
 
-  it('may differ from several rounded numbers together, but never from a single one', () => {
+  it('may differ from several rounded numbers together, but never from a single one above it', () => {
     // 0.24 + 0.43 + 0.03 are 0.70, and all of it is 0.71.
     expect(total(powers(244, -34, -433, 711))).toBe('0.71');
     // 0.50 and nothing else is above it, and 0.51 below.
-    expect(total(powers(0, -501, -4, 505))).toBeNull();
+    expect(total(powers(0, -501, -4, 505))).toBe('0.50');
   });
 });
 
@@ -137,6 +154,29 @@ describe('the bands', () => {
         }
       }
     }
+  });
+
+  it('claim no shares on a side of which something is not known, and all of them on the other', () => {
+    const none = { end: 0, middle: 0 };
+    const cases: [Powers, isAboveKnown: boolean, isBelowKnown: boolean][] = [
+      [powers(null, -30, -430, 700), false, true],
+      [powers(1000, 0, 0, null), true, false],
+      // Both of these can come in or go out.
+      [powers(1000, null, 0, 1000), false, false],
+      [powers(1000, 0, null, 1000), false, false],
+    ];
+    for (const [all, ...known] of cases) {
+      for (const [index, ends] of [sourcesOf(all), targetsOf(all)].entries()) {
+        const some = bands(ends, width(all));
+        if (!known[index]) for (const band of some) expect(band).toMatchObject(none);
+        else expect(some.some(({ middle }) => middle > 0)).toBe(true);
+      }
+    }
+  });
+
+  it('are as wide together as the side that is known', () => {
+    expect(width(powers(null, 0, 0, 3000))).toBe(width(powers(3000, 0, 0, 3000)));
+    expect(width(powers(3000, null, 0, 3000))).toBe(48);
   });
 
   it('have their ends away from the middle', () => {

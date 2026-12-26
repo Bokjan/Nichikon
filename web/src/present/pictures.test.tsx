@@ -277,6 +277,14 @@ describe('the scenery', () => {
     expect(line('used')).toBeNull();
   });
 
+  it('does not show a battery as empty whose charge is not known', async () => {
+    const { rerender } = await open('scene', { soc_percent: 0 });
+    const isHatched = () => card().querySelector('[class*=_unknown_]') !== null;
+    expect([one('level').style.transform, isHatched()]).toEqual(['scaleY(0)', false]);
+    rerender(show({ soc_percent: null }));
+    expect([one('level'), isHatched()]).toEqual([null, true]);
+  });
+
   it('says that there is no grid, and shows its line as cut off', async () => {
     await open('scene', { grid_power_w: 0 }, { isIslanded: true });
     expect(text()).toContain('自立運転中');
@@ -330,6 +338,31 @@ describe('the bands', () => {
     expect(card().querySelectorAll('[data-moving]')).toHaveLength(0);
     expect(card().querySelectorAll('[data-stale]')).toHaveLength(2);
     expect(outlines('above')).toContain(true);
+  });
+
+  it('are left out, and do not move, where one of them is not known', async () => {
+    const some = { pv_power_w: 1000, grid_power_w: 0, battery_power_w: 0, house_power_w: 1000 };
+    const moving = () =>
+      [...card().querySelectorAll('[data-moving]')].map((one) => one.getAttribute('data-side'));
+    const isEmpty = () => card().querySelector('[data-empty]') !== null;
+    const { unmount } = await open('merged', { ...some, pv_power_w: null });
+    expect([outlines('above'), moving(), isEmpty()]).toEqual([
+      [false, false, false],
+      ['below'],
+      false,
+    ]);
+    unmount();
+    await open('merged', { ...some, grid_power_w: null });
+    expect([outlines('above'), outlines('below'), moving(), isEmpty()]).toEqual([
+      ...[
+        [false, false, false],
+        [false, false, false],
+      ],
+      ...[[], true],
+    ]);
+    expect(text()).not.toContain('合計');
+    // What is known is still there.
+    expect(text()).toContain('発電1.00kW');
   });
 
   it('have no total if that would be wrong', async () => {

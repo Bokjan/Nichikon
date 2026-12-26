@@ -21,6 +21,7 @@ import { Columns } from '../present/Columns';
 import { judge, noticeText, OLD_S } from '../present/condition';
 import { Dashboard } from '../present/Dashboard';
 import { FullViewButtons } from '../present/FullViewButtons';
+import { useHighest } from '../present/highest';
 import { usePresentLayout } from '../present/layout';
 import { Notice } from '../present/Notice';
 import { useToday } from '../present/useToday';
@@ -85,6 +86,8 @@ function Screen({ site, live }: { site: Site; live: LiveSnapshot }) {
   const canFetch = isWatched && !live.isLost && hasData;
   const today = useToday(site, canFetch, minute);
   const reading = live.reading?.value ?? null;
+  // Here, so that it stays when the layout changes.
+  const highest = useHighest(today.power.value, isStale ? null : reading);
   const { isFull } = useFullView();
   const isIslanded = live.state?.grid === 'islanded';
   const hasBand = notice !== null || reading?.fault === true || isIslanded;
@@ -97,7 +100,7 @@ function Screen({ site, live }: { site: Site; live: LiveSnapshot }) {
   // When the collector has just come back, new values are only a moment away.
   const isPast = isStale && (notice !== null || live.state?.collector.connection === 'connecting');
   const isReason = notice === 'no_collector' || notice === 'no_reading';
-  const shown = { site, live, today, minute, isStale, canFetch };
+  const shown = { site, live, today, minute, isStale, highest, canFetch };
   const columns = <Columns {...shown} date={date} />;
   return (
     <>

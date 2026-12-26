@@ -61,6 +61,15 @@
   transform-origin: left;
 }
 
+/* Not as if it were empty. */
+.level[data-unknown] {
+  background: repeating-linear-gradient(
+    135deg,
+    var(--border-control) 0 var(--px),
+    var(--track) var(--px) calc(6 * var(--px))
+  );
+}
+
 .battery[data-stale] {
   color: var(--text-muted);
 }

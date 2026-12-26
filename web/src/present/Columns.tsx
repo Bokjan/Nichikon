@@ -10,7 +10,7 @@ import styles from './Columns.module.css';
 import { Curves } from './Curves';
 import { Month, SelfSufficiency, System } from './cards';
 import { FlowCard } from './FlowCard';
-import { useHighest } from './highest';
+import type { Highest } from './highest';
 import { LastDays } from './LastDays';
 import { useFirstDay, useRecent } from './recent';
 import { Totals } from './Totals';
@@ -25,6 +25,8 @@ export interface PresentProps {
   date: string;
   minute: number;
   isStale: boolean;
+  /** Of today. */
+  highest: Highest;
   /** Somebody is looking, and the server can be reached. */
   canFetch: boolean;
 }
@@ -38,7 +40,8 @@ interface Props extends Omit<PresentProps, 'date'> {
  * Everything about the present on a phone, one below the other, and on a tablet or a small PC, in two columns. What
  * matters most comes first, and what is far below is only fetched when somebody comes near it.
  */
-export function Columns({ site, live, today, date, minute, isStale, canFetch }: Props) {
+export function Columns(props: Props) {
+  const { site, live, today, date, minute, isStale, highest, canFetch } = props;
   const reading = live.reading?.value ?? null;
   // Everything has its place before anything is known, and a guess is good enough for that.
   const day = date ?? dateIn(minute, site.timezone);
@@ -48,7 +51,6 @@ export function Columns({ site, live, today, date, minute, isStale, canFetch }: 
   const firstDay = useFirstDay(site, day, canAsk);
   const yesterday = useYesterday(site, day, firstDay, canAsk);
   const recent = useRecent(site, day, firstDay, today.energy, canAsk && isNear);
-  const highest = useHighest(today.power.value, isStale ? null : reading);
   return (
     <div className={styles.content}>
       <FlowCard

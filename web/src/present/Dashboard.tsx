@@ -5,7 +5,6 @@ import { Curves } from './Curves';
 import { Month, SelfSufficiency, System } from './cards';
 import styles from './Dashboard.module.css';
 import { FlowCard } from './FlowCard';
-import { useHighest } from './highest';
 import { LastDays } from './LastDays';
 import type { Large } from './pictures';
 import { useFirstDay, useRecent } from './recent';
@@ -13,13 +12,13 @@ import { Totals } from './Totals';
 import { useYesterday } from './yesterday';
 
 /** Everything about the present at once, for a large screen that is looked at from some distance. */
-export function Dashboard({ site, live, today, date, minute, isStale, canFetch }: PresentProps) {
+export function Dashboard(props: PresentProps) {
+  const { site, live, today, date, minute, isStale, highest, canFetch } = props;
   const reading = live.reading?.value ?? null;
   const estimate = live.state?.estimate ?? null;
   const firstDay = useFirstDay(site, date, canFetch);
   const recent = useRecent(site, date, firstDay, today.energy, canFetch);
   const yesterday = useYesterday(site, date, firstDay, canFetch);
-  const highest = useHighest(today.power.value, isStale ? null : reading);
   const large = useMemo((): Large => ({ estimate }), [estimate]);
   return (
     <div className={styles.board}>
