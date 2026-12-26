@@ -10,7 +10,7 @@ export function LoginPage() {
   const location = useLocation();
   if (state.kind === 'in') return <Navigate to={returnPath(location.state)} replace />;
   return (
-    <Card title="ログイン" about="太陽光発電と蓄電池の記録">
+    <Card title="ログイン" about="発電と蓄電池の様子を見るアプリ">
       {state.kind === 'out' && state.reason === 'ended' && (
         <p>ログアウトされました。もう一度ログインしてください。</p>
       )}

@@ -150,7 +150,7 @@ function Users({ users }: { users: readonly User[] }) {
             label="再設定リンク"
             path={RESET_PAGE}
             token={reset.token}
-            message={`「${APP_NAME}」のパスワードを再設定するリンクです（ユーザー名：${reset.username}）。${withUnit(24, '時間以内')}に一度だけ使えます。`}
+            message={`アプリ「${APP_NAME}」のパスワードを再設定するリンクです（ユーザー名：${reset.username}）。${withUnit(24, '時間以内')}に一度だけ使えます。`}
           >
             <p>
               {person(reset.username)}のパスワードを再設定するリンクです。{withUnit(24, '時間以内')}

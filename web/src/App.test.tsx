@@ -57,6 +57,9 @@ describe('the start', () => {
     account.answer(failure(401, 'unauthenticated'));
     await heading('ログイン');
     expect(address()).toBe('/login');
+    // Who has never seen the app only knows it from here.
+    expect(screen.getByText('ひだまり')).toBeDefined();
+    expect(screen.getByText('発電と蓄電池の様子を見るアプリ')).toBeDefined();
     expect(server.requests).not.toContain('GET /api/v1/sites');
   });
 
