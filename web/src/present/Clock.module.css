@@ -17,3 +17,29 @@
   font-weight: 600;
   line-height: 1;
 }
+
+/* Digits of a font are higher than its small letters, between which a colon stands. */
+.colon {
+  position: relative;
+  bottom: 0.06em;
+}
+
+/* Every other second, as on a clock with digits. It says that the screen is alive, even when no value changes. */
+@media (prefers-reduced-motion: no-preference) {
+  .colon {
+    animation: blink 2s infinite;
+  }
+}
+
+@keyframes blink {
+  0%,
+  45%,
+  100% {
+    opacity: 1;
+  }
+
+  50%,
+  95% {
+    opacity: 0.2;
+  }
+}

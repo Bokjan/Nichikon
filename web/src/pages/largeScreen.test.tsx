@@ -92,6 +92,10 @@ async function pass(ms: number) {
   for (let i = 0; i < 10; i++) await act(() => vi.advanceTimersByTimeAsync(1));
 }
 
+/** Its colon is an element of its own. */
+const colon = () => document.querySelector('[class*=_colon_]');
+const clock = () => colon()?.parentElement?.textContent;
+
 let address: { pathname: string; search: string };
 function Address() {
   address = useLocation();
@@ -144,7 +148,7 @@ describe('what there is room for', () => {
     const names = main.getAllByRole('heading', { level: 2 }).map((one) => one.textContent);
     expect(names).toEqual(['電力の流れ', '蓄電池', '今日の合計', '今日の推移', ...CARDS]);
     expect(screen.queryByRole('button', { name: '全画面で表示' })).toBeNull();
-    expect(screen.queryByText('13:30')).toBeNull();
+    expect(clock()).toBeUndefined();
   });
 
   it('is the same in two columns on a small PC', async () => {
@@ -152,7 +156,7 @@ describe('what there is room for', () => {
     await open();
     for (const name of ['蓄電池', ...CARDS]) expect(card(name)).not.toBeNull();
     expect(isDashboard()).toBe(false);
-    expect(screen.queryByText('13:30')).toBeNull();
+    expect(clock()).toBeUndefined();
   });
 
   it('is a dashboard on a large one, which counts the menu', async () => {
@@ -160,7 +164,7 @@ describe('what there is room for', () => {
     await open();
     expect(isDashboard()).toBe(true);
     for (const name of CARDS) expect(card(name)).not.toBeNull();
-    expect(screen.getByText('13:30')).toBeDefined();
+    expect(clock()).toBe('13:30');
     resize(98, 50);
     expect(isDashboard()).toBe(false);
     resize(99, 49);
@@ -204,7 +208,7 @@ describe('what there is room for', () => {
     print('beforeprint');
     resize(45, 65);
     expect(document.documentElement.dataset.dashboard).toBe('');
-    expect(screen.getByText('13:30')).toBeDefined();
+    expect(clock()).toBe('13:30');
     resize(120, 67.5);
     print('afterprint');
     expect(isDashboard()).toBe(true);
@@ -373,7 +377,7 @@ describe('the dashboard', () => {
     expect(screen.getByText('12月31日（木）')).toBeDefined();
     await passConnected(MINUTE);
     expect(screen.getByText('1月1日（金）')).toBeDefined();
-    expect(screen.getByText('0:00')).toBeDefined();
+    expect(clock()).toBe('0:00');
     expect(asked()).toContain('energy 2026-12-26 2027-01-02 day');
     expect(asked()).toContain('energy 2026-01-01 2026-02-01 day');
     expect(text('今月')).toContain('1月1日');
@@ -382,7 +386,7 @@ describe('the dashboard', () => {
   it('has the time of the server, not that of this computer', async () => {
     server.now = () => Date.now() + 3 * 60 * MINUTE;
     await open();
-    expect(screen.getByText('16:30')).toBeDefined();
+    expect(clock()).toBe('16:30');
   });
 
   it('has everything of the battery in the flow', async () => {
@@ -444,6 +448,17 @@ describe('the dashboard', () => {
     await pass(0);
     expect(isDashboard()).toBe(false);
     expect(isMerged()).toBe(true);
+  });
+
+  it('says what time it is at the home, with a colon of its own to blink', async () => {
+    await open();
+    const first = colon();
+    expect([first?.textContent, clock()]).toEqual([':', '13:30']);
+    // The minute changes a second late.
+    await pass(MINUTE + 1000);
+    expect(clock()).toBe('13:31');
+    // Another one would begin to blink anew.
+    expect(colon()).toBe(first);
   });
 
   it('has the sky of the hour that it is at the home, by the clock of the server', async () => {

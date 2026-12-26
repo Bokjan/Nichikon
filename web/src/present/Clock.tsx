@@ -10,10 +10,15 @@ interface Props {
 
 /** What time it is at the home, wherever the screen is. */
 export function Clock({ site: { timezone }, minute }: Props) {
+  const [hour, ...rest] = formatMinute(minute, timezone).split(':');
   return (
     <p className={styles.clock}>
       <span className={styles.date}>{formatDay(dateIn(minute, timezone))}</span>{' '}
-      <span className={styles.time}>{formatMinute(minute, timezone)}</span>
+      <span className={styles.time}>
+        {hour}
+        <span className={styles.colon}>:</span>
+        {rest}
+      </span>
     </p>
   );
 }
