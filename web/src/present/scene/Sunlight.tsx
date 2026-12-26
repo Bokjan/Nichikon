@@ -3,15 +3,15 @@ import { lightOf, type Places, type Point, round, round3 } from './places';
 import styles from './Scene.module.css';
 
 /**
- * Beside each other, across the way of the light, in halves of its width: where the middle is, and how wide and how
- * bright it is. A wide one, and three narrow ones in it.
+ * From where at the sun, in its radii to the side, to where on the roof, in halves of what the light falls on, and how
+ * wide in the same and how bright each of them is. A wide one, and three narrow ones that are a little clearer.
  */
 const RAYS = [
-  { aside: 0, width: 1.05, full: 0.95 },
-  { aside: -0.5, width: 0.36, full: 0.42 },
-  { aside: 0.04, width: 0.3, full: 0.5 },
-  { aside: 0.52, width: 0.4, full: 0.42 },
-];
+  { from: 0, to: 0, width: 1.05, reach: 1.08, full: 0.8, light: 'wide' },
+  { from: -1.3, to: -0.55, width: 0.26, reach: 1.04, full: 0.45, light: 'narrow' },
+  { from: 0.1, to: 0.02, width: 0.22, reach: 1.04, full: 0.5, light: 'narrow' },
+  { from: 1.4, to: 0.6, width: 0.3, reach: 1.04, full: 0.45, light: 'narrow' },
+] as const;
 
 interface Props {
   id: string;
@@ -23,33 +23,33 @@ interface Props {
 
 /**
  * Light that falls on the roof. Not a cone with an edge and a point, but long soft ellipses, which breathe one after
- * the other as if a thin haze went by.
+ * the other as if a thin haze went by. They come from the sun, are brightest just below it and fade towards the roof:
+ * the other way round, it would be steam that rises from there. That it arrives can be seen on the panels.
  */
 export function Sunlight({ id, places, sun, sunshine }: Props) {
-  const { x, y, length, dx, dy, half } = lightOf(places, sun);
-  const turn = (Math.atan2(dy, dx) * 180) / Math.PI - 90;
-  // A little beyond the middle, so that it is brightest near the roof and begins below the sun.
-  const middle = { x: sun.x + (x - sun.x) * 0.62, y: sun.y + (y - sun.y) * 0.62 };
+  const { x, y, dx, dy, half } = lightOf(places, sun);
+  const { disc } = places;
   return (
     <g
       className={styles.light}
       style={{ '--bright': sunshine > 0 ? round3(0.16 + 0.84 * sunshine) : 0 } as CSSProperties}
       data-none={sunshine === 0 || undefined}
     >
-      {RAYS.map(({ aside, width, full }, index) => {
-        const cx = round(middle.x - dy * aside * half * 0.72);
-        const cy = round(middle.y + dx * aside * half * 0.72);
+      {RAYS.map(({ from, to, width, reach, full, light }, index) => {
+        const start = { x: sun.x - dy * from * disc, y: sun.y + dx * from * disc };
+        const end = { x: x - dy * to * half, y: y + dx * to * half };
+        const [cx, cy] = [round((start.x + end.x) / 2), round((start.y + end.y) / 2)];
+        const turn = (Math.atan2(end.y - start.y, end.x - start.x) * 180) / Math.PI - 90;
         return (
           <ellipse
-            key={aside}
+            key={to}
             className={styles.ray}
             cx={cx}
             cy={cy}
             rx={round(half * width)}
-            ry={round(length * 0.58)}
-            // They spread a little.
-            transform={`rotate(${round(turn - aside * 9)} ${cx} ${cy})`}
-            fill={`url(#${id}ray)`}
+            ry={round((Math.hypot(end.x - start.x, end.y - start.y) / 2) * reach)}
+            transform={`rotate(${round(turn)} ${cx} ${cy})`}
+            fill={`url(#${id}${light})`}
             style={
               {
                 '--full': full,

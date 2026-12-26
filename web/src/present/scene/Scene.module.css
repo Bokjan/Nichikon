@@ -553,18 +553,19 @@
 .unit {
   margin-left: 0.2em;
   color: var(--text-muted);
-  font-size: 0.5em;
+  /* Not smaller than any other text. */
+  font-size: max(0.5em, 0.6875rem);
   font-weight: 400;
 }
 
 .solar .unit {
   margin-left: 0.4em;
-  font-size: 0.36em;
+  font-size: max(0.36em, 0.6875rem);
 }
 
 .main .unit {
   margin-left: 0.4em;
-  font-size: 0.3em;
+  font-size: max(0.3em, 0.6875rem);
 }
 
 /* The highest power of today, in one line. */

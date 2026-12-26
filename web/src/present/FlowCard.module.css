@@ -21,7 +21,7 @@
 
 @media screen and (prefers-color-scheme: dark) {
   .card[data-behind] {
-    --on-sky: #ccd3da;
+    --on-sky: #e6ebf0;
   }
 }
 

@@ -167,12 +167,20 @@ function Gradients({ id }: { id: string }) {
           [1, 0],
         ])}
       </radialGradient>
-      {/* Brightest a little below its middle, where it reaches the roof. */}
-      <radialGradient id={`${id}ray`} fy="0.62">
-        {stops('ray', [[0, 0.85]])}
+      {/* Brightest near their upper end, which is just below the sun. */}
+      <radialGradient id={`${id}wide`} fy="0.2">
+        {stops('ray', [[0, 0.5]])}
         {stops('ray-around', [
-          [0.45, 0.4],
-          [0.78, 0.1],
+          [0.35, 0.3],
+          [0.75, 0.1],
+          [1, 0],
+        ])}
+      </radialGradient>
+      <radialGradient id={`${id}narrow`} fy="0.2">
+        {stops('ray', [[0, 0.6]])}
+        {stops('ray-around', [
+          [0.4, 0.36],
+          [0.75, 0.15],
           [1, 0],
         ])}
       </radialGradient>
