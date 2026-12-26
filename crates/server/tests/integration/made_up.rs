@@ -4,9 +4,14 @@ use jiff::Timestamp;
 use jiff_sqlx::ToSqlx as _;
 use nichikon_history::{Options, fill, open};
 use nichikon_server::{Retention, SiteId, db, partitions, rollup};
+use serde_json::Value;
 use sqlx::{AssertSqlSafe, PgPool, Row as _};
 
-use crate::common::{Storage, at, device_id, minutes, with_database, with_database_url};
+use crate::{
+    browser::{request, site_path},
+    common::{Storage, at, device_id, minutes, with_database, with_database_url},
+    data::{ask, with_home},
+};
 
 /// Short enough for a test, and with all three tiers all the same.
 const OPTIONS: Options = Options {
@@ -222,6 +227,96 @@ async fn calculate_again(pool: &PgPool, site: SiteId) {
     }
 }
 
+/// Somebody opens the page for the first time.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn what_has_happened_fits_the_readings_and_some_of_it_is_new() {
+    let now = OPTIONS.now.to_string();
+    with_home(&now, "Asia/Tokyo", async |server, storage, cookie, _| {
+        let (pool, site) = (&server.pool, storage.site);
+        let options = Options {
+            retention: Retention::default(),
+            ..OPTIONS
+        };
+        fill(pool, site, &options).await.unwrap();
+
+        let recent = ask(server, site, cookie, "events").await;
+        let boundary = recent["older_before"].as_str().unwrap();
+        let older = ask(server, site, cookie, &format!("events?before={boundary}")).await;
+        let time = |event: &Value, name: &str| at(event[name].as_str().unwrap());
+        let list = |answer: &Value| answer["events"].as_array().unwrap().clone();
+        let is_recorded = |event: &Value| {
+            ["collector_offline", "device_not_found"].contains(&event["kind"].as_str().unwrap())
+        };
+
+        // 58 days before the end.
+        assert_eq!(recent["recorded_since"], "2026-10-12T15:00:00Z");
+        let since = time(&recent, "recorded_since");
+        let all = [list(&recent), list(&older)].concat();
+        let recorded: Vec<_> = all.iter().filter(|event| is_recorded(event)).collect();
+        assert!(recorded.iter().all(|event| time(event, "start") >= since));
+        assert!(list(&older).iter().any(is_recorded));
+        assert!(all.iter().all(|event| event["ending"] != "ongoing"));
+
+        // One of everything in the last three weeks, and what is newer than a week is new.
+        for kind in ["fault", "islanded", "collector_offline", "device_not_found"] {
+            let is_there = |event: &Value| {
+                let age = OPTIONS.now.duration_since(time(event, "start"));
+                event["kind"] == kind && age < minutes(21 * 24 * 60)
+            };
+            assert!(all.iter().any(is_there), "{kind}");
+        }
+        for event in &all {
+            let is_new = time(event, "start") > OPTIONS.now - minutes(7 * 24 * 60);
+            assert_eq!(event["is_new"], is_new, "{event}");
+        }
+        let count = |kind: &str| {
+            let new = all.iter().filter(|event| event["is_new"] == true);
+            new.filter(|event| event["kind"] == kind).count()
+        };
+        for kind in ["fault", "collector_offline", "device_not_found"] {
+            assert!(count(kind) > 0, "{kind}");
+        }
+        let unread = ask(server, site, cookie, "events/unread").await;
+        assert_eq!(unread["has_new"], true);
+        let path = site_path(site, "events/seen");
+        let seen = request("PUT", &path, cookie, Some(recent["seen"].clone()));
+        assert_eq!(server.request(seen).await.status, 204);
+        let unread = ask(server, site, cookie, "events/unread").await;
+        assert_eq!(unread["has_new"], false);
+
+        // Whatever is long enough to be written down has a reason, and some disconnections have all readings.
+        let silences: Vec<(jiff_sqlx::Timestamp, jiff_sqlx::Timestamp)> = sqlx::query_as(
+            "SELECT * FROM (
+                 SELECT lag(ts) OVER (ORDER BY ts) AS last, ts FROM samples_1m WHERE site_id = $1
+             ) AS pairs WHERE ts - last > interval '6 minutes' AND last > $2",
+        )
+        .bind(site.0)
+        .bind(since.to_sqlx())
+        .fetch_all(pool)
+        .await
+        .unwrap();
+        assert!(silences.len() >= 3, "{}", silences.len());
+        let mut complete: Vec<&Value> = recorded;
+        let mut silent = Vec::new();
+        for (last, next) in silences {
+            let is_within = |event: &&Value| {
+                last.to_jiff() < time(event, "start") && time(event, "end") < next.to_jiff()
+            };
+            let (within, others): (Vec<_>, _) = complete.into_iter().partition(is_within);
+            assert_eq!(within.len(), 1, "{last:?}");
+            silent.extend(within);
+            complete = others;
+        }
+        assert!(
+            silent
+                .iter()
+                .any(|event| event["kind"] == "collector_offline")
+        );
+        assert!(!complete.is_empty());
+    })
+    .await;
+}
+
 /// All tables and columns, the migrations, and the content of each table.
 async fn everything(pool: &PgPool) -> Vec<String> {
     let mut everything: Vec<String> = sqlx::query_scalar(
@@ -261,6 +356,8 @@ async fn a_database_in_use_is_refused_and_left_alone() {
         &["rollup_15m"],
         &["rollup_1h"],
         &["rollup_1d"],
+        // Its collector has never found a device.
+        &["site_events"],
         // As usual.
         &[
             "devices",
@@ -290,6 +387,15 @@ async fn a_database_in_use_is_refused_and_left_alone() {
             .execute(&pool)
             .await
             .unwrap();
+            sqlx::query(
+                "INSERT INTO site_events (site_id, kind, started_at, recorded_at)
+                 VALUES ($1, 'device_not_found', $2, $2)",
+            )
+            .bind(in_use.site.0)
+            .bind(old.to_sqlx())
+            .execute(&pool)
+            .await
+            .unwrap();
             for table in [
                 "devices",
                 "site_latest",
@@ -299,6 +405,7 @@ async fn a_database_in_use_is_refused_and_left_alone() {
                 "rollup_15m",
                 "rollup_1h",
                 "rollup_1d",
+                "site_events",
             ] {
                 if !kept.contains(&table) {
                     let deleted = sqlx::query(AssertSqlSafe(format!("DELETE FROM {table}")));

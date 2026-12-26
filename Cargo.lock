@@ -1295,6 +1295,7 @@ dependencies = [
  "anyhow",
  "clap",
  "jiff",
+ "jiff-sqlx",
  "nichikon-decoder",
  "nichikon-protocol",
  "nichikon-server",

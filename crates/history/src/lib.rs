@@ -5,6 +5,9 @@
 //! mode, restraint, faults, a time without the grid, times without readings, a reset of the counters and a replaced device. The
 //! same seed and the same end give the same history.
 //!
+//! When no collector was connected or the device did not answer is only recorded in the last months, as in a
+//! home that is older than this feature. The members of the home have last looked at it a week ago.
+//!
 //! What the database has afterwards is what the server would have left there: the rollups are
 //! calculated by its own code, and what is too old is dropped by it. The last two days go all the way
 //! through the server like real readings. For the rest, see [`backfill`](nichikon_server::backfill).
@@ -13,6 +16,7 @@ mod day;
 mod home;
 mod random;
 mod raw;
+mod recorded;
 mod target;
 
 pub use target::open;
@@ -35,11 +39,19 @@ use sqlx::PgPool;
 use tokio::task::JoinSet;
 
 use home::{Event, Home};
+use recorded::Silences;
 
 /// Shortest history. Everything that is meant to be in the last month has to fit.
 pub const MIN_DAYS: i32 = 40;
 /// Longest history.
 pub const MAX_DAYS: i32 = 20 * 366;
+
+/// Longest time before the end in which events are recorded.
+const RECORDED_DAYS: i32 = 180;
+
+/// When the members have last looked at what has happened, before the end. In between, there is a fault, a
+/// disconnection and a device that did not answer.
+const SEEN: SignedDuration = SignedDuration::from_hours(7 * 24);
 
 /// Months that are stored at the same time.
 const PARALLEL: usize = 8;
@@ -110,6 +122,10 @@ pub async fn fill(pool: &PgPool, site: SiteId, options: &Options) -> anyhow::Res
     let mut next_device = || device_id(options.seed, numbers.next().unwrap_or_default());
     bind(pool, start_of(first, &zone), site, &next_device()).await?;
 
+    // Without the time in which there was no device. It is over a day after it has begun.
+    let recorded_since = start_of(ago((replaced_ago(days) - 2).min(RECORDED_DAYS)), &zone);
+    let mut silences = Silences::new(recorded_since);
+
     let mut home = Home::new(options.seed, zone.clone(), events(days, today, &zone));
     let mut chunks = Chunks::default();
     let mut tasks = JoinSet::new();
@@ -134,6 +150,9 @@ pub async fn fill(pool: &PgPool, site: SiteId, options: &Options) -> anyhow::Res
             store(pool, last.0.ts, site, collector, &[last]).await?;
             rollup::run_pending(pool).await?;
             replace(pool, at, site, &next_device()).await?;
+        }
+        for (reading, _) in &day.readings {
+            silences.add(reading.ts);
         }
         if date >= recent {
             new.extend_from_slice(&day.readings);
@@ -162,6 +181,19 @@ pub async fn fill(pool: &PgPool, site: SiteId, options: &Options) -> anyhow::Res
     store(pool, now, site, collector, &new).await?;
     rollup::run_pending(pool).await?;
     partitions::drop_expired(pool, now, options.retention).await?;
+    let silences = silences.finish(now);
+    let events = recorded::events(options.seed, recorded_since, now, &silences);
+    let created_at = start_of(first, &zone);
+    recorded::store(
+        pool,
+        site,
+        created_at,
+        recorded_since,
+        now - SEEN,
+        now,
+        &events,
+    )
+    .await?;
     match &options.next_device {
         Some(device) => replace(pool, now, site, device).await?,
         None => release_device(pool, now, site).await?,
@@ -289,6 +321,11 @@ fn device_id(seed: u64, number: u8) -> HexBytes {
     HexBytes::new(id).expect("17 bytes")
 }
 
+/// How many days before the end the device is replaced.
+fn replaced_ago(days: i32) -> i32 {
+    days * 3 / 5
+}
+
 /// What happens at a certain distance from the end, so that it can always be found: the device is
 /// replaced and later the counters are reset, and in the last weeks there is one of everything.
 fn events(days: i32, today: Date, zone: &TimeZone) -> Vec<(Range<i64>, Event)> {
@@ -298,7 +335,7 @@ fn events(days: i32, today: Date, zone: &TimeZone) -> Vec<(Range<i64>, Event)> {
         (start..start + length, event)
     };
     vec![
-        at(days * 3 / 5, 11, 20, 27 * 60, Event::Replacement),
+        at(replaced_ago(days), 11, 20, 27 * 60, Event::Replacement),
         at(days * 3 / 10, 10, 17, 1, Event::Reset),
         at(21, 13, 5, 26 * 60, Event::Gap),
         at(16, 1, 30, 150, Event::ManualCharging),

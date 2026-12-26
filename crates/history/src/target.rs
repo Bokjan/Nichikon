@@ -11,8 +11,8 @@ use nichikon_server::db;
 use sqlx::{AssertSqlSafe, ConnectOptions as _, PgConnection, PgPool, postgres::PgConnectOptions};
 use url::Url;
 
-/// Tables with a row for whatever a device has told, or for the device itself.
-const USED: [&str; 8] = [
+/// Tables with a row for whatever a device has told, for the device itself, or for what has happened.
+const USED: [&str; 9] = [
     "devices",
     "site_latest",
     "samples_1m",
@@ -21,6 +21,7 @@ const USED: [&str; 8] = [
     "rollup_15m",
     "rollup_1h",
     "rollup_1d",
+    "site_events",
 ];
 
 /// Connects to the database and brings its tables up to date, but only if it may get a history.
@@ -79,8 +80,8 @@ fn is_local(options: &PgConnectOptions) -> bool {
         && (host.eq_ignore_ascii_case("localhost") || is_loopback(host))
 }
 
-/// Fails if any site has readings, rollups or a device, or has had one. A database without the tables is
-/// fine. So is one with the tables of another version, as only the existence of rows matters.
+/// Fails if any site has readings, rollups, recorded events or a device, or has had one. A database without
+/// the tables is fine. So is one with the tables of another version, as only the existence of rows matters.
 pub(crate) async fn ensure_unused(connection: &mut PgConnection) -> anyhow::Result<()> {
     for table in USED {
         let exists: bool = sqlx::query_scalar("SELECT to_regclass($1) IS NOT NULL")
