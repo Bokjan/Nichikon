@@ -1,4 +1,4 @@
-import { batteryStream, gridStream, NO_POWERS, solarStream } from '../energy/streams';
+import { batteryStream, gridStream, NO_POWERS } from '../energy/streams';
 import { formatPower, sideBySide, usedPower, withUnit } from '../format';
 import ui from '../ui/ui.module.css';
 import { MostToday } from './beside';
@@ -15,7 +15,8 @@ export function PictureWords({ reading, highest }: Pick<PictureProps, 'reading' 
   const { pv_power_w, grid_power_w, house_power_w, battery_power_w } = reading ?? NO_POWERS;
   return (
     <div className={ui.hidden}>
-      {say(solarStream(pv_power_w).label, pv_power_w)}
+      {/* As it is written in these pictures, and not as in the first one, where it is that of the sun. */}
+      {say('発電', pv_power_w)}
       <MostToday of="発電" watts={highest.solar} />
       {reading?.output_restrained && <p>出力抑制中</p>}
       {say(gridStream(grid_power_w).label, grid_power_w)}

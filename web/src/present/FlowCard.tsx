@@ -1,4 +1,4 @@
-import { memo, Suspense } from 'react';
+import { memo } from 'react';
 import type { Reading } from '../api/client';
 import { modeText, periodText } from '../energy/streams';
 import { sideBySide } from '../format';
@@ -19,26 +19,26 @@ export const FlowCard = memo(function FlowCard(
 ) {
   const { className, ...rest } = props;
   const { reading, isStale, large } = rest;
-  const { id, Show, isBehindTitle } = usePicture();
+  // Also when values come again, as after the connection was lost, and at the latest a minute later.
+  const picture = usePicture(`${isStale} ${rest.minute}`);
+  const { shown, Show } = picture;
   return (
     <section
       aria-labelledby="flow"
       className={`${ui.card} ${styles.card} ${className ?? ''}`}
       data-large={large !== undefined || undefined}
-      data-behind={isBehindTitle}
+      data-behind={shown.isBehindTitle}
     >
       <div className={styles.head} data-stale={isStale || undefined}>
         <h2 id="flow" className={`${ui.title} ${styles.title}`}>
           電力の流れ
         </h2>
         <Mode reading={reading} />
-        <PictureChoice />
+        <PictureChoice {...picture} />
       </div>
-      {/* If it cannot be loaded, there is still the first one. */}
-      <ErrorBoundary key={id} fallback={<Flow {...rest} />}>
-        <Suspense fallback={<div className={styles.coming} />}>
-          <Show {...rest} />
-        </Suspense>
+      {/* If it has a mistake, there is still the first one. */}
+      <ErrorBoundary key={shown.id} fallback={<Flow {...rest} />}>
+        {Show ? <Show {...rest} /> : <div className={styles.coming} data-picture={shown.id} />}
       </ErrorBoundary>
     </section>
   );

@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import ui from '../ui/ui.module.css';
 import { useCollapsed } from './menu';
 import styles from './Sidebar.module.css';
 
@@ -18,7 +19,7 @@ export function Words({ tip, children }: Props) {
     <>
       <span className={styles.words}>{children}</span>
       {isCollapsed && (
-        <span className={styles.tip} aria-hidden="true">
+        <span className={`${ui.tip} ${styles.tip}`} aria-hidden="true">
           {tip ?? children}
         </span>
       )}

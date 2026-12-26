@@ -1,5 +1,6 @@
-import { type ComponentType, lazy, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import type { LiveState, Reading } from '../api/client';
+import { type Code, laterCode, presentCode } from './code';
 import { Flow } from './Flow';
 import type { Highest } from './highest';
 
@@ -35,20 +36,17 @@ export interface Picture {
   readonly sketch: ReactNode;
   /** It goes to the edges of the card, behind the title and the button. */
   readonly isBehindTitle?: boolean;
-  readonly Show: ComponentType<PictureProps>;
-  /** Fetches its code, unless that is there from the beginning. */
-  readonly load?: () => Promise<unknown>;
+  /** Not much is left of it where the system chooses the colours. */
+  readonly needsColors?: boolean;
+  readonly code: Code;
 }
-
-const loadMerged = () => import('./Merged');
-const loadScene = () => import('./scene/Scene');
 
 /** In the order in which they are offered. The first one is shown as long as nothing else has been chosen. */
 export const PICTURES: readonly [Picture, ...Picture[]] = [
   {
     id: 'standard',
     name: '標準',
-    about: '家を中心に、太陽光・系統・蓄電池との流れを線で表します。',
+    about: '家を中心に、太陽光・系統・蓄電池との電力のやりとりを線で表します。',
     sketch: (
       <>
         <path d="M32 15v6M20 26h5M32 31v5" stroke="var(--border-control)" />
@@ -58,12 +56,12 @@ export const PICTURES: readonly [Picture, ...Picture[]] = [
         <circle cx="32" cy="42" r="5" fill="var(--battery)" />
       </>
     ),
-    Show: Flow,
+    code: presentCode(Flow),
   },
   {
     id: 'merged',
     name: '合流',
-    about: '上から入る電力が中央で合わさり、下へ分かれます。帯の幅は電力の割合です。',
+    about: '上が電力の出どころ、下が行き先です。帯の幅で割合を表します。',
     sketch: (
       <>
         <path d="M4 2C4 11 8 11 8 20H23C23 11 16 11 16 2" fill="var(--discharged)" />
@@ -75,14 +73,13 @@ export const PICTURES: readonly [Picture, ...Picture[]] = [
         <path d="M48 46C48 37 44 37 44 28H56C56 37 59 37 59 46" fill="var(--sold)" />
       </>
     ),
-    Show: lazy(loadMerged),
-    load: loadMerged,
+    code: laterCode(() => import('./Merged')),
   },
   {
     id: 'scene',
     name: '風景',
     about:
-      '家の風景に、時刻に合わせた空と電力の流れを描きます。太陽の位置はおおよそで、天気は表しません。',
+      '家の風景の中に電力の流れを表します。空と太陽の位置は時刻による目安で、天気は反映しません。',
     sketch: (
       <>
         <path d="M0 0h64v35H0z" fill="var(--grid)" fillOpacity="0.3" />
@@ -96,8 +93,8 @@ export const PICTURES: readonly [Picture, ...Picture[]] = [
       </>
     ),
     isBehindTitle: true,
-    Show: lazy(loadScene),
-    load: loadScene,
+    needsColors: true,
+    code: laterCode(() => import('./scene/Scene')),
   },
 ];
 

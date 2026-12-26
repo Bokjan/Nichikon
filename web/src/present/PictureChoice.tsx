@@ -3,17 +3,31 @@ import { Sheet } from '../layout/Sheet';
 import ui from '../ui/ui.module.css';
 import styles from './PictureChoice.module.css';
 import { PICTURES } from './pictures';
-import { choosePicture, loadPictures, usePicture } from './usePicture';
+import { choosePicture, type Instead, loadPictures, type ShownPicture } from './usePicture';
+
+const NAME = '図を切り替える';
+
+/** Why the picture with the tick is not the one that is shown. On paper, there is no list. */
+const REASONS: Readonly<Record<Exclude<Instead, 'paper'>, string>> = {
+  failed: `読み込めないため、「${PICTURES[0].name}」を表示しています。自動でもう一度試します。`,
+  colors: `この端末のコントラストの設定では、「${PICTURES[0].name}」を表示します。`,
+};
 
 /** A small button that leads to the pictures of the flows, one of which is shown. */
-export function PictureChoice() {
-  const chosen = usePicture();
+export function PictureChoice({ chosen, shown, instead }: ShownPicture) {
   return (
-    <div className={styles.place} data-raised={chosen.isBehindTitle}>
+    <div className={styles.place} data-raised={shown.isBehindTitle}>
       <Sheet
         title="図の切り替え"
-        buttonLabel="図を切り替える"
-        button={<PictureIcon />}
+        buttonLabel={NAME}
+        button={
+          <>
+            <PictureIcon />
+            <span className={`${ui.tip} ${styles.tip}`} aria-hidden="true">
+              {NAME}
+            </span>
+          </>
+        }
         buttonClassName={`${ui.button} ${styles.button}`}
         onToggle={(isOpen) => isOpen && loadPictures()}
       >
@@ -38,6 +52,9 @@ export function PictureChoice() {
                     <span>
                       <span className={styles.name}>{picture.name}</span>
                       <span className={styles.about}>{picture.about}</span>
+                      {picture === chosen && instead !== null && instead !== 'paper' && (
+                        <span className={styles.instead}>{REASONS[instead]}</span>
+                      )}
                     </span>
                     <span className={styles.check}>
                       <CheckIcon />
@@ -46,7 +63,7 @@ export function PictureChoice() {
                 </li>
               ))}
             </ul>
-            <p className={styles.note}>このブラウザーでの表示だけが変わります。</p>
+            <p className={styles.note}>ほかの端末の表示は変わりません。</p>
           </>
         )}
       </Sheet>

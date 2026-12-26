@@ -187,7 +187,9 @@ describe('the flow', () => {
     expect(flow()).not.toContain('kW');
     expect(battery()).toMatch(/^蓄電池残量 －/);
     expect(flow()).not.toContain('モード');
-    expect(document.querySelectorAll('[data-unknown]')).toHaveLength(3);
+    // The lines, and the bar of the battery.
+    expect(document.querySelectorAll('[class*=_line_][data-unknown]')).toHaveLength(3);
+    expect(document.querySelectorAll('[class*=_level_][data-unknown]')).toHaveLength(1);
     expect(notices()).toEqual([]);
   });
 

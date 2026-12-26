@@ -1,8 +1,9 @@
-import { useCallback, useLayoutEffect, useSyncExternalStore } from 'react';
+import { useLayoutEffect } from 'react';
+import { useMedia } from '../layout/useMedia';
 import { useWide } from '../layout/useWide';
 
 /** What is at the side: all of the menu, only its icons, or nothing. */
-export type Menu = 'open' | 'collapsed' | 'none';
+type Menu = 'open' | 'collapsed' | 'none';
 
 /**
  * Whether there is room for all of a dashboard, which is for a content of 84 x 50 em: beside the menu, which has 15 or
@@ -17,18 +18,6 @@ const ROOM: Readonly<Record<Menu, string>> = {
   collapsed: '(min-width: 89.5em) and (min-height: 50em)',
   none: '(min-width: 84em) and (min-height: 50em)',
 };
-
-function useMedia(query: string): boolean {
-  const subscribe = useCallback(
-    (onChange: () => void) => {
-      const list = matchMedia(query);
-      list.addEventListener('change', onChange);
-      return () => list.removeEventListener('change', onChange);
-    },
-    [query],
-  );
-  return useSyncExternalStore(subscribe, () => matchMedia(query).matches);
-}
 
 /** So low that some things have to be smaller. */
 const LOW = '(max-height: 62em)';

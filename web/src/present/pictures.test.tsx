@@ -52,9 +52,14 @@ function show(change: Shown = {}, look: Look = {}) {
 async function open(id: string, ...given: Parameters<typeof show>) {
   localStorage.setItem(KEY, id);
   const result = render(show(...given));
-  await act(() => pictureOf(id).load?.());
-  await act(async () => {});
+  await arrive(id);
   return result;
+}
+
+/** Waits for the code of a picture. */
+async function arrive(id: string) {
+  const { code } = pictureOf(id);
+  await act(() => vi.waitFor(() => expect(code.read().Show).not.toBeNull()));
 }
 
 const card = () => screen.getByRole('region', { name: '電力の流れ' });
@@ -74,8 +79,7 @@ describe('the choice of the picture', () => {
     act(() => button().focus());
     fireEvent.click(button());
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name }));
-    await act(() => Promise.all(PICTURES.map(({ load }) => load?.())));
-    await act(async () => {});
+    for (const { id } of PICTURES) await arrive(id);
   };
 
   it('begins with the first one, and changes at once and for the next time', async () => {
@@ -92,6 +96,11 @@ describe('the choice of the picture', () => {
     expect(isMerged()).toBe(true);
     await choose(/^標準/);
     expect(isMerged()).toBe(false);
+  });
+
+  it('has a name on its button for those who see it as well', async () => {
+    render(show());
+    expect(button().querySelector('[class*=_tip_]')?.textContent).toBe('図を切り替える');
   });
 
   it('says which one is shown, and what each of them is', async () => {
@@ -141,6 +150,56 @@ describe('the choice of the picture', () => {
   });
 });
 
+describe('where another picture has to take its place', () => {
+  /** What a style sheet would say, which can change. */
+  function media(...matching: string[]) {
+    const now = new Set(matching);
+    const listeners = new Set<() => void>();
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      get matches() {
+        return now.has(query);
+      },
+      addEventListener: (_: string, tell: () => void) => listeners.add(tell),
+      removeEventListener: (_: string, tell: () => void) => listeners.delete(tell),
+    }));
+    return (query: string, isOn: boolean) => {
+      if (isOn) now.add(query);
+      else now.delete(query);
+      act(() => {
+        for (const tell of listeners) tell();
+      });
+    };
+  }
+  const isStandard = () => card().querySelector('[class*=_flow_]') !== null;
+
+  it('is the first one on paper, whatever is chosen', async () => {
+    for (const { id } of PICTURES) {
+      const change = media();
+      const { unmount } = await open(id);
+      expect(isStandard()).toBe(id === 'standard');
+      change('print', true);
+      expect([isStandard(), card().dataset.behind]).toEqual([true, undefined]);
+      change('print', false);
+      expect(isStandard()).toBe(id === 'standard');
+      unmount();
+    }
+  });
+
+  it('is the first one instead of the scenery where the system chooses the colours', async () => {
+    media('(forced-colors: active)');
+    const { unmount } = await open('scene');
+    expect([isStandard(), card().dataset.behind]).toEqual([true, undefined]);
+    fireEvent.click(button());
+    const ticked = within(screen.getByRole('dialog')).getByRole('button', { pressed: true });
+    expect(ticked.textContent).toMatch(
+      /^風景.*この端末のコントラストの設定では、「標準」を表示します。$/,
+    );
+    unmount();
+    await open('merged');
+    expect(isMerged()).toBe(true);
+  });
+});
+
 const NOTHING_KNOWN = {
   ...{ pv_power_w: null, grid_power_w: null, house_power_w: null, battery_power_w: null },
   ...{ soc_percent: null, operating_state: null, operation_mode: null, output_restrained: null },
@@ -163,7 +222,9 @@ describe.each(PICTURES.map(({ id }) => id))('the picture %s', (id) => {
   it.each(STATES)('says the same as the first one %s', async (_, change, look) => {
     for (const large of [false, true]) {
       const first = await open(PICTURES[0].id, change, { ...look, large });
-      const words = spoken();
+      // The first one has it there, and the others what comes from it.
+      const words = id === PICTURES[0].id ? spoken() : spoken().replace('太陽光', '発電');
+      expect(words).toContain(id === PICTURES[0].id ? '太陽光' : '発電 ');
       first.unmount();
       const { unmount } = await open(id, change, { ...look, large });
       expect(spoken()).toBe(words);
@@ -188,8 +249,7 @@ describe('the scenery', () => {
     expect(card().dataset.behind).toBeUndefined();
     fireEvent.click(button());
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /^風景/ }));
-    await act(() => pictureOf('scene').load?.());
-    await act(async () => {});
+    await arrive('scene');
     expect(card().dataset.behind).toBe('true');
     expect(one('scenery')).not.toBeNull();
     expect(localStorage.getItem(KEY)).toBe('scene');
@@ -300,8 +360,7 @@ describe('the scenery', () => {
         {show()}
       </>,
     );
-    await act(() => pictureOf('scene').load?.());
-    await act(async () => {});
+    await arrive('scene');
     const ids = [...document.querySelectorAll('[class*=_scenery_] [id]')].map(({ id }) => id);
     expect(ids.length).toBeGreaterThan(10);
     expect(new Set(ids).size).toBe(ids.length);

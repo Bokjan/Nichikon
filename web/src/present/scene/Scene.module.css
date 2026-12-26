@@ -712,10 +712,3 @@
     transform: translateX(var(--way));
   }
 }
-
-/* The texts have colours of the system there, and need its background. */
-@media (forced-colors: active) {
-  .scenery {
-    display: none;
-  }
-}

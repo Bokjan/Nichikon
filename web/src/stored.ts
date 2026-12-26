@@ -4,7 +4,7 @@ import { useSyncExternalStore } from 'react';
  * How something is shown, as it was chosen in this browser. It is not kept with the account, because a screen on the
  * wall and a phone can have different ones. Nothing personal may be in it: it stays for the next user.
  */
-export interface StoredChoice {
+interface StoredChoice {
   /** `null` as long as nothing has been chosen. It can also be something of another version. */
   readonly read: () => string | null;
   readonly choose: (value: string) => void;

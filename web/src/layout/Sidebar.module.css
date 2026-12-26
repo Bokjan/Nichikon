@@ -127,24 +127,9 @@
 /* The name beside an icon. The program says how far down. */
 .tip {
   position: fixed;
-  z-index: 1;
-  display: none;
-  width: max-content;
-  max-width: 16rem;
   /* From where the content of its row begins. */
   margin-inline-start: calc(var(--middle) + 18 * var(--px));
-  padding: calc(5 * var(--px)) calc(10 * var(--px));
-  /* Where the system chooses the colours, this is all that is left of the area. */
-  border: 1px solid transparent;
-  border-radius: var(--radius-small);
-  background: var(--button);
-  box-shadow: var(--shadow-float);
-  color: var(--button-text);
-  font-size: var(--type-small);
-  font-weight: 600;
-  line-height: 1.5;
   transform: translateY(-50%);
-  pointer-events: none;
 }
 
 .row:focus-visible > .tip {

@@ -1,15 +1,56 @@
+import { useEffect, useSyncExternalStore } from 'react';
+import { useMedia } from '../layout/useMedia';
 import { storedChoice, useStored } from '../stored';
+import type { CodeState } from './code';
 import { PICTURES, type Picture, pictureOf } from './pictures';
 
 /** The same for all homes. */
 const chosen = storedChoice('nichikon.picture');
 
-export const choosePicture = ({ id }: Picture) => chosen.choose(id);
+/** Also the same one again, for one that could not be loaded. */
+export function choosePicture({ id, code }: Picture): void {
+  code.load();
+  chosen.choose(id);
+}
 
-/** The picture of the flows that was chosen in this browser. */
-export const usePicture = (): Picture => pictureOf(useStored(chosen));
-
-/** Fetches what may be chosen next, so that it is there at once. If that fails, it is tried again when it is shown. */
+/** Fetches what may be chosen next, so that it is there at once. */
 export function loadPictures(): void {
-  for (const { load } of PICTURES) load?.().catch(() => {});
+  for (const { code } of PICTURES) code.load();
+}
+
+/** Why another picture than the chosen one is shown. */
+export type Instead = 'failed' | 'colors' | 'paper';
+
+export interface ShownPicture {
+  /** What was chosen in this browser. */
+  readonly chosen: Picture;
+  readonly shown: Picture;
+  /** `null` until the code is there. */
+  readonly Show: CodeState['Show'];
+  readonly instead: Instead | null;
+}
+
+/**
+ * The picture of the flows. If the chosen one cannot be shown, it is the first one, which is always there. One that
+ * could not be loaded is tried again with each change of `attempt`.
+ */
+export function usePicture(attempt: string): ShownPicture {
+  const picture = pictureOf(useStored(chosen));
+  const { code } = picture;
+  const { Show, hasFailed } = useSyncExternalStore(code.subscribe, code.read);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each of them is another attempt
+  useEffect(() => code.load(), [code, attempt]);
+  const isPaper = useMedia('print');
+  const isPlain = useMedia('(forced-colors: active)');
+  const instead =
+    isPaper && picture !== PICTURES[0]
+      ? 'paper'
+      : isPlain && picture.needsColors
+        ? 'colors'
+        : hasFailed
+          ? 'failed'
+          : null;
+  if (instead === null) return { chosen: picture, shown: picture, Show, instead };
+  const [first] = PICTURES;
+  return { chosen: picture, shown: first, Show: first.code.read().Show, instead };
 }
