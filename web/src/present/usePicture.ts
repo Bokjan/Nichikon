@@ -1,5 +1,6 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { useMedia } from '../layout/useMedia';
+import { usePaper } from '../layout/usePaper';
 import { storedChoice, useStored } from '../stored';
 import type { CodeState } from './code';
 import { PICTURES, type Picture, pictureOf } from './pictures';
@@ -40,7 +41,7 @@ export function usePicture(attempt: string): ShownPicture {
   const { Show, hasFailed } = useSyncExternalStore(code.subscribe, code.read);
   // biome-ignore lint/correctness/useExhaustiveDependencies: each of them is another attempt
   useEffect(() => code.load(), [code, attempt]);
-  const isPaper = useMedia('print');
+  const isPaper = usePaper();
   const isPlain = useMedia('(forced-colors: active)');
   const instead =
     isPaper && picture !== PICTURES[0]

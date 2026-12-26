@@ -4,6 +4,8 @@
   flex: 1;
   flex-direction: column;
   gap: calc(12 * var(--px));
+  /* Without its areas, paper would have neither the lines nor what is written on the house. */
+  print-color-adjust: exact;
 }
 
 /*
@@ -460,5 +462,12 @@
 
   .whole[data-large] .beside {
     padding-left: calc(var(--node) * 0.12 + 0.25rem);
+  }
+}
+
+/* On paper, its light would be an area with an edge. */
+@media print {
+  .glow {
+    display: none;
   }
 }

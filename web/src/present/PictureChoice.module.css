@@ -144,3 +144,10 @@
     border-color: Highlight;
   }
 }
+
+/* On paper there is nothing to choose. */
+@media print {
+  .place {
+    visibility: hidden;
+  }
+}

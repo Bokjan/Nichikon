@@ -52,10 +52,28 @@ export function Canvas<T>({ content, optionOf }: Props<T>) {
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: the theme depends on the scheme
   useEffect(() => {
-    if (chart) draw(chart);
-  }, [chart, content, optionOf, look.isDark]);
+    if (!chart) return;
+    // It has another width, and is printed before the observer would tell.
+    if (look.isPaper) chart.resize();
+    draw(chart);
+    if (look.isPaper) settle(host.current);
+  }, [chart, content, optionOf, look.isDark, look.isPaper]);
 
   return <div ref={host} className={styles.chart} aria-hidden="true" />;
 }
+
+/**
+ * Of what is painted just before it is printed, Chrome puts the single steps into a PDF. One of them makes the canvas
+ * empty, and Preview on a Mac does so with a corner of the page. A canvas that is read again and again is kept as the
+ * picture that it is, and that is what is printed then.
+ */
+function settle(host: HTMLElement | null) {
+  for (const canvas of host?.querySelectorAll('canvas') ?? []) {
+    for (let i = 0; i < READINGS; i++) canvas.getContext('2d')?.getImageData(0, 0, 1, 1);
+  }
+}
+
+/** Two are not enough. */
+const READINGS = 3;
 
 const sizesOf = ({ height, rem }: Theme) => `${height} ${rem}`;

@@ -89,8 +89,10 @@
 }
 
 /* As large as there is room, and what is in it can take all of the height. */
-:root[data-dashboard] .main {
-  display: flex;
-  flex-direction: column;
-  max-width: none;
+@media screen {
+  :root[data-dashboard] .main {
+    display: flex;
+    flex-direction: column;
+    max-width: none;
+  }
 }

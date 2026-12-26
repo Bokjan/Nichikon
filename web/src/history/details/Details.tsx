@@ -56,8 +56,9 @@ export default memo(function Details(props: Props) {
   const wantsHours = ((hasHours && isOpen('hours')) || (hasAverage && isOpen('average'))) && isSeen;
   const hours = useHours(site, period, canFetch && wantsHours);
   const byDay = useDayHours(period, hours, limits, site);
-  const item = (name: DetailName, content: () => ReactNode) => (
+  const item = (name: DetailName, content: () => ReactNode, isComing = false) => (
     <Item
+      isComing={isComing}
       title={TITLES[name]}
       name={name}
       isOpen={isOpen(name)}
@@ -82,16 +83,24 @@ export default memo(function Details(props: Props) {
         data-wide={isWide || undefined}
       >
         {hasHours &&
-          item('hours', () => (
-            <Hours
-              {...{ period, site }}
-              hours={byDay}
-              shown={state.shown}
-              choose={(shown) => change({ ...state, shown })}
-            />
-          ))}
+          item(
+            'hours',
+            () => (
+              <Hours
+                {...{ period, site }}
+                hours={byDay}
+                shown={state.shown}
+                choose={(shown) => change({ ...state, shown })}
+              />
+            ),
+            byDay.places === null,
+          )}
         {hasAverage &&
-          item('average', () => <AverageDay {...{ period, switches }} hours={byDay} />)}
+          item(
+            'average',
+            () => <AverageDay {...{ period, switches }} hours={byDay} />,
+            byDay.places === null,
+          )}
         {item('flows', () => (
           <Flows summary={data.summary} />
         ))}
@@ -123,17 +132,20 @@ interface ItemProps {
   name: DetailName;
   title: string;
   isOpen: boolean;
+  /** What it needs has not been fetched yet. */
+  isComing: boolean;
   /** `null` if it cannot be folded. */
   toggle: (() => void) | null;
   children: () => ReactNode;
 }
 
-function Item({ name, title, isOpen, toggle, children }: ItemProps) {
+function Item({ name, title, isOpen, isComing, toggle, children }: ItemProps) {
   return (
     <section
       className={toggle ? styles.item : `${ui.card} ${styles.item}`}
       data-name={name}
       data-open={isOpen || undefined}
+      data-coming={isComing || undefined}
       aria-labelledby={`detail-${name}`}
     >
       <h3 id={`detail-${name}`} className={styles.name}>

@@ -2,3 +2,10 @@
   display: flex;
   gap: calc(8 * var(--px));
 }
+
+/* On paper there is nothing to press. */
+@media print {
+  .buttons {
+    display: none;
+  }
+}

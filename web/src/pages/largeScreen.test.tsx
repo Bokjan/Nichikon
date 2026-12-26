@@ -198,6 +198,25 @@ describe('what there is room for', () => {
     expect(isDashboard()).toBe(false);
   });
 
+  it('stays as it is while it is printed, whatever the size of the paper', async () => {
+    const print = (name: string) => act(() => void window.dispatchEvent(new Event(name)));
+    await open();
+    print('beforeprint');
+    resize(45, 65);
+    expect(document.documentElement.dataset.dashboard).toBe('');
+    expect(screen.getByText('13:30')).toBeDefined();
+    resize(120, 67.5);
+    print('afterprint');
+    expect(isDashboard()).toBe(true);
+    resize(45, 65);
+    expect(isDashboard()).toBe(false);
+    print('beforeprint');
+    resize(120, 67.5);
+    expect(isDashboard()).toBe(false);
+    print('afterprint');
+    expect(isDashboard()).toBe(true);
+  });
+
   it('is less if there is a band above it', async () => {
     await open();
     expect(document.documentElement.dataset.dashboard).toBe('');
@@ -226,14 +245,17 @@ describe('a phone', () => {
         'energy 2026-12-23 2026-12-24 hour',
       ]),
     );
-    // Its place is already there.
+    // Its place is already there, but not on paper.
     expect(facts('今月')).toEqual(['発電 －', '消費 －', '買電 －', '売電 －']);
+    const coming = () => CARDS.filter((name) => card(name)?.matches('[data-coming]'));
+    expect(coming()).toEqual(['自給率', '最近の7日間', '今月']);
     await passConnected(30 * MINUTE);
     expect([count(RECENT), count(LAST_YEAR)]).toEqual([0, 0]);
     come(true);
     await pass(0);
     expect([count(RECENT), count(LAST_YEAR)]).toEqual([1, 1]);
     expect(facts('今月')[0]).toBe('発電 24.0 kWh');
+    expect(coming()).toEqual([]);
     await passConnected(12 * MINUTE);
     expect([count(RECENT), count(LAST_YEAR)]).toEqual([2, 1]);
     come(false);

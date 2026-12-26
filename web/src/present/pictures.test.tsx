@@ -181,6 +181,11 @@ describe('where another picture has to take its place', () => {
       expect([isStandard(), card().dataset.behind]).toEqual([true, undefined]);
       change('print', false);
       expect(isStandard()).toBe(id === 'standard');
+      // This comes first, before the pages are counted.
+      act(() => void window.dispatchEvent(new Event('beforeprint')));
+      expect(isStandard()).toBe(true);
+      act(() => void window.dispatchEvent(new Event('afterprint')));
+      expect(isStandard()).toBe(id === 'standard');
       unmount();
     }
   });

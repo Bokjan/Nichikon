@@ -42,7 +42,12 @@ export const LastDays = memo(function LastDays({ recent, site, isStale }: Props)
   const hasBars = value?.week.some(({ item }) => hasEnergy(item)) ?? false;
   const failure = hasFailed ? `${TITLE}の値を取得できません。自動でもう一度試します。` : '';
   return (
-    <section aria-labelledby="week" className={`${ui.card} ${styles.card}`} data-tall>
+    <section
+      aria-labelledby="week"
+      className={`${ui.card} ${styles.card}`}
+      data-coming={value === null || undefined}
+      data-tall
+    >
       <div className={ui.head}>
         <h2 id="week" className={ui.title}>
           {TITLE}

@@ -14,6 +14,20 @@
   box-shadow: var(--shadow-card);
 }
 
+/* On paper, nobody waits for what has not been loaded, and 「－」 would say that nothing is known. */
+@media print {
+  .card {
+    break-inside: avoid;
+    border-color: var(--border);
+    /* Some programs would show a white area instead of it, which hides what is below. */
+    box-shadow: none;
+  }
+
+  .card[data-coming] {
+    display: none;
+  }
+}
+
 /* The heading of a card, and what is beside it. */
 .head {
   display: flex;

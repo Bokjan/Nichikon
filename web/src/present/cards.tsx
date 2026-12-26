@@ -57,7 +57,11 @@ export const SelfSufficiency = memo(function SelfSufficiency(props: SufficiencyP
     ...(lastYear === null ? [] : [fact(lastYearName(today), lastYear, hasNotes(lastYear))]),
   ];
   return (
-    <section aria-labelledby="sufficiency" className={`${ui.card} ${styles.filled}`}>
+    <section
+      aria-labelledby="sufficiency"
+      className={`${ui.card} ${styles.filled}`}
+      data-coming={recent.value === null || undefined}
+    >
       <div className={ui.head}>
         <h2 id="sufficiency" className={ui.title}>
           自給率
@@ -103,7 +107,7 @@ export const Month = memo(function Month({ recent, today, site, isStale }: Month
     value: energy ? formatEnergy(of(energy)) : NONE,
   }));
   return (
-    <section aria-labelledby="month" className={ui.card}>
+    <section aria-labelledby="month" className={ui.card} data-coming={value === null || undefined}>
       <div className={ui.head}>
         <h2 id="month" className={ui.title}>
           今月

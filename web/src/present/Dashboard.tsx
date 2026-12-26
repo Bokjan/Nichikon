@@ -32,7 +32,7 @@ export function Dashboard(props: PresentProps) {
         large={large}
       />
       <div className={styles.column}>
-        <div className={ui.card}>
+        <div className={ui.card} data-coming={today.energy.value === null || undefined}>
           <Totals
             energy={today.energy}
             power={today.power.value}
@@ -40,7 +40,10 @@ export function Dashboard(props: PresentProps) {
             isLarge
           />
         </div>
-        <div className={`${ui.card} ${styles.curves}`}>
+        <div
+          className={`${ui.card} ${styles.curves}`}
+          data-coming={today.power.value === null || undefined}
+        >
           <Curves power={today.power} site={site} now={minute} isFilling />
         </div>
       </div>

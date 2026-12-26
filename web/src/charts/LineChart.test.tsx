@@ -76,6 +76,20 @@ const change = (text: string) =>
     }
   });
 
+it('is painted for the width of the paper before it is printed', () => {
+  render(<LineChart {...lines} />);
+  const [chart] = charts;
+  const { matchMedia: before } = window;
+  vi.stubGlobal('matchMedia', (text: string) => ({ ...before(text), matches: text === 'print' }));
+  change('print');
+  expect(chart?.resize).toHaveBeenCalledTimes(1);
+  expect(chart?.setOption).toHaveBeenCalledTimes(2);
+  const [resized, drawn] = [chart?.resize, chart?.setOption].map(
+    (called) => called?.mock.invocationCallOrder.at(-1) ?? 0,
+  );
+  expect(resized).toBeLessThan(drawn ?? 0);
+});
+
 it('is drawn again only when there is something new', () => {
   const { rerender } = render(<LineChart {...lines} />);
   expect(charts).toHaveLength(1);

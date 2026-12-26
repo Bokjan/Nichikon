@@ -193,6 +193,9 @@ describe('on a wide screen', () => {
     await pass(0);
     expect(within(details()).queryAllByRole('button', { expanded: false })).toEqual([]);
     expect(within(details()).getAllByText('読み込んでいます…')).toHaveLength(2);
+    // Paper does not have these two.
+    const coming = () => [...details().querySelectorAll('[data-coming]')];
+    expect(coming()).toEqual([item(HEAT), item(AVERAGE)]);
     come(false);
     await pass(0);
     expect(asked()).toBe(0);

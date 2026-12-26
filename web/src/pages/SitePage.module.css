@@ -67,8 +67,8 @@
   }
 }
 
-/* On a phone, the top bar already shows the name and whether the home is shared. */
-@media (max-width: 59.99em) {
+/* On a phone, the top bar already shows the name and whether the home is shared. Paper has no such bar. */
+@media screen and (max-width: 59.99em) {
   .title,
   .title + span {
     position: absolute;

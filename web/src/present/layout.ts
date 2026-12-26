@@ -1,5 +1,6 @@
-import { useLayoutEffect } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import { useMedia } from '../layout/useMedia';
+import { usePaper } from '../layout/usePaper';
 import { useWide } from '../layout/useWide';
 
 /** What is at the side: all of the menu, only its icons, or nothing. */
@@ -51,14 +52,26 @@ export function usePresentLayout({ menu, hasBand }: Around): PresentLayout {
   const isLow = useMedia(LOW) || hasBand;
   const layout = !isWide ? 'narrow' : hasRoom ? 'dashboard' : 'wide';
   const look = layout !== 'dashboard' ? null : isLow ? 'low' : '';
+  return useScreen(layout, look);
+}
+
+/**
+ * Gives the page its look. On paper both are as they were on the screen: another layout would come after the pages have
+ * been counted, and with charts that are still empty.
+ */
+function useScreen(layout: PresentLayout, look: string | null): PresentLayout {
+  const isPaper = usePaper();
+  const [last, setLast] = useState({ layout, look });
+  if (!isPaper && (last.layout !== layout || last.look !== look)) setLast({ layout, look });
+  const shown = isPaper ? last : { layout, look };
   // Before anything is painted. See tokens.css.
   useLayoutEffect(() => {
-    if (look === null) return;
+    if (shown.look === null) return;
     const { dataset } = document.documentElement;
-    dataset.dashboard = look;
+    dataset.dashboard = shown.look;
     return () => {
       delete dataset.dashboard;
     };
-  }, [look]);
-  return layout;
+  }, [shown.look]);
+  return shown.layout;
 }

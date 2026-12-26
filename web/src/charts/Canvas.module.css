@@ -9,3 +9,15 @@
   width: 100%;
   height: 100%;
 }
+
+/*
+ * A canvas is painted again for the width of the paper. Where a browser says too late that it prints, it is at least as
+ * wide as its axis, which is not in it.
+ */
+@media print {
+  .chart canvas,
+  .chart > div {
+    /* biome-ignore lint/complexity/noImportantStyles: ECharts writes the width into the element */
+    width: 100% !important;
+  }
+}

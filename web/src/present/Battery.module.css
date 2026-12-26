@@ -53,6 +53,7 @@
   background: var(--track);
   /* Without the colours, nothing would be left of it. */
   forced-color-adjust: none;
+  print-color-adjust: exact;
 }
 
 .fill {

@@ -24,3 +24,35 @@
   flex: 1 0 auto;
   flex-direction: column;
 }
+
+/* On paper there is no window to fill, and no room for three columns. */
+@media print {
+  .board {
+    display: block;
+  }
+
+  .board > * + * {
+    margin-top: var(--gap);
+  }
+
+  .column:last-child {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media print and (min-width: 60em) {
+  .board {
+    display: grid;
+    grid-template-rows: none;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  }
+
+  .board > * + * {
+    margin-top: 0;
+  }
+
+  .column:last-child {
+    grid-column: 1 / -1;
+  }
+}

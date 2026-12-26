@@ -15,12 +15,14 @@ export function themeOf(element: HTMLElement): Theme {
 }
 
 /** What a canvas has to be painted again for, since it does not follow the style sheets. */
-export function useLook(): { isDark: boolean; resolution: number } {
+export function useLook(): { isDark: boolean; isPaper: boolean; resolution: number } {
   const [look, setLook] = useState(readLook);
   useEffect(() => {
     const update = () => setLook(readLook());
     const queries = [
       matchMedia('(prefers-color-scheme: dark)'),
+      // Everything has the width of the paper by then, and nothing else says so before it is printed.
+      matchMedia('print'),
       // Changes with the zoom of the browser, and when the window moves to another screen.
       matchMedia(`(resolution: ${look.resolution}dppx)`),
     ];
@@ -35,6 +37,7 @@ export function useLook(): { isDark: boolean; resolution: number } {
 function readLook() {
   return {
     isDark: matchMedia('(prefers-color-scheme: dark)').matches,
+    isPaper: matchMedia('print').matches,
     resolution: window.devicePixelRatio,
   };
 }

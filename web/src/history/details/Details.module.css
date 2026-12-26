@@ -44,16 +44,18 @@
 }
 
 @media print {
+  /* Its heading stays with it. */
+  .section > div:first-child {
+    break-after: avoid;
+  }
+
   /* The canvas of a chart cannot be divided, and would leave its axis on the page before. */
   .item {
     break-inside: avoid;
   }
 
-  /* Nor does it follow the width of the paper, which its axis does. */
-  .items canvas,
-  .items div:has(> canvas) {
-    /* biome-ignore lint/complexity/noImportantStyles: ECharts writes the width into the element */
-    width: 100% !important;
+  .item[data-coming] {
+    display: none;
   }
 }
 
