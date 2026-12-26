@@ -276,7 +276,7 @@ export const ITEMS: Source<EnergyItem[]> = {
 };
 
 /**
- * All hours of a day, a month or a year. Only whole ones are used, so there is something new when the last one is
+ * All hours of a day or of something longer. Only whole ones are used, so there is something new when the last one is
  * over: for a year, each answer has 180 kB.
  */
 export const HOURS: Source<EnergyItem[]> = {

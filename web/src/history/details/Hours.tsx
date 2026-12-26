@@ -31,7 +31,10 @@ const SHOWN = [
 const OPTIONS = SHOWN.map(({ place: value, name }) => ({ value, name }));
 
 /** Of the cells, of the labels below them and of the legend, in rem. */
-const HEIGHT = 15 + 1.5 + 2.75;
+const heightOf = ({ kind }: Period) => 15 + (kind === 'week' ? 2.5 : 1.5) + 2.75;
+
+/** How many days a large step has: about a quarter of what is there, in whole weeks if there are some. */
+const pageOf = ({ kind }: Period) => (kind === 'year' ? 28 : kind === 'month' ? 7 : 2);
 
 const ROW_LABELS = [0, 6, 12, 18, 24].map((at) => ({ at, text: withUnit(at, '時') }));
 
@@ -65,7 +68,7 @@ export function Hours({ period, hours, site, shown, choose }: Props) {
       {places ? (
         <Cells {...{ period, places, isOver, site, shown }} />
       ) : (
-        <Loading hasFailed={hasFailed} height={HEIGHT} />
+        <Loading hasFailed={hasFailed} height={heightOf(period)} />
       )}
     </>
   );
@@ -101,7 +104,7 @@ function Cells({ period, places, isOver, site, shown }: CellsProps) {
     const text = isNew
       ? `最初の${withUnit(1, '時間')}の測定が終わると表示されます。`
       : `${name}の量が分かる時間はありません。`;
-    return <NoCharts text={text} height={HEIGHT} />;
+    return <NoCharts text={text} height={heightOf(period)} />;
   }
   const dateAt = (cell: number) => addDays(from, Math.floor(cell / HOURS));
   // The same hour of each day, which has two digits: that is the widest there is.
@@ -124,7 +127,7 @@ function Cells({ period, places, isOver, site, shown }: CellsProps) {
         {...{ first, last }}
         rowLabels={ROW_LABELS}
         columnLabels={labels}
-        page={period.kind === 'year' ? 28 : 7}
+        page={pageOf(period)}
         label={`日と時刻ごとの${name}`}
         help="左右の矢印キーで日を、上下の矢印キーで時刻を選びます。Enterキーでその日を表示します。"
         describe={(cell) => {
@@ -185,13 +188,15 @@ function Cells({ period, places, isOver, site, shown }: CellsProps) {
   );
 }
 
-/** The weeks of a month, by their Mondays, as below its bars, and the months of a year. */
+/** Each day of a week and the weeks of a month, by their Mondays, as below their bars, and the months of a year. */
 function columnLabels(period: Period): ColumnLabel[] {
   const labels: ColumnLabel[] = [];
   const days = lengthInDays(period);
   for (let day = 0; day < days; day++) {
-    const { day: number, month, weekday } = partsOf(addDays(period.from, day));
-    if (period.kind === 'month') {
+    const { day: number, month, weekday, weekdayName } = partsOf(addDays(period.from, day));
+    if (period.kind === 'week') {
+      labels.push({ from: day, to: day + 1, text: String(number), below: weekdayName });
+    } else if (period.kind === 'month') {
       if (weekday === 1) labels.push({ from: day, to: day + 1, text: withUnit(number, '日') });
     } else if (number === 1) {
       const { day: length } = partsOf(addDays(period.from, day + 31));

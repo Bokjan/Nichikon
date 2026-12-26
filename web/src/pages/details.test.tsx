@@ -177,6 +177,18 @@ describe('on a phone', () => {
     expect(item(FLOWS).querySelectorAll('[data-unknown]')).toHaveLength(1);
   });
 
+  it('what a week does not have is neither shown nor fetched, although it was opened before', async () => {
+    await open(MONTH);
+    await press(AVERAGE);
+    expect(asked()).toBe(1);
+    await press('週');
+    expect(address()).toContain('/week/');
+    expect(folded()).toEqual([HEAT, FLOWS, PEAKS, BATTERY]);
+    expect(asked()).toBe(1);
+    await press(HEAT);
+    expect(asked()).toBe(2);
+  });
+
   it('what is open and chosen stays so on the way to other periods', async () => {
     await open(MONTH);
     await press(HEAT);
@@ -215,17 +227,27 @@ describe('on a wide screen', () => {
   });
 
   it.each([
-    ['day/2026-12-01', 0],
-    ['week/2026-12-01', 0],
-    ['all', 1],
-  ])('the hours of %s are not there', async (path, hints) => {
-    await open(`/sites/1/history/${path}`);
-    expect(asked()).toBe(path.startsWith('day') ? 1 : 0);
-    expect(within(details()).getAllByRole('heading', { level: 3 }).map(text)).toEqual([
-      ...[FLOWS, PEAKS, BATTERY],
-    ]);
-    expect(within(details()).queryAllByText(/月か年を選ぶと表示されます/)).toHaveLength(hints);
-  });
+    ['day/2026-12-01', [], 1, null],
+    ['week/2026-12-01', [HEAT], 1, null],
+    ['month/2026-12-01', [HEAT, AVERAGE], 1, null],
+    [
+      'all',
+      [],
+      0,
+      '「多かった時間帯」は週・月・年、「平均的な一日」は月・年を選ぶと表示されます。',
+    ],
+  ])(
+    '%s has what there are enough hours for, and not too many',
+    async (path, names, count, hint) => {
+      await open(`/sites/1/history/${path}`);
+      expect(asked()).toBe(count);
+      expect(within(details()).getAllByRole('heading', { level: 3 }).map(text)).toEqual([
+        ...[...names, FLOWS, PEAKS, BATTERY],
+      ]);
+      const hints = within(details()).queryAllByText(/選ぶと表示されます/);
+      expect(hints.map(text)).toEqual(hint === null ? [] : [hint]);
+    },
+  );
 
   it('everything stays open on paper', async () => {
     await open(MONTH);
@@ -472,6 +494,35 @@ describe('the hours', () => {
     key('Enter');
     await pass(0);
     expect(address()).toBe('/sites/1/history/day/2026-11-01');
+  });
+
+  it('of a week have each day below them, and are passed by two days at a time', async () => {
+    await open('/sites/1/history/week/2026-11-05');
+    // From Monday on.
+    expect(asked()).toBe(1);
+    expect(server.periods).toContain('energy 2026-11-02 2026-11-09 hour');
+    expect(cells()).toHaveLength(7 * 24);
+    const labels = slider().parentElement?.nextElementSibling as Element;
+    expect([...labels.children].map((label) => text(label))).toEqual([
+      '2月',
+      '3火',
+      '4水',
+      '5木',
+      '6金',
+      '7土',
+      '8日',
+    ]);
+    expect(text(item(HEAT))).toContain('この週の消費を、日と時刻ごとに');
+    expect(text(item(HEAT))).toContain('11月3日（火） 19時～20時の2.9 kWhです。');
+    key('Home');
+    expect(value()).toBe('11月2日（月） 0時～1時、消費 0.4 kWh');
+    key('PageDown');
+    expect(value()).toBe('11月4日（水） 0時～1時、消費 0.4 kWh');
+    for (let i = 0; i < 9; i++) key('ArrowRight');
+    expect(value()).toBe('11月8日（日） 0時～1時、消費 0.4 kWh');
+    key('Enter');
+    await pass(0);
+    expect(address()).toBe('/sites/1/history/day/2026-11-08');
   });
 
   it('are passed by four weeks at a time in a year', async () => {

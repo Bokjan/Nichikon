@@ -3,7 +3,7 @@ import { addDays, formatEnergy, partsOf } from '../../format';
 import { meanOf } from './heat';
 import { HOURS, type Hour } from './knownHours';
 
-/** With fewer days, one of them would say more than what is usual. */
+/** With fewer days, one of them would say more than what is usual. A week never has as many on its weekend. */
 export const LEAST_DAYS = 5;
 
 export interface Average {

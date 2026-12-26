@@ -4,7 +4,7 @@ import type { Switches } from '../../charts/switches';
 import { ChevronDownIcon } from '../../layout/icons';
 import { useWide } from '../../layout/useWide';
 import ui from '../../ui/ui.module.css';
-import { KINDS, type Limits } from '../period';
+import { KINDS, type Kind, type Limits } from '../period';
 import { otherIn, type PeriodData, useHours } from '../usePeriod';
 import { AverageDay } from './AverageDay';
 import { Battery } from './Battery';
@@ -50,9 +50,10 @@ export default memo(function Details(props: Props) {
     change({ ...state, open: others.length < state.open.length ? others : [...others, name] });
   };
   const hasHours = HAS_HOURS.has(period.kind);
+  const hasAverage = HAS_AVERAGE.has(period.kind);
   const place = useRef<HTMLDivElement>(null);
   const isSeen = useSeen(place);
-  const wantsHours = hasHours && (isOpen('hours') || isOpen('average')) && isSeen;
+  const wantsHours = ((hasHours && isOpen('hours')) || (hasAverage && isOpen('average'))) && isSeen;
   const hours = useHours(site, period, canFetch && wantsHours);
   const byDay = useDayHours(period, hours, limits, site);
   const item = (name: DetailName, content: () => ReactNode) => (
@@ -89,7 +90,8 @@ export default memo(function Details(props: Props) {
               choose={(shown) => change({ ...state, shown })}
             />
           ))}
-        {hasHours && item('average', () => <AverageDay {...{ period, switches }} hours={byDay} />)}
+        {hasAverage &&
+          item('average', () => <AverageDay {...{ period, switches }} hours={byDay} />)}
         {item('flows', () => (
           <Flows summary={data.summary} />
         ))}
@@ -102,7 +104,7 @@ export default memo(function Details(props: Props) {
       </div>
       {period.kind === 'all' && (
         <p className={styles.note}>
-          「{TITLES.hours}」と「{TITLES.average}」は、月か年を選ぶと表示されます。
+          「{TITLES.hours}」は週・月・年、「{TITLES.average}」は月・年を選ぶと表示されます。
         </p>
       )}
     </section>
@@ -110,10 +112,12 @@ export default memo(function Details(props: Props) {
 });
 
 /**
- * The kinds of period that show their hours. In a day and in a week, the curves do so already, and too few days
- * make no pattern. Of all of the time, there would be too many.
+ * The kinds of period that show each of their hours. In a day, the charts do so already, and of all of the time, there
+ * would be too many.
  */
-const HAS_HOURS: ReadonlySet<string> = new Set(['month', 'year']);
+const HAS_HOURS: ReadonlySet<Kind> = new Set<Kind>(['week', 'month', 'year']);
+/** Those with enough days to say what is usual at an hour, on weekdays as well as on weekends. See `LEAST_DAYS`. */
+const HAS_AVERAGE: ReadonlySet<Kind> = new Set<Kind>(['month', 'year']);
 
 interface ItemProps {
   name: DetailName;

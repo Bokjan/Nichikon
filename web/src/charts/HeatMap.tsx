@@ -18,6 +18,8 @@ export interface ColumnLabel {
   readonly from: number;
   readonly to: number;
   readonly text: string;
+  /** On a line of its own. Either all of them have one or none. */
+  readonly below?: string;
 }
 
 interface Props {
@@ -150,8 +152,12 @@ export function HeatMap(props: Props) {
           </div>
         </div>
       </Surface>
-      <div className={styles.columns} aria-hidden="true">
-        {columnLabels.map(({ from, to, text }) => (
+      <div
+        className={styles.columns}
+        data-double={columnLabels.some(({ below }) => below !== undefined) || undefined}
+        aria-hidden="true"
+      >
+        {columnLabels.map(({ from, to, text, below }) => (
           <span
             key={from}
             style={{
@@ -160,6 +166,7 @@ export function HeatMap(props: Props) {
             }}
           >
             {text}
+            {below !== undefined && <span>{below}</span>}
           </span>
         ))}
       </div>

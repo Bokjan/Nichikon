@@ -35,6 +35,10 @@
   container-type: inline-size;
 }
 
+.columns[data-double] {
+  height: 2.5rem;
+}
+
 /* Begins with what it is about, where there is a small line. */
 .columns > span {
   position: absolute;
@@ -46,6 +50,8 @@
   line-height: 1.3;
   /* A day has less room than its number. */
   justify-content: center;
+  justify-items: center;
+  align-content: start;
   white-space: nowrap;
 }
 
