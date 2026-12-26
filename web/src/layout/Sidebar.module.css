@@ -2,27 +2,53 @@
   display: none;
 }
 
+/*
+ * The cards begin and end where those of a dashboard do, 1.5rem before it. The menu itself goes up to it: so the bar
+ * for scrolling, which some systems have, takes nothing from the cards.
+ *
+ * All icons have their middle on one line, and words that cannot be seen keep their room. So when the menu is
+ * collapsed, only the cards become narrower, and nothing in them moves.
+ */
 @media (min-width: 60em) {
   .sidebar {
+    --width: 13.5rem;
+    /* From the edge of a card to the middle of its icons. */
+    --middle: 2rem;
+    --space: 0.6875rem;
+    --words: calc(var(--width) - var(--middle) - var(--space) - 30 * var(--px));
+
     position: sticky;
     top: 0;
+    /* The list of the homes and the names beside the icons lie above the content. */
+    z-index: 1;
     display: flex;
     flex-direction: column;
-    gap: calc(20 * var(--px));
+    gap: 1rem;
     height: 100dvh;
-    padding: calc(20 * var(--px) + var(--safe-top)) calc(12 * var(--px))
-      calc(12 * var(--px) + var(--safe-bottom)) calc(12 * var(--px) + var(--safe-left));
-    overflow-y: auto;
-    border-right: 1px solid var(--border);
-    background: var(--card);
+    margin-right: -1.5rem;
+    padding: calc(1rem + var(--safe-top)) 0 calc(1.5rem + var(--safe-bottom))
+      calc(1.5rem + var(--safe-left));
+    overflow: hidden auto;
+  }
+
+  .sidebar > * {
+    flex: none;
+    width: var(--width);
+  }
+
+  .sidebar[data-collapsed] > * {
+    width: calc(2 * var(--middle));
   }
 }
 
+/* As high as the line with the heading of a screen, and its icon above the others. */
 .brand {
   display: flex;
   align-items: center;
-  gap: calc(10 * var(--px));
-  padding: 0 calc(12 * var(--px));
+  gap: var(--space);
+  height: 2.75rem;
+  padding-inline-start: calc(var(--middle) - 10 * var(--px));
+  overflow: clip;
   font-size: var(--type-large);
   font-weight: 700;
 }
@@ -32,15 +58,219 @@
   height: calc(28 * var(--px));
 }
 
-.title {
-  padding: 0 calc(12 * var(--px)) calc(4 * var(--px));
+.card {
+  /* With the edge that every card has. */
+  padding: calc(8 * var(--px) - 1px);
+}
+
+.foot {
+  margin-top: auto;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--space);
+  width: 100%;
+  min-height: var(--target);
+  padding: calc(8 * var(--px)) 0 calc(8 * var(--px)) calc(var(--middle) - 18 * var(--px));
+  overflow: clip;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
   color: var(--text-muted);
-  font-size: var(--type-small);
+  font-weight: 400;
+  text-align: start;
+  text-decoration: none;
+}
+
+@media (hover: hover) {
+  .row:hover {
+    background: var(--surface);
+    color: var(--text);
+  }
+}
+
+/* Where one is. */
+.row:is(:active, [aria-current]) {
+  background: var(--surface-active);
+  color: var(--text);
+}
+
+.row[aria-current] {
   font-weight: 600;
 }
 
+.row:focus-visible {
+  color: var(--text);
+}
+
+/* As wide as an icon. The first letter of the user and the icon of the app are larger, around the same middle. */
+.lead {
+  display: grid;
+  flex: none;
+  grid-template-columns: 100%;
+  place-items: center;
+  width: calc(20 * var(--px));
+}
+
+.words {
+  flex: none;
+  width: var(--words);
+  line-height: 1.4;
+}
+
+.sidebar[data-collapsed] .words {
+  clip-path: inset(50%);
+}
+
+/* The name beside an icon. The program says how far down. */
+.tip {
+  position: fixed;
+  z-index: 1;
+  display: none;
+  width: max-content;
+  max-width: 16rem;
+  /* From where the content of its row begins. */
+  margin-inline-start: calc(var(--middle) + 18 * var(--px));
+  padding: calc(5 * var(--px)) calc(10 * var(--px));
+  /* Where the system chooses the colours, this is all that is left of the area. */
+  border: 1px solid transparent;
+  border-radius: var(--radius-small);
+  background: var(--button);
+  box-shadow: var(--shadow-float);
+  color: var(--button-text);
+  font-size: var(--type-small);
+  font-weight: 600;
+  line-height: 1.5;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.row:focus-visible > .tip {
+  display: block;
+}
+
+@media (hover: hover) {
+  .row:hover > .tip {
+    display: block;
+  }
+}
+
+/* The list says more. */
+.row[aria-expanded="true"] > .tip {
+  display: none;
+}
+
+/* The chosen home. */
+
+.heading {
+  margin-bottom: calc(8 * var(--px));
+  padding-bottom: calc(8 * var(--px));
+  border-bottom: 1px solid var(--border);
+  font-size: inherit;
+}
+
+.home {
+  position: relative;
+  min-height: calc(60 * var(--px));
+  color: var(--text);
+}
+
+.home[aria-expanded="true"] {
+  background: var(--surface);
+}
+
+.over {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(6 * var(--px));
+  color: var(--text-muted);
+  font-size: var(--type-tiny);
+}
+
+.over > svg {
+  flex: none;
+  width: calc(16 * var(--px));
+  height: calc(16 * var(--px));
+}
+
+.whose {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Two lines say enough to tell homes apart. The list has all of a name. */
+.name {
+  display: -webkit-box;
+  overflow: hidden;
+  font-weight: 600;
+  line-height: 1.35;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* Says at the edge that there is a list, when its other sign cannot be seen. */
+.sidebar[data-collapsed] .home::after {
+  position: absolute;
+  top: calc(50% - 3 * var(--px));
+  right: calc(5 * var(--px));
+  width: calc(5 * var(--px));
+  height: calc(5 * var(--px));
+  border: solid var(--text-muted);
+  border-width: calc(1.5 * var(--px)) calc(1.5 * var(--px)) 0 0;
+  transform: rotate(45deg);
+  content: "";
+}
+
+/* All homes, over the card or beside its icons. */
+.homes {
+  position: fixed;
+  top: calc(4.75rem + var(--safe-top));
+  left: calc(1.5rem + var(--safe-left));
+  z-index: 1;
+  width: 20rem;
+  max-height: calc(100dvh - 5.75rem - var(--safe-top) - var(--safe-bottom));
+  padding: calc(8 * var(--px) - 1px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--card);
+  box-shadow: var(--shadow-float);
+}
+
+.sidebar[data-collapsed] .homes {
+  left: calc(6rem + var(--safe-left));
+}
+
+/* The account. */
+
 .account {
-  margin-top: auto;
-  padding-top: calc(8 * var(--px));
-  border-top: 1px solid var(--border);
+  min-height: calc(54 * var(--px));
+  color: var(--text);
+}
+
+.username {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.small {
+  display: block;
+  color: var(--text-muted);
+  font-size: var(--type-tiny);
+  font-weight: 400;
+}
+
+/* Colours of a background are taken away there. */
+@media (forced-colors: active) {
+  .row[aria-current]:not(:focus-visible) {
+    outline: calc(2 * var(--px)) solid Highlight;
+    outline-offset: calc(-2 * var(--px));
+  }
 }

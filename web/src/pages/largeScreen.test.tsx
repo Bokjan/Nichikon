@@ -5,7 +5,7 @@ import { App } from '../App';
 import type { EnergyItem, LiveState, Reading } from '../api/client';
 import { SessionStore } from '../session/store';
 import { FakeEventSource, reading, STATE } from '../test/eventSource';
-import { setVisibility } from '../test/page';
+import { homeLink, setVisibility } from '../test/page';
 import { FakeServer, failure, HOME, PARENTS } from '../test/server';
 
 // jsdom has no canvas, and the curves are the same as on a phone.
@@ -160,6 +160,24 @@ describe('what there is room for', () => {
     expect(isDashboard()).toBe(false);
   });
 
+  it('is one on a smaller one if the menu is collapsed, which counts as well', async () => {
+    size = { width: 89.5, height: 50 };
+    await open();
+    expect(isDashboard()).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'メニューを閉じる' }));
+    await pass(0);
+    expect(isDashboard()).toBe(true);
+    resize(89.4, 50);
+    expect(isDashboard()).toBe(false);
+    resize(89.5, 49);
+    expect(isDashboard()).toBe(false);
+    resize(89.5, 50);
+    expect(isDashboard()).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'メニューを開く' }));
+    await pass(0);
+    expect(isDashboard()).toBe(false);
+  });
+
   it('is only that of this screen: the sizes of the others stay', async () => {
     await open();
     expect(isDashboard()).toBe(true);
@@ -259,7 +277,7 @@ describe('the dashboard', () => {
     fireEvent.click(screen.getByRole('button', { name: /^合流/ }));
     await pass(0);
     expect(isMerged()).toBe(true);
-    fireEvent.click(screen.getByRole('link', { name: /実家/ }));
+    fireEvent.click(homeLink('実家'));
     await pass(0);
     expect(address.pathname).toBe('/sites/2');
     expect(isMerged()).toBe(true);
@@ -547,6 +565,20 @@ describe('the full view', () => {
     expect([address.search, hasMenu(), element]).toEqual(['', true, null]);
     expect(locks[0]?.release).toHaveBeenCalled();
     expect(document.activeElement).toBe(button('全画面で表示'));
+  });
+
+  it('brings the menu back as it was, and is offered in the same windows', async () => {
+    size = { width: 84, height: 50 };
+    await open();
+    fireEvent.click(button('メニューを閉じる') as HTMLElement);
+    await press('全画面で表示');
+    expect([hasMenu(), isDashboard()]).toEqual([false, true]);
+    expect(button('メニューを開く')).toBeNull();
+    setFullscreen(null);
+    await pass(0);
+    expect([hasMenu(), isDashboard()]).toEqual([true, false]);
+    expect(button('メニューを開く')).not.toBeNull();
+    expect(button('全画面で表示')).not.toBeNull();
   });
 
   it('ends when the browser leaves it by itself', async () => {

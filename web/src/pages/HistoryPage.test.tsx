@@ -15,6 +15,7 @@ import {
   compareList,
   compareWith,
   control,
+  homeLink,
   optionsOf,
   setVisibility,
 } from '../test/page';
@@ -227,7 +228,7 @@ describe('the address', () => {
 
   it('is kept when another home is chosen', async () => {
     await open('/sites/1/history/week/2026-12-06');
-    fireEvent.click(screen.getAllByRole('link', { name: /実家/ })[0] as HTMLElement);
+    fireEvent.click(homeLink('実家'));
     await pass(0);
     expect(address()).toBe('/sites/2/history/week/2026-12-06');
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('実家の履歴');
@@ -1432,7 +1433,7 @@ describe('zooming', () => {
     await press('週');
     expect(visible()).toEqual([0, 7 * 1440]);
     zoomTo(0.25, 0.75);
-    fireEvent.click(screen.getAllByRole('link', { name: /実家/ })[0] as HTMLElement);
+    fireEvent.click(homeLink('実家'));
     await pass(0);
     expect(visible()).toEqual([0, 7 * 1440]);
   });
@@ -2115,9 +2116,9 @@ describe('comparing', () => {
     expect(comparison()).toContain(
       '対象：2025年10月6日（月）～10月12日（日）（曜日をそろえた52週前）',
     );
-    for (const link of screen.getAllByRole('link', { name: /実家/ })) {
-      expect(link.getAttribute('href')).toBe('/sites/2/history/week/2026-10-10?compare=year');
-    }
+    expect(homeLink('実家').getAttribute('href')).toBe(
+      '/sites/2/history/week/2026-10-10?compare=year',
+    );
     await press('全期間');
     expect(screen.queryByRole('region', { name: '比較' })).toBeNull();
     expect(screen.queryByRole('combobox', { name: '比較' })).toBeNull();
@@ -2999,7 +3000,7 @@ describe('fetching', () => {
     ]);
     server.energy = { ...KNOWN, pv_wh: 5000 };
     server.extent = { first_day: '2026-12-07', last_day: '2026-12-24' };
-    fireEvent.click(screen.getAllByRole('link', { name: /実家/ })[0] as HTMLElement);
+    fireEvent.click(homeLink('実家'));
     await pass(0);
     for (const what of ['power', 'summary', 'energy', 'extent']) {
       expect(server.count(`GET /api/v1/sites/2/${what}`)).toBe(1);
@@ -3105,7 +3106,7 @@ describe('changing the period', () => {
   it('does not leave the curves of one home under the name of another', async () => {
     await open('/sites/1/history/day/2026-12-20');
     server.overrides.set('GET /api/v1/sites/2/power', later().wait);
-    fireEvent.click(screen.getAllByRole('link', { name: /実家/ })[0] as HTMLElement);
+    fireEvent.click(homeLink('実家'));
     await pass(HOLD_MS + 50);
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('実家の履歴');
     expect(document.querySelector('[role=slider]')).toBeNull();

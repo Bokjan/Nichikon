@@ -146,6 +146,26 @@ export const MenuIcon = () => (
   </Icon>
 );
 
+/** The same, with where its edge goes. */
+export const CollapseIcon = () => (
+  <Icon>
+    <path d="M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM9.5 4v16M16 9.5 13.5 12l2.5 2.5" />
+  </Icon>
+);
+
+export const ExpandIcon = () => (
+  <Icon>
+    <path d="M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM9.5 4v16M13.5 9.5 16 12l-2.5 2.5" />
+  </Icon>
+);
+
+/** One of several. */
+export const ChooseIcon = () => (
+  <Icon>
+    <path d="m8 9 4-4 4 4M8 15l4 4 4-4" />
+  </Icon>
+);
+
 export const WarningIcon = () => (
   <Icon>
     <path d="M12 4 2.5 20h19zM12 10v4m0 3v.01" />

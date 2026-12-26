@@ -73,7 +73,8 @@
 
 @media (min-width: 60em) {
   .head {
-    margin-bottom: 12px;
+    min-height: 2.75rem;
+    margin-bottom: 1rem;
   }
 
   .views {

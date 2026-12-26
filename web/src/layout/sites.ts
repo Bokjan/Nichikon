@@ -7,6 +7,10 @@ export function findSite(sites: readonly Site[], id: string | undefined): Site |
   return sites.find((site) => String(site.id) === id);
 }
 
+/** Two people can have given their homes the same name. */
+export const isAmbiguous = ({ id, name }: Site, sites: readonly Site[]) =>
+  sites.some((other) => other.id !== id && other.name === name);
+
 /** The site to begin with: the one used last on this device if the user may see it. */
 export function firstSite(sites: readonly Site[]): Site | undefined {
   return findSite(sites, readLast()) ?? sites[0];

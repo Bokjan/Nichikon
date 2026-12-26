@@ -65,6 +65,13 @@
   text-decoration: none;
 }
 
+@media screen and (min-width: 60em) {
+  .bar {
+    min-height: 2.75rem;
+    margin-bottom: 1rem;
+  }
+}
+
 /* The bar at the top of a phone has the home, but paper has no such bar. */
 @media screen and (max-width: 59.99em) {
   .home,

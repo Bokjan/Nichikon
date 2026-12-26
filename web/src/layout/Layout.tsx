@@ -11,6 +11,7 @@ import { BeforeProvider, useVisited } from '../ui/visited';
 import { BottomBar } from './BottomBar';
 import { FullViewProvider, useFullViewOfLayout } from './fullView';
 import styles from './Layout.module.css';
+import { useCollapsed } from './menu';
 import { Sidebar } from './Sidebar';
 import { findSite, firstSite } from './sites';
 import { TopBar } from './TopBar';
@@ -26,6 +27,7 @@ export function Layout() {
   const before = useVisited();
   const isVisible = useVisible();
   const view = useFullViewOfLayout();
+  const isCollapsed = useCollapsed();
   const query = useQuery({
     queryKey: ['sites'],
     queryFn: async () => {
@@ -44,7 +46,10 @@ export function Layout() {
   // Beside a screen that belongs to no home, the way back leads to the last one.
   const site = match ? findSite(sites, match.params.id) : firstSite(sites);
   return (
-    <div className={styles.layout} data-full={view.isFull || undefined}>
+    <div
+      className={styles.layout}
+      data-menu={view.isFull ? 'none' : isCollapsed ? 'collapsed' : undefined}
+    >
       <a href="#main" className={styles.skip}>
         本文へ移動
       </a>

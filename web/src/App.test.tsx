@@ -7,7 +7,7 @@ import { App } from './App';
 import type { LiveState } from './api/client';
 import { SessionStore } from './session/store';
 import { FakeEventSource, reading, STATE } from './test/eventSource';
-import { setVisibility } from './test/page';
+import { homeLink, homeLinks, setVisibility } from './test/page';
 import { FakeServer, failure, HOME, json, later } from './test/server';
 
 let server: FakeServer;
@@ -37,8 +37,6 @@ function open(path: string, advanceTimers = (_time: number) => {}) {
 
 const address = () => screen.getByTestId('address').textContent;
 const heading = (name: string) => screen.findByRole('heading', { level: 1, name });
-/** Both arrangements are in the document, and CSS shows one of them. */
-const sidebar = () => screen.getByText('住まい', { selector: 'h2' }).closest('nav') as HTMLElement;
 /** As with the button in 「アカウント」, but wherever one is. */
 const logout = () => act(async () => void store.logout());
 
@@ -203,7 +201,7 @@ describe('the homes', () => {
     FakeEventSource.last.send('reading', reading({ pv_power_w: 7770 }));
     await screen.findByText('7.77');
 
-    await user.click(within(sidebar()).getByRole('link', { name: /実家/ }));
+    await user.click(homeLink('実家'));
     const title = await heading('実家');
     expect(address()).toBe('/sites/2');
     await waitFor(() => expect(document.activeElement).toBe(title));
@@ -228,8 +226,7 @@ describe('the homes', () => {
   it('are marked if they belong to somebody else', async () => {
     open('/sites/1');
     await heading('自宅');
-    const names = within(sidebar()).getAllByRole('link');
-    expect(names.map((link) => link.textContent)).toEqual(['自宅 ', '実家 共有']);
+    expect(homeLinks().map((link) => link.textContent)).toEqual(['自宅 ', '実家 共有']);
   });
 
   it('have no switcher if there is only one', async () => {
@@ -237,7 +234,7 @@ describe('the homes', () => {
     open('/');
     await heading('別荘');
     expect(screen.queryByRole('button', { name: /住まいを切り替える/ })).toBeNull();
-    expect(screen.queryByText('住まい', { selector: 'h2' })).toBeNull();
+    expect(screen.queryByRole('navigation', { name: '住まい' })).toBeNull();
     expect(screen.getByRole('link', { name: 'アカウント（bob）' })).toBeDefined();
   });
 
@@ -513,7 +510,7 @@ describe('a mistake in a screen', () => {
     await heading('表示中に問題が発生しました');
     expect(screen.getByRole('button', { name: '再読み込み' })).toBeDefined();
     expect(FakeEventSource.open).toHaveLength(0);
-    await user.click(within(sidebar()).getByRole('link', { name: /実家/ }));
+    await user.click(homeLink('実家'));
     await heading('実家');
   });
 });

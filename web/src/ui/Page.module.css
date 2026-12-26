@@ -48,4 +48,17 @@
     /* As wide as a line can be read. Narrower windows are filled, as by the other screens. */
     max-width: 640px;
   }
+
+  /* A line of 2.75rem and a distance of 1rem, as on every screen beside the menu. */
+  .page > :first-child {
+    display: grid;
+    align-items: center;
+    min-height: 2.75rem;
+    margin-bottom: calc(1rem - var(--gap));
+  }
+
+  .back {
+    justify-self: start;
+    min-height: 2.75rem;
+  }
 }

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { User } from '../api/client';
 import { heading, openApp } from '../test/app';
 import { FakeEventSource } from '../test/eventSource';
+import { homeLinks } from '../test/page';
 import { FakeServer, failure, HOME, invitationOf, PARENTS } from '../test/server';
 
 const SETTINGS = '/sites/1/settings/sharing';
@@ -252,7 +253,7 @@ describe('a viewer', () => {
     expect(server.changes.map(({ name }) => name)).toEqual(['DELETE /api/v1/sites/2/membership']);
     expect(main().queryByRole('heading', { name: '共有されている住まい' })).toBeNull();
     // Only the own home is left, so there is nothing to choose from.
-    expect(screen.queryByRole('link', { name: /実家/ })).toBeNull();
+    expect(screen.queryByRole('navigation', { name: '住まい' })).toBeNull();
   });
 
   it('is told why a home is gone while it is shown', async () => {
@@ -262,7 +263,7 @@ describe('a viewer', () => {
     act(() => FakeEventSource.last.refuse());
     await heading('「実家」の共有が終了しました');
     // The answer does not change when the new list has come.
-    await waitFor(() => expect(screen.queryByRole('link', { name: /実家/ })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('navigation', { name: '住まい' })).toBeNull());
     await heading('「実家」の共有が終了しました');
   });
 
@@ -280,8 +281,8 @@ describe('a viewer', () => {
     server.users.alice = { password: '', sites: [HOME, PARENTS, other] };
     openApp('/');
     await heading('自宅');
-    const names = screen.getAllByRole('link', { name: /実家/ }).map((link) => link.textContent);
-    expect(new Set(names)).toEqual(new Set(['実家 共有carol', '実家 共有dave']));
+    const names = homeLinks().map((link) => link.textContent);
+    expect(new Set(names)).toEqual(new Set(['自宅 ', '実家 共有carol', '実家 共有dave']));
   });
 });
 

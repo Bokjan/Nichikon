@@ -1,16 +1,22 @@
 import { useCallback, useLayoutEffect, useSyncExternalStore } from 'react';
 import { useWide } from '../layout/useWide';
 
+/** What is at the side: all of the menu, only its icons, or nothing. */
+export type Menu = 'open' | 'collapsed' | 'none';
+
 /**
- * Whether there is room for all of a dashboard, which is for a content of 84 x 50 em: beside the menu, which has 15 of
- * them, and without it.
+ * Whether there is room for all of a dashboard, which is for a content of 84 x 50 em: beside the menu, which has 15 or
+ * 5.5 of them, and without it.
  *
  * An em is the text size that the user has chosen, and stays that when a dashboard makes everything larger. So this
  * only follows from the window, and what is shown cannot change what follows from it. A dashboard that grows with a
  * large window still has at least 105 x 67.5 of its own rem.
  */
-const BESIDE_MENU = '(min-width: 99em) and (min-height: 50em)';
-const ALONE = '(min-width: 84em) and (min-height: 50em)';
+const ROOM: Readonly<Record<Menu, string>> = {
+  open: '(min-width: 99em) and (min-height: 50em)',
+  collapsed: '(min-width: 89.5em) and (min-height: 50em)',
+  none: '(min-width: 84em) and (min-height: 50em)',
+};
 
 function useMedia(query: string): boolean {
   const subscribe = useCallback(
@@ -39,20 +45,20 @@ const ALONE_ON_SCREEN = '(min-device-width: 84em) and (min-device-height: 50em)'
 
 /** Whether there would be room without the menu, in the window or if the browser gave all of the screen. */
 export function useRoomAlone(): { inWindow: boolean; onScreen: boolean } {
-  return { inWindow: useMedia(ALONE), onScreen: useMedia(ALONE_ON_SCREEN) };
+  return { inWindow: useMedia(ROOM.none), onScreen: useMedia(ALONE_ON_SCREEN) };
 }
 
 interface Around {
-  /** The menu is beside it, if there is room for that. */
-  hasMenu: boolean;
+  /** As it is where there is room for one. */
+  menu: Menu;
   /** There is something above it that is not always there, and takes some of the height. */
   hasBand: boolean;
 }
 
 /** How much 「現在」 shows. */
-export function usePresentLayout({ hasMenu, hasBand }: Around): PresentLayout {
+export function usePresentLayout({ menu, hasBand }: Around): PresentLayout {
   const isWide = useWide();
-  const hasRoom = useMedia(hasMenu ? BESIDE_MENU : ALONE);
+  const hasRoom = useMedia(ROOM[menu]);
   const isLow = useMedia(LOW) || hasBand;
   const layout = !isWide ? 'narrow' : hasRoom ? 'dashboard' : 'wide';
   const look = layout !== 'dashboard' ? null : isLow ? 'low' : '';

@@ -9,6 +9,7 @@ import { useNewReports } from '../history/report/useReport';
 import { useFullView } from '../layout/fullView';
 import { ChevronDownIcon } from '../layout/icons';
 import { useSites } from '../layout/Layout';
+import { useCollapsed } from '../layout/menu';
 import { Sheet } from '../layout/Sheet';
 import { SharedMark, SiteLinks } from '../layout/SiteLinks';
 import { findSite, rememberSite } from '../layout/sites';
@@ -94,7 +95,9 @@ function Screen({ site, live }: { site: Site; live: LiveSnapshot }) {
   const { isFull } = useFullView();
   const isIslanded = live.state?.grid === 'islanded';
   const hasBand = notice !== null || reading?.fault === true || isIslanded;
-  const layout = usePresentLayout({ hasMenu: !isFull, hasBand });
+  const isCollapsed = useCollapsed();
+  const menu = isFull ? 'none' : isCollapsed ? 'collapsed' : 'open';
+  const layout = usePresentLayout({ menu, hasBand });
   const { date } = useHomeDate(site, minute, canFetch && layout !== 'narrow');
   const reports = <NewReports site={site} reports={useNewReports(site, date, canFetch)} />;
   const lastReading = reading && formatMoment(reading.ts, site.timezone, minute);

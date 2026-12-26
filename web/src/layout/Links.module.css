@@ -5,7 +5,6 @@
   gap: calc(2 * var(--px));
 }
 
-.link,
 .home {
   display: flex;
   align-items: center;
@@ -21,24 +20,18 @@
   text-decoration: none;
 }
 
-:is(.link, .home):active {
+.home:active {
   background: var(--surface-active);
 }
 
-:is(.link, .home) > svg {
+.home > svg {
   flex: none;
 }
 
 @media (hover: hover) {
-  :is(.link, .home):hover {
+  .home:hover {
     background: var(--surface);
   }
-}
-
-/* Where one is. */
-.link[aria-current] {
-  background: var(--surface-active);
-  font-weight: 600;
 }
 
 /* Which one all of the rest is about, which is something else: it is ticked, and not filled. */
@@ -61,30 +54,6 @@
   overflow-wrap: anywhere;
 }
 
-.small {
-  display: block;
-  color: var(--text-muted);
-  font-size: var(--type-small);
-  font-weight: 400;
-}
-
-/* The first letter of the name, with its middle and its text where those of the icons are. */
-.account {
-  gap: calc(6 * var(--px));
-  padding-inline-start: calc(8 * var(--px));
-}
-
-.account .name {
-  line-height: 1.35;
-}
-
-.username {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .check {
   display: none;
   margin-left: auto;
@@ -92,6 +61,33 @@
 
 .home[aria-current] .check {
   display: flex;
+}
+
+/* In the menu, the tick comes first, and what belongs to somebody else says so at the other end. */
+.list[data-menu] .check {
+  display: flex;
+  order: -1;
+  margin: 0;
+}
+
+.list[data-menu] .home:not([aria-current]) .check {
+  visibility: hidden;
+}
+
+.list[data-menu] .home {
+  color: var(--text);
+}
+
+.list[data-menu] .name {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 calc(10 * var(--px));
+  line-height: 1.4;
+}
+
+.list[data-menu] .name > :not(.owner) {
+  grid-area: 1 / 2 / 3;
 }
 
 .tabs {
@@ -151,7 +147,7 @@
 
 /* Colours of a background are taken away there. */
 @media (forced-colors: active) {
-  :is(.link, .tab)[aria-current]:not(:focus-visible) {
+  .tab[aria-current]:not(:focus-visible) {
     outline: calc(2 * var(--px)) solid Highlight;
     outline-offset: calc(-2 * var(--px));
   }

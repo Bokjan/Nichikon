@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SiteSettings } from '../api/client';
 import { heading, openApp } from '../test/app';
 import { FakeEventSource, STATE } from '../test/eventSource';
-import { setVisibility } from '../test/page';
+import { homeLink, setVisibility } from '../test/page';
 import {
   credentialOf,
   FakeServer,
@@ -103,7 +103,7 @@ describe('adding a home', () => {
     expect(path()).toBe('/sites/12/settings/setup');
     expect(server.changes).toEqual([{ name: ADD, body: { name: '別荘', timezone: 'Asia/Tokyo' } }]);
     expect(server.count(SITES)).toBe(lists);
-    expect(screen.getAllByRole('link', { name: /別荘/ }).length).toBeGreaterThan(0);
+    expect(homeLink('別荘')).toBeDefined();
     // Not to a form that would add it once more.
     act(() => back());
     await waitFor(() => expect(path()).not.toBe('/sites/12/settings/setup'));
@@ -121,7 +121,7 @@ describe('adding a home', () => {
     server.overrides.clear();
     list.answer(Response.json({ sites: [HOME, PARENTS] }));
     await pass(100);
-    expect(screen.getAllByRole('link', { name: /別荘/ }).length).toBeGreaterThan(0);
+    expect(homeLink('別荘')).toBeDefined();
   });
 
   it('finds a wrong name before the server does', async () => {
@@ -212,9 +212,7 @@ describe('adding a home', () => {
     });
     await user.type(field('住まいの名前'), '別荘{Enter}');
     // The list is there with the other home.
-    await waitFor(() =>
-      expect(screen.getAllByRole('link', { name: /別荘/ }).length).toBeGreaterThan(0),
-    );
+    await waitFor(() => expect(homeLink('別荘')).toBeDefined());
     expect(alerts()).toMatch(/追加できたか確認できませんでした/);
     expect(main().queryByRole('link', { name: /準備に進む/ })).toBeNull();
   });
@@ -573,7 +571,7 @@ describe('the settings', () => {
     const { user, path } = await open();
     expect(screen.getAllByRole('link', { name: '設定', current: 'page' })).toHaveLength(2);
     // The other home is shared, and has no such screen.
-    await user.click(screen.getAllByRole('link', { name: /実家/ })[0] as HTMLElement);
+    await user.click(homeLink('実家'));
     await heading('実家');
     expect(path()).toBe('/sites/2');
     expect(screen.queryByRole('link', { name: '設定' })).toBeNull();
@@ -582,7 +580,7 @@ describe('the settings', () => {
   it('stay open when an owner goes to another home of theirs', async () => {
     server.users.alice = { password: '', sites: [HOME, { ...PARENTS, role: 'owner' }] };
     const { user } = await open();
-    await user.click(screen.getAllByRole('link', { name: /実家/ })[0] as HTMLElement);
+    await user.click(homeLink('実家'));
     await heading('実家の設定');
   });
 
@@ -757,7 +755,7 @@ describe('the settings', () => {
     await open('name');
     server.users.alice = { password: '', sites: [{ ...HOME, name: '新居' }, PARENTS] };
     await pass(60_000);
-    expect(screen.getAllByRole('link', { name: /新居/ }).length).toBeGreaterThan(0);
+    expect(homeLink('新居')).toBeDefined();
     await main().findByRole('link', { name: '新居の設定' });
     expect(field('名前').value).toBe('新居');
   });
@@ -925,7 +923,7 @@ describe('the settings', () => {
     await waitFor(() => expect(alerts()).toMatch(/混み合って/));
     await pass(5000);
     await main().findByRole('link', { name: '新居の設定' });
-    expect(screen.getAllByRole('link', { name: /新居/ }).length).toBeGreaterThan(0);
+    expect(homeLink('新居')).toBeDefined();
     expect(screen.queryAllByRole('link', { name: /自宅/ })).toEqual([]);
   });
 

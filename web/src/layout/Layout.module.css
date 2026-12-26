@@ -53,26 +53,33 @@
   overflow: hidden;
 }
 
-@media (min-width: 60em) {
+/*
+ * Beside the menu, whose cards have the same distances: their upper edge is that of what comes below the heading, which
+ * has a line of 2.75rem. All of it is in rem, as is the least room for a dashboard. See `present/layout.ts`.
+ * Paper that lies on its side is as wide, but has no menu.
+ */
+@media screen and (min-width: 60em) {
   .layout {
     display: grid;
     grid-template-columns: calc(15rem + var(--safe-left)) minmax(0, 1fr);
   }
 
-  .main {
-    padding: calc(24 * var(--px)) calc(32 * var(--px) + var(--safe-right))
-      calc(24 * var(--px) + var(--safe-bottom)) calc(32 * var(--px));
+  .layout[data-menu="collapsed"] {
+    grid-template-columns: calc(5.5rem + var(--safe-left)) minmax(0, 1fr);
   }
-}
 
-/* 「現在」 without the menu. */
-@media (min-width: 60em) {
-  .layout[data-full] {
+  /* 「現在」 in the full view. */
+  .layout[data-menu="none"] {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .layout[data-full] > .main {
-    padding-left: calc(32 * var(--px) + var(--safe-left));
+  .main {
+    max-width: calc(78rem + var(--safe-right));
+    padding: 1rem calc(1.5rem + var(--safe-right)) calc(1.5rem + var(--safe-bottom)) 1.5rem;
+  }
+
+  .layout[data-menu="none"] > .main {
+    padding-left: calc(1.5rem + var(--safe-left));
   }
 }
 
@@ -81,6 +88,4 @@
   display: flex;
   flex-direction: column;
   max-width: none;
-  padding: 1rem calc(1.5rem + var(--safe-right)) calc(1.5rem + var(--safe-bottom))
-    calc(1.5rem + var(--safe-left));
 }

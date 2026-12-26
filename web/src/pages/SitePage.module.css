@@ -105,7 +105,8 @@
 /* The flow is as high as what is to its right, less the battery below it. */
 @media (min-width: 60em) {
   .head {
-    margin-bottom: calc(16 * var(--px));
+    min-height: 2.75rem;
+    margin-bottom: 1rem;
   }
 
   .status {
@@ -147,12 +148,10 @@
   }
 }
 
-/* One line, with the clock at the other end. As high as with the buttons, which are not always there. */
+/* One line, with the clock at the other end. */
 :root[data-dashboard] .head {
   flex-wrap: nowrap;
   gap: 0.25rem 1rem;
-  min-height: 2.75rem;
-  margin-bottom: 1rem;
   padding: 0;
 }
 

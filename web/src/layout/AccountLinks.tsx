@@ -3,33 +3,38 @@ import { useSession } from '../session/context';
 import { isOfAccount } from './account';
 import { Initial } from './Initial';
 import { UsersIcon } from './icons';
-import styles from './Links.module.css';
+import styles from './Sidebar.module.css';
+import { Words } from './Words';
 
 /** What belongs to no home. The screen for administrators is only shown to them. */
 export function AccountLinks() {
   const { account } = useSession();
   const isHere = isOfAccount(useLocation().pathname);
   return (
-    <ul className={styles.list}>
+    <ul>
       {account.is_admin && (
         <li>
-          <NavLink to="/admin" className={styles.link ?? ''}>
-            <UsersIcon />
-            サーバーの管理
+          <NavLink to="/admin" className={styles.row ?? ''}>
+            <span className={styles.lead}>
+              <UsersIcon />
+            </span>
+            <Words>サーバーの管理</Words>
           </NavLink>
         </li>
       )}
       <li>
         <Link
           to="/account"
-          className={`${styles.link} ${styles.account}`}
+          className={`${styles.row} ${styles.account}`}
           aria-current={isHere ? 'page' : undefined}
         >
-          <Initial username={account.username} />
-          <span className={styles.name}>
+          <span className={styles.lead}>
+            <Initial username={account.username} />
+          </span>
+          <Words tip={`アカウント（${account.username}）`}>
             <span className={styles.username}>{account.username}</span>{' '}
             <span className={styles.small}>アカウント</span>
-          </span>
+          </Words>
         </Link>
       </li>
     </ul>

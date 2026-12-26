@@ -1,4 +1,4 @@
-import { act, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 
 /** What browsers report when a tab goes to the background and returns. */
 export function setVisibility(state: DocumentVisibilityState): void {
@@ -31,3 +31,17 @@ export function chooseIn(name: string, wanted: string): void {
 }
 
 export const compareWith = (name: string) => chooseIn('比較', name);
+
+/** Opens the list of the homes in the menu at the side, and gives what is in it. */
+export function homeLinks(): HTMLElement[] {
+  const menu = within(screen.getByRole('navigation', { name: '住まい' }));
+  const button = menu.getByRole('button');
+  if (button.getAttribute('aria-expanded') !== 'true') fireEvent.click(button);
+  return menu.getAllByRole('link');
+}
+
+export function homeLink(name: string): HTMLElement {
+  const link = homeLinks().find(({ textContent }) => textContent?.startsWith(name));
+  if (!link) throw new Error(`${name} is not in the list`);
+  return link;
+}
