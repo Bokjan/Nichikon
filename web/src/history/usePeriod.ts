@@ -223,7 +223,7 @@ interface Fetching {
 export function useRenewal(
   canFetch: boolean,
   clock: ServerClock,
-  parts: readonly Fetching[],
+  parts: readonly Pick<Fetching, 'isOpen' | 'isDue' | 'refetch'>[],
 ): void {
   const latest = useRef(parts);
   useEffect(() => {

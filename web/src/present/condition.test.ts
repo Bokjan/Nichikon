@@ -115,3 +115,11 @@ it('tells the owner and the others what they can do', () => {
     expect(noticeText(notice, 'owner').advice).not.toContain('所有者');
   }
 });
+
+it('says where the values will appear', () => {
+  for (const role of ['owner', 'viewer'] as const) {
+    expect(noticeText('no_collector', role).advice).toContain('、ここに発電や蓄電池の様子が');
+    const { advice } = noticeText('no_collector', role, '「現在」');
+    expect(advice).toContain('、「現在」に発電や蓄電池の様子が');
+  }
+});

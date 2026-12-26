@@ -8,6 +8,7 @@ export type Account = components['schemas']['Account'];
 export type Current = components['schemas']['Current'];
 export type Device = components['schemas']['Device'];
 export type EnergyItem = components['schemas']['EnergyItem'];
+export type Events = components['schemas']['Events'];
 export type Extent = components['schemas']['Extent'];
 export type Invitation = components['schemas']['Invitation'];
 export type InvitationDetails = components['schemas']['InvitationDetails'];

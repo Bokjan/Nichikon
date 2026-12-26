@@ -68,8 +68,12 @@ export interface NoticeText {
   };
 }
 
-/** The name of our module is the same for everybody. It is explained where the owner meets it for the first time. */
-export function noticeText(notice: Cause | Reason, role: Site['role']): NoticeText {
+/**
+ * The name of our module is the same for everybody. It is explained where the owner meets it for the first time.
+ *
+ * `place` is where the values appear once they are there.
+ */
+export function noticeText(notice: Cause | Reason, role: Site['role'], place = 'ここ'): NoticeText {
   const isOwner = role === 'owner';
   // The names are those of the rows in the settings.
   const device = isOwner && {
@@ -124,8 +128,8 @@ export function noticeText(notice: Cause | Reason, role: Site['role']): NoticeTe
       return {
         title: 'まだ測定を始めていません',
         advice: isOwner
-          ? 'コレクター（住まいの中で蓄電システムの値を読み取るプログラム）を動かすと、ここに発電や蓄電池の様子が表示されます。'
-          : '所有者が準備を終えると、ここに発電や蓄電池の様子が表示されます。',
+          ? `コレクター（住まいの中で蓄電システムの値を読み取るプログラム）を動かすと、${place}に発電や蓄電池の様子が表示されます。`
+          : `所有者が準備を終えると、${place}に発電や蓄電池の様子が表示されます。`,
         ...setup,
       };
     case 'no_reading':

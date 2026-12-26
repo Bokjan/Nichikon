@@ -3,7 +3,7 @@ import { useEffect } from 'react';
 import { useParams } from 'react-router';
 import type { Site } from '../api/client';
 import { useHomeDate } from '../energy/today';
-import { formatMoment, formatTime, sideBySide } from '../format';
+import { formatTime, sideBySide } from '../format';
 import { NewReports } from '../history/report/ReportLinks';
 import { useNewReports } from '../history/report/useReport';
 import { useFullView } from '../layout/fullView';
@@ -19,13 +19,14 @@ import { useIsOlder, useLive } from '../live/useLive';
 import { useMinute } from '../live/useMinute';
 import { Clock } from '../present/Clock';
 import { Columns } from '../present/Columns';
-import { judge, noticeText, OLD_S } from '../present/condition';
+import { judge, OLD_S } from '../present/condition';
 import { Dashboard } from '../present/Dashboard';
 import { FullViewButtons } from '../present/FullViewButtons';
 import { useHighest } from '../present/highest';
 import { usePresentLayout } from '../present/layout';
-import { Notice, type NoticeProps } from '../present/Notice';
+import { Notice } from '../present/Notice';
 import { NoticeStrip } from '../present/NoticeStrip';
+import { isReason, lastReadingOf, noticesOf } from '../present/notices';
 import { useToday } from '../present/useToday';
 import { useSession } from '../session/context';
 import { ErrorBoundary } from './ErrorBoundary';
@@ -57,30 +58,11 @@ function Present({ site }: { site: Site }) {
   return <Screen site={site} live={live} />;
 }
 
-const FAULT = {
-  title: '機器に異常があります',
-  advice:
-    '蓄電システムのリモコンで内容を確認してください。異常が続く場合は、販売店に相談してください。',
-};
-/** Whether it is still there cannot be known without new values. */
-const PAST_FAULT = { ...FAULT, title: '機器に異常がありました' };
-
-/** The device does not say why, so nothing here may say that there is a power cut. */
-const ISLANDED = {
-  title: '自立運転中です',
-  advice:
-    '蓄電システムが、電力会社からの電気を使わずに動いています。停電などのときに、この運転になります。',
-};
-/** Whether it still does cannot be known, and this has to say so. */
-const PAST_ISLANDED = {
-  title: '自立運転中でした',
-  advice: '蓄電システムが、電力会社からの電気を使わずに動いていました。今の状態は分かりません。',
-};
-
 function Screen({ site, live }: { site: Site; live: LiveSnapshot }) {
   const { clock } = useSession();
   const isWatched = live.status !== 'paused';
-  const { notice, isStale } = judge(live, useIsOlder(live.reading, OLD_S, isWatched));
+  const condition = judge(live, useIsOlder(live.reading, OLD_S, isWatched));
+  const { notice, isStale } = condition;
   const minute = useMinute(clock, isWatched);
   // Without the server, there is nothing to ask. When it is back, this asks at once. A home in which
   // nothing has been installed yet has no data, and only the state tells whether it is one.
@@ -91,40 +73,18 @@ function Screen({ site, live }: { site: Site; live: LiveSnapshot }) {
   // Here, so that it stays when the layout changes.
   const highest = useHighest(today.power.value, isStale ? null : reading);
   const { isFull } = useFullView();
-  const isIslanded = live.state?.grid === 'islanded';
-  const hasBand = notice !== null || reading?.fault === true || isIslanded;
+  const notices = noticesOf(site, live, condition, minute);
+  const hasBand = notices.some(({ text }) => text !== null);
   const isCollapsed = useCollapsed();
   const menu = isFull ? 'none' : isCollapsed ? 'collapsed' : 'open';
   const layout = usePresentLayout({ menu, hasBand });
   const isPaper = usePaper();
   const { date } = useHomeDate(site, minute, canFetch);
   const reports = <NewReports site={site} reports={useNewReports(site, date, canFetch)} />;
-  const lastReading = reading && formatMoment(reading.ts, site.timezone, minute);
-  // When the collector has just come back, new values are only a moment away.
-  const isPast = isStale && (notice !== null || live.state?.collector.connection === 'connecting');
-  const isReason = notice === 'no_collector' || notice === 'no_reading';
+  const lastReading = lastReadingOf(live, site, minute);
   const shown = { site, live, today, minute, isStale, highest, canFetch };
-  const notices: NoticeProps[] = [
-    {
-      kind: isReason ? 'info' : 'warning',
-      text: notice && noticeText(notice, site.role),
-      lastReading,
-    },
-    {
-      kind: 'fault',
-      text: reading?.fault ? (isPast ? PAST_FAULT : FAULT) : null,
-      asOf: isPast ? lastReading : null,
-    },
-    // Unlike a fault, this comes with the state, which says nothing new until the server is there again. So it is past
-    // as soon as the values are old, whatever the reason.
-    {
-      kind: 'warning',
-      text: isIslanded ? (isStale ? PAST_ISLANDED : ISLANDED) : null,
-      asOf: isStale ? lastReading : null,
-    },
-  ];
   // Before there are any values, the notice is what the screen is about. Paper has no bar at the bottom.
-  const isStrip = layout === 'narrow' && !isPaper && !isReason;
+  const isStrip = layout === 'narrow' && !isPaper && !isReason(condition);
   const columns = <Columns {...shown} date={date} hasStrip={isStrip && hasBand} />;
   return (
     <>

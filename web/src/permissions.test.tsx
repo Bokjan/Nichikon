@@ -63,6 +63,7 @@ const PAGES: [
   ],
   ['/sites/1', LOGIN, ofSite('自宅', '自宅')],
   ['/sites/1/history', LOGIN, ofSite('自宅の履歴', '自宅の履歴')],
+  ['/sites/1/notices', LOGIN, ofSite('自宅のお知らせ', '自宅のお知らせ')],
   ...['2026年11月', '2025年'].map((name): (typeof PAGES)[number] => [
     `/sites/1/history/report/${name === '2025年' ? '2025' : '2026-11'}`,
     LOGIN,

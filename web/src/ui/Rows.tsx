@@ -8,16 +8,19 @@ import { from, useBefore } from './visited';
 interface GroupProps {
   /** Above the card, where the rows do not say themselves what they have in common. */
   title?: string;
+  /** Of the title. */
+  level?: 2 | 3;
   children: ReactNode;
 }
 
 /** Rows in one card. Its children are {@link LinkRow}, {@link FactRow} or `<li>`. */
-export function Group({ title, children }: GroupProps) {
+export function Group({ title, level = 2, children }: GroupProps) {
+  const Title = `h${level}` as const;
   const list = <ul className={`${ui.card} ${ui.group}`}>{children}</ul>;
   if (title === undefined) return list;
   return (
     <section aria-label={title}>
-      <h2 className={styles.title}>{title}</h2>
+      <Title className={styles.title}>{title}</Title>
       {list}
     </section>
   );

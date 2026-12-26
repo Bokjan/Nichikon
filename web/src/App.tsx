@@ -13,6 +13,7 @@ import { LoginPage } from './pages/LoginPage';
 import { Waiting } from './pages/Message';
 import { NewHomePage } from './pages/NewHomePage';
 import { NotFoundPage } from './pages/NotFoundPage';
+import { NoticesPage } from './pages/NoticesPage';
 import { PasswordPage } from './pages/PasswordPage';
 import { ResetPage } from './pages/ResetPage';
 import { SessionNotice } from './pages/SessionNotice';
@@ -78,6 +79,7 @@ function Screens() {
               </Suspense>
             }
           />
+          <Route path="/sites/:id/notices" element={<NoticesPage />} />
           <Route path="/sites/:id/settings/:section?" element={<SettingsPage />} />
           <Route path="/sites/:id/settings/setup" element={<SetupPage />} />
           <Route path="/account/new-home" element={<NewHomePage />} />

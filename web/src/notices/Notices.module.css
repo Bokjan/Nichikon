@@ -1,0 +1,33 @@
+.part {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--gap);
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 12px;
+}
+
+.title {
+  padding: 0 4px;
+  font-size: var(--type-large);
+}
+
+/* The gap is enough for what has a margin of its own on other screens. */
+.part > div {
+  margin-bottom: 0;
+}
+
+.older {
+  gap: 8px;
+  justify-self: center;
+}
+
+.note {
+  padding: 0 4px;
+  color: var(--text-muted);
+  font-size: var(--type-small);
+}

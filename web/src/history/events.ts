@@ -164,9 +164,9 @@ export function wordsAt(events: Events, time: Time, isShown = false): string[] {
 const ISLANDED = '自立運転';
 
 /** The meaning of the numbers is not public. */
-const codeText = (...codes: (number | null)[]) => {
+export const codeText = (...codes: (number | null)[]) => {
   const known = codes.filter((code) => code !== null);
-  return known.length === 0 ? '' : `（コード${known.join('、')}）`;
+  return known.length === 0 ? '' : `（${withUnit('コード', known.join('、'))}）`;
 };
 
 /**

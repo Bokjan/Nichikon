@@ -10,18 +10,23 @@ interface Props {
   of?: string;
   /** The screen to which this one belongs. */
   back?: { readonly to: string; readonly label: string };
+  /** After the title. */
+  beside?: ReactNode;
   children: ReactNode;
 }
 
 /** A screen of cards below each other, such as the settings and each of their details. */
-export function Page({ title, of, back, children }: Props) {
+export function Page({ title, of, back, beside, children }: Props) {
   return (
     <div className={styles.page}>
       <div>
         {back && <BackLink {...back} />}
-        <Heading title={of ? `${title}（${of}）` : title} className={styles.title}>
-          {title}
-        </Heading>
+        <div className={styles.head}>
+          <Heading title={of ? `${title}（${of}）` : title} className={styles.title}>
+            {title}
+          </Heading>
+          {beside}
+        </div>
       </div>
       {children}
     </div>
