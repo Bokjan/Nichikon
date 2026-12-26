@@ -1,0 +1,136 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT recording.checked_at, s.id AS \"site?\",\n                  greatest(recording.since, s.created_at) AS \"known_since!\",\n                  latest.taken_at AS \"newest_reading?\",\n                  (SELECT max(released_at) FROM devices WHERE site_id = s.id\n                   HAVING bool_and(released_at IS NOT NULL)) AS released_at,\n                  offline.started_at AS \"offline_since?\",\n                  missing.started_at AS \"missing_since?\",\n                  c.id AS \"collector?\", c.last_seen_at, c.device_state, c.device_state_at\n           FROM event_recording recording\n           LEFT JOIN sites s ON true\n           LEFT JOIN site_latest latest ON latest.site_id = s.id\n           LEFT JOIN site_events offline ON offline.site_id = s.id AND offline.ended_at IS NULL\n               AND offline.kind = 'collector_offline'\n           LEFT JOIN site_events missing ON missing.site_id = s.id AND missing.ended_at IS NULL\n               AND missing.kind = 'device_not_found'\n           LEFT JOIN collectors c ON c.site_id = s.id AND c.revoked_at IS NULL\n           ORDER BY s.id, c.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "checked_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "event_recording",
+            "name": "checked_at"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "site?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "sites",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "known_since!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "newest_reading?",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "site_latest",
+            "name": "taken_at"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "released_at",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "offline_since?",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "site_events",
+            "name": "started_at"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "missing_since?",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "site_events",
+            "name": "started_at"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "collector?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "collectors",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "last_seen_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "collectors",
+            "name": "last_seen_at"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "device_state",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "collectors",
+            "name": "device_state"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "device_state_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "collectors",
+            "name": "device_state_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      false,
+      null,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "6eca1fcf9501be5d4f8dd19a6cb6bd46f9048df53a2ec66fdd90a9ea69b668d3"
+}

@@ -28,6 +28,9 @@ export interface Condition {
  *
  * A collector that is expected back is none of them. Until it is there, the values are shown as old
  * once they are, but there is nothing that the user could do.
+ *
+ * The server records when `collector` and `device` were the case, by the same rule: see `Memory` in
+ * `crates/server/src/events.rs`.
  */
 export function judge(
   { reading, state, isLost, isSettled }: LiveSnapshot,

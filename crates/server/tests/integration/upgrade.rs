@@ -1,14 +1,17 @@
 //! Migrations that were added after the first deployment, with the data that was there before.
 
-use jiff::Timestamp;
+use std::time::Duration;
+
+use jiff::{SignedDuration, Timestamp};
 use jiff_sqlx::ToSqlx as _;
-use nichikon_server::{UserId, accounts, db, partitions};
+use nichikon_server::{ServerConfig, UserId, accounts, db, partitions};
 use serde_json::Value;
 use sqlx::{Connection as _, PgConnection, PgPool};
+use tokio::time::{sleep, timeout};
 
 use crate::{
     browser::{ACCOUNT, PASSWORD, SITES},
-    common::{Storage, Values, at, minutes, run_server, with_database_url},
+    common::{PATIENCE, Storage, Values, at, minutes, run_server, with_database_url},
 };
 
 /// Brings the database to an earlier version.
@@ -315,6 +318,100 @@ async fn readings_from_before_get_health_and_grid_connection() {
             assert_eq!(actual, expected, "{table}");
         }
         pool.close().await;
+    })
+    .await;
+}
+
+/// Nothing is recorded about the time before, and nothing from then is new to anybody.
+#[tokio::test]
+async fn events_are_recorded_from_the_upgrade_on() {
+    with_database_url(async |url| {
+        let mut before = PgConnection::connect(&url).await.unwrap();
+        migrate_to(6, &mut before).await;
+        // The home has been offline for a day.
+        let add = "INSERT INTO users (username, password_hash) VALUES ('alice', ''), ('bob', '');
+                   INSERT INTO sites (name, created_at) VALUES ('Home', now() - interval '9 days');
+                   INSERT INTO site_members (site_id, user_id, role, created_at)
+                   SELECT s.id, u.id, CASE username WHEN 'alice' THEN 'owner' ELSE 'viewer' END,
+                          now() - interval '9 days'
+                   FROM sites s, users u;
+                   INSERT INTO collectors (site_id, name, token_hash, last_seen_at, device_state,
+                                           device_state_at)
+                   SELECT id, 'Pi', sha256(''), now() - interval '1 day', 'found',
+                          now() - interval '2 days'
+                   FROM sites";
+        sqlx::raw_sql(add).execute(&mut before).await.unwrap();
+        let members = "SELECT to_jsonb(m) - 'events_seen_at' - 'readings_seen_at'
+                       FROM site_members m ORDER BY user_id";
+        let of_before: Vec<Value> = sqlx::query_scalar(members)
+            .fetch_all(&mut before)
+            .await
+            .unwrap();
+        before.close().await.unwrap();
+
+        let upgraded = Timestamp::now();
+        let configure = |config: &mut ServerConfig| {
+            config.event_interval = Duration::from_millis(20);
+            config.event_tolerance = Duration::from_millis(100);
+            config.live.start_grace = Duration::from_millis(100);
+        };
+        run_server(url, configure, async |server| {
+            let pool = &server.pool;
+            let times = async |query: &'static str| -> Vec<Timestamp> {
+                let times = sqlx::query_scalar::<_, jiff_sqlx::Timestamp>(query);
+                let times = times.fetch_all(pool).await.unwrap();
+                times.into_iter().map(|time| time.to_jiff()).collect()
+            };
+            let of_after: Vec<Value> = sqlx::query_scalar(members).fetch_all(pool).await.unwrap();
+            assert_eq!(of_after, of_before);
+            // Those of the database and of this test are the same clock, but not equally fine.
+            let upgraded = upgraded - SignedDuration::from_millis(1);
+            let since = times("SELECT since FROM event_recording").await;
+            assert!(since.len() == 1 && since[0] >= upgraded, "{since:?}");
+            let seen = "SELECT unnest(ARRAY[events_seen_at, readings_seen_at]) FROM site_members
+                        ORDER BY user_id";
+            assert_eq!(times(seen).await, [since[0]; 4]);
+
+            let event = async {
+                loop {
+                    let started = times("SELECT started_at FROM site_events").await;
+                    if !started.is_empty() {
+                        return started;
+                    }
+                    sleep(Duration::from_millis(10)).await;
+                }
+            };
+            let started = timeout(PATIENCE, event).await.expect("an event");
+            assert!(started.len() == 1 && started[0] >= since[0], "{started:?}");
+            let recorded = times("SELECT recorded_at FROM site_events").await;
+            assert!(recorded[0] > since[0], "it is new to those who were there");
+
+            // Whoever comes later has not missed it.
+            let join = "INSERT INTO users (username, password_hash) VALUES ('carol', '');
+                        INSERT INTO site_members (site_id, user_id, role)
+                        SELECT s.id, u.id, 'viewer' FROM sites s, users u WHERE username = 'carol'";
+            sqlx::raw_sql(join).execute(pool).await.unwrap();
+            let seen = times(seen).await;
+            assert_eq!(seen[..4], [since[0]; 4]);
+            assert!(
+                seen[4..].iter().all(|seen| *seen >= recorded[0]),
+                "{seen:?}"
+            );
+
+            for refused in [
+                "INSERT INTO event_recording (since, checked_at) VALUES (now(), now())",
+                "INSERT INTO site_events (site_id, kind, started_at, recorded_at)
+                 SELECT site_id, kind, now(), now() FROM site_events",
+                "INSERT INTO site_events (site_id, kind, started_at, ended_at, recorded_at)
+                 SELECT site_id, kind, now(), now() - interval '1 second', now() FROM site_events",
+            ] {
+                assert!(
+                    sqlx::raw_sql(refused).execute(pool).await.is_err(),
+                    "{refused}"
+                );
+            }
+        })
+        .await;
     })
     .await;
 }

@@ -4,7 +4,7 @@ use anyhow::ensure;
 use jiff::{SignedDuration, Timestamp};
 use nichikon_protocol::{LIVE_INTERVAL, LIVE_RENEWAL, LIVE_TTL, MAX_BACKFILL, MAX_RECONNECT_PAUSE};
 
-use crate::Network;
+use crate::{Network, api::TOLERANCE};
 
 /// Everything that can be set when starting a [`Server`](crate::Server).
 ///
@@ -40,6 +40,10 @@ pub struct ServerConfig {
     /// Time between two checks for revoked tokens. Revocations are announced at once, so this is
     /// only for the case that an announcement got lost.
     pub revocation_check_interval: Duration,
+    /// Time between two runs of the job that records when homes are offline or their device is missing.
+    pub event_interval: Duration,
+    /// Time for which that has to last to be recorded.
+    pub event_tolerance: Duration,
     /// Time for everything that is still to be finished when the server is stopped. Docker kills a
     /// container 10 seconds after asking it to stop, so it has to be less than that.
     pub shutdown_timeout: Duration,
@@ -62,6 +66,8 @@ impl ServerConfig {
             rollup_interval: Duration::from_secs(5),
             maintenance_interval: Duration::from_secs(60 * 60),
             revocation_check_interval: Duration::from_secs(60),
+            event_interval: Duration::from_secs(5),
+            event_tolerance: TOLERANCE.unsigned_abs(),
             shutdown_timeout: Duration::from_secs(8),
         }
     }

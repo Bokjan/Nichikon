@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE site_events SET ended_at = $3\n                 WHERE site_id = $1 AND kind = $2 AND ended_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "06b1d947d53b9d7d4b4c6abd3078469a9f774e2d49bf01952659ef889e4aed6a"
+}

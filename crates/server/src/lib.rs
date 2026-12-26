@@ -9,6 +9,7 @@
 //! * [`partitions`] creates monthly partitions and drops expired ones.
 //! * [`health`] finds out whether a running server works.
 //! * [`hub`] keeps the live state in memory: the newest readings, and which collectors are connected.
+//! * `events` records when a home was offline or its device missing, which later readings would hide.
 //! * [`minutes`] calculates average and extremes of the power within each minute.
 //! * [`accounts`] manages users, sites and collector tokens.
 //! * [`invitations`] manages the links with which others get to see a home, or get an account.
@@ -28,6 +29,7 @@ mod client;
 pub mod collector;
 mod config;
 pub mod db;
+mod events;
 pub mod health;
 pub mod hub;
 pub mod ingest;

@@ -314,6 +314,12 @@ impl Hub {
         }
     }
 
+    /// When a collector that is not connected has lost its last connection. `None` if it has not had one since
+    /// the start of the server, or if that was ended by revoking its token.
+    pub(crate) fn lost_at(&self, collector: CollectorId) -> Option<Instant> {
+        self.state().lost.get(&collector).copied()
+    }
+
     /// Whether a collector of the site is connected.
     pub fn is_online(&self, site: SiteId) -> bool {
         let state = self.state();

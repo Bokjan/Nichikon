@@ -348,7 +348,11 @@ pub struct Snapshot {
 }
 
 pub async fn snapshot(app: &AppState, site: SiteId) -> sqlx::Result<Snapshot> {
-    let (collector, connecting_until) = collector(app, site).await?;
+    let Combined {
+        collector,
+        expires_at: connecting_until,
+        ..
+    } = collector(app, site).await?;
     let (stored, stored_age) = stored(app, site).await?.unzip();
     let (condition, valid_for) = match (&stored, stored_age) {
         (Some(stored), Some(age)) => Condition::new(&stored.reading.metrics, age),
@@ -441,14 +445,26 @@ async fn recent_powers(
 }
 
 /// What the database knows about a collector.
-struct Row {
-    last_seen_at: Option<Timestamp>,
-    device_state: Option<String>,
-    device_state_at: Option<Timestamp>,
+#[derive(Debug, Clone, Default)]
+pub struct Row {
+    pub last_seen_at: Option<Timestamp>,
+    pub device_state: Option<String>,
+    pub device_state_at: Option<Timestamp>,
 }
 
-/// The collector as viewers see it, and until when that holds if nothing happens.
-async fn collector(app: &AppState, site: SiteId) -> sqlx::Result<(Collector, Option<Instant>)> {
+/// All collectors of a site as if they were one.
+#[derive(Debug)]
+pub struct Combined {
+    pub collector: Collector,
+    /// When the collector noticed what it says about the device, by its own clock. `None` if it has not said
+    /// anything yet.
+    pub device_state_at: Option<Timestamp>,
+    /// Until when this holds if nothing happens.
+    pub expires_at: Option<Instant>,
+}
+
+/// The collector as viewers see it.
+async fn collector(app: &AppState, site: SiteId) -> sqlx::Result<Combined> {
     let rows = sqlx::query!(
         "SELECT id, last_seen_at, device_state, device_state_at FROM collectors
          WHERE site_id = $1 AND revoked_at IS NULL",
@@ -465,16 +481,22 @@ async fn collector(app: &AppState, site: SiteId) -> sqlx::Result<(Collector, Opt
     })
     .fetch_all(&app.pool)
     .await?;
-    // Asked for last, so that a change in between is not missed.
+    Ok(describe(&app.hub, rows))
+}
+
+/// Describes the collectors of a site, given by what the database knows about those that are not revoked.
+///
+/// The hub is asked only now, after the database, so that a change in between is not missed.
+pub fn describe(hub: &Hub, rows: Vec<(CollectorId, Row)>) -> Combined {
     let rows = rows.into_iter().map(|(id, row)| {
-        let presence = app.hub.presence(id, row.last_seen_at.is_some());
+        let presence = hub.presence(id, row.last_seen_at.is_some());
         (presence, row)
     });
-    Ok(combine(&rows.collect::<Vec<_>>()))
+    combine(&rows.collect::<Vec<_>>())
 }
 
 /// Describes all collectors of a site as if they were one.
-fn combine(rows: &[(Presence, Row)]) -> (Collector, Option<Instant>) {
+fn combine(rows: &[(Presence, Row)]) -> Combined {
     let presence = rows.iter().map(|(presence, _)| *presence).max();
     let presence = presence.unwrap_or(Presence::Offline);
     let expires_at = match presence {
@@ -492,7 +514,11 @@ fn combine(rows: &[(Presence, Row)]) -> (Collector, Option<Instant>) {
         last_seen_at: rows.iter().filter_map(|(_, row)| row.last_seen_at).max(),
         device: DeviceState::from_column(device_state),
     };
-    (collector, expires_at)
+    Combined {
+        collector,
+        device_state_at: telling.and_then(|(_, row)| row.device_state_at),
+        expires_at,
+    }
 }
 
 #[cfg(test)]
@@ -525,22 +551,27 @@ mod tests {
                 true => (Presence::Online, row),
                 false => (Presence::Offline, row),
             });
-            let (collector, _) = combine(&rows);
+            let Combined {
+                collector,
+                device_state_at,
+                ..
+            } = combine(&rows);
             let expected = match online {
                 [] => ConnectionState::Offline,
                 _ => ConnectionState::Online,
             };
             assert_eq!(collector.connection, expected);
             assert_eq!(collector.last_seen_at, Some(second(60)));
-            collector.device
+            (collector.device, device_state_at.map(Timestamp::as_second))
         };
-        assert_eq!(device(&[]), DeviceState::NotFound, "the latest");
-        assert_eq!(device(&[2]), DeviceState::Found);
-        assert_eq!(device(&[1, 2]), DeviceState::Found);
-        assert_eq!(device(&[2, 4]), DeviceState::OtherDeviceFound);
-        assert_eq!(device(&[1]), DeviceState::Unknown);
+        let latest = (DeviceState::NotFound, Some(30));
+        assert_eq!(device(&[]), latest, "the latest");
+        assert_eq!(device(&[2]), (DeviceState::Found, Some(10)));
+        assert_eq!(device(&[1, 2]), (DeviceState::Found, Some(10)));
+        assert_eq!(device(&[2, 4]), (DeviceState::OtherDeviceFound, Some(20)));
+        assert_eq!(device(&[1]), (DeviceState::Unknown, None));
 
-        let (nobody, _) = combine(&[]);
+        let nobody = combine(&[]).collector;
         assert_eq!(nobody.connection, ConnectionState::Offline);
         assert_eq!(nobody.last_seen_at, None);
         assert_eq!(nobody.device, DeviceState::Unknown);
@@ -552,13 +583,13 @@ mod tests {
             until: Instant::now() + Duration::from_secs(seconds),
         };
         let combined = |presences: &[Presence]| {
-            let row = || Row {
-                last_seen_at: None,
-                device_state: None,
-                device_state_at: None,
-            };
+            let row = Row::default;
             let rows: Vec<_> = presences.iter().map(|one| (*one, row())).collect();
-            let (collector, expires_at) = combine(&rows);
+            let Combined {
+                collector,
+                expires_at,
+                ..
+            } = combine(&rows);
             let left = expires_at.map(|at| (at - Instant::now()).as_secs());
             (collector.connection, left)
         };

@@ -21,6 +21,7 @@ use nichikon_protocol::COLLECTOR_PATH;
 use sqlx::{PgPool, postgres::PgListener};
 use tokio::{
     net::{TcpListener, TcpStream},
+    sync::Mutex,
     time::{MissedTickBehavior, interval, sleep, timeout},
 };
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
@@ -32,6 +33,7 @@ use crate::{
     api::{self, Attempts, Cookies, Passwords, Streams},
     client::{Peer, RefusalLog, TrustedProxies},
     collector, db,
+    events::Recorder,
     hub::Hub,
     invitations,
     minutes::{self, Finished, Minutes},
@@ -203,6 +205,11 @@ impl Server {
             config.rollup_interval,
         ));
         tasks.spawn(run_maintenance(app.clone(), jobs.clone(), config.clone()));
+        tasks.spawn(run_events(
+            app.clone(),
+            config.event_interval,
+            config.event_tolerance,
+        ));
         tasks.spawn(watch_collectors(
             app.clone(),
             config.revocation_check_interval,
@@ -330,6 +337,18 @@ async fn run_rollups(app: AppState, jobs: PgPool, period: Duration) {
             Ok(0) => {}
             Ok(buckets) => debug!(buckets, "rollups calculated"),
             Err(error) => error!(%error, "cannot calculate rollups"),
+        }
+    })
+    .await;
+}
+
+/// Records when homes are offline or their device is missing.
+async fn run_events(app: AppState, period: Duration, tolerance: Duration) {
+    // Never locked twice at the same time. It only lets the job change what it remembers.
+    let recorder = Mutex::new(Recorder::new(tolerance));
+    repeat(&app, period, || async {
+        if let Err(error) = recorder.lock().await.run(&app).await {
+            error!(%error, "cannot record which homes are offline");
         }
     })
     .await;
