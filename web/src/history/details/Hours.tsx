@@ -62,7 +62,8 @@ export function Hours({ period, hours, site, shown, choose }: Props) {
         <Late {...{ asOf, site, period }} />
         {/* The slider says the same with its keys. */}
         <p className={styles.hint} aria-hidden="true">
-          クリックでその日を表示
+          <span className={styles.mouse}>クリックでその日を表示</span>
+          <span className={styles.touch}>押すと、値とその日へのリンクを表示</span>
         </p>
       </div>
       {places ? (

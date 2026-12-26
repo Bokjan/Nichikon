@@ -95,15 +95,27 @@
 }
 
 .hint {
-  display: none;
-  margin-left: auto;
   color: var(--text-muted);
   font-size: var(--type-small);
 }
 
-@media (hover: hover) and (pointer: fine) {
+.touch {
+  display: none;
+}
+
+@media (min-width: 60em) {
   .hint {
-    display: block;
+    margin-left: auto;
+  }
+}
+
+@media not ((hover: hover) and (pointer: fine)) {
+  .mouse {
+    display: none;
+  }
+
+  .touch {
+    display: inline;
   }
 }
 
