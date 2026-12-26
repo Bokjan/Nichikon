@@ -166,11 +166,12 @@ function Gradients({ id }: { id: string }) {
           [1, 0],
         ])}
       </radialGradient>
-      <radialGradient id={`${id}ray`}>
-        {stops('ray', [
-          [0, 0.66],
-          [0.45, 0.34],
-          [0.78, 0.07],
+      {/* Brightest a little below its middle, where it reaches the roof. */}
+      <radialGradient id={`${id}ray`} fy="0.62">
+        {stops('ray', [[0, 0.85]])}
+        {stops('ray-around', [
+          [0.45, 0.4],
+          [0.78, 0.1],
           [1, 0],
         ])}
       </radialGradient>

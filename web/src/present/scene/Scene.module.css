@@ -72,6 +72,7 @@
   --sun-edge: #ffb552;
   --shine: #ffa63d;
   --ray: #fffaea;
+  --ray-around: #fffaea;
   --gleam: #fffaea;
   --moon: #fffdf4;
   --star: #ffffff;
@@ -155,8 +156,12 @@
     --sun-middle: #fff1d0;
     --sun-edge: #ffbf74;
     --shine: #ff9a4d;
-    /* With less red, it would be greenish over the blue at noon. */
-    --ray: #ffb880;
+    /*
+     * Half of it is the blue of noon. A colour as warm as that of the sun would be brown there, as smoke, and a yellow one
+     * greenish. So it is nearly white, and warmer only where it is brightest.
+     */
+    --ray: #ffe8c3;
+    --ray-around: #fff3e6;
     --gleam: #ffdcaa;
     --moon: #e6e9f2;
     --star: #dfe7fb;
