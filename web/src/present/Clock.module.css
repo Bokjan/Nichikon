@@ -24,22 +24,15 @@
   bottom: 0.06em;
 }
 
-/* Every other second, as on a clock with digits. It says that the screen is alive, even when no value changes. */
+/* Slowly paler and back within two seconds, like breathing. It says that the screen is alive, even when no value changes. */
 @media screen and (prefers-reduced-motion: no-preference) {
   .colon {
-    animation: blink 2s infinite;
+    animation: breathe 1s ease-in-out infinite alternate;
   }
 }
 
-@keyframes blink {
-  0%,
-  45%,
-  100% {
-    opacity: 1;
-  }
-
-  50%,
-  95% {
-    opacity: 0.2;
+@keyframes breathe {
+  to {
+    opacity: 0.15;
   }
 }
