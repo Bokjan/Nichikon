@@ -210,6 +210,14 @@ describe('the homes in the menu', () => {
     }
   });
 
+  it('are not chosen by the second press of a double click', async () => {
+    const { user, path } = openApp('/sites/2');
+    await heading('実家');
+    await user.dblClick(switcher());
+    expect(homes().queryAllByRole('link')).toEqual([]);
+    expect(path()).toBe('/sites/2');
+  });
+
   it('have a tick on a screen that belongs to none, where no link leads to that screen', async () => {
     localStorage.setItem('nichikon.site', '2');
     const { user } = openApp('/account');

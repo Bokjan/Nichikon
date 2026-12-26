@@ -225,14 +225,19 @@
   content: "";
 }
 
-/* All homes, over the card or beside its icons. */
+/*
+ * All homes, below the chosen one or beside its icon, but never over it: the second press of a double click would choose
+ * whatever is there. Without `top`, it is where it would be if it were not `fixed`, however high the name is.
+ */
 .homes {
   position: fixed;
-  top: calc(4.75rem + var(--safe-top));
   left: calc(1.5rem + var(--safe-left));
   z-index: 1;
   width: 20rem;
-  max-height: calc(100dvh - 5.75rem - var(--safe-top) - var(--safe-bottom));
+  /* Below a name with two lines. */
+  max-height: calc(100dvh - 9.5rem - 28 * var(--px) - var(--safe-top) - var(--safe-bottom));
+  /* Nearer to the button than what is below its line. */
+  margin-top: calc(-12 * var(--px));
   padding: calc(8 * var(--px) - 1px);
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -243,7 +248,10 @@
 }
 
 .sidebar[data-collapsed] .homes {
+  top: calc(4.75rem + var(--safe-top));
   left: calc(6rem + var(--safe-left));
+  max-height: calc(100dvh - 5.75rem - var(--safe-top) - var(--safe-bottom));
+  margin-top: 0;
 }
 
 /* The account. */
