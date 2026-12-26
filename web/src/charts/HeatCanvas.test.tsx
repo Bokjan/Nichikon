@@ -6,15 +6,17 @@ import { useShades } from './shades';
 /** What was filled: the colour, and the column and row at which it begins. */
 let filled: [string, number, number][];
 let isDark: boolean;
+let isPaper: boolean;
 const changes = new Set<() => void>();
 
 beforeEach(() => {
   filled = [];
   isDark = false;
+  isPaper = false;
   changes.clear();
   vi.stubGlobal('matchMedia', (query: string) => ({
     get matches() {
-      return isDark && query.includes('dark');
+      return query === 'print' ? isPaper : isDark && query.includes('dark');
     },
     addEventListener: (_: string, tell: () => void) => void changes.add(tell),
     removeEventListener: (_: string, tell: () => void) => void changes.delete(tell),
@@ -64,7 +66,7 @@ function Shaded() {
   return <HeatCanvas cells={CELLS} rows={2} shades={useShades('house')} hatched={-1} />;
 }
 
-it('is painted again with other colours when it gets dark', () => {
+it('is painted again with other colours when it gets dark, and for paper', () => {
   const root = document.documentElement.style;
   root.setProperty('--house-shades', 'pale deep');
   render(<Shaded />);
@@ -74,4 +76,10 @@ it('is painted again with other colours when it gets dark', () => {
   act(() => changes.forEach((tell) => void tell()));
   expect(filled.slice(count).map(([color]) => color)).toContain('white');
   expect(filled.slice(count).map(([color]) => color)).not.toContain('deep');
+  // The style sheet has the light ones for it.
+  root.setProperty('--house-shades', 'pale deep');
+  isPaper = true;
+  filled = [];
+  act(() => changes.forEach((tell) => void tell()));
+  expect(filled.map(([color]) => color)).toContain('deep');
 });

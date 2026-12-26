@@ -44,6 +44,11 @@
 }
 
 @media print {
+  /* Bars, keys and the steps of the legend say nothing without their colours. */
+  .section {
+    print-color-adjust: exact;
+  }
+
   /* Its heading stays with it. */
   .section > div:first-child {
     break-after: avoid;

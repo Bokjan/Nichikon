@@ -4,14 +4,14 @@ import { useLook } from './look';
 /** What has steps of colour in tokens.css. */
 export type Shaded = 'solar' | 'grid' | 'house';
 
-/** Those of one hue, from nothing to a lot, as they are now: in the dark, others are used. */
+/** Those of one hue, from nothing to a lot, as they are now: in the dark, others are used, but not on paper. */
 export function useShades(place: Shaded): readonly string[] {
-  const { isDark } = useLook();
+  const { isDark, isPaper } = useLook();
   // biome-ignore lint/correctness/useExhaustiveDependencies: the style sheet has others in the dark
   return useMemo(() => {
     const style = getComputedStyle(document.documentElement);
     return style.getPropertyValue(`--${place}-shades`).trim().split(/\s+/);
-  }, [place, isDark]);
+  }, [place, isDark, isPaper]);
 }
 
 export interface Edges {
