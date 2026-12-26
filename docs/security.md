@@ -9,11 +9,12 @@ Permission is given for each home. There are no groups such as a family.
 | Role | May |
 |---|---|
 | Owner (`owner`) | See the home, change its settings, issue and revoke credentials of collectors, register and release the device, invite others and stop sharing |
-| Viewer (`viewer`) | See the present and the history, and leave the home |
+| Viewer (`viewer`) | See the present, the history and what has happened, and leave the home |
 | Administrator | Invite users to the server, list the users, issue links for a new password. **Does not see anybody's home** |
 
 - Every user can add homes and owns them. An owner cannot leave, because nobody would be left to manage the home.
 - **Sharing is personal, one way, and is not passed on.** If C shares a home with A, B of the same family does not see it, and C does not see the home of A.
+- What somebody has already seen of 「お知らせ」 is kept for each member, ends with the membership and is told to nobody else.
 - Only the owner knows with whom a home is shared. A viewer learns the name of the owner, but not that there are other viewers.
 - **The serial number and other details of the device are only for the owner.** Viewers get only the fields in the list of the permissions test, so a new field needs a decision there.
 - What exists stays hidden: whoever may not see a home gets 404, just as if it did not exist or the ID could not be read. A viewer who uses something for owners gets 403, since they know the home. IDs of credentials, devices, viewers and invitations are always looked up together with the home.

@@ -52,10 +52,11 @@ scripts/dev-db.sh stop
 
 ## Made-up history
 
-`nichikon-history` fills a new home with years of data: seasons, weather, habits, modes, restraint, faults, times without the grid, gaps, resets and a replaced device. It is a program of its own and not part of the server. `dev-stack.sh --history` calls it; `cargo run -p nichikon-history -- --help` lists the options.
+`nichikon-history` fills a new home with years of data: seasons, weather, habits, modes, restraint, faults, times without the grid, gaps, disconnections, a device that did not answer, resets and a replaced device. It is a program of its own and not part of the server. `dev-stack.sh --history` calls it; `cargo run -p nichikon-history -- --help` lists the options.
 
-- **It refuses every database that might be in use**, since dropping old data concerns all homes in it. The address has to be given on the command line (`DATABASE_URL` is ignored on purpose) and be on this computer, and no home may have data or a device. There is no way around this.
+- **It refuses every database that might be in use**, since dropping old data concerns all homes in it. The address has to be given on the command line (`DATABASE_URL` is ignored on purpose) and be on this computer, and no home may have data, a device or recorded events. There is no way around this.
 - The same seed and end give the same result. In the last three weeks there is one of every kind of event, which makes them easy to find.
+- Disconnections and a missing device are recorded only for the last 180 days, as in a home that is older than this feature. Every longer gap since then has one of them as its reason, and some disconnections have all readings. The members have last looked a week before the end, so some of it is new.
 - It uses the code of the server for rollups and retention. Only the last two days have raw values.
 - A period that contains the day of filling shows a replaced device.
 

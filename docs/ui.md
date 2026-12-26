@@ -1,6 +1,6 @@
 # User interface
 
-The web app is in Japanese only. Its everyday screens are 「現在」 (the present) and 「履歴」 (the history); everything else is under 「設定」, 「アカウント」 and 「サーバーの管理」. This document has the rules that hold across screens and the reasons behind them. How a screen looks is best seen by [running it](development.md#running-everything). What the values mean is in [data.md](data.md).
+The web app is in Japanese only. Its everyday screens are 「現在」 (the present), 「履歴」 (the history) and 「お知らせ」 (what goes on and what has happened); everything else is under 「設定」, 「アカウント」 and 「サーバーの管理」. This document has the rules that hold across screens and the reasons behind them. How a screen looks is best seen by [running it](development.md#running-everything). What the values mean is in [data.md](data.md).
 
 ## Principles
 
@@ -80,7 +80,7 @@ On a PC, 「現在」 shows everything at once, as high as the window, so that i
 ### On a phone
 
 - The picture is as high as the first screen allows with the whole card of the battery below it. On small phones, and in a browser with its bars, it has its least height, and the page scrolls.
-- **Notices are one line above the bar at the bottom**, because they can stay for hours and would push the values off the screen as bands. A touch shows all of them with what to do. The time of the last values stays beside 「最終更新」, so nobody has to open anything to see how old they are. Before there are any values, the notice is what the screen is about, and stays a band.
+- **Notices are one line above the bar at the bottom**, because they can stay for hours and would push the values off the screen as bands. A touch shows all of them with what to do, and a link to 「お知らせ」. The time of the last values stays beside 「最終更新」, so nobody has to open anything to see how old they are. Before there are any values, the notice is what the screen is about, and stays a band.
 
 ## The menu of a PC
 
@@ -90,6 +90,22 @@ On a PC, 「現在」 shows everything at once, as high as the window, so that i
 - The state is kept in the browser, for all screens and tabs.
 - Beside it, every screen that does not fill the window is in the middle of what is left, open or collapsed.
 - Homes with the same name have their owner beside them, wherever one can be chosen.
+
+## 「お知らせ」
+
+What goes on in a home, and what has happened: `/sites/1/notices`, for owners and viewers. What the list knows, and what not, is in [data.md](data.md#events).
+
+- **「今」 has the notices of 「現在」**, made by the same code (`present/notices.ts`). 「異常はありません。」 is said only if the server, the collector and the device have just said so.
+- **「これまで」** has the rest by day, the newest first. A row leads to the history of the day on which it began. There are no modes and no restraint.
+- **Nothing is claimed that nobody has seen.** An end that is not known is not a recovery: 「その後は分かりません。」. If only steps of 15 minutes or an hour are left, there is only 「3:00～5:00の間」 with a note, because a fault of a minute would otherwise look like hours. That nothing was found never becomes that there was nothing, and the last line says since when disconnections are recorded.
+- What is over by the stream can go on in the list for up to two minutes, since that goes by full minutes. Meanwhile the row says 「終わった時刻を確認しています」, or it would be in neither part.
+- **「新着」** marks what was new when the page was opened, and stays as long as it is open. The older list is fetched at once but shown only on request, because after the server has been told, nobody knows what was new in it.
+- **The server is told that everything was seen only once every new event is on the screen**, and never by a hidden page.
+
+**The ways there** are a bell at the top of a phone, left of the account, and an entry in the menu of a PC. The bar at the bottom keeps its three entries. A long name of a home is cut instead of the bell, which leads to the last home beside screens that belong to none.
+
+- **A dot** says that there is something new in the home that is shown. It is part of the icon and moves nothing, is neutral, because it is no alarm, and is always said in words too: 「お知らせ（新着あり）」. Collapsed, the name beside the icon says that as well.
+- It is asked for in one place, at once and then each minute, but not by a hidden page, in the full view or on the page itself. It goes as soon as the server knows. Without an answer for 3 minutes there is none.
 
 ## The history
 
@@ -197,7 +213,7 @@ The history is for looking things up, a report is for reading: one page about a 
 
 ## Connection to the server
 
-- **Only 「現在」 uses the stream, and only while it is visible.** A hidden page would use the battery of a phone every second.
+- **Only 「現在」 and 「お知らせ」 use the stream, and only while they are visible.** A hidden page would use the battery of a phone every second.
 - The app reconnects by itself, not `EventSource`, which gives up after an error. Pauses grow from 1 to 30 seconds, shortened at random. If nothing arrives for 35 seconds (two pings), the connection is dead, and events that still arrive are ignored: after a sleep, a device can deliver old ones.
 - `EventSource` does not say why it was refused, so `current` is asked. A 401 leads to the login and a 404 to 「住まいが見つかりません」.
 - The age of a value grows by the larger of `performance.now()` and the clock, because the first stops while a device sleeps and the second can be changed.
@@ -240,7 +256,10 @@ Texts are short, polite (「です・ます」) and explain the technology only 
 | ログアウトする | One logs out *from* a device: 端末から | 端末をログアウト |
 | 取り消す, 解除する, 失効させる, 外す | For, in this order, an invitation, sharing, a credential, the device. Who sees a shared home does 「共有から抜ける」 | 住まいから抜ける |
 | 確認する, 再起動する, バージョン | Check, restart, version | 確かめる, 起動し直す, 版 |
-| お知らせ | All notices of 「現在」 together, on a phone. More than one: 「ほか1件」 | 通知, which is what a system sends |
+| お知らせ | What goes on or has happened, as a screen, and all notices of 「現在」 together on a phone. More than one: 「ほか1件」 | 通知, which is what a system sends |
+| 今, これまで | The two parts of 「お知らせ」. A notice does not end, only what it is about | 終わったお知らせ |
+| 新着, 新着あり | Not seen yet, in 「お知らせ」 | 未読 |
+| これより前のお知らせ | The older list | 以前のお知らせ, which means nearly the same as 「これまで」 |
 | 含まれている | Of the energy of some time that is in a total or a bar | 「含む」 at the end of a sentence, 入っている |
 | 途切れる, 測定の途切れ | Of times without readings. 「一部欠測」 is only the mark beside a heading | 欠測 |
 | 消費 | What the house uses, in every place, also in the middle of the picture of the flows | – |
@@ -248,7 +267,7 @@ Texts are short, polite (「です・ます」) and explain the technology only 
 | 直接使った分 | Generated energy that was neither charged nor sold. Together with 「充電」, it is what 「自家消費率」 counts | 自家消費 (has both), 直接消費 |
 | 電力, 電力量 | Power in kW, energy in kWh | – |
 | 自給率, 自家消費率 | Self-sufficiency, self-consumption | – |
-| 自立運転, 自立運転中 | The home runs without the grid. 「自立」 only as the name of a lane | 停電中 |
+| 自立運転, 自立運転中 | The home runs without the grid. 「自立」 only as the name of a lane. Of a moment 「自立運転中でした」, beside a span of time 「自立運転をしていました」 | 停電中 |
 | 系統, 連系中 | The grid, in the picture of the flows and in 「システム」. There it is 「連系中」 or 「自立運転中」 | 電力会社との接続 |
 | 電池の健康度 | State of health in percent | 健康状態, 劣化状態, SOH |
 | 異常なし, 異常あり | What the device reports of faults | 正常 |

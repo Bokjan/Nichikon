@@ -95,7 +95,7 @@ The times can be set (`--retention-1m-days` and so on). `migrations/0003_rollups
 - `expected_samples` starts with the first reading of a home; otherwise the day, month and year of the start would seem incomplete for ever.
 - **Highest power** is taken from the hours, so it stays the same when finer data is deleted. Only its time gets coarser.
 - **Formulas exist only once.** Self-sufficiency and self-consumption are calculated only in the web app (`web/src/energy/shares.ts`), because it needs them for parts of periods as well. The efficiency of the battery and whether a period is incomplete are calculated only by the server, which knows about replaced devices and the charge before the period.
-- Long answers of `power`, `energy`, `summary` and `periods` are compressed. A year by hours is 3.3 MB, compressed about 180 kB. Attacks on compression such as BREACH do not apply, since these answers contain no secret beside something that an attacker can choose. Other answers, which contain names, are not compressed, and the stream is not because events would be held back.
+- Long answers of `power`, `energy`, `summary`, `periods` and `events` are compressed. A year by hours is 3.3 MB, compressed about 180 kB. Attacks on compression such as BREACH do not apply, since these answers contain no secret beside something that an attacker can choose. Other answers, which contain names, are not compressed, and the stream is not because events would be held back.
 - With five homes and ten years of data, answers take up to 50 ms on a Mac, and up to 0.2 s for a long period that was not read before.
 
 ### The present
@@ -105,6 +105,31 @@ The times can be set (`--retention-1m-days` and so on). `migrations/0003_rollups
 - **`connection`** is `connecting` for 10 seconds after a connection was lost, and for 60 seconds after the server was started if the collector had been connected before. Otherwise, every restart of the server would tell people to check their internet connection. 60 seconds is the [longest pause of a collector](collector.md#connection-to-the-server) and some time to connect.
 - **Health and connection to the grid** are asked for once a minute, so they belong to the state and not to the live readings. They are those of the newest stored reading, and `null` as soon as it is 3 minutes old.
 - The stream is registered before the present state is read. In the other order, a change in between would be lost.
+
+## Events
+
+「お知らせ」 lists what has happened in a home: faults, times without the grid, times without a collector, and times in which the device did not answer. Modes and restraint are part of ordinary operation and only in the history.
+
+**Faults and times without the grid** come from the readings, by the same code as `periods`. So those that are sent later change what is said about them.
+
+**Disconnections and a missing device are recorded** (`site_events`) while they happen, because the readings hide them once they have been sent later. Nothing is known about the time before the migration `0007`, or before the home was added, and `recorded_since` says so.
+
+- A job looks at all homes every 5 seconds (`crates/server/src/events.rs`), by the same rule as the notices of the pages (`judge` in `web/src/present/condition.ts`). Only what has lasted for 3 minutes is written, with its real start.
+- A disconnection begins when the connection was lost, which is noticed up to a minute late after a power cut, and ends up to 5 seconds late.
+- A missing device begins and ends at the time that the collector gives, so it also goes on and ends while the collector is away. That clock can be wrong, so it never begins before the newest reading, and never ends before the server has last heard that the device was missing. After a restart, only the start limits this. It also ends when the device is released.
+- **A time in which the server knew nothing is not blamed on a home**: a stop, a crash, or a failure of the database of more than a minute. Collectors have a minute to come back afterwards. For one that does, an event that was going on ends at the last moment of which the server knew something (`event_recording`), which does not move on before that minute is over, or several stops in a row would count as known. One that does not come back counts as offline since the start of the server. So a real disconnection within such a time can be missing.
+- If only the way to the server fails, for example the reverse proxy, every home has a disconnection. That is what it was, but not the fault of the homes. And two servers with one database would write and end the same event again and again.
+
+**How an event ended**: `ended` only if a reading or the collector has said so, `ongoing` only if something from the last 3 minutes says so. Everything else is `unknown`:
+
+- The readings stop. More than 3 minutes without any also make two events of one, as in `periods`.
+- A fault gets another code. The device shows only the first one, which can hide the other.
+- The device was missing and the collector is away.
+- The end lies in data of 15 minutes or an hour, which cannot tell a reading that says that it was over from one that says nothing.
+
+**Two lists**: everything that was still the case within the last 31 days, by the minute, and what ended before, as coarse as `periods` is for so long a time. What crosses the boundary is only in the first one.
+
+**New to a user**: each member of a home has two marks (`site_members`), for what is recorded and for the readings. The second one is the time of a reading and not of the clock, because a time without the grid is often sent hours later. An event is new if it began, or was recorded, after the mark, so it is not new again when it ends. Marks only go forward, and somebody who joins begins at that moment. If the page is opened during the seconds in which a collector sends its backlog, what comes last can be in the list without being new.
 
 ## Estimates and derived values
 

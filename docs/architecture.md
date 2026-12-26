@@ -26,7 +26,7 @@ flowchart LR
   end
   subgraph srv["server (one process)"]
     ING["Intake"] --> HUB["Live values<br/>in memory"]
-    JOB["Rollups and retention"]
+    JOB["Rollups, retention<br/>and events"]
     API["API for browsers"]
     HUB --> API
   end
@@ -48,7 +48,7 @@ The code is one Cargo workspace and one web project in the same repository. [AGE
 
 - **The collector stays simple.** It finds the device, reads raw values and delivers them. It sends every property that can be read, except those that identify the device and the property maps, and the server decides what to store and what it means. So a corrected decoder or a new use of a property needs no update of the collectors in people's homes.
 - **The collector opens the connection.** A home needs neither a public address nor an open port.
-- **The server is a single process.** The live state is in its memory, without Redis or a message queue. Everything in memory may be lost in a restart: collectors and pages come back by themselves and say what is needed again.
+- **The server is a single process.** The live state is in its memory, without Redis or a message queue. Everything in memory may be lost in a restart: collectors and pages come back by themselves and say what is needed again. What nobody could say again is written down, such as [when a home was disconnected](data.md#events).
 
 ## Decisions
 

@@ -4,7 +4,7 @@ What is still to be done. As of 2026-12-27.
 
 Done are the reference of the device, collector, server and rollups (stages 0 and 1), login, API and 「現在」 (2a), 「履歴」 (2b), accounts, homes, sharing, administration and the installable app (3), and the [server](deployment.md) with its backup (first part of 4). Since 2026-12-25 the server is in use, with a collector on a Raspberry Pi. The collector is released since 2026-12-27 (v0.1.0).
 
-Added since then are the health of the battery and times without the grid, 「現在」 as a dashboard, comparison with any period, reports of months and years, a choice of pictures for the flows, a menu that can be collapsed, the whole content of the dashboard on a phone, a choice of light or dark, and the name 「ひだまり」 with its icon.
+Added since then are the health of the battery and times without the grid, 「現在」 as a dashboard, comparison with any period, reports of months and years, a choice of pictures for the flows, a menu that can be collapsed, the whole content of the dashboard on a phone, a choice of light or dark, the name 「ひだまり」 with its icon, and the page 「お知らせ」 with a record of disconnections.
 
 ## Installation of the collector
 
@@ -27,7 +27,7 @@ The numbers are those of the [open questions](device-protocol.md#12-open-questio
 | Properties that are not updated in standby | 7 | Flows, energy |
 | Energy that can still be charged and discharged, compared with the display | 9 | Remaining time |
 | Solar `D1` during restraint | 16 | Marks for restraint |
-| Connection to the grid in a power cut | 15 | 「自立運転」 everywhere |
+| Connection to the grid in a power cut | 15 | 「自立運転」 everywhere, also in 「お知らせ」 after the readings were sent later |
 | Fault code (`89`) during a fault | 17 | Marks for faults, notifications |
 | `F5` while a large load such as a kettle is switched on and off. Stop the collector and run `tools/nichicon_el.py watch -i 1`. Is there a single value far above the load, or a negative one, right after switching? | – | [Highest power](data.md#power-within-a-minute) |
 | The device while it is read every second for a long time: slow or missing answers, the vendor's app. The first 24 hours were without trouble, even with two collectors on two computers for a while. If there is any, make the interval longer in the server | – | Everything |
@@ -55,6 +55,7 @@ On real phones, which need HTTPS for the installed app:
 | Choosing a period to compare with | iPhone, Android | Does the calendar open after the list of the system, and can it be closed? |
 | 「現在」 with each picture | Android | Does it move smoothly, and does the phone stay cool? On an iPhone it does |
 | 「現在」 on the first screen | iPhone, Android | Is the card of the battery whole? Does the bar keep clear of the line for going home? Can the line with the notices be read and opened? |
+| 「お知らせ」 | iPhone, Android | Can the bell be pressed easily? Does its dot go on all devices once the page was opened on one? |
 | Printing a report | iPhone, Android | Is it light and complete? A month should be one page of A4, a year two |
 
 A large display stays awake in the full view. Safari and Firefox on a computer have not been tried with the dashboard, the pictures of the flows and the reports at all.
@@ -68,7 +69,7 @@ Candidates in this order. None is promised.
 - For faults of the device, a collector that is disconnected, and a device that does not answer. Short interruptions are left out, and a recovery is told once. If wanted, a summary of the day before in the morning.
 - For whoever allows it on a device. Owners get everything at first, viewers choose.
 - With Web Push, which needs HTTPS and, on an iPhone, the installed app. The messages go through the servers of the browser vendors. That is the one exception to using no external service; it needs no contract, and the content is encrypted. An outage of the server itself cannot be told in this way.
-- With a list of events: faults, disconnections, changes of the mode, restraint. Most of them can be taken from the rollups for the past as well. Disconnections leave no trace there once the readings have been sent later, so they are recorded only from then on.
+- They lead to 「お知らせ」, which has the [record](data.md#events) that they need.
 - If one reading a minute is too slow for faults, the notifications of the device itself may help (question 8).
 
 ### 2. Electricity costs

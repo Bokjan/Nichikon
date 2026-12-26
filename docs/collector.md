@@ -120,7 +120,7 @@ The collector connects to `wss://<server>/collector/v1` with `Authorization: Bea
 |---|---|---|
 | `hello` | collector | Version, clock, and the remembered device. Has to arrive within 10 seconds |
 | `report` | collector | One or more readings |
-| `status` | collector | What has become of the device: found, moved, missing, another one, several |
+| `status` | collector | What has become of the device: found, moved, missing, another one, several. Its time is that at which the collector noticed it, also if it is sent again after `hello`: the server [records](data.md#events) by it since when the device was missing |
 | `ack` | server | Everything up to this number is stored; the collector deletes its copies |
 | `reject` | server | With a number: this report is refused, and only it is dropped. Without: the connection ends |
 | `live` | server | Starts or renews live readings |
