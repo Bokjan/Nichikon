@@ -27,6 +27,13 @@ function Invoke-Program([string] $Program, [string[]] $Arguments, [string] $Inpu
     Write-Host $text
     $text
 }
+# Runs install.ps1. Gives what it and the program say, and why it stopped, as one text as well.
+function Invoke-Script([scriptblock] $Script) {
+    $output = try { & $Script --log-level debug } catch { "$_" }
+    $text = ($output | ForEach-Object { "$_" }) -join "`n"
+    Write-Host $text
+    $text
+}
 function Assert([bool] $Condition, [string] $What) {
     if (-not $Condition) { throw "FAILED: $What" }
 }
@@ -107,7 +114,7 @@ try {
     $env:NICHIKON_RELEASE_URL = 'http://127.0.0.1:13680'
     $script = [scriptblock]::Create((Invoke-RestMethod "$env:NICHIKON_RELEASE_URL/install.ps1"))
 
-    $message = try { & $script --log-level debug; 'none' } catch { "$_" }
+    $message = Invoke-Script $script
     Assert ($message -match 'checksum') "a wrong checksum: $message"
     Assert ((Invoke-Program $installed @('status')) -match '(?m)^Service: *running') 'still running'
 
@@ -118,7 +125,7 @@ try {
     }
     $hash = (Get-FileHash $archive).Hash.ToLower()
     Set-Content -Encoding ascii $sums "$hash  nichikon-collector-windows-x64.zip"
-    $message = try { & $script --log-level debug; 'none' } catch { "$_" }
+    $message = Invoke-Script $script
     # There is still no server.
     Assert ($message -match 'The collector says above') "update: $message"
     Assert ((Get-Unsent) -ge $before) 'readings after the update'
