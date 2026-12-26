@@ -1,5 +1,5 @@
 import type { EnergyItem } from '../../api/client';
-import { addDays, formatDay, formatEnergy, withUnit } from '../../format';
+import { addDays, formatDay, formatDays, formatEnergy, withUnit } from '../../format';
 import { JOINER } from '../../noBreak';
 import { MARKS } from '../notes';
 import { averageOf, highestOf } from './average';
@@ -23,9 +23,27 @@ export function hoursText(hours: readonly number[]): string {
   return starts.map((start, index) => between(start, (ends[index] ?? start) + 1)).join('と');
 }
 
-/** 「2月3日（火） 19時～20時」 of a cell, counted from the start of a period. */
+/** The day of a cell, counted from the start of a period. */
+const dayOf = (from: string, cell: number) => addDays(from, Math.floor(cell / HOURS));
+
+/** 「2月3日（火） 19時～20時」 */
 export function cellText(from: string, cell: number): string {
-  return `${formatDay(addDays(from, Math.floor(cell / HOURS)))} ${hourText(cell % HOURS)}`;
+  return `${formatDay(dayOf(from, cell))} ${hourText(cell % HOURS)}`;
+}
+
+/**
+ * 「2月3日（火）・5日（木）の19時～20時」: days with the same hour are named together, and hours of the same days too.
+ * Hours that follow each other are not one time here, since the amount is that of each.
+ */
+function cellsText(from: string, cells: readonly number[]): string {
+  const hoursOfDays = new Map<string, string[]>();
+  for (const hour of new Set(cells.map((cell) => cell % HOURS))) {
+    const days = formatDays(
+      cells.filter((cell) => cell % HOURS === hour).map((cell) => dayOf(from, cell)),
+    );
+    hoursOfDays.set(days, [...(hoursOfDays.get(days) ?? []), hourText(hour)]);
+  }
+  return [...hoursOfDays].map(([days, hours]) => `${days}の${hours.join('と')}`).join('と');
 }
 
 /** What is known of a cell: the amount, `null` without any, and what is to know about it. */
@@ -88,7 +106,7 @@ export function heatText(
       `平均すると${hoursText(usual.hours)}が最も多く、${withUnit(1, '時間')}あたり${inKwh(usual.value)}です。`,
     cells.length > MOST_NAMED
       ? `${among}${withUnit(1, '時間')}の${name}の最大は${inKwh(most)}で、${withUnit(cells.length, '回')}ありました。`
-      : `${among}${name}が最も多かったのは、${cells.map((cell) => cellText(from, cell)).join('と')}の${inKwh(most)}です。`,
+      : `${among}${name}が最も多かったのは、${cellsText(from, cells)}で、${cells.length > 1 ? 'それぞれ' : ''}${inKwh(most)}です。`,
   ]
     .filter(Boolean)
     .join('');

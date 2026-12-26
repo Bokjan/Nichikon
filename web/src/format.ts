@@ -160,6 +160,18 @@ export function formatDay(date: string): string {
   return `${withUnit(month, '月')}${withUnit(day, '日')}（${weekdayName}）`;
 }
 
+/** 12月24日（木）・26日（土）: the month only where it is another one than before. */
+export function formatDays(dates: readonly string[]): string {
+  return dates
+    .map((date, index) => {
+      const { month, day, weekdayName } = partsOf(date);
+      const before = dates[index - 1];
+      const isSame = before !== undefined && partsOf(before).month === month;
+      return `${isSame ? '' : withUnit(month, '月')}${withUnit(day, '日')}（${weekdayName}）`;
+    })
+    .join('・');
+}
+
 /** 2026年12月24日（木） */
 export function formatFullDay(date: string): string {
   return `${withUnit(partsOf(date).year, '年')}${formatDay(date)}`;

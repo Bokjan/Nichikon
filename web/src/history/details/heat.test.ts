@@ -271,7 +271,7 @@ describe('what the colours say in words', () => {
   it('is what is usual, and the highest hour', () => {
     const change = (index: number) => (index === 30 ? { house_wh: 2000 } : usual(index));
     expect(say({ count: 5, change })).toBe(
-      '平均すると18時～19時が最も多く、1時間あたり1.2 kWhです。消費が最も多かったのは、6月2日（火） 6時～7時の2.0 kWhです。',
+      '平均すると18時～19時が最も多く、1時間あたり1.2 kWhです。消費が最も多かったのは、6月2日（火）の6時～7時で、2.0 kWhです。',
     );
     expect(say({ count: 5, change }, true)).toContain(
       'です。量が分かる時間の中で、消費が最も多かったのは、6月2日',
@@ -289,7 +289,7 @@ describe('what the colours say in words', () => {
     expect(say({ count: 30, begun: 5 * 24 + 1, change })).toContain('平均すると18時～19時');
     // 24 hours that are over, and one that goes on.
     expect(say({ count: 30, begun: 25, change })).toBe(
-      '消費が最も多かったのは、6月1日（月） 18時～19時の1.2 kWhです。',
+      '消費が最も多かったのは、6月1日（月）の18時～19時で、1.2 kWhです。',
     );
     expect(say({ count: 30, begun: 24, change })).toBe('');
     expect(say({ count: 30, begun: 0, change })).toBe('');
@@ -300,10 +300,48 @@ describe('what the colours say in words', () => {
       house_wh: index < count ? 1010 - 10 * index : 300,
     });
     expect(say({ change: highest(2) })).toBe(
-      '消費が最も多かったのは、6月1日（月） 0時～1時と6月1日（月） 1時～2時の1.0 kWhです。',
+      '消費が最も多かったのは、6月1日（月）の0時～1時と1時～2時で、それぞれ1.0 kWhです。',
     );
     expect(say({ change: highest(4) })).toBe('1時間の消費の最大は1.0 kWhで、4回ありました。');
     expect(say({ change: () => ({ house_wh: 49 }) })).toBe('');
+  });
+
+  it.each([
+    ['one day', [18], '6月1日（月）の18時～19時で、2.0 kWh'],
+    ['two days', [18, 42], '6月1日（月）・2日（火）の18時～19時で、それぞれ2.0 kWh'],
+    [
+      'three days',
+      [18, 66, 114],
+      '6月1日（月）・3日（水）・5日（金）の18時～19時で、それぞれ2.0 kWh',
+    ],
+    [
+      'different hours',
+      [18, 67],
+      '6月1日（月）の18時～19時と6月3日（水）の19時～20時で、それぞれ2.0 kWh',
+    ],
+    [
+      'an hour of two days and another one',
+      [18, 40, 66],
+      '6月1日（月）・3日（水）の18時～19時と6月2日（火）の16時～17時で、それぞれ2.0 kWh',
+    ],
+    [
+      'two hours of one day and one of another',
+      [18, 19, 42],
+      '6月1日（月）・2日（火）の18時～19時と6月1日（月）の19時～20時で、それぞれ2.0 kWh',
+    ],
+    [
+      'two months',
+      [18, 30 * 24 + 18, 31 * 24 + 18],
+      '6月1日（月）・7月1日（水）・2日（木）の18時～19時で、それぞれ2.0 kWh',
+    ],
+  ])('names days with the same hour together: %s', (_, highest, expected) => {
+    const change = (index: number) => ({ house_wh: highest.includes(index) ? 2000 : 300 });
+    expect(say({ count: 40, change })).toContain(`消費が最も多かったのは、${expected}です。`);
+  });
+
+  it('counts more than three days', () => {
+    const change = (index: number) => ({ house_wh: index % 24 === 18 && index < 96 ? 2000 : 300 });
+    expect(say({ count: 40, change })).toContain('1時間の消費の最大は2.0 kWhで、4回ありました。');
   });
 });
 

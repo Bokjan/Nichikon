@@ -433,7 +433,7 @@ describe('the hours', () => {
     expect(cells()).toHaveLength(720);
     expect([...cells().slice(2 * 24 + 18, 2 * 24 + 23)]).toEqual([5, 6, -1, -1, 5]);
     expect(text(item(HEAT))).toContain(
-      '消費が最も多かったのは、11月3日（火） 19時～20時の2.9 kWhです。',
+      '消費が最も多かったのは、11月3日（火）の19時～20時で、2.9 kWhです。',
     );
     expect(text(item(HEAT))).toContain('分からない時間です');
     await press('買電');
@@ -492,7 +492,7 @@ describe('the hours', () => {
       '8日',
     ]);
     expect(text(item(HEAT))).toContain('この週の消費を、日と時刻ごとに');
-    expect(text(item(HEAT))).toContain('11月3日（火） 19時～20時の2.9 kWhです。');
+    expect(text(item(HEAT))).toContain('11月3日（火）の19時～20時で、2.9 kWhです。');
     key('Home');
     expect(value()).toBe('11月2日（月） 0時～1時、消費 0.4 kWh');
     key('PageDown');
