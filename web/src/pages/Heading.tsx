@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useRef } from 'react';
 import { useLocation } from 'react-router';
+import { APP_NAME } from '../name';
 import { useBefore } from '../ui/visited';
 
 interface Props {
@@ -27,7 +28,7 @@ export function Heading({ title, className, children = title }: Props) {
   const isStaying = state?.stay === true;
   const before = useBefore();
   useEffect(() => {
-    document.title = `${title} - Nichikon`;
+    document.title = `${title} - ${APP_NAME}`;
   }, [title]);
   useEffect(() => {
     // This is the key of the page that the browser has loaded. One can come back to it.

@@ -197,7 +197,7 @@ describe('where another picture has to take its place', () => {
     fireEvent.click(button());
     const ticked = within(screen.getByRole('dialog')).getByRole('button', { pressed: true });
     expect(ticked.textContent).toMatch(
-      /^風景.*この端末のコントラストの設定では、「標準」を表示します。$/,
+      /^風景.*この端末のコントラストの設定に合わせて、「標準」を表示しています。$/,
     );
     unmount();
     await open('merged');

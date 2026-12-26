@@ -1,5 +1,6 @@
 import { Link, useLocation } from 'react-router';
 import type { Site } from '../api/client';
+import { APP_NAME } from '../name';
 import { useSession } from '../session/context';
 import { isOfAccount } from './account';
 import { Initial } from './Initial';
@@ -19,7 +20,7 @@ export function TopBar({ sites, site }: Props) {
   const isHere = isOfAccount(useLocation().pathname);
   const name = (
     <>
-      <span className={styles.name}>{site?.name ?? 'Nichikon'}</span>
+      <span className={styles.name}>{site?.name ?? APP_NAME}</span>
       {site && <SharedMark site={site} />}
     </>
   );

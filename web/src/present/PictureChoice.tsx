@@ -10,7 +10,7 @@ const NAME = '図を切り替える';
 /** Why the picture with the tick is not the one that is shown. On paper, there is no list. */
 const REASONS: Readonly<Record<Exclude<Instead, 'paper'>, string>> = {
   failed: `読み込めないため、「${PICTURES[0].name}」を表示しています。自動でもう一度試します。`,
-  colors: `この端末のコントラストの設定では、「${PICTURES[0].name}」を表示します。`,
+  colors: `この端末のコントラストの設定に合わせて、「${PICTURES[0].name}」を表示しています。`,
 };
 
 /** A small button that leads to the pictures of the flows, one of which is shown. */

@@ -52,7 +52,7 @@ describe('the account', () => {
     expect(path()).toBe('/account');
     expect(link.getAttribute('aria-current')).toBe('page');
     await waitFor(() => expect(document.activeElement).toBe(title));
-    expect(document.title).toBe('アカウント - Nichikon');
+    expect(document.title).toBe('アカウント - ひだまり');
     // The way back is the home that was shown before.
     const [present] = screen.getAllByRole('link', { name: '現在' });
     expect(present?.getAttribute('href')).toBe('/sites/2');

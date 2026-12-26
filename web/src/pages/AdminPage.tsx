@@ -8,6 +8,7 @@ import { browserZone, dateIn, formatFullDay, person, withUnit } from '../format'
 import { RESET_PAGE } from '../links';
 import { useMinute } from '../live/useMinute';
 import { useVisible } from '../live/useVisible';
+import { APP_NAME } from '../name';
 import { useSession } from '../session/context';
 import { Confirm } from '../settings/Confirm';
 import { useDone } from '../settings/Done';
@@ -105,7 +106,7 @@ function Administration() {
             timeZone={browserZone()}
             now={now}
             disclosure={`招待された人には、あなたのユーザー名（${account.username}）が表示されます。`}
-            message={`発電や蓄電池の様子を見られるアプリ「Nichikon」への招待です。リンクは${withUnit(7, '日以内')}に一度だけ使えます。`}
+            message={`発電や蓄電池の様子を見られるアプリ「${APP_NAME}」への招待です。リンクは${withUnit(7, '日以内')}に一度だけ使えます。`}
             issue={(body) => take(api.POST('/api/v1/admin/invitations', { body }))}
             withdraw={(invitation_id) => {
               const path = { invitation_id };
@@ -149,7 +150,7 @@ function Users({ users }: { users: readonly User[] }) {
             label="再設定リンク"
             path={RESET_PAGE}
             token={reset.token}
-            message={`Nichikonのパスワードを再設定するリンクです（ユーザー名：${reset.username}）。${withUnit(24, '時間以内')}に一度だけ使えます。`}
+            message={`「${APP_NAME}」のパスワードを再設定するリンクです（ユーザー名：${reset.username}）。${withUnit(24, '時間以内')}に一度だけ使えます。`}
           >
             <p>
               {person(reset.username)}のパスワードを再設定するリンクです。{withUnit(24, '時間以内')}

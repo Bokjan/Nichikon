@@ -4,6 +4,7 @@ import { createApi, type InvitationDetails, take } from '../api/client';
 import { ApiError, isTemporary } from '../api/errors';
 import { messageFor } from '../api/messages';
 import { browserZone, formatMoment, person, withUnit } from '../format';
+import { APP_NAME } from '../name';
 import { useSessionState, useStore } from '../session/context';
 import type { Session } from '../session/session';
 import { useAction } from '../settings/useAction';
@@ -202,7 +203,7 @@ function Invitation({ details, children }: { details: InvitationDetails; childre
     <>
       <p>
         {site_name === null
-          ? `${person(invited_by)}からNichikonに招待されています。太陽光発電や蓄電池の様子を、スマートフォンやパソコンで見られるアプリです。`
+          ? `${person(invited_by)}から「${APP_NAME}」に招待されています。太陽光発電や蓄電池の様子を、スマートフォンやパソコンで見られるアプリです。`
           : `${person(invited_by)}から「${site_name}」に招待されています。参加すると、太陽光発電や蓄電池の様子を、スマートフォンやパソコンで見られます。`}
       </p>
       {children}
@@ -214,7 +215,7 @@ function Invitation({ details, children }: { details: InvitationDetails; childre
 }
 
 const titleOf = ({ site_name }: InvitationDetails) =>
-  site_name === null ? 'Nichikonへの招待' : `「${site_name}」への招待`;
+  site_name === null ? `「${APP_NAME}」への招待` : `「${site_name}」への招待`;
 
 interface NewcomerProps {
   details: InvitationDetails;
@@ -322,7 +323,7 @@ function Member({ session, details, reason }: UserProps) {
       <p>
         {username}としてログインしています。
         {details.site_name === null
-          ? 'このアカウントで、すでにNichikonを使えます。'
+          ? `このアカウントで、すでに「${APP_NAME}」を使えます。`
           : `このアカウントでは、「${details.site_name}」をすでに見られます。`}
         この招待は未使用なので、ほかの人が使えます。
       </p>

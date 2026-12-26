@@ -3,6 +3,7 @@ import { type Invitation, type Member, type Site, take } from '../api/client';
 import { isNotFound } from '../api/errors';
 import { messageFor } from '../api/messages';
 import { dateIn, formatFullDay, person, withUnit } from '../format';
+import { APP_NAME } from '../name';
 import { useSession } from '../session/context';
 import { Page } from '../ui/Page';
 import { Group } from '../ui/Rows';
@@ -52,7 +53,7 @@ export function Sharing({ site, now }: { site: Site; now: number }) {
             timeZone={site.timezone}
             now={now}
             disclosure={`招待された人には、住まいの名前とあなたのユーザー名（${account.username}）が表示されます。`}
-            message={`「${site.name}」の発電や蓄電池の様子を見られるアプリ「Nichikon」への招待です。リンクは${withUnit(7, '日以内')}に一度だけ使えます。`}
+            message={`「${site.name}」の発電や蓄電池の様子を見られるアプリ「${APP_NAME}」への招待です。リンクは${withUnit(7, '日以内')}に一度だけ使えます。`}
             issue={(body) => take(api.POST('/api/v1/sites/{id}/invitations', { params, body }))}
             withdraw={(invitation_id) => {
               const path = { id: site.id, invitation_id };

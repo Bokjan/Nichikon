@@ -170,7 +170,7 @@ describe('the address', () => {
       'power 2026-12-24 2026-12-25',
       'summary 2026-12-24 2026-12-25',
     ]);
-    expect(document.title).toBe('2026年12月24日（木） 自宅の履歴 - Nichikon');
+    expect(document.title).toBe('2026年12月24日（木） 自宅の履歴 - ひだまり');
     expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }));
     for (const link of screen.getAllByRole('link', { name: '履歴' })) {
       expect(link.getAttribute('aria-current')).toBe('page');
@@ -623,7 +623,7 @@ describe('longer periods', () => {
       ...(kind === 'all' ? [] : [`periods ${limits}`]),
       `summary ${limits}`,
     ]);
-    expect(document.title).toBe(`${name} 自宅の履歴 - Nichikon`);
+    expect(document.title).toBe(`${name} 自宅の履歴 - ひだまり`);
     expect(drawn).toHaveLength(0);
     expect(bars).toHaveLength(3);
     expect(totals()).toContain('発電12.3 kWh');

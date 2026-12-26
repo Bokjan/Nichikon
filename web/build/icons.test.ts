@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { inflateSync } from 'node:zlib';
 import { expect, it } from 'vitest';
+import { APP_NAME } from '../src/name.ts';
 import { draw, ICONS, toLines } from './icons.ts';
 
 const read = (name: string) => readFileSync(`public/${name}`);
@@ -117,6 +118,11 @@ it('has bars in a tab that begin and end between pixels', () => {
   // A tab has 16 pixels, so one of them is as high as two units.
   for (const [, y, height] of bars) expect([Number(y) % 2, Number(height) % 2]).toEqual([0, 0]);
   expect(readFileSync('index.html', 'utf8')).toContain('rel="icon" href="/icon-tab.svg"');
+});
+
+it('has the same name wherever the browser reads it', () => {
+  expect([manifest.name, manifest.short_name]).toEqual([APP_NAME, APP_NAME]);
+  expect(readFileSync('index.html', 'utf8')).toContain(`<title>${APP_NAME}</title>`);
 });
 
 it('names the icons in the manifest as they are', () => {

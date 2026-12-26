@@ -585,7 +585,7 @@ describe('without a connection', () => {
     openApp('/sites/1');
     await heading('表示できません');
     const main = within(screen.getByRole('main'));
-    expect(main.getByText('Nichikon')).toBeDefined();
+    expect(main.getByText('ひだまり')).toBeDefined();
     expect(main.getByText(/サーバーに接続できません/).textContent).toContain('自動で表示します');
     // Nothing tells who has been here, or which homes there are.
     expect(document.body.textContent).not.toMatch(/alice|自宅|kW/);

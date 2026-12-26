@@ -179,7 +179,7 @@ describe('what there is room for', () => {
     size = { width: 89.5, height: 50 };
     await open();
     expect(isDashboard()).toBe(false);
-    fireEvent.click(screen.getByRole('button', { name: 'メニューをたたむ' }));
+    fireEvent.click(screen.getByRole('button', { name: 'メニューを畳む' }));
     await pass(0);
     expect(isDashboard()).toBe(true);
     resize(89.4, 50);
@@ -764,7 +764,7 @@ describe('the full view', () => {
   it('brings the menu back as it was, and is offered in the same windows', async () => {
     size = { width: 84, height: 50 };
     await open();
-    fireEvent.click(button('メニューをたたむ') as HTMLElement);
+    fireEvent.click(button('メニューを畳む') as HTMLElement);
     await press('全画面で表示');
     expect([hasMenu(), isDashboard()]).toEqual([false, true]);
     expect(button('メニューを広げる')).toBeNull();

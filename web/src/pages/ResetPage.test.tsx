@@ -67,7 +67,7 @@ describe('a link', () => {
   it('sets a new password and logs in', async () => {
     const { user, path, store } = openApp(LINK);
     const title = await heading(FORM);
-    expect(document.title).toBe(`${FORM} - Nichikon`);
+    expect(document.title).toBe(`${FORM} - ひだまり`);
     await waitFor(() => expect(document.activeElement).toBe(title));
     const name = field('ユーザー名');
     expect([name.value, name.autocomplete, name.readOnly]).toEqual(['alice', 'username', true]);

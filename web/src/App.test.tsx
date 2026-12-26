@@ -105,7 +105,7 @@ describe('the login', () => {
     await login(user, 'alice', 'secret');
     const title = await heading('実家');
     expect(address()).toBe('/sites/2?a=b');
-    expect(document.title).toBe('実家 - Nichikon');
+    expect(document.title).toBe('実家 - ひだまり');
     await waitFor(() => expect(document.activeElement).toBe(title));
   });
 
@@ -205,7 +205,7 @@ describe('the homes', () => {
     const title = await heading('実家');
     expect(address()).toBe('/sites/2');
     await waitFor(() => expect(document.activeElement).toBe(title));
-    expect(document.title).toBe('実家 - Nichikon');
+    expect(document.title).toBe('実家 - ひだまり');
     expect(screen.queryByText('7.77')).toBeNull();
     expect(FakeEventSource.open.map((source) => source.url)).toEqual(['/api/v1/sites/2/live']);
     expect(localStorage.getItem('nichikon.site')).toBe('2');
@@ -303,7 +303,7 @@ describe('what does not exist', () => {
   it.each(['/nothing', '/sites', '/sites/1/more'])('is a page of its own: %s', async (path) => {
     open(path);
     await heading('ページが見つかりません');
-    expect(document.title).toBe('ページが見つかりません - Nichikon');
+    expect(document.title).toBe('ページが見つかりません - ひだまり');
   });
 
   it('includes a home that is not shared any more', async () => {

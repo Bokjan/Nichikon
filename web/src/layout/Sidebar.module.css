@@ -41,21 +41,28 @@
   }
 }
 
-/* As high as the line with the heading of a screen, and its icon above the others. */
+/*
+ * As high as the line with the heading of a screen. The icon begins where the row of the present screen does, and the
+ * name where the other words do. Beside no words, the icon is above the middle of the others.
+ */
 .brand {
   display: flex;
   align-items: center;
-  gap: var(--space);
+  gap: calc(var(--middle) + var(--space) - 34 * var(--px));
   height: 2.75rem;
-  padding-inline-start: calc(var(--middle) - 10 * var(--px));
+  padding-inline-start: calc(8 * var(--px));
   overflow: clip;
   font-size: var(--type-large);
   font-weight: 700;
 }
 
+.sidebar[data-collapsed] .brand {
+  padding-inline-start: calc(var(--middle) - 18 * var(--px));
+}
+
 .icon {
-  width: calc(28 * var(--px));
-  height: calc(28 * var(--px));
+  width: calc(36 * var(--px));
+  height: calc(36 * var(--px));
 }
 
 .card {
@@ -105,7 +112,7 @@
   color: var(--text);
 }
 
-/* As wide as an icon. The first letter of the user and the icon of the app are larger, around the same middle. */
+/* As wide as an icon. The first letter of the user is larger, around the same middle. */
 .lead {
   display: grid;
   flex: none;

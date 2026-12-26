@@ -670,7 +670,7 @@ describe('the settings', () => {
       await user.click(link());
       const opened = await heading(title);
       expect(path()).toBe(`/sites/1/settings/${address}`);
-      expect(document.title).toBe(`${title}（自宅） - Nichikon`);
+      expect(document.title).toBe(`${title}（自宅） - ひだまり`);
       expect(document.activeElement).toBe(opened);
       // Still the same screen for the menu.
       expect(screen.getAllByRole('link', { name: '設定', current: 'page' })).toHaveLength(2);

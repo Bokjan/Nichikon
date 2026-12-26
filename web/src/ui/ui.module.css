@@ -251,8 +251,12 @@
   outline-offset: calc(-3 * var(--px));
 }
 
+/* Its sky and its wall are nearly as light as a light page. The line lies on its edge, whose corners it follows. */
 .icon {
   flex: none;
+  border-radius: 21.875%;
+  outline: 1px solid color-mix(in srgb, var(--border-control) 70%, transparent);
+  outline-offset: -1px;
 }
 
 /* Only for screen readers. */

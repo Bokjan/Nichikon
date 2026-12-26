@@ -1,6 +1,6 @@
 # Architecture
 
-Nichikon reads a home battery system (Nichicon ESS-T6XG1) in the local network, stores what it says on a server of its own, and shows it in a web app for phones and computers.
+Nichikon reads a home battery system (Nichicon ESS-T6XG1) in the local network, stores what it says on a server of its own, and shows it in a web app for phones and computers. Its users know the app as 「ひだまり」.
 
 The names of the parts are `collector`, `server` and `web`. The programs are called `nichikon-collector`, `nichikon-server` and so on. In the code, a `site` is a home, and a `viewer` is a user with whom a home is shared. The interface has [words of its own](ui.md#glossary) for them.
 

@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from 'react';
 import type { Site } from '../api/client';
+import { APP_NAME } from '../name';
 import ui from '../ui/ui.module.css';
 import { AccountLinks } from './AccountLinks';
 import { HomeSwitcher } from './HomeSwitcher';
@@ -35,10 +36,8 @@ export function Sidebar({ sites, site }: Props) {
       onScroll={place}
     >
       <p className={styles.brand}>
-        <span className={styles.lead}>
-          <img src="/icon.svg" alt="" className={`${ui.icon} ${styles.icon}`} />
-        </span>
-        <span className={styles.words}>Nichikon</span>
+        <img src="/icon.svg" alt="" className={`${ui.icon} ${styles.icon}`} />
+        <span className={styles.words}>{APP_NAME}</span>
       </p>
       {(site || sites.length > 1) && (
         <div className={card}>
@@ -54,7 +53,7 @@ export function Sidebar({ sites, site }: Props) {
         {/* Its name says what it does, and for screen readers nothing is hidden. So it has no `aria-expanded`. */}
         <button type="button" className={styles.row} onClick={() => collapseMenu(!isCollapsed)}>
           <span className={styles.lead}>{isCollapsed ? <ExpandIcon /> : <CollapseIcon />}</span>
-          <Words>{isCollapsed ? 'メニューを広げる' : 'メニューをたたむ'}</Words>
+          <Words>{isCollapsed ? 'メニューを広げる' : 'メニューを畳む'}</Words>
         </button>
         <AccountLinks />
       </div>

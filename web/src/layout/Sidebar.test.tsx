@@ -42,7 +42,7 @@ describe('the button that collapses the menu', () => {
     const { user } = openApp('/sites/1');
     await heading('自宅');
     const button = toggle();
-    expect([button.textContent, isCollapsed(), tips()]).toEqual(['メニューをたたむ', false, []]);
+    expect([button.textContent, isCollapsed(), tips()]).toEqual(['メニューを畳む', false, []]);
     act(() => button.focus());
     await user.keyboard('{Enter}');
     expect(isCollapsed()).toBe(true);
@@ -50,7 +50,7 @@ describe('the button that collapses the menu', () => {
     expect(names('button')).toEqual(['住まい 自宅', 'メニューを広げる']);
     await user.keyboard(' ');
     expect([isCollapsed(), document.activeElement]).toEqual([false, button]);
-    expect(names('button')).toEqual(['住まい 自宅', 'メニューをたたむ']);
+    expect(names('button')).toEqual(['住まい 自宅', 'メニューを畳む']);
   });
 
   it('takes no word from screen readers, and shows them beside the icons', async () => {

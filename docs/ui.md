@@ -51,7 +51,7 @@ The web app is in Japanese only. Its everyday screens are 「現在」 (the pres
 
 「標準」 is the cross with the house in the middle, 「合流」 joins what comes in and divides it again, and 「風景」 is a house under the sky. A button in the card changes them. The choice is kept in the browser and not with the account, because a display on a wall and a phone can differ.
 
-- All of them have the same words for screen readers, which a test compares. `present/pictures.tsx` has the list.
+- All of them have the same words for screen readers, which a test compares, except that 「標準」 says 「太陽光」 where the others say 「発電」, as it is written in them. `present/pictures.tsx` has the list.
 - If a picture cannot be loaded, 「標準」 is shown and the list says so. It is tried again by itself. The same goes for 「風景」 with high contrast, where scenery would only disturb.
 - **「合流」 claims no more than is known.** The bands of a side are shares of the sum of that side, and nothing says which part goes where. If one value of a side is unknown, the side has no shares. 「合計」 is the sum of the sources. It is left out if the two sides differ by more than 0.03 kW, because the values of the device are [read one after the other](device-protocol.md) and often differ a little; with less tolerance it would flicker.
 - **「風景」 is decoration around the same numbers.** Light and panels follow the generated power, the windows the used one. The hour is that of the home, by the clock of the server. Sunrise and sunset are those of the middle of Japan, up to an hour off elsewhere, and there is no weather. Old values have no hour, sun, light or movement. A battery with an unknown charge is hatched and not empty.
@@ -224,6 +224,7 @@ Texts are short, polite (「です・ます」) and explain the technology only 
 
 | Word | Meaning and use | Not |
 |---|---|---|
+| ひだまり | The app itself, everywhere users see it. In a sentence always in 「」, since it is a common word (a place in the sun). `web/src/name.ts` | Nichikon, which reads like the name of the manufacturer |
 | 住まい | A home (`site`) as something in the app. In ordinary phrases such as 「家で使った分」, 家 stays | 家, 軒 (count with 「か所」 or 「一つ」) |
 | 所有者, 共有している相手 | Owner, and the people with whom a home is shared | 住まいの所有者, 見られる人, 閲覧者 |
 | 招待された人 | Who receives an invitation | 招待した人 |
@@ -249,11 +250,11 @@ Texts are short, polite (「です・ます」) and explain the technology only 
 | 別の機器を検出, 複数の機器を検出, 応答なし | What the collector found, in 「システム」 | 別の機器 alone |
 | 現在 | The name of the screen, also as a dashboard. For the moment itself 「今」 | 看板, ダッシュボード |
 | 全画面で表示, 全画面表示を終了, メニューを表示 | Begins the full view, ends it, and ends it where the browser has not given all of the screen | – |
-| メニューをたたむ, メニューを広げる | Only changes the width of the menu | メニューを閉じる, メニューを開く |
+| メニューを畳む, メニューを広げる | Only changes the width of the menu | メニューを閉じる, メニューを開く |
 | 図の切り替え, 図を切り替える | The list of the pictures of the flows, and its button | – |
 | 標準, 合流, 風景 | Names of these pictures | – |
 | 合計 | In 「合流」, what comes in altogether | – |
-| aliceさん | A user as the owner of a home, in lists | alice alone |
+| aliceさん | A user, wherever they are spoken of. Without 「さん」 only the user name itself: 「ユーザー名」, the lists of users, 「aliceとしてログイン」 | alice alone |
 | 外観 | Light or dark, with 「自動」, 「ライト」 and 「ダーク」, as in the systems | テーマ |
 | 前日比 | In 「現在」 | 昨日比 |
 | ポイント | Difference of two percentages | pt, % |

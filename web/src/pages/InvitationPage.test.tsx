@@ -69,7 +69,7 @@ describe('somebody without an account', () => {
     const { user, path, store } = openApp(LINK);
     const title = await heading(TITLE);
     await waitFor(() => expect(document.activeElement).toBe(title));
-    expect(document.title).toBe(`${TITLE} - Nichikon`);
+    expect(document.title).toBe(`${TITLE} - ひだまり`);
     expect(screen.getByText(/aliceさんから「山の家」に招待されています/)).toBeDefined();
     expect(screen.getByText(/まで使えます/)).toBeDefined();
     expect(screen.getByText(/aliceさんにも表示されます/)).toBeDefined();
@@ -96,8 +96,8 @@ describe('somebody without an account', () => {
   it('is led to adding a home if the invitation is only for the server', async () => {
     server.invited.set(TOKEN, { invited_by: 'admin', site: null });
     const { user } = openApp(LINK);
-    await heading('Nichikonへの招待');
-    expect(screen.getByText(/adminさんからNichikonに招待されています/)).toBeDefined();
+    await heading('「ひだまり」への招待');
+    expect(screen.getByText(/adminさんから「ひだまり」に招待されています/)).toBeDefined();
     expect(screen.queryByRole('button', { name: /アカウントをお持ちの/ })).toBeNull();
     await fill(user);
     await heading('住まいを追加');
@@ -106,7 +106,7 @@ describe('somebody without an account', () => {
   it('is told that an account needs no invitation to the server', async () => {
     server.invited.set(TOKEN, { invited_by: 'admin', site: null });
     const { user } = openApp(LINK);
-    await heading('Nichikonへの招待');
+    await heading('「ひだまり」への招待');
     expect(screen.getByText(/アカウントをお持ちなら、この招待は不要です/)).toBeDefined();
     await user.click(screen.getByRole('link', { name: 'アカウントをお持ちの方はログイン' }));
     await heading('ログイン');
@@ -277,8 +277,8 @@ describe('somebody with an account', () => {
     server.user = 'bob';
     server.invited.set(TOKEN, { invited_by: 'admin', site: null });
     openApp(LINK);
-    await heading('Nichikonへの招待');
-    expect(screen.getByText(/すでにNichikonを使えます/)).toBeDefined();
+    await heading('「ひだまり」への招待');
+    expect(screen.getByText(/すでに「ひだまり」を使えます/)).toBeDefined();
   });
 
   it('is not taken for somebody who has logged in in another tab', async () => {
