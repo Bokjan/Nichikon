@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react';
 import { type Site, take } from '../api/client';
 import { isNotFound } from '../api/errors';
 import { messageFor, withdrawnText } from '../api/messages';
+import { type Appearance, chooseAppearance, useAppearance } from '../appearance';
 import { browserZone, dateIn, formatFullDay, person, withUnit } from '../format';
 import { ReloadIcon } from '../layout/icons';
 import { useSites } from '../layout/Layout';
@@ -15,6 +16,7 @@ import { useDone } from '../settings/Done';
 import styles from '../settings/Settings.module.css';
 import { Page } from '../ui/Page';
 import { FactRow, Group, LinkRow } from '../ui/Rows';
+import { Segments } from '../ui/Segments';
 import ui from '../ui/ui.module.css';
 
 /** 「アカウント」: what concerns the user and not a home. */
@@ -51,6 +53,7 @@ export function AccountPage() {
         />
         {is_admin && <LinkRow to="/admin" label="サーバーの管理" />}
       </Group>
+      <Look />
       <Logout />
       <Group>
         <ReloadRow />
@@ -59,6 +62,33 @@ export function AccountPage() {
       {/* Last, since it can come a moment later than the rest. */}
       <InstallHint />
     </Page>
+  );
+}
+
+const APPEARANCES: readonly { value: Appearance; name: string }[] = [
+  { value: 'system', name: '自動' },
+  { value: 'light', name: 'ライト' },
+  { value: 'dark', name: 'ダーク' },
+];
+
+/** Light or dark. It belongs to this browser and not to the account: a screen on the wall can stay dark. */
+function Look() {
+  return (
+    <Group title="外観">
+      <li className={styles.entry}>
+        <div>
+          <p className={styles.muted}>
+            「自動」では、この端末の設定に合わせます。ほかの端末の表示は変わりません。
+          </p>
+        </div>
+        <Segments
+          legend="外観"
+          options={APPEARANCES}
+          value={useAppearance()}
+          onChoose={chooseAppearance}
+        />
+      </li>
+    </Group>
   );
 }
 

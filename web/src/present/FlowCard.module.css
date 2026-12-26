@@ -19,8 +19,8 @@
   --on-sky: #36404b;
 }
 
-@media screen and (prefers-color-scheme: dark) {
-  .card[data-behind] {
+@media screen {
+  :where(:root[data-scheme="dark"]) .card[data-behind] {
     --on-sky: #e6ebf0;
   }
 }

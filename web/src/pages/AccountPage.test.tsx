@@ -109,6 +109,21 @@ describe('the account', () => {
   });
 });
 
+describe('light and dark', () => {
+  it('can be chosen for this browser', async () => {
+    const { user } = openApp('/account');
+    await heading('アカウント');
+    const choices = within(screen.getByRole('group', { name: '外観' }));
+    const chosen = () => choices.getByRole('button', { pressed: true }).textContent;
+    expect(chosen()).toBe('自動');
+    await user.click(choices.getByRole('button', { name: 'ダーク' }));
+    expect(chosen()).toBe('ダーク');
+    expect(localStorage.getItem('nichikon.appearance')).toBe('dark');
+    // It is about what is seen, not about who is logged in.
+    expect(server.requests.some((one) => /^(POST|PUT|PATCH)/.test(one))).toBe(false);
+  });
+});
+
 describe('the password', () => {
   const screenText = () => screen.getByRole('main').textContent;
   const row = () => screen.getByRole('link', { name: /^パスワード/ });

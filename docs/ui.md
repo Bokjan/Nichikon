@@ -177,7 +177,8 @@ The history is for looking things up, a report is for reading: one page about a 
 - What can be touched is at least 44 px high.
 - Everything also works with the keyboard and a screen reader: charts are sliders with a summary, and a new period is announced. Values that change all the time are not read out, and a band is read out once.
 - Colour is never the only sign. With high contrast of the system (`forced-colors`), surfaces get borders, and the colours of data stay.
-- Movement stops if the system asks for less of it. Dark mode follows the system.
+- Movement stops if the system asks for less of it.
+- **Light or dark** is that of the system, unless one of them is chosen in 「アカウント」. The choice belongs to the browser, so that a display on a wall can stay dark. `data-scheme` of the page says which one it is, and style sheets go by that and never by `prefers-color-scheme`. A small script of its own (`src/early.js`) sets it before the first paint, or a dark page would begin with a white flash.
 - **Paper is always light** and keeps the layout of the screen, with smaller text and the name of the home. The flows are 「標準」 there, and cards that were not loaded are left out, since 「－」 would look like a missing value. Look at a PDF from Chrome after a change, upright and across.
 - A small window of a PC shows the numbers of the picture without scrolling: its card is never higher than the window.
 - A control that has reached its end is `aria-disabled`, not `disabled`; otherwise it would lose the focus. If something with the focus disappears, the focus goes to what took its place.
@@ -252,6 +253,7 @@ Texts are short, polite (「です・ます」) and explain the technology only 
 | 標準, 合流, 風景 | Names of these pictures | – |
 | 合計 | In 「合流」, what comes in altogether | – |
 | aliceさん | A user as the owner of a home, in lists | alice alone |
+| 外観 | Light or dark, with 「自動」, 「ライト」 and 「ダーク」, as in the systems | テーマ |
 | 前日比 | In 「現在」 | 昨日比 |
 | ポイント | Difference of two percentages | pt, % |
 | 11月30日の週 | A week, by its first day | 「11月30日～」 alone |

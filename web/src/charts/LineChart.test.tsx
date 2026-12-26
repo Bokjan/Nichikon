@@ -1,5 +1,6 @@
 import { act, render } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
+import { followAppearance } from '../appearance';
 import LineChart from './LineChart';
 import type { Lines } from './option';
 
@@ -103,8 +104,10 @@ it('is drawn again only when there is something new', () => {
 
 it('follows the colour scheme, its size and the resolution', () => {
   const { unmount } = render(<LineChart {...lines} />);
+  const stop = followAppearance();
   act(() => (matchMedia('') as unknown as { become: (dark: boolean) => void }).become(true));
   change('dark');
+  stop();
   expect(charts[0]?.setOption).toHaveBeenCalledTimes(2);
 
   resized();

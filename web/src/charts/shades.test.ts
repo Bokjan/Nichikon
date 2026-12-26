@@ -48,7 +48,7 @@ function contrast(one: string, other: string): number {
 
 describe('the shades', () => {
   /** What the style sheet says of a name in the light and in the dark, which only has what differs. */
-  const [light = '', dark = ''] = tokens.split('@media screen and (prefers-color-scheme: dark)');
+  const [light = '', dark = ''] = tokens.split('[data-scheme="dark"]');
   const read = (name: string, isDark: boolean): string => {
     const find = (sheet: string) => new RegExp(`--${name}: ([^;]+);`).exec(sheet)?.[1];
     const value = (isDark ? find(dark) : undefined) ?? find(light) ?? '';

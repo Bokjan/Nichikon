@@ -1,13 +1,14 @@
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vitest/config';
 import { compress } from './build/compress.ts';
+import { early } from './build/early.ts';
 import { worker } from './build/worker.ts';
 
 /** Where `pnpm dev` finds the server. */
 const server = process.env.NICHIKON_DEV_SERVER ?? 'http://127.0.0.1:8080';
 
 export default defineConfig({
-  plugins: [react(), worker(), compress()],
+  plugins: [react(), early(), worker(), compress()],
   build: {
     // Small images would become data: URLs, which the Content-Security-Policy does not allow.
     assetsInlineLimit: 0,

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { isDark, watchScheme } from '../appearance';
 import { readRem } from './geometry';
 import type { Theme } from './option';
 
@@ -20,14 +21,15 @@ export function useLook(): { isDark: boolean; isPaper: boolean; resolution: numb
   useEffect(() => {
     const update = () => setLook(readLook());
     const queries = [
-      matchMedia('(prefers-color-scheme: dark)'),
       // Everything has the width of the paper by then, and nothing else says so before it is printed.
       matchMedia('print'),
       // Changes with the zoom of the browser, and when the window moves to another screen.
       matchMedia(`(resolution: ${look.resolution}dppx)`),
     ];
     for (const query of queries) query.addEventListener('change', update);
+    const stop = watchScheme(update);
     return () => {
+      stop();
       for (const query of queries) query.removeEventListener('change', update);
     };
   }, [look.resolution]);
@@ -36,7 +38,7 @@ export function useLook(): { isDark: boolean; isPaper: boolean; resolution: numb
 
 function readLook() {
   return {
-    isDark: matchMedia('(prefers-color-scheme: dark)').matches,
+    isDark: isDark(),
     isPaper: matchMedia('print').matches,
     resolution: window.devicePixelRatio,
   };

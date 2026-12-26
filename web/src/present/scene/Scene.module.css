@@ -89,8 +89,8 @@
   flex-direction: column;
 }
 
-@media screen and (prefers-color-scheme: dark) {
-  .whole {
+@media screen {
+  :where(:root[data-scheme="dark"]) .whole {
     --night-top: #0b1120;
     --night-mid: #121b32;
     --night-low: #202c4a;

@@ -1,5 +1,6 @@
 import { act, render } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
+import { followAppearance } from '../appearance';
 import HeatCanvas from './HeatCanvas';
 import { useShades } from './shades';
 
@@ -69,6 +70,7 @@ function Shaded() {
 it('is painted again with other colours when it gets dark, and for paper', () => {
   const root = document.documentElement.style;
   root.setProperty('--house-shades', 'pale deep');
+  const stop = followAppearance();
   render(<Shaded />);
   const count = filled.length;
   root.setProperty('--house-shades', 'black white');
@@ -82,4 +84,5 @@ it('is painted again with other colours when it gets dark, and for paper', () =>
   filled = [];
   act(() => changes.forEach((tell) => void tell()));
   expect(filled.map(([color]) => color)).toContain('deep');
+  stop();
 });

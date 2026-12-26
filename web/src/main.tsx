@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router';
 import { App } from './App';
+import { followAppearance } from './appearance';
 import { watchInstall } from './pwa/install';
 import { registerWorker } from './pwa/register';
 import { reloadForMissingParts } from './reload';
@@ -12,6 +13,7 @@ import './styles/base.css';
 // Before the style sheets of the screens, which say more about the same things.
 import './ui/ui.module.css';
 
+followAppearance();
 reloadForMissingParts();
 watchInstall();
 registerWorker();

@@ -17,7 +17,7 @@
 }
 
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
 
   --solar: #d9551a;
   --grid: #257de0;
@@ -118,9 +118,11 @@
   --safe-left: env(safe-area-inset-left, 0px);
 }
 
-/* Not on paper, whatever the screen has. */
-@media screen and (prefers-color-scheme: dark) {
-  :root {
+/* Chosen here or by the system, see `appearance.ts`. Not on paper, whatever the screen has. */
+@media screen {
+  :root:where([data-scheme="dark"]) {
+    color-scheme: dark;
+
     --solar: #e76624;
     --grid: #5ca1f3;
     --sold: #fdb0d4;
@@ -164,12 +166,6 @@
     --shadow-card: none;
     --shadow-thumb: none;
     --shadow-float: 0 4px 16px rgb(0 0 0 / 50%);
-  }
-}
-
-@media print {
-  :root {
-    color-scheme: light;
   }
 }
 
