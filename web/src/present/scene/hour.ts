@@ -35,7 +35,10 @@ const HEIGHT_AT_RISE = -0.833;
 
 const radians = (degrees: number) => (degrees * Math.PI) / 180;
 
-/** When the sun rises and sets on a day of the year, in hours of the clock. Right to a few minutes in most of Japan. */
+/**
+ * When the sun rises and sets on a day of the year, in hours of the clock. Right to a few minutes in the middle of Japan,
+ * and up to an hour or so off at its ends.
+ */
 export function daylight(dayOfYear: number): { rise: number; set: number } {
   const sinceSpring = (2 * Math.PI * (dayOfYear - 81)) / 365;
   const declination = radians(23.45) * Math.sin(sinceSpring);

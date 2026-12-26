@@ -6,23 +6,29 @@ const MARGIN = '400px 0px';
 /** Whether an element is on the screen, or nearly. */
 export function useNear(element: RefObject<HTMLElement | null>): boolean {
   const [isNear, setNear] = useState(false);
-  useEffect(() => {
-    if (!element.current) return;
-    const observer = new IntersectionObserver(
-      // If several came at once, the last one is how it is now.
-      (entries) => setNear(entries.at(-1)?.isIntersecting === true),
-      { rootMargin: MARGIN },
-    );
-    observer.observe(element.current);
-    return () => observer.disconnect();
-  }, [element]);
+  useEffect(() => observe(element.current, setNear), [element]);
   return isNear;
 }
 
-/** Whether it has ever been there. */
+/** Whether it has ever been there. Nobody looks any more after that. */
 export function useSeen(element: RefObject<HTMLElement | null>): boolean {
-  const isNear = useNear(element);
   const [isSeen, setSeen] = useState(false);
-  if (isNear && !isSeen) setSeen(true);
+  useEffect(() => {
+    if (isSeen) return;
+    return observe(element.current, (isNear) => {
+      if (isNear) setSeen(true);
+    });
+  }, [element, isSeen]);
   return isSeen;
+}
+
+function observe(element: HTMLElement | null, tell: (isNear: boolean) => void) {
+  if (!element) return;
+  const observer = new IntersectionObserver(
+    // If several came at once, the last one is how it is now.
+    (entries) => tell(entries.at(-1)?.isIntersecting === true),
+    { rootMargin: MARGIN },
+  );
+  observer.observe(element);
+  return () => observer.disconnect();
 }
