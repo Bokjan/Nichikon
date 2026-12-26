@@ -65,10 +65,7 @@ export function Columns(props: Props) {
         />
         <Battery reading={reading} estimate={live.state?.estimate ?? null} isStale={isStale} />
       </div>
-      <div
-        className={`${ui.card} ${styles.totals}`}
-        data-coming={today.energy.value === null || undefined}
-      >
+      <div className={ui.card} data-coming={today.energy.value === null || undefined}>
         <Totals energy={today.energy} power={today.power.value} {...{ site, isStale, yesterday }} />
       </div>
       <div
