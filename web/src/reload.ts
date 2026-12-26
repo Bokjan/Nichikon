@@ -1,4 +1,8 @@
+import { ownVersion } from './pwa/version';
+
 const KEY = 'nichikon.reloaded';
+/** Which build it was that has been loaded again. */
+const BUILD_KEY = 'nichikon.reloaded.build';
 /** For parts that are missing. */
 const PAUSE_MS = 60_000;
 /** For an update. The old page still works for the most part, so there is no hurry. */
@@ -12,12 +16,13 @@ const reloadPage: Reload = () => window.location.reload();
 
 /**
  * Loads the page again when a part of the program is missing on the server. That happens to pages
- * that were opened before an update. If it has not helped a moment ago, it would not help now.
+ * that were opened before an update. If the same build comes again, it has not helped and never will: some
+ * parts are tried again each minute, and the page would disappear under its user each time.
  *
  * The error takes its course meanwhile, and a message is shown.
  */
 export function reloadForMissingParts(reload = reloadPage): () => void {
-  const listener = () => void reloadOnce(PAUSE_MS, () => true, reload);
+  const listener = () => void reloadOnce(PAUSE_MS, isNewBuild, reload);
   window.addEventListener('vite:preloadError', listener);
   return () => window.removeEventListener('vite:preloadError', listener);
 }
@@ -77,9 +82,15 @@ function hasReloaded(pause: number): boolean {
   }
 }
 
+const build = () => ownVersion() ?? '';
+
+/** Not called if nothing can be remembered. */
+const isNewBuild = () => sessionStorage.getItem(BUILD_KEY) !== build();
+
 function remember(): boolean {
   try {
     sessionStorage.setItem(KEY, String(Date.now()));
+    sessionStorage.setItem(BUILD_KEY, build());
     return true;
   } catch {
     return false;

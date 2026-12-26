@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { Plugin } from 'vite';
 
 const SOURCE = '/src/early.js';
@@ -10,7 +11,7 @@ const SOURCE = '/src/early.js';
  * files, so it is there at once.
  */
 export function early(): Plugin {
-  const source = readFileSync(new URL(`..${SOURCE}`, import.meta.url), 'utf8');
+  const source = readFileSync(join(import.meta.dirname, '..', SOURCE), 'utf8');
   const hash = createHash('sha256').update(source).digest('hex').slice(0, 8);
   const name = `assets/early-${hash}.js`;
   let isBuild = false;

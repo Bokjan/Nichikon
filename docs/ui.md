@@ -179,7 +179,7 @@ The history is for looking things up, a report is for reading: one page about a 
 - Everything also works with the keyboard and a screen reader: charts are sliders with a summary, and a new period is announced. Values that change all the time are not read out, and a band is read out once.
 - Colour is never the only sign. With high contrast of the system (`forced-colors`), surfaces get borders, and the colours of data stay.
 - Movement stops if the system asks for less of it.
-- **Light or dark** is that of the system, unless one of them is chosen in 「アカウント」. The choice belongs to the browser, so that a display on a wall can stay dark. `data-scheme` of the page says which one it is, and style sheets go by that and never by `prefers-color-scheme`. A small script of its own (`src/early.js`) sets it before the first paint, or a dark page would begin with a white flash.
+- **Light or dark** is that of the system, unless one of them is chosen in 「アカウント」. The choice belongs to the browser, so that a display on a wall can stay dark. `data-scheme` of the page says which one it is, and style sheets go by that and never by `prefers-color-scheme`. A small script of its own (`src/early.js`) sets it before the first paint, or a dark page would begin with a white flash. While the system forces its own colours upon the page, the choice does not count, because the background is that of the system.
 - **Paper is always light** and keeps the layout of the screen, with smaller text and the name of the home. The flows are 「標準」 there, and cards that were not loaded are left out, since 「－」 would look like a missing value. Look at a PDF from Chrome after a change, upright and across.
 - A small window of a PC shows the numbers of the picture without scrolling: its card is never higher than the window.
 - A control that has reached its end is `aria-disabled`, not `disabled`; otherwise it would lose the focus. If something with the focus disappears, the focus goes to what took its place.
@@ -212,7 +212,7 @@ The history is for looking things up, a report is for reading: one page about a 
 
 - 「現在」 reloads by itself after 5 minutes without input, since it may hang on a wall.
 - Everywhere else a notice with a button appears, because somebody may be reading or typing, or a credential may be on the screen. Going to 「現在」 or another period of the history reloads as well, since only the address matters there.
-- Before a reload, the app checks that the server really gives a page, and it reloads by itself at most once in 10 minutes.
+- Before a reload, the app checks that the server really gives a page, and it reloads by itself at most once in 10 minutes. For a part of the program that is missing, it does so only once for each build.
 
 **An installed app** has neither an address bar nor the buttons of a browser. So every screen has a way to others, there are no links to other sites, and only there 「アカウント」 has 「画面を再読み込み」. Keep the edges free with `env(safe-area-inset-*)`, and leave the status bar of iOS as it is: with `black-translucent`, its text is always white and cannot be read in light mode. The icons are made from `web/public/icon.svg` with `pnpm icons`; a test checks that they match.
 

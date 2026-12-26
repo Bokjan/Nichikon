@@ -70,11 +70,6 @@
     min-height: 2.75rem;
     margin-bottom: 1rem;
   }
-
-  /* As the other screens. See `Layout.module.css`. */
-  [data-menu="collapsed"] .page {
-    margin-left: 0;
-  }
 }
 
 /* The bar at the top of a phone has the home, but paper has no such bar. */

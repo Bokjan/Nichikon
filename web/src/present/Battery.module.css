@@ -84,6 +84,13 @@
   transform: translateX(100%);
 }
 
+/* Standing still, it would look like two amounts. */
+@media print {
+  .change {
+    display: none;
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .change::after {
     animation: change 2.8s ease-in-out infinite;

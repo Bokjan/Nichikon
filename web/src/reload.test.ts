@@ -11,8 +11,13 @@ const update = async () => {
   return result;
 };
 let stop: () => void;
+/** As the build writes it into the page. */
+const setBuild = (version: string) => {
+  document.head.innerHTML = `<meta name="version" content="${version}" />`;
+};
 
 beforeEach(() => {
+  setBuild('one');
   vi.useFakeTimers();
   sessionStorage.clear();
   reload.mockReset();
@@ -22,7 +27,10 @@ beforeEach(() => {
   stop = reloadForMissingParts(reload);
 });
 
-afterEach(() => stop());
+afterEach(() => {
+  stop();
+  document.head.innerHTML = '';
+});
 
 /** A part of the program could not be loaded. */
 async function fail() {
@@ -37,8 +45,14 @@ it('reloads once, and not for ever', async () => {
   vi.advanceTimersByTime(30_000);
   await fail();
   expect(reload).toHaveBeenCalledTimes(1);
+  // The same build has come again, and a picture that cannot be loaded is tried again each minute.
+  for (let minute = 0; minute < 15; minute++) {
+    vi.advanceTimersByTime(60_000);
+    await fail();
+  }
+  expect(reload).toHaveBeenCalledTimes(1);
   // The next update.
-  vi.advanceTimersByTime(60_000);
+  setBuild('two');
   await fail();
   expect(reload).toHaveBeenCalledTimes(2);
 });

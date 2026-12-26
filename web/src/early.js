@@ -7,6 +7,8 @@
   } catch {
     // Nothing can be stored, so nothing has been chosen.
   }
+  // With forced colours, the background is that of the system.
+  if (matchMedia('(forced-colors: active)').matches) chosen = null;
   const isDark =
     chosen === 'dark' || (chosen !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
   document.documentElement.dataset.scheme = isDark ? 'dark' : 'light';

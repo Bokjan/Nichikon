@@ -10,7 +10,8 @@ let present: string | null = null;
 let answers = 0;
 
 /** Written into the page by the build. `pnpm dev` has none. */
-const own = () => document.querySelector<HTMLMetaElement>('meta[name="version"]')?.content;
+export const ownVersion = () =>
+  document.querySelector<HTMLMetaElement>('meta[name="version"]')?.content;
 
 /** To be called for each answer of the API. A server that does not deliver the pages itself says nothing. */
 export function hearVersion({ headers }: Response): void {
@@ -27,7 +28,7 @@ export const countAnswers = () => answers;
 
 /** The build that the server has instead of this one, because it has been updated. `null` if it has not. */
 function newVersion(): string | null {
-  const version = own();
+  const version = ownVersion();
   return version === undefined || version === present ? null : present;
 }
 

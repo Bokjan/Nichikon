@@ -1,6 +1,7 @@
 /* Nothing is known here, which is something else than 0. */
 .mark {
   position: absolute;
+  print-color-adjust: exact;
   pointer-events: none;
 }
 
@@ -50,6 +51,7 @@
 
 .item {
   position: absolute;
+  print-color-adjust: exact;
   top: 0.125rem;
   bottom: 0.125rem;
   /* Also a minute of a week is still to be seen. */

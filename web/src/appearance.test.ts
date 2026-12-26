@@ -14,15 +14,17 @@ import tokens from './styles/tokens.css?raw';
 const KEY = 'nichikon.appearance';
 
 let isSystemDark: boolean;
+let isForced: boolean;
 let listeners: Set<() => void>;
 let stop = () => {};
 
 beforeEach(() => {
   isSystemDark = false;
+  isForced = false;
   listeners = new Set();
   vi.stubGlobal('matchMedia', (query: string) => ({
     get matches() {
-      return query === '(prefers-color-scheme: dark)' && isSystemDark;
+      return query === '(forced-colors: active)' ? isForced : isSystemDark;
     },
     addEventListener: (_: string, listener: () => void) => listeners.add(listener),
     removeEventListener: (_: string, listener: () => void) => listeners.delete(listener),
@@ -44,8 +46,9 @@ const follow = () => {
 };
 const bars = () => document.querySelector('meta')?.content;
 const state = () => [document.documentElement.dataset.scheme, bars()];
-function turn(dark: boolean) {
+function turn(dark: boolean, forced = false) {
   isSystemDark = dark;
+  isForced = forced;
   for (const listener of [...listeners]) listener();
 }
 
@@ -66,6 +69,19 @@ describe('light and dark', () => {
     expect(isDark()).toBe(false);
     chooseAppearance('system');
     expect(isDark()).toBe(true);
+  });
+
+  it('are those of the system as long as it forces its colours upon the page', () => {
+    follow();
+    chooseAppearance('dark');
+    turn(false, true);
+    expect(isDark()).toBe(false);
+    turn(true, true);
+    expect(isDark()).toBe(true);
+    chooseAppearance('light');
+    expect(isDark()).toBe(true);
+    turn(true);
+    expect(isDark()).toBe(false);
   });
 
   it('follow another tab, and what is not known is that of the system', () => {
@@ -96,16 +112,20 @@ describe('light and dark', () => {
   });
 
   it('are the same before the first paint as afterwards', () => {
-    for (const dark of [false, true]) {
+    for (const [dark, forced] of [
+      ...[[false, false] as const, [true, false] as const],
+      ...[[false, true] as const, [true, true] as const],
+    ]) {
       for (const value of [null, 'system', 'light', 'dark', 'sepia']) {
         isSystemDark = dark;
+        isForced = forced;
         if (value === null) localStorage.removeItem(KEY);
         else localStorage.setItem(KEY, value);
         new Function(early)();
         const before = state();
         delete document.documentElement.dataset.scheme;
         follow();
-        expect(state(), `${value}, system ${dark}`).toEqual(before);
+        expect(state(), `${value}, system ${dark}, ${forced}`).toEqual(before);
         stop();
       }
     }

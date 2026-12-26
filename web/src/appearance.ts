@@ -5,6 +5,8 @@ export type Appearance = 'system' | 'light' | 'dark';
 
 const chosen = storedChoice('nichikon.appearance');
 const DARK = '(prefers-color-scheme: dark)';
+/** The system gives the page its own background then, and only colours that fit it can be told from that. */
+const FORCED = '(forced-colors: active)';
 /** What a phone colours its bars with: `--canvas` of `tokens.css`. */
 const BARS = { light: '#eff1f4', dark: '#101214' };
 
@@ -26,7 +28,7 @@ export function watchScheme(onChange: () => void): () => void {
 }
 
 function apply() {
-  const appearance = appearanceOf(chosen.read());
+  const appearance = matchMedia(FORCED).matches ? 'system' : appearanceOf(chosen.read());
   const scheme =
     appearance === 'system' ? (matchMedia(DARK).matches ? 'dark' : 'light') : appearance;
   const { dataset } = document.documentElement;
@@ -39,11 +41,11 @@ function apply() {
 /** From now on, the page has the colours that were chosen here or in another tab, or those of the system. */
 export function followAppearance(): () => void {
   apply();
-  const system = matchMedia(DARK);
-  system.addEventListener('change', apply);
+  const system = [DARK, FORCED].map((query) => matchMedia(query));
+  for (const query of system) query.addEventListener('change', apply);
   const stop = chosen.subscribe(apply);
   return () => {
-    system.removeEventListener('change', apply);
+    for (const query of system) query.removeEventListener('change', apply);
     stop();
   };
 }
