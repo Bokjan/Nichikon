@@ -14,7 +14,7 @@
 }
 
 .site {
-  /* Lets a long name become shorter instead of pushing the menu away. */
+  /* Lets a long name become shorter instead of pushing the links away. */
   min-width: 0;
 }
 
@@ -35,7 +35,12 @@
   white-space: nowrap;
 }
 
-.account {
+.links {
+  display: flex;
+  flex: none;
+}
+
+.link {
   display: grid;
   flex: none;
   place-items: center;
@@ -47,18 +52,18 @@
 }
 
 @media (hover: hover) {
-  .account:hover {
+  .link:hover {
     background: var(--surface-active);
   }
 }
 
-.account:is(:active, [aria-current]) {
+.link:is(:active, [aria-current]) {
   background: var(--surface-active);
 }
 
 /* Colours of a background are taken away there. */
 @media (forced-colors: active) {
-  .account[aria-current] {
+  .link[aria-current] {
     outline: 2px solid Highlight;
     outline-offset: -2px;
   }

@@ -7,6 +7,7 @@ import { type Fetched, OLD_MS } from '../energy/update';
 import { useRenewal } from '../history/usePeriod';
 import { elapsedSince, now } from '../live/clock';
 import { useSession } from '../session/context';
+import { forgetUnread } from './useUnread';
 
 /**
  * The server looks every 5 seconds whether something has begun or ended, and twice at a device that has just come back.
@@ -133,7 +134,7 @@ function useList(
  * is tried again with the next answer, and nobody has to know.
  */
 function useSeen(site: Site, shown: Events | null, updatedAt: number): void {
-  const { api } = useSession();
+  const { api, queries } = useSession();
   const last = useRef<string | null>(null);
   const isSending = useRef(false);
   // biome-ignore lint/correctness/useExhaustiveDependencies: each answer is another chance, also the same one
@@ -149,11 +150,12 @@ function useSeen(site: Site, shown: Events | null, updatedAt: number): void {
       .then(
         () => {
           last.current = text;
+          void forgetUnread(queries, site);
         },
         () => {},
       )
       .finally(() => {
         isSending.current = false;
       });
-  }, [api, site.id, shown, updatedAt]);
+  }, [api, queries, site, shown, updatedAt]);
 }

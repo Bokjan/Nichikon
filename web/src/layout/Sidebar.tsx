@@ -13,10 +13,12 @@ import { Words } from './Words';
 interface Props {
   sites: readonly Site[];
   site: Site | undefined;
+  /** Something has happened that the user has not seen. */
+  hasNew: boolean;
 }
 
 /** The left side on a wide screen: two cards, which can be made as narrow as their icons. */
-export function Sidebar({ sites, site }: Props) {
+export function Sidebar({ sites, site, hasNew }: Props) {
   const isCollapsed = useCollapsed();
   const menu = useRef<HTMLDivElement>(null);
   const place = () => placeTips(menu.current);
@@ -44,7 +46,7 @@ export function Sidebar({ sites, site }: Props) {
           {sites.length > 1 && <HomeSwitcher sites={sites} site={site} />}
           {site && (
             <nav aria-label="メニュー">
-              <ScreenLinks site={site} />
+              <ScreenLinks site={site} hasNew={hasNew} />
             </nav>
           )}
         </div>

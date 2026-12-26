@@ -244,6 +244,8 @@ export class FakeServer {
   older: Events['events'] = [];
   /** What the user has said to have seen of it, in order. */
   readonly seen: unknown[] = [];
+  /** Whether there is something that the user has not seen. */
+  hasNew = false;
   extent: Extent = { first_day: '2021-12-25', last_day: '2026-12-24' };
   /** Its clock, if that is not the one of the browser. */
   now: (() => number) | null = null;
@@ -501,13 +503,17 @@ export class FakeServer {
       this.others = 0;
       return json({ ended });
     }
-    const id = /^(?:GET|PUT) \/api\/v1\/sites\/(\d+)\/(?:\w+|events\/seen)$/.exec(name)?.[1];
+    const id = /^(?:GET|PUT) \/api\/v1\/sites\/(\d+)\/(?:\w+|events\/(?:seen|unread))$/.exec(
+      name,
+    )?.[1];
     const site = user.sites.find((site) => String(site.id) === id);
     if (!site) return failure(404, 'not_found');
     if (what === 'seen') {
       this.seen.push(await request.json());
+      this.hasNew = false;
       return new Response(null, { status: 204 });
     }
+    if (what === 'unread') return json({ has_new: this.hasNew });
     if (what === 'events') {
       return searchParams.has('before')
         ? json({ ...this.happened, events: this.older, older_before: null, seen: null })

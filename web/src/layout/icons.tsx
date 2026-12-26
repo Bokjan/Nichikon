@@ -90,6 +90,23 @@ export const NowIcon = () => (
   </Icon>
 );
 
+/**
+ * A bell, and with a dot if there is something new. The bell leaves room for it, so that both can be told apart on
+ * every background. Everything else stays where it is.
+ */
+export const NoticesIcon = ({ hasNew }: { hasNew: boolean }) => (
+  <Icon>
+    {hasNew ? (
+      <>
+        <path d="M12 3.5a6 6 0 0 0-6 6v6l-1.5 2h15l-1.5-2v-4M10 20.5h4" />
+        <circle cx="18" cy="5.5" r="4" className={styles.dot} />
+      </>
+    ) : (
+      <path d="M12 3.5a6 6 0 0 1 6 6v6l1.5 2h-15l1.5-2v-6a6 6 0 0 1 6-6zM10 20.5h4" />
+    )}
+  </Icon>
+);
+
 /** Sliders. */
 export const SettingsIcon = () => (
   <Icon>

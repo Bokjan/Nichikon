@@ -107,7 +107,11 @@ function ofSite(owner: string, viewer: string) {
 
 const ACCOUNT = 'アカウント /account';
 const ADMIN = 'サーバーの管理 /admin';
-const screens = (id: number) => [`現在 /sites/${id}`, `履歴 /sites/${id}/history`];
+const screens = (id: number) => [
+  `現在 /sites/${id}`,
+  `履歴 /sites/${id}/history`,
+  `お知らせ /sites/${id}/notices`,
+];
 const settings = (id: number) => `設定 /sites/${id}/settings`;
 
 /** The links beside the screen, at the first address. Those to the account have the name of the user as well. */

@@ -117,7 +117,7 @@ function Screen({ site, live }: { site: Site; live: LiveSnapshot }) {
       ) : (
         columns
       )}
-      {isStrip && <NoticeStrip notices={notices} />}
+      {isStrip && <NoticeStrip notices={notices} site={site} />}
     </>
   );
 }

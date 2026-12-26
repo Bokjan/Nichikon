@@ -2,3 +2,15 @@
   width: calc(20 * var(--px));
   height: calc(20 * var(--px));
 }
+
+.dot {
+  fill: var(--text);
+  stroke: none;
+}
+
+/* The system does not choose the colours within a picture, but those of the words beside it. */
+@media (forced-colors: active) {
+  .dot {
+    fill: currentColor;
+  }
+}

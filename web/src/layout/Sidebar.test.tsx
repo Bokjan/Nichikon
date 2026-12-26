@@ -58,7 +58,14 @@ describe('the button that collapses the menu', () => {
     const { user } = openApp('/sites/1/history');
     await heading('自宅の履歴');
     const links = names('link');
-    expect(links).toEqual(['現在', '履歴', '設定', 'サーバーの管理', 'alice アカウント']);
+    expect(links).toEqual([
+      '現在',
+      '履歴',
+      'お知らせ',
+      '設定',
+      'サーバーの管理',
+      'alice アカウント',
+    ]);
     const landmarks = () =>
       menu()
         .getAllByRole('navigation')
@@ -69,7 +76,7 @@ describe('the button that collapses the menu', () => {
     expect(landmarks()).toEqual(['住まい', 'メニュー']);
     expect(menu().getByRole('link', { current: 'page' }).textContent).toContain('履歴');
     expect(tips()).toEqual([
-      ...['自宅', '現在', '履歴', '設定', 'メニューを広げる', 'サーバーの管理'],
+      ...['自宅', '現在', '履歴', 'お知らせ', '設定', 'メニューを広げる', 'サーバーの管理'],
       'アカウント（alice）',
     ]);
     for (const tip of sidebar().querySelectorAll('[class*=_tip_]')) {
@@ -285,7 +292,7 @@ describe('the homes in the menu', () => {
     openApp('/sites/1');
     await heading('自宅');
     expect(menu().queryByRole('heading')).toBeNull();
-    expect(names('link')).toEqual(['現在', '履歴', '設定', 'alice アカウント']);
+    expect(names('link')).toEqual(['現在', '履歴', 'お知らせ', '設定', 'alice アカウント']);
     expect(toggle()).toBeDefined();
   });
 });

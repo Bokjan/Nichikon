@@ -3,6 +3,7 @@ import { Outlet, useLocation, useMatch, useOutletContext } from 'react-router';
 import { type Site, take } from '../api/client';
 import { messageFor } from '../api/messages';
 import { useVisible } from '../live/useVisible';
+import { useUnread } from '../notices/useUnread';
 import { ErrorBoundary } from '../pages/ErrorBoundary';
 import { Message, Waiting } from '../pages/Message';
 import { UpdateNotice } from '../pwa/UpdateNotice';
@@ -45,6 +46,7 @@ export function Layout() {
   const match = useMatch('/sites/:id/*');
   // Beside a screen that belongs to no home, the way back leads to the last one.
   const site = match ? findSite(sites, match.params.id) : firstSite(sites);
+  const hasNew = useUnread(site, isVisible && !view.isFull);
   return (
     <div
       className={styles.layout}
@@ -53,8 +55,8 @@ export function Layout() {
       <a href="#main" className={styles.skip}>
         本文へ移動
       </a>
-      <TopBar sites={sites} site={site} />
-      {!view.isFull && <Sidebar sites={sites} site={site} />}
+      <TopBar sites={sites} site={site} hasNew={hasNew} />
+      {!view.isFull && <Sidebar sites={sites} site={site} hasNew={hasNew} />}
       <main id="main" tabIndex={-1} className={styles.main}>
         {query.data ? (
           <ErrorBoundary address={pathname}>

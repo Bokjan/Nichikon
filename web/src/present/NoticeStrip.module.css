@@ -91,3 +91,30 @@
 .list > * {
   margin: 0;
 }
+
+.more {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(10 * var(--px));
+  min-height: var(--target);
+  padding: calc(8 * var(--px)) calc(14 * var(--px));
+  border-radius: var(--radius);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.more > svg {
+  flex: none;
+  color: var(--text-muted);
+}
+
+@media (hover: hover) {
+  .more:hover {
+    background: var(--surface);
+  }
+}
+
+.more:active {
+  background: var(--surface-active);
+}

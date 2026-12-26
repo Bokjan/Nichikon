@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { Link } from 'react-router';
+import type { Site } from '../api/client';
 import { withUnit } from '../format';
 import { ChevronRightIcon, WarningIcon } from '../layout/icons';
 import { Sheet } from '../layout/Sheet';
@@ -8,6 +10,7 @@ import styles from './NoticeStrip.module.css';
 interface Props {
   /** All that there can be, always in the same order, with what matters most first. */
   notices: readonly NoticeProps[];
+  site: Site;
 }
 
 /**
@@ -16,7 +19,7 @@ interface Props {
  *
  * Like the bands it is always in the document, and says everything to screen readers when it appears.
  */
-export function NoticeStrip({ notices }: Props) {
+export function NoticeStrip({ notices, site }: Props) {
   const [isOpen, setOpen] = useState(false);
   const shown = notices.filter(({ text }) => text !== null);
   const [first] = shown;
@@ -50,12 +53,16 @@ export function NoticeStrip({ notices }: Props) {
           buttonClassName={styles.button}
           onToggle={setOpen}
         >
-          {() =>
+          {(close) =>
             isOpen && (
               <div className={styles.list}>
                 {shown.map((notice) => (
                   <Notice key={notice.text?.title} {...notice} isTold />
                 ))}
+                <Link to={`/sites/${site.id}/notices`} className={styles.more} onClick={close}>
+                  これまでのお知らせを見る
+                  <ChevronRightIcon />
+                </Link>
               </div>
             )
           }

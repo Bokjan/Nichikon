@@ -1,10 +1,11 @@
-import { Link, useLocation } from 'react-router';
+import { Link, NavLink, useLocation } from 'react-router';
 import type { Site } from '../api/client';
 import { APP_NAME } from '../name';
 import { useSession } from '../session/context';
 import { isOfAccount } from './account';
 import { Initial } from './Initial';
-import { ChevronDownIcon } from './icons';
+import { ChevronDownIcon, NoticesIcon } from './icons';
+import { noticesName } from './notices';
 import { Sheet } from './Sheet';
 import { SharedMark, SiteLinks } from './SiteLinks';
 import styles from './TopBar.module.css';
@@ -12,10 +13,12 @@ import styles from './TopBar.module.css';
 interface Props {
   sites: readonly Site[];
   site: Site | undefined;
+  /** Something has happened that the user has not seen. */
+  hasNew: boolean;
 }
 
 /** The top of the screen on a phone. */
-export function TopBar({ sites, site }: Props) {
+export function TopBar({ sites, site, hasNew }: Props) {
   const { username } = useSession().account;
   const isHere = isOfAccount(useLocation().pathname);
   const name = (
@@ -48,14 +51,25 @@ export function TopBar({ sites, site }: Props) {
           <p className={styles.plain}>{name}</p>
         )}
       </div>
-      <Link
-        to="/account"
-        className={styles.account}
-        aria-label={`アカウント（${username}）`}
-        aria-current={isHere ? 'page' : undefined}
-      >
-        <Initial username={username} />
-      </Link>
+      <div className={styles.links}>
+        {site && (
+          <NavLink
+            to={`/sites/${site.id}/notices`}
+            className={styles.link ?? ''}
+            aria-label={noticesName(hasNew)}
+          >
+            <NoticesIcon hasNew={hasNew} />
+          </NavLink>
+        )}
+        <Link
+          to="/account"
+          className={styles.link}
+          aria-label={`アカウント（${username}）`}
+          aria-current={isHere ? 'page' : undefined}
+        >
+          <Initial username={username} />
+        </Link>
+      </div>
     </header>
   );
 }
