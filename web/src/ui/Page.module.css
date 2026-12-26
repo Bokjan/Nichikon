@@ -47,6 +47,7 @@
     --submit-width: auto;
     /* As wide as a line can be read. Narrower windows are filled, as by the other screens. */
     max-width: 640px;
+    margin-inline: auto;
   }
 
   /* A line of 2.75rem and a distance of 1rem, as on every screen beside the menu. */

@@ -78,11 +78,6 @@
     padding: 1rem calc(1.5rem + var(--safe-right)) calc(1.5rem + var(--safe-bottom)) 1.5rem;
   }
 
-  /* Where a dashboard begins as well: from one screen to the other, the heading stays where it is. */
-  .layout[data-menu="collapsed"] > .main {
-    margin-left: 0;
-  }
-
   .layout[data-menu="none"] > .main {
     padding-left: calc(1.5rem + var(--safe-left));
   }

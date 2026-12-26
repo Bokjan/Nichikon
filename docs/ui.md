@@ -84,6 +84,7 @@ On a PC, 「現在」 shows everything at once, as high as the window, so that i
 - **Collapsed, only the icons are left, and none of them moves**: hidden words keep their room. Screen readers keep all words, and the names beside the icons are decoration.
 - The width is not animated, because the charts would be laid out many times.
 - The state is kept in the browser, for all screens and tabs.
+- Beside it, every screen that does not fill the window is in the middle of what is left, open or collapsed.
 - Homes with the same name have their owner beside them, wherever one can be chosen.
 
 ## The history
