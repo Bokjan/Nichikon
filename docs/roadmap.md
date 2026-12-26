@@ -1,16 +1,16 @@
 # Roadmap
 
-What is still to be done. As of 2026-12-26.
+What is still to be done. As of 2026-12-27.
 
-Done are the reference of the device, collector, server and rollups (stages 0 and 1), login, API and 「現在」 (2a), 「履歴」 (2b), accounts, homes, sharing, administration and the installable app (3), and the [server](deployment.md) with its backup (first part of 4). Since 2026-12-25 the server is in use, with a collector on a Raspberry Pi. With the release of the collector, the first version is complete.
+Done are the reference of the device, collector, server and rollups (stages 0 and 1), login, API and 「現在」 (2a), 「履歴」 (2b), accounts, homes, sharing, administration and the installable app (3), and the [server](deployment.md) with its backup (first part of 4). Since 2026-12-25 the server is in use, with a collector on a Raspberry Pi. The collector is released since 2026-12-27 (v0.1.0).
 
 Added since then are the health of the battery and times without the grid, 「現在」 as a dashboard, comparison with any period, reports of months and years, a choice of pictures for the flows, a menu that can be collapsed, the whole content of the dashboard on a phone, a choice of light or dark, and the name 「ひだまり」 with its icon.
 
-## Release of the collector
+## Installation of the collector
 
-- The first [release](development.md#release-builds). Until it is published, the commands on the settings page lead nowhere.
-- `.github/workflows/collector.yml` passes on every system since 2026-12-26: a real service is installed, updated and removed on Linux, macOS and Windows, with a simulated device and without a server that answers.
-- After the release, try the [installation](collector.md#installation) with the commands of the settings page on a Mac and on Windows at home. Does the service find the real device?
+For a release, GitHub installs, updates and removes a real service on Linux, macOS and Windows Server, but with a simulated device whose address is given, and without a server that answers. What that cannot show:
+
+- Try the [installation](collector.md#installation) with the commands of the settings page on a Mac and on Windows at home. Does the service find the real device, also after a restart and after sleep? Does Windows warn of the program, which is not signed?
 - On a Raspberry Pi with 64-bit Debian 13, `nichikon-collector install` was run with a program built by hand. The service finds the real device, delivers, and comes back after it was killed. Still open there: a restart of the computer, an update with unsent readings, and `install.sh`, which downloads the program.
 
 It is done when somebody can install both parts on a new Raspberry Pi and a new server by following the instructions. The server with a Caddy of its own (`compose.caddy.yaml`) has not been tried yet, only the one behind a shared proxy.

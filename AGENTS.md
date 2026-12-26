@@ -1,6 +1,6 @@
 # Nichikon
 
-A read-only monitoring system for a home battery (Nichicon ESS-T6XG1): a collector in the home network reads the device over ECHONET Lite, a server stores the values in PostgreSQL, and a web app in Japanese shows the present and the history. The server is deployed. For the first version, only the release of the collector is missing.
+A read-only monitoring system for a home battery (Nichicon ESS-T6XG1): a collector in the home network reads the device over ECHONET Lite, a server stores the values in PostgreSQL, and a web app in Japanese shows the present and the history. The server is deployed, and the collector is released.
 
 ## Layout
 
