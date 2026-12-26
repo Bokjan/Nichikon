@@ -19,12 +19,13 @@ export const FlowCard = memo(function FlowCard(
 ) {
   const { className, ...rest } = props;
   const { reading, isStale, large } = rest;
-  const { id, Show } = usePicture();
+  const { id, Show, isBehindTitle } = usePicture();
   return (
     <section
       aria-labelledby="flow"
       className={`${ui.card} ${styles.card} ${className ?? ''}`}
       data-large={large !== undefined || undefined}
+      data-behind={isBehindTitle}
     >
       <div className={styles.head} data-stale={isStale || undefined}>
         <h2 id="flow" className={`${ui.title} ${styles.title}`}>

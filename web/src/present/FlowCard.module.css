@@ -14,6 +14,21 @@
   overflow: hidden;
 }
 
+/* The picture goes to the edges. What is above it, and the small texts of the picture, are on its sky then. */
+.card[data-behind] {
+  --on-sky: #36404b;
+
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+
+@media screen and (prefers-color-scheme: dark) {
+  .card[data-behind] {
+    --on-sky: #ccd3da;
+  }
+}
+
 /* The name, the mode at its end, and the button in the corner. The times of the mode are below. */
 .head {
   display: grid;
@@ -52,8 +67,32 @@
   white-space: nowrap;
 }
 
-.head[data-stale] .mode {
+.card > .head[data-stale] :is(.mode, .schedule) {
   color: var(--text-muted);
+}
+
+.card[data-behind] .schedule {
+  color: var(--on-sky);
+}
+
+/* From the left as everything else, where the button is not in the way. */
+.card[data-behind] :is(.mode, .schedule) {
+  justify-content: flex-start;
+  text-align: start;
+}
+
+/* Together in one line below the name, where there is one and they have room. */
+@media (min-width: 60em) {
+  @container (min-width: 23rem) {
+    .card[data-behind] .mode {
+      grid-area: 2 / 1;
+    }
+
+    .card[data-behind] .schedule {
+      grid-area: 2 / 2 / auto / -1;
+      align-items: center;
+    }
+  }
 }
 
 /* On a phone, the picture speaks for itself. */

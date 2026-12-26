@@ -80,7 +80,12 @@ export default function Merged({ reading, isStale, large }: PictureProps) {
       </div>
       {large && (
         <div className={styles.foot}>
-          <BatteryFacts reading={reading} estimate={large.estimate} isStale={isStale} isAcross />
+          <BatteryFacts
+            reading={reading}
+            estimate={large.estimate}
+            isStale={isStale}
+            shape="across"
+          />
         </div>
       )}
     </div>

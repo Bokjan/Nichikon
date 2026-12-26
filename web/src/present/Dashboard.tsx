@@ -31,7 +31,14 @@ export default function Dashboard({
   const large = useMemo((): Large => ({ highest, estimate }), [highest, estimate]);
   return (
     <div className={styles.board}>
-      <FlowCard reading={reading} isStale={isStale} large={large} />
+      <FlowCard
+        reading={reading}
+        isStale={isStale}
+        isIslanded={live.state?.grid === 'islanded'}
+        minute={minute}
+        timeZone={site.timezone}
+        large={large}
+      />
       <div className={styles.column}>
         <div className={ui.card}>
           <Totals

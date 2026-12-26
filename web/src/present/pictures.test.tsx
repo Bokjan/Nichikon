@@ -5,6 +5,8 @@ import { reading } from '../test/eventSource';
 import { FlowCard } from './FlowCard';
 import { type Large, PICTURES, pictureOf } from './pictures';
 
+/** In Japan. */
+const NOON = Date.parse('2026-12-24T03:00:00Z');
 const KEY = 'nichikon.picture';
 const LARGE: Large = {
   highest: { day: '2026-12-24', solar: 4380, house: 3020 },
@@ -24,11 +26,21 @@ beforeEach(() => {
 });
 
 type Shown = Partial<Reading> | null;
-function show(change: Shown = {}, { isStale = false, large = false } = {}) {
+interface Look {
+  isStale?: boolean;
+  isIslanded?: boolean;
+  large?: boolean;
+  minute?: number;
+}
+function show(change: Shown = {}, look: Look = {}) {
+  const { isStale = false, isIslanded = false, large = false, minute = NOON } = look;
   return (
     <FlowCard
       reading={change && reading(change)}
       isStale={isStale}
+      isIslanded={isIslanded}
+      minute={minute}
+      timeZone="Asia/Tokyo"
       {...(large && { large: LARGE })}
     />
   );
@@ -60,7 +72,7 @@ describe('the choice of the picture', () => {
     act(() => button().focus());
     fireEvent.click(button());
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name }));
-    await act(() => import('./Merged'));
+    await act(() => Promise.all(PICTURES.map(({ load }) => load?.())));
     await act(async () => {});
   };
 
@@ -85,7 +97,11 @@ describe('the choice of the picture', () => {
     fireEvent.click(button());
     const dialog = within(screen.getByRole('dialog', { name: '図の切り替え' }));
     const choices = dialog.getAllByRole('button').slice(0, -1);
-    expect(choices.map((choice) => choice.getAttribute('aria-pressed'))).toEqual(['false', 'true']);
+    expect(choices.map((choice) => choice.getAttribute('aria-pressed'))).toEqual([
+      'false',
+      'true',
+      'false',
+    ]);
     expect(choices.map((choice) => choice.textContent)).toEqual(
       PICTURES.map(({ name, about }) => name + about),
     );
@@ -151,6 +167,134 @@ describe.each(PICTURES.map(({ id }) => id))('the picture %s', (id) => {
       expect(spoken()).toBe(words);
       unmount();
     }
+  });
+});
+
+describe('the scenery', () => {
+  const NIGHT = Date.parse('2026-12-24T14:00:00Z');
+  const one = (name: string) => card().querySelector(`[class*=_${name}_]`) as SVGElement;
+  /** In the group of the sun, both have the same. */
+  const isUp = (name: 'sun' | 'moon') =>
+    (one(name)?.closest('[opacity]') ?? null)?.getAttribute('opacity') === '1';
+  const line = (of: string) => card().querySelector(`[data-of="${of}"]`) as SVGElement;
+  const brightness = (name: string) => Number(one(name).style.getPropertyValue('--bright'));
+  const places = () =>
+    ['sun', 'moon'].map((name) => ['cx', 'cy'].map((key) => one(name).getAttribute(key)).join(' '));
+
+  it('is chosen from the list, and goes to the edges of the card', async () => {
+    await open('standard');
+    expect(card().dataset.behind).toBeUndefined();
+    fireEvent.click(button());
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /^風景/ }));
+    await act(() => pictureOf('scene').load?.());
+    await act(async () => {});
+    expect(card().dataset.behind).toBe('true');
+    expect(one('scenery')).not.toBeNull();
+    expect(localStorage.getItem(KEY)).toBe('scene');
+  });
+
+  it('has the sun by day and the moon and the stars at night', async () => {
+    const { rerender } = await open('scene');
+    expect([isUp('sun'), isUp('moon'), one('stars')]).toEqual([true, false, null]);
+    expect(brightness('light')).toBeGreaterThan(0);
+    // A little power that comes when the sun is not up is in the panels, but no light falls from the sky.
+    rerender(show({ pv_power_w: 40 }, { minute: NIGHT }));
+    expect([isUp('sun'), isUp('moon')]).toEqual([false, true]);
+    expect(one('stars')).not.toBeNull();
+    expect(brightness('light')).toBe(0);
+    expect(brightness('reflection')).toBeGreaterThan(0);
+  });
+
+  it('shines as much as there is power', async () => {
+    const { rerender } = await open('scene', { pv_power_w: 5000 });
+    const much = [brightness('light'), brightness('reflection')];
+    rerender(show({ pv_power_w: 300 }));
+    const little = [brightness('light'), brightness('reflection')];
+    for (const [index, value] of little.entries()) {
+      expect(value).toBeGreaterThan(0);
+      expect(value).toBeLessThan(much[index] ?? 0);
+    }
+    for (const pv_power_w of [0, 4, null]) {
+      rerender(show({ pv_power_w }));
+      expect([brightness('light'), brightness('reflection')]).toEqual([0, 0]);
+    }
+  });
+
+  it('has no hour if the values are old, and nothing moves or shines', async () => {
+    await open('scene', {}, { isStale: true, isIslanded: true });
+    expect([one('sun'), one('moon'), one('stars')]).toEqual([null, null, null]);
+    expect(one('scenery').getAttribute('style')).toContain('--top: var(--old-top)');
+    expect([brightness('light'), brightness('reflection')]).toEqual([0, 0]);
+    expect(one('moving')).toBeNull();
+    expect(one('whole').dataset.stale).toBe('true');
+    // Whether the grid is still away is not known.
+    expect(text()).not.toContain('自立運転中');
+  });
+
+  it('changes with the minute, and keeps all that is there', async () => {
+    const { rerender } = await open('scene');
+    const before = [...card().querySelectorAll('*')];
+    const [at, moving] = [places(), one('moving').getAttribute('style')];
+    rerender(show({}, { minute: NOON + 60_000 * 20 }));
+    expect(places()).not.toEqual(at);
+    expect([...card().querySelectorAll('*')]).toEqual(before);
+    expect(one('moving').getAttribute('style')).toBe(moving);
+  });
+
+  it('makes nothing anew for the values of each second, so that no movement begins again', async () => {
+    const { rerender } = await open('scene', { pv_power_w: 4200, house_power_w: 850 });
+    const before = [...card().querySelectorAll('*')];
+    const [paths, moving] = [
+      [...line('battery').querySelectorAll('path')].map((path) => path.getAttribute('d')),
+      one('moving').getAttribute('style'),
+    ];
+    rerender(
+      show({ pv_power_w: 900, house_power_w: 5000, grid_power_w: -2000, battery_power_w: 90 }),
+    );
+    const after = [...card().querySelectorAll('*')];
+    expect(after).toHaveLength(before.length);
+    expect(after.every((element, index) => element === before[index])).toBe(true);
+    expect(
+      [...line('battery').querySelectorAll('path')].map((path) => path.getAttribute('d')),
+    ).toEqual(paths);
+    expect(one('moving').getAttribute('style')).toBe(moving);
+  });
+
+  it('has a line for what is known, and lights on it if something flows', async () => {
+    const lights = (of: string) => line(of).querySelectorAll('[class*=_moving_]').length;
+    const { rerender } = await open('scene', { grid_power_w: -500, battery_power_w: 0 });
+    expect([lights('grid') > 0, lights('battery')]).toEqual([true, 0]);
+    expect(line('grid').dataset).toMatchObject({ color: 'grid' });
+    expect(line('battery').dataset.idle).toBe('true');
+    const way = () => one('moving').style.getPropertyValue('--way');
+    expect(way()).not.toContain('-');
+    rerender(show({ grid_power_w: 500, battery_power_w: null, house_power_w: null }));
+    expect(line('grid').dataset).toMatchObject({ color: 'sold' });
+    expect(way()).toContain('-');
+    expect(line('battery').dataset.unknown).toBe('true');
+    expect(line('used')).toBeNull();
+  });
+
+  it('says that there is no grid, and shows its line as cut off', async () => {
+    await open('scene', { grid_power_w: 0 }, { isIslanded: true });
+    expect(text()).toContain('自立運転中');
+    expect(line('grid').dataset.off).toBe('true');
+    expect(one('pole').dataset.off).toBe('true');
+  });
+
+  it('has names of its own for its colours, so that two of them can be on a page', async () => {
+    localStorage.setItem(KEY, 'scene');
+    render(
+      <>
+        {show()}
+        {show()}
+      </>,
+    );
+    await act(() => pictureOf('scene').load?.());
+    await act(async () => {});
+    const ids = [...document.querySelectorAll('[class*=_scenery_] [id]')].map(({ id }) => id);
+    expect(ids.length).toBeGreaterThan(10);
+    expect(new Set(ids).size).toBe(ids.length);
   });
 });
 

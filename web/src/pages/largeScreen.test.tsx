@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
@@ -15,7 +15,8 @@ vi.mock('../charts/LineChart', () => ({ default: () => null }));
 beforeAll(async () => {
   await Promise.all([
     ...[import('../charts/LineChart'), import('../present/Dashboard')],
-    ...[import('../present/More'), import('../present/Merged'), import('./HistoryPage')],
+    ...[import('../present/More'), import('../present/Merged'), import('../present/scene/Scene')],
+    import('./HistoryPage'),
   ]);
 });
 
@@ -285,6 +286,26 @@ describe('the dashboard', () => {
     await pass(0);
     expect(isDashboard()).toBe(false);
     expect(isMerged()).toBe(true);
+  });
+
+  it('has the sky of the hour that it is at the home, by the clock of the server', async () => {
+    localStorage.setItem('nichikon.picture', 'scene');
+    const isNight = () => document.querySelector('[class*=_stars_]') !== null;
+    for (const [width, height] of [
+      [120, 67.5],
+      [24, 50],
+    ] as const) {
+      size = { width, height };
+      // By this browser, it is half past one in the afternoon.
+      server.now = null;
+      await open();
+      expect(isNight()).toBe(false);
+      cleanup();
+      server.now = () => Date.now() + 8 * 60 * MINUTE;
+      await open();
+      expect(isNight()).toBe(true);
+      cleanup();
+    }
   });
 
   it('shines only as long as the sun does, and the value is of now', async () => {

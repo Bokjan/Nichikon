@@ -9,7 +9,7 @@ import { choosePicture, loadPictures, usePicture } from './usePicture';
 export function PictureChoice() {
   const chosen = usePicture();
   return (
-    <div className={styles.place}>
+    <div className={styles.place} data-raised={chosen.isBehindTitle}>
       <Sheet
         title="図の切り替え"
         buttonLabel="図を切り替える"

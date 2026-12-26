@@ -1,0 +1,247 @@
+import {
+  type CSSProperties,
+  type RefObject,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { batteryStream, gridStream, NO_POWERS } from '../../energy/streams';
+import { formatPower, usedPower } from '../../format';
+import { Badge } from '../../ui/Badge';
+import { BatteryFacts, MostToday } from '../beside';
+import { PictureWords } from '../PictureWords';
+import type { PictureProps } from '../pictures';
+import { BatteryUnit, Garden, House } from './House';
+import { type Hour, hourAt } from './hour';
+import { Lines } from './Lines';
+import { lampsOf, sunshineOf } from './light';
+import { Neighbourhood } from './Neighbourhood';
+import { Pole } from './Pole';
+import { depthsOf, onWay, placesOf, type Room, round, USUAL_ROOM } from './places';
+import styles from './Scene.module.css';
+import { Sky } from './Sky';
+import { Sunlight } from './Sunlight';
+
+/**
+ * The home below the sky of its hour. The power of the sun is light, that of the house is in its windows, and what
+ * goes to and from the grid and the battery is below the ground. As in the other pictures, each number was measured,
+ * and nothing says which part goes where.
+ *
+ * The texts are placed by the style sheet, and the picture gets what they leave. So a large text takes something from
+ * the sky, and never the other way round.
+ */
+export default function Scene({
+  reading,
+  isStale,
+  isIslanded,
+  minute,
+  timeZone,
+  large,
+}: PictureProps) {
+  const id = useId();
+  const solar = useRef<HTMLDivElement>(null);
+  const depth = useRef<HTMLDivElement>(null);
+  const room = useRoom(solar, depth);
+  const places = useMemo(() => placesOf(room), [room]);
+  const now = useMemo(() => hourAt(minute, timeZone), [minute, timeZone]);
+  // Old values are of another time, and so the picture has none.
+  const hour = isStale ? null : now;
+  const powers = reading ?? NO_POWERS;
+  const used = usedPower(powers.house_power_w);
+  const lamps = isStale ? 0 : lampsOf(used);
+  const sunshine = isStale ? 0 : sunshineOf(powers.pv_power_w);
+  const sun = onWay(places, now.sun);
+  const isOff = isIslanded && !isStale;
+  const { ground, width } = room;
+  const { strip } = depthsOf(places);
+  return (
+    <div className={styles.whole} data-stale={isStale || undefined}>
+      <PictureWords reading={reading} {...(large && { large })} />
+      <svg
+        className={styles.scenery}
+        viewBox={`0 0 ${round(width)} ${round(ground + strip)}`}
+        style={{ ...colorsOf(hour), '--height': round(ground + strip) } as CSSProperties}
+        aria-hidden="true"
+      >
+        <Gradients id={id} />
+        <Sky {...{ id, places, hour, sunshine }} />
+        <Neighbourhood places={places} />
+        <Pole places={places} isOff={isOff} />
+        <House
+          {...{ id, places, lamps, sunshine }}
+          isNight={hour?.isDay === false}
+          sunSide={sun.x < places.house.x ? 'left' : 'right'}
+        />
+        <Garden places={places} />
+        <BatteryUnit places={places} percent={reading?.soc_percent ?? null} />
+        <Sunlight {...{ id, places, sun }} sunshine={hour?.isDay ? sunshine : 0} />
+        <path className={styles.earth} d={`M0 ${round(ground)}h${round(width)}v${strip}H0z`} />
+      </svg>
+      <div ref={solar} className={styles.solar} aria-hidden="true">
+        <div className={styles.heading}>
+          <p className={styles.name}>発電</p>
+          {reading?.output_restrained && <Badge>出力抑制中</Badge>}
+        </div>
+        <Amount watts={powers.pv_power_w} />
+        {large && <MostToday of="発電" watts={large.highest.solar} />}
+      </div>
+      <div className={styles.space} />
+      <div ref={depth} className={styles.depth}>
+        <Lines {...{ places, reading, isStale, isOff }} />
+      </div>
+      <div className={styles.names} aria-hidden="true">
+        <div>
+          <p className={styles.name}>{gridStream(powers.grid_power_w).label}</p>
+          <Amount watts={powers.grid_power_w} />
+          {isOff && <p className={styles.off}>自立運転中</p>}
+        </div>
+        <div className={styles.main}>
+          <p className={styles.name}>消費</p>
+          <Amount watts={used} />
+          {large && <MostToday of="消費" watts={large.highest.house} />}
+        </div>
+        <div>
+          <p className={styles.name}>{batteryStream(powers.battery_power_w).label}</p>
+          <Amount watts={powers.battery_power_w} />
+        </div>
+      </div>
+      {large && (
+        <div className={styles.foot}>
+          <BatteryFacts
+            reading={reading}
+            estimate={large.estimate}
+            isStale={isStale}
+            shape="below-bar"
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Amount({ watts }: { watts: number | null }) {
+  return (
+    <p className={styles.number}>
+      {formatPower(watts)}
+      {watts !== null && <span className={styles.unit}>kW</span>}
+    </p>
+  );
+}
+
+/** What the style sheet has for each phase. */
+const COLORS = ['top', 'mid', 'low', 'ink', 'wall', 'wood', 'roof', 'leaf'];
+
+/** The colours of an hour, mixed from those of the two phases that it lies between. */
+function colorsOf(hour: Hour | null): CSSProperties {
+  const { from, to, part } = hour ?? { from: 'old', to: 'old', part: 0 };
+  const percent = `${round(part * 100)}%`;
+  return Object.fromEntries(
+    COLORS.map((name) => [
+      `--${name}`,
+      from === to
+        ? `var(--${from}-${name})`
+        : `color-mix(in oklab, var(--${to}-${name}) ${percent}, var(--${from}-${name}))`,
+    ]),
+  );
+}
+
+function Gradients({ id }: { id: string }) {
+  const stops = (color: string, all: readonly (readonly [offset: number, opacity: number])[]) =>
+    all.map(([offset, opacity]) => (
+      <stop key={offset} offset={offset} stopColor={`var(--${color})`} stopOpacity={opacity} />
+    ));
+  return (
+    <defs>
+      <radialGradient id={`${id}sun`}>
+        <stop offset="0" stopColor="var(--sun-middle)" />
+        <stop offset="1" stopColor="var(--sun-edge)" />
+      </radialGradient>
+      <radialGradient id={`${id}halo`}>
+        {stops('shine', [
+          [0, 0.75],
+          [0.22, 0.42],
+          [0.5, 0.14],
+          [1, 0],
+        ])}
+      </radialGradient>
+      <radialGradient id={`${id}ray`}>
+        {stops('ray', [
+          [0, 0.66],
+          [0.45, 0.34],
+          [0.78, 0.07],
+          [1, 0],
+        ])}
+      </radialGradient>
+      {/* As wide as what it is for, which is not upright. */}
+      <linearGradient
+        id={`${id}gleam`}
+        gradientUnits="userSpaceOnUse"
+        x1="-14"
+        y1="-141"
+        x2="42"
+        y2="-131"
+      >
+        {stops('gleam', [
+          [0, 0],
+          [0.5, 0.85],
+          [1, 0],
+        ])}
+      </linearGradient>
+      <linearGradient id={`${id}inside`} x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stopColor="var(--inside-top)" />
+        <stop offset="1" stopColor="var(--inside-bottom)" />
+      </linearGradient>
+      <radialGradient id={`${id}lamp`}>
+        {stops('lamp', [
+          [0, 0.5],
+          [1, 0],
+        ])}
+      </radialGradient>
+    </defs>
+  );
+}
+
+type Place = RefObject<HTMLElement | null>;
+
+/** What the texts leave, whenever that changes. Before anything is shown, it is measured once. */
+function useRoom(solar: Place, depth: Place): Room {
+  const [room, setRoom] = useState(USUAL_ROOM);
+  useLayoutEffect(() => {
+    const [texts, below, card] = [solar.current, depth.current, solar.current?.closest('section')];
+    if (!texts || !below || !card) return;
+    const measure = () => {
+      const next = measureRoom(card, texts, below);
+      setRoom((last) => (next && JSON.stringify(next) !== JSON.stringify(last) ? next : last));
+    };
+    measure();
+    // Each part can change without the card, and moves what is below it.
+    const observer = new ResizeObserver(measure);
+    for (const part of [card, ...(texts.parentElement?.children ?? [])]) observer.observe(part);
+    return () => observer.disconnect();
+  }, [solar, depth]);
+  return room;
+}
+
+/** `null` as long as it has no size. */
+function measureRoom(card: HTMLElement, solar: HTMLElement, below: HTMLElement): Room | null {
+  if (card.clientWidth === 0) return null;
+  const px = Number.parseFloat(getComputedStyle(card).getPropertyValue('--px')) || 1;
+  const units = (length: number) => round(length / px);
+  const edge = card.getBoundingClientRect();
+  // The picture begins within the border of the card.
+  const [left, top] = [edge.left + card.clientLeft, edge.top + card.clientTop];
+  const [texts, depth] = [solar.getBoundingClientRect(), below.getBoundingClientRect()];
+  return {
+    width: units(card.clientWidth),
+    pad: units(texts.left - left),
+    ground: units(depth.top - top),
+    depth: units(depth.height),
+    texts: {
+      top: units(texts.top - top),
+      right: units(texts.right - left),
+      bottom: units(texts.bottom - top),
+    },
+  };
+}

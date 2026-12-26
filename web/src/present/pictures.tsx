@@ -8,6 +8,11 @@ export interface PictureProps {
   reading: Reading | null;
   /** Without movement and full colours, because the values are not those of the present. */
   isStale: boolean;
+  /** The home was without the grid when the state last came. With old values, nobody knows whether it still is. */
+  isIslanded: boolean;
+  /** The present minute by the clock of the server, and where the clocks of the home are. */
+  minute: number;
+  timeZone: string;
   /** On a dashboard. The same object as long as nothing changes in it. */
   large?: Large;
 }
@@ -27,12 +32,15 @@ export interface Picture {
   readonly about: string;
   /** What it looks like, in 64 x 48. */
   readonly sketch: ReactNode;
+  /** It goes to the edges of the card, behind the title and the button. */
+  readonly isBehindTitle?: boolean;
   readonly Show: ComponentType<PictureProps>;
   /** Fetches its code, unless that is there from the beginning. */
   readonly load?: () => Promise<unknown>;
 }
 
 const loadMerged = () => import('./Merged');
+const loadScene = () => import('./scene/Scene');
 
 /** In the order in which they are offered. The first one is shown as long as nothing else has been chosen. */
 export const PICTURES: readonly [Picture, ...Picture[]] = [
@@ -68,6 +76,27 @@ export const PICTURES: readonly [Picture, ...Picture[]] = [
     ),
     Show: lazy(loadMerged),
     load: loadMerged,
+  },
+  {
+    id: 'scene',
+    name: '風景',
+    about:
+      '家の風景に、時刻に合わせた空と電力の流れを描きます。太陽の位置はおおよそで、天気は表しません。',
+    sketch: (
+      <>
+        <path d="M0 0h64v35H0z" fill="var(--grid)" fillOpacity="0.3" />
+        <circle cx="49" cy="10" r="5.5" fill="var(--solar)" />
+        <path d="M12 21 21 12H39L48 21z" fill="var(--text-muted)" />
+        <path d="M16 21h28v14H16z" fill="var(--card)" />
+        <path d="M21 25h8v6h-8zM34 25h6v10h-6z" fill="var(--solar)" fillOpacity="0.6" />
+        <path d="M16 35.5h28" stroke="var(--house)" />
+        <path d="M6 36v7H22V37" stroke="var(--grid)" />
+        <path d="M58 36v7H38V37" stroke="var(--battery)" />
+      </>
+    ),
+    isBehindTitle: true,
+    Show: lazy(loadScene),
+    load: loadScene,
   },
 ];
 

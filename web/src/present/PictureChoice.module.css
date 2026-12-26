@@ -14,9 +14,21 @@
   transform: translateY(-50%);
 }
 
+/* On a picture, it has an area that ends where the texts do. */
+.place[data-raised] {
+  margin-right: calc(-3 * var(--px));
+}
+
+.place[data-raised] > .button {
+  border-width: calc(3 * var(--px));
+  background: color-mix(in srgb, var(--card) 55%, transparent) padding-box;
+  color: var(--text);
+}
+
+/* Twice, so that it counts more than the rule above. */
 @media (hover: hover) {
-  .place > .button:hover {
-    background: var(--surface-active);
+  .place > .button.button:hover {
+    background: var(--surface-active) padding-box;
     color: var(--text);
   }
 }

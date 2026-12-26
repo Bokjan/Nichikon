@@ -107,7 +107,14 @@ function Screen({ site, live }: { site: Site; live: LiveSnapshot }) {
   const more = date !== null && { site, live, today, date, minute, isStale, canFetch };
   const usual = (
     <div className={styles.content}>
-      <FlowCard reading={reading} isStale={isStale} className={styles.flow} />
+      <FlowCard
+        reading={reading}
+        isStale={isStale}
+        isIslanded={isIslanded}
+        minute={minute}
+        timeZone={site.timezone}
+        className={styles.flow}
+      />
       <div className={styles.battery}>
         <Battery reading={reading} estimate={live.state?.estimate ?? null} isStale={isStale} />
       </div>

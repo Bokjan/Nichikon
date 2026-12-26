@@ -39,21 +39,21 @@ export function ChargeRing({ reading, isStale }: Props) {
 
 interface FactsProps extends Props {
   estimate: LiveState['estimate'];
-  /** As wide as the card, with a bar, for a picture that has no ring. */
-  isAcross?: boolean;
+  /**
+   * As wide as the card and with a bar, for a picture that has no ring: `across` has the bar in the middle and a name,
+   * and `below-bar` begins with it.
+   */
+  shape?: 'across' | 'below-bar';
 }
 
 /** What the card of the battery has on other screens. */
-export function BatteryFacts({ reading, estimate, isStale, isAcross = false }: FactsProps) {
+export function BatteryFacts({ reading, estimate, isStale, shape }: FactsProps) {
   const percent = reading?.soc_percent ?? null;
   const state = reading && batteryText(reading);
   const until = reading && !isStale && estimateText(estimate, reading);
   return (
-    <section
-      aria-labelledby="battery"
-      className={isAcross ? `${styles.beside} ${styles.across}` : styles.beside}
-    >
-      <h3 id="battery" className={isAcross ? styles.what : ui.hidden}>
+    <section aria-labelledby="battery" className={styles.beside} data-shape={shape}>
+      <h3 id="battery" className={shape === 'across' ? styles.what : ui.hidden}>
         蓄電池
       </h3>
       <p className={styles.charge}>
@@ -63,7 +63,7 @@ export function BatteryFacts({ reading, estimate, isStale, isAcross = false }: F
           {percent !== null && <span className={styles.unit}>%</span>}
         </span>
       </p>
-      {isAcross && <Level percent={percent} isStale={isStale} />}
+      {shape && <Level percent={percent} isStale={isStale} />}
       <p className={`${styles.what} ${styles.stored}`}>
         <Stored reading={reading} className={undefined} />
       </p>

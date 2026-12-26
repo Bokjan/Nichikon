@@ -1,0 +1,708 @@
+/*
+ * The colours of the scenery. They are not values: those have the colours of `tokens.css`, here as well. For each phase
+ * of the day these are the sky at the top, in the middle and at the horizon, what is in the shade, walls, wood, roofs
+ * and leaves. `old` is for values that are not those of the present, which have no hour. The program mixes `--top` and
+ * the others from two phases.
+ */
+.whole {
+  --night-top: #a9b4d6;
+  --night-mid: #bec5df;
+  --night-low: #d9d8e8;
+  --night-ink: #4a5580;
+  --night-wall: #aab1cc;
+  --night-wood: #85798c;
+  --night-roof: #4b5475;
+  --night-leaf: #667c8c;
+
+  --dawn-top: #b4c1e2;
+  --dawn-mid: #d9cee2;
+  --dawn-low: #f7d2c6;
+  --dawn-ink: #66668c;
+  --dawn-wall: #c6c0d2;
+  --dawn-wood: #a58780;
+  --dawn-roof: #555a78;
+  --dawn-leaf: #7a9196;
+
+  --morning-top: #bbdcf2;
+  --morning-mid: #dfe9f0;
+  --morning-low: #fde3c8;
+  --morning-ink: #75879c;
+  --morning-wall: #fbf3e9;
+  --morning-wood: #c89b76;
+  --morning-roof: #57616f;
+  --morning-leaf: #86a88e;
+
+  --day-top: #b3dbf5;
+  --day-mid: #c4e3f6;
+  --day-low: #e2f1f5;
+  --day-ink: #5f8da1;
+  --day-wall: #fffdf8;
+  --day-wood: #d0a27b;
+  --day-roof: #535f6c;
+  --day-leaf: #7dab87;
+
+  --evening-top: #c0cfe9;
+  --evening-mid: #efd3cb;
+  --evening-low: #fcc293;
+  --evening-ink: #83708a;
+  --evening-wall: #fdebd9;
+  --evening-wood: #c58d68;
+  --evening-roof: #5a5a6e;
+  --evening-leaf: #8c9f80;
+
+  --dusk-top: #aab2d8;
+  --dusk-mid: #cbbedb;
+  --dusk-low: #eec3c0;
+  --dusk-ink: #5b5a86;
+  --dusk-wall: #b9b4cd;
+  --dusk-wood: #96798a;
+  --dusk-roof: #4f5375;
+  --dusk-leaf: #708595;
+
+  --old-top: #e9ecef;
+  --old-mid: #eef0f3;
+  --old-low: #f3f5f7;
+  --old-ink: #b4bac1;
+  --old-wall: #fafbfc;
+  --old-wood: #dfe2e6;
+  --old-roof: #c3c8ce;
+  --old-leaf: #d3d8dc;
+  /* The sun, its light around it, what falls on the roof, and how that is reflected. */
+  --sun-middle: #fff0c9;
+  --sun-edge: #ffb552;
+  --shine: #ffa63d;
+  --ray: #fffaea;
+  --gleam: #fffaea;
+  --moon: #fffdf4;
+  --star: #ffffff;
+  /* Behind the windows, and what of it falls in front of the house. */
+  --inside-top: #fff1cf;
+  --inside-bottom: #ffb84f;
+  --lamp: #ffb950;
+  --panel: #35527c;
+  /* How much of the sky is in a window without light. */
+  --mirrored: 72%;
+
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+
+@media screen and (prefers-color-scheme: dark) {
+  .whole {
+    --night-top: #0b1120;
+    --night-mid: #121b32;
+    --night-low: #202c4a;
+    --night-ink: #060a14;
+    --night-wall: #474e63;
+    --night-wood: #43383a;
+    --night-roof: #151a26;
+    --night-leaf: #1d332f;
+
+    --dawn-top: #151f3a;
+    --dawn-mid: #35375c;
+    --dawn-low: #8d5d62;
+    --dawn-ink: #0f1320;
+    --dawn-wall: #63637a;
+    --dawn-wood: #57423d;
+    --dawn-roof: #191d29;
+    --dawn-leaf: #2a3f39;
+
+    --morning-top: #213d5a;
+    --morning-mid: #40586f;
+    --morning-low: #b48b75;
+    --morning-ink: #17222f;
+    --morning-wall: #aca49c;
+    --morning-wood: #7c5b47;
+    --morning-roof: #252b35;
+    --morning-leaf: #41594c;
+
+    --day-top: #1c435f;
+    --day-mid: #2b5f7e;
+    --day-low: #6696a8;
+    --day-ink: #102b39;
+    --day-wall: #c1bfb8;
+    --day-wood: #8a674e;
+    --day-roof: #293037;
+    --day-leaf: #4a6e58;
+
+    --evening-top: #243453;
+    --evening-mid: #6a5068;
+    --evening-low: #c67a53;
+    --evening-ink: #1c1a29;
+    --evening-wall: #ae9a8d;
+    --evening-wood: #7b533e;
+    --evening-roof: #27282f;
+    --evening-leaf: #465541;
+
+    --dusk-top: #131a35;
+    --dusk-mid: #322f56;
+    --dusk-low: #7c4b5e;
+    --dusk-ink: #0c0f1e;
+    --dusk-wall: #5a5870;
+    --dusk-wood: #4d3c3e;
+    --dusk-roof: #171a27;
+    --dusk-leaf: #243833;
+
+    --old-top: #202427;
+    --old-mid: #23272a;
+    --old-low: #272b2f;
+    --old-ink: #4a5157;
+    --old-wall: #454b51;
+    --old-wood: #3b4146;
+    --old-roof: #32373c;
+    --old-leaf: #394045;
+    --sun-middle: #fff1d0;
+    --sun-edge: #ffbf74;
+    --shine: #ff9a4d;
+    /* With less red, it would be greenish over the blue at noon. */
+    --ray: #ffb880;
+    --gleam: #ffdcaa;
+    --moon: #e6e9f2;
+    --star: #dfe7fb;
+    --inside-top: #ffe3b0;
+    --inside-bottom: #f0a453;
+    --lamp: #ffc073;
+    --panel: #22395c;
+    --mirrored: 34%;
+  }
+}
+
+/* The scenery, from the edges of the card to the ground, behind the texts. */
+
+.scenery {
+  /* What is farther away has more of the colour of the horizon. */
+  --farther: color-mix(in oklab, var(--ink) 16%, var(--low));
+  --hills: color-mix(in oklab, var(--ink) 34%, var(--low));
+  --roofs: color-mix(in oklab, var(--ink) 54%, var(--low));
+  --near: color-mix(in oklab, var(--ink) 78%, var(--low));
+
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 auto;
+  width: 100%;
+  height: calc(var(--height) * var(--px));
+  background: linear-gradient(to bottom, var(--top), var(--mid) 55%, var(--low));
+  print-color-adjust: exact;
+}
+
+.earth,
+.pole,
+.feet {
+  fill: var(--near);
+}
+
+.way {
+  fill: none;
+  stroke: var(--on-sky);
+  stroke-dasharray: 0.1 7;
+  stroke-linecap: round;
+  stroke-width: 1.2;
+  opacity: 0.28;
+}
+
+.way[data-day] {
+  opacity: 0.55;
+}
+
+.halo {
+  opacity: calc(0.4 + 0.6 * var(--sunshine));
+  transform: scale(calc(0.55 + 0.45 * var(--sunshine)));
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.halo[data-none] {
+  opacity: 0;
+}
+
+/* It is up, but gives no power. */
+.sun[data-none] {
+  opacity: 0.75;
+}
+
+.moon {
+  fill: var(--moon);
+}
+
+.stars {
+  fill: none;
+  stroke: var(--star);
+  stroke-linecap: round;
+}
+
+.stars > path {
+  stroke-width: 1.6;
+  opacity: 0.7;
+}
+
+.stars > .twinkling {
+  stroke-width: 2.6;
+  opacity: 1;
+}
+
+.farthest,
+.far {
+  fill: var(--farther);
+}
+
+.farthest {
+  opacity: 0.5;
+}
+
+.hill {
+  fill: var(--hills);
+}
+
+.town {
+  fill: var(--roofs);
+}
+
+.pole[data-off] {
+  opacity: 0.4;
+}
+
+.wires {
+  fill: none;
+  stroke: var(--near);
+  opacity: 0.55;
+}
+
+/* The house. */
+
+.wall {
+  fill: var(--wall);
+}
+
+.wood {
+  fill: var(--wood);
+}
+
+.door {
+  fill: color-mix(in oklab, var(--wood) 55%, var(--ink));
+}
+
+.deck {
+  fill: color-mix(in oklab, var(--wood) 80%, var(--ink));
+}
+
+.step {
+  fill: color-mix(in oklab, var(--wall) 70%, var(--ink));
+}
+
+.shade {
+  fill: var(--ink);
+}
+
+.roof,
+.lamp {
+  fill: var(--roof);
+}
+
+.boards,
+.frames,
+.lamp {
+  stroke: var(--roof);
+}
+
+.boards {
+  stroke-width: 1;
+  opacity: 0.45;
+}
+
+.frames {
+  fill: none;
+  stroke-width: 1.1;
+}
+
+.lamp {
+  stroke-width: 0.9;
+  opacity: 0.75;
+}
+
+.glass {
+  fill: color-mix(in oklab, var(--low) var(--mirrored), var(--roof));
+}
+
+.panels {
+  fill: var(--panel);
+}
+
+.edge {
+  stroke: var(--wall);
+  stroke-width: 1;
+  opacity: 0.35;
+}
+
+.reflection,
+.light {
+  opacity: var(--bright);
+}
+
+.shining {
+  fill: var(--shine);
+  fill-opacity: 0.2;
+  stroke: var(--solar);
+  stroke-width: 1.1;
+}
+
+.lit {
+  fill: none;
+  stroke: var(--gleam);
+  stroke-linecap: round;
+  stroke-width: 1.6;
+}
+
+.garden {
+  fill: var(--leaf);
+}
+
+.branches {
+  fill: none;
+  stroke: color-mix(in oklab, var(--wood) 45%, var(--ink));
+  stroke-linecap: round;
+  stroke-width: 1.3;
+}
+
+.gauge {
+  fill: color-mix(in oklab, var(--roof) 80%, var(--ink));
+}
+
+.level {
+  fill: var(--battery);
+  transform-box: fill-box;
+  transform-origin: bottom;
+}
+
+.ray {
+  opacity: var(--full);
+}
+
+.whole[data-stale] .level {
+  fill: var(--border-control);
+}
+
+.whole[data-stale] .panels {
+  fill: color-mix(in oklab, var(--roof) 70%, var(--ink));
+}
+
+/* The lines below the ground. */
+
+/* As wide as the card. */
+.depth {
+  position: relative;
+  flex: none;
+  height: clamp(34 * var(--px), 13.3cqi, 58 * var(--px));
+  margin-inline: calc(var(--pad) * -1);
+}
+
+.lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  /* Without the colours, nothing would be left of it. */
+  forced-color-adjust: none;
+}
+
+.line {
+  --thick: calc(var(--width) * var(--scale));
+}
+
+.line[data-of="grid"] {
+  --width: var(--grid-width);
+}
+
+.line[data-of="battery"] {
+  --width: var(--battery-width);
+}
+
+.line[data-of="used"] {
+  --width: var(--used-width);
+  --color: var(--house);
+}
+
+.line[data-color="grid"] {
+  --color: var(--grid);
+}
+
+.line[data-color="sold"] {
+  --color: var(--sold);
+}
+
+.line[data-color="battery"] {
+  --color: var(--battery);
+}
+
+.line[data-color="discharged"] {
+  --color: var(--discharged);
+}
+
+.line[data-idle],
+.whole[data-stale] .line {
+  --color: var(--border-control);
+}
+
+.line[data-idle]:not([data-of="used"]) {
+  opacity: 0.7;
+}
+
+.line[data-unknown] {
+  visibility: hidden;
+}
+
+.shaft {
+  fill: none;
+  stroke: var(--color);
+  stroke-width: calc(var(--thick) * 1px);
+}
+
+.line[data-off] .shaft {
+  stroke-dasharray: 3 6;
+}
+
+.head {
+  fill: var(--color);
+  transform: translate(var(--x), var(--y))
+    scale(calc(var(--thick) + 9 * var(--scale)), calc(var(--thick) * 0.5 + 7 * var(--scale)));
+}
+
+.line[data-idle] .head {
+  display: none;
+}
+
+/* From the lower edge of the strip of earth up into it, and never higher than that. */
+.foundation {
+  fill: var(--color);
+  transform: translateY(calc(var(--strip) * 1px))
+    scaleY(calc(-1 * min(var(--strip), var(--thick) + 1)));
+}
+
+.lead {
+  fill: none;
+  stroke: var(--color);
+  stroke-width: calc(1.6px * var(--scale));
+}
+
+/* A light on a line, with a brighter middle. Without movement there is none. */
+.moving {
+  fill: none;
+  stroke: #ffffff;
+  stroke-linecap: round;
+  stroke-opacity: 0.45;
+  stroke-width: max(1.4px, calc(var(--thick) * 0.42px));
+  opacity: 0;
+}
+
+/* The texts. */
+
+.solar {
+  /* As wide as the longest one, since the sun is beside it. */
+  width: 40cqi;
+}
+
+/* On the sky, small text needs more contrast than on the card. */
+.whole:not([data-stale]) .solar {
+  --text-muted: var(--on-sky);
+}
+
+.name {
+  font-size: min(clamp(0.8125rem, 3.8cqi, 1.0625rem), 5cqi);
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.heading {
+  display: flex;
+  align-items: center;
+  gap: 1.8cqi;
+  /* As high as a badge. */
+  min-height: calc(1.05rem + 6 * var(--px));
+}
+
+.number {
+  font-size: min(6.6cqi, 1.75rem);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.solar .number {
+  font-size: min(10cqi, 2.875rem);
+  line-height: 1.1;
+}
+
+.main .number {
+  font-size: min(12.8cqi, 3.625rem);
+  line-height: 1.05;
+}
+
+.unit {
+  margin-left: 0.2em;
+  color: var(--text-muted);
+  font-size: 0.5em;
+  font-weight: 400;
+}
+
+.solar .unit {
+  margin-left: 0.4em;
+  font-size: 0.36em;
+}
+
+.main .unit {
+  margin-left: 0.4em;
+  font-size: 0.3em;
+}
+
+/* The highest power of today, in one line. */
+.whole :is(.solar, .main) p > span {
+  display: inline;
+  color: var(--text-muted);
+  font-size: min(clamp(0.75rem, 3.3cqi, 0.9375rem), 4.2cqi);
+  font-weight: 400;
+}
+
+/* For the house up to its ridge and the pole, and a little more. A wide card has no larger ones. */
+.space {
+  flex: 1;
+  min-height: min(52cqi, 236 * var(--px));
+}
+
+/*
+ * Three rows, so that the numbers stand on one line. The sides begin and end at the edges, and nothing moves with the
+ * number in the middle.
+ */
+.names {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: baseline;
+  text-align: center;
+}
+
+.names > div {
+  display: contents;
+}
+
+.names p {
+  grid-column: 2;
+}
+
+.names > :first-child p {
+  grid-column: 1;
+  text-align: start;
+}
+
+.names > :last-child p {
+  grid-column: 3;
+  text-align: end;
+}
+
+.names p:nth-child(1) {
+  grid-row: 1;
+}
+
+.names p:nth-child(2) {
+  grid-row: 2;
+}
+
+.names p:nth-child(3) {
+  grid-row: 3;
+}
+
+.foot {
+  padding-top: calc(14 * var(--px));
+}
+
+.off {
+  font-size: min(clamp(0.75rem, 3.3cqi, 0.9375rem), 4.2cqi);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* None of the values is that of now. */
+.whole[data-stale] :is(.name, .number) {
+  color: var(--text-muted);
+}
+
+.whole[data-stale] .number {
+  font-weight: 400;
+}
+
+/*
+ * All of it is slow, since it is looked at all day. A value comes each second, and clouds do not move in steps. Without
+ * movement, everything stands where it is drawn.
+ */
+@media (prefers-reduced-motion: no-preference) {
+  .fades,
+  .halo,
+  .reflection,
+  .light,
+  .level {
+    transition:
+      opacity 1s linear,
+      transform 1s linear;
+  }
+
+  .twinkling {
+    animation: twinkle 5s ease-in-out infinite alternate;
+  }
+
+  .ray {
+    animation: breathe var(--time) ease-in-out var(--delay) infinite alternate;
+  }
+
+  .gleam {
+    animation: gleam 16s ease-in-out infinite alternate;
+  }
+
+  /* What cannot be seen does not have to move, but goes on from there later. */
+  [data-none] :is(.ray, .gleam) {
+    animation-play-state: paused;
+  }
+
+  .moving {
+    animation: go var(--time) linear var(--delay) infinite;
+  }
+}
+
+@keyframes twinkle {
+  to {
+    opacity: 0.3;
+  }
+}
+
+@keyframes breathe {
+  from {
+    opacity: calc(var(--full) * 0.45);
+  }
+}
+
+/* From beyond one side of the panels to beyond the other. */
+@keyframes gleam {
+  from {
+    transform: translateX(-95px);
+  }
+
+  to {
+    transform: translateX(95px);
+  }
+}
+
+@keyframes go {
+  20%,
+  80% {
+    opacity: 1;
+  }
+
+  to {
+    transform: translateX(var(--way));
+  }
+}
+
+/* The texts have colours of the system there, and need its background. */
+@media (forced-colors: active) {
+  .scenery {
+    display: none;
+  }
+}
