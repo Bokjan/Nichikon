@@ -59,9 +59,7 @@ describe('the time of an event', () => {
       step_s: 3600,
     };
     expect(text(hours)).toBe('3:00～5:00の間');
-    expect(text({ ...hours, ending: 'unknown' })).toBe(
-      '3:00～5:00の間に確認しました。その後は分かりません。',
-    );
+    expect(text({ ...hours, ending: 'unknown' })).toBe('3:00～5:00の間');
     expect(inexactText([event()])).toBeNull();
     expect(inexactText([event(), event(hours)])).toContain('1時間ごとの記録');
     expect(inexactText([event(hours), event({ step_s: 900 })])).toContain(

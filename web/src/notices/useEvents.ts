@@ -41,9 +41,14 @@ export interface EventLists {
  * What has happened in a home: fetched at once, once a minute, and a little after each change of `present`, which is
  * what goes on now. The server is told that the user has seen it.
  *
- * `canFetch` is false while nobody is looking.
+ * `canFetch` is false while nobody is looking. `isShown` says whether an event is on the screen, once its list is there.
  */
-export function useEvents(site: Site, canFetch: boolean, present: string): EventLists {
+export function useEvents(
+  site: Site,
+  canFetch: boolean,
+  present: string,
+  isShown: (event: Event) => boolean,
+): EventLists {
   const { clock } = useSession();
   const recent = useList(site, 'recent', null, canFetch);
   const before = recent.query.data?.value.older_before ?? null;
@@ -73,7 +78,12 @@ export function useEvents(site: Site, canFetch: boolean, present: string): Event
   const isOfNow = recent.query.dataUpdatedAt >= openedAt;
   const isReady = before === null || older.list.value !== null || older.list.failure !== null;
   const seen = isOfNow ? recent.list.value : null;
-  useSeen(site, canFetch && isReady ? seen : null, recent.query.dataUpdatedAt);
+  // One that goes on can be on no part of the screen for a while. Then nothing counts as seen, because there is only
+  // one mark for all. That ends by itself: at the latest a few minutes after nothing says any more that it goes on, it
+  // is in the list. As long as only the stream is refused, `useLive` asks for the present state in another way.
+  const isAllShown = seen?.events.every((event) => !event.is_new || isShown(event)) ?? false;
+  const canTell = canFetch && isReady && isAllShown;
+  useSeen(site, canTell ? seen : null, recent.query.dataUpdatedAt);
 
   const [marked, setMarked] = useState<ReadonlySet<string>>(new Set());
   const seenOlder = older.query.dataUpdatedAt >= openedAt ? older.list.value : null;

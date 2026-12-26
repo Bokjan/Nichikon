@@ -24,7 +24,7 @@ const TITLES: Record<Event['kind'], string> = {
 };
 
 /** Kinds that only a newer server knows are left out. */
-export const isKnown = ({ kind }: Event) => Object.hasOwn(TITLES, kind);
+export const isKnown = ({ kind }: Pick<Event, 'kind'>) => Object.hasOwn(TITLES, kind);
 
 export const titleOf = ({ kind, code }: Event) =>
   `${TITLES[kind]}${kind === 'fault' ? codeText(code) : ''}`;
@@ -47,12 +47,9 @@ export function timeText(event: Event, timeZone: string): string {
   const end = minuteOf(event.end ?? event.start);
   const from = formatMinute(start, timeZone);
   const to = endText(start, end, timeZone);
-  const isOver = event.ending === 'ended';
-  if (isInexact(event)) {
-    const within = withUnit(`${from}～${to}`, 'の間');
-    return isOver ? within : `${within}に確認しました。${UNKNOWN}`;
-  }
-  if (isOver) return `${from}～${to}（${longText((end - start) / MINUTE_MS)}）`;
+  // It was the case at some time in there. Whether anybody has seen the end makes no difference to that.
+  if (isInexact(event)) return withUnit(`${from}～${to}`, 'の間');
+  if (event.ending === 'ended') return `${from}～${to}（${longText((end - start) / MINUTE_MS)}）`;
   const known =
     start < end
       ? `${withUnit(from, 'から')}${withUnit(to, 'までは')}続いていました。`

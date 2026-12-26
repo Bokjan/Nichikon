@@ -20,7 +20,7 @@ const keyOf = (id: number | undefined) => ['unread', id];
  * for at once and then once a minute. To be used in one place, and nothing is asked while `isWanted` is false.
  *
  * Nor is it on the page itself, which finds out what is new by its list and tells the server. The answer would often
- * come between the two, and a sign would appear for a moment.
+ * come between the two, and a sign would appear for a moment. One that is there stays until the server knows.
  */
 export function useUnread(site: Site | undefined, isWanted: boolean): boolean {
   const { api, clock } = useSession();
@@ -44,7 +44,7 @@ export function useUnread(site: Site | undefined, isWanted: boolean): boolean {
   if (!data?.hasNew) return false;
   // After a while in a hidden tab, the last answer stands until there is another one, so that the sign does not blink.
   const isWorking = canFetch && error === null && failureCount === 0;
-  return isWorking || elapsedSince(data.at) < OLD_MS;
+  return isOnPage || isWorking || elapsedSince(data.at) < OLD_MS;
 }
 
 /** The server knows that the user has seen everything. An answer that is still on its way may be from before that. */

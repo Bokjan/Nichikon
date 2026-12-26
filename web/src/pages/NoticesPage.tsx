@@ -12,7 +12,7 @@ import { useVisible } from '../live/useVisible';
 import styles from '../notices/Notices.module.css';
 import { Now } from '../notices/Now';
 import { Past } from '../notices/Past';
-import { calmText, overNow } from '../notices/state';
+import { calmText, isShown, overNow, toldNow } from '../notices/state';
 import { useEvents } from '../notices/useEvents';
 import { recordedText } from '../notices/words';
 import { judge, OLD_S } from '../present/condition';
@@ -37,7 +37,9 @@ function Notices({ site }: { site: Site }) {
   const minute = useMinute(clock, isVisible);
   const notices = noticesOf(site, live, condition, minute, '「現在」');
   const present = notices.map(({ text }) => text?.title).join();
-  const lists = useEvents(site, isVisible, present);
+  const over = overNow(live, condition);
+  const told = toldNow(live, condition);
+  const lists = useEvents(site, isVisible, present, (event) => isShown(event, over, told));
   const isMissing = live.status === 'not_found' || lists.isMissing;
   useEffect(() => {
     if (!isMissing) rememberSite(site);
@@ -49,7 +51,7 @@ function Notices({ site }: { site: Site }) {
   return (
     <Page title={`${site.name}のお知らせ`} beside={<SharedMark site={site} />}>
       <Now notices={notices} calm={calmText(live, condition)} />
-      <Past {...{ site, lists, minute }} over={overNow(live, condition)} />
+      <Past {...{ site, lists, minute, over }} />
       {since && (
         <p className={styles.note}>{recordedText(since, site, dateIn(minute, site.timezone))}</p>
       )}

@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { StrictMode } from 'react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, useNavigate } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import type { Events, LiveState, Reading } from '../api/client';
@@ -8,7 +8,7 @@ import { LOST_MS, SETTLE_MS } from '../live/connection';
 import { SessionStore } from '../session/store';
 import { FakeEventSource, reading, STATE } from '../test/eventSource';
 import { setVisibility } from '../test/page';
-import { FakeServer, failure, later } from '../test/server';
+import { FakeServer, failure, HOME, json, later } from '../test/server';
 
 type Event = Events['events'][number];
 
@@ -65,11 +65,24 @@ async function passConnected(ms: number) {
   }
 }
 
+let go: ReturnType<typeof useNavigate>;
+
+function Navigate() {
+  go = useNavigate();
+  return null;
+}
+
+async function move(to: string) {
+  act(() => void go(to));
+  await pass(0);
+}
+
 async function open() {
   render(
     <StrictMode>
       <MemoryRouter initialEntries={['/sites/1/notices']}>
         <App store={new SessionStore()} />
+        <Navigate />
       </MemoryRouter>
     </StrictMode>,
   );
@@ -269,6 +282,27 @@ describe('the past', () => {
     expect(past()).toContain('件数が多いため、新しいものだけを表示しています。');
   });
 
+  it('says of what is older that there is more only once that is shown', async () => {
+    server.happened = { ...server.happened, events: [event()], older_before: '2026-11-24' };
+    server.older = [OLD];
+    server.overrides.set(EVENTS, (request) =>
+      request.url.includes('before=')
+        ? json({ ...server.happened, events: [OLD], truncated: ['fault'], seen: null })
+        : json(server.happened),
+    );
+    await openConnected();
+    expect(past()).not.toContain('件数が多いため');
+    pressOlder();
+    await pass(0);
+    expect(past()).toContain('件数が多いため、新しいものだけを表示しています。');
+  });
+
+  it('leaves out what only a newer server knows', async () => {
+    server.happened.events = [event({ kind: 'later' as Event['kind'] }), OFFLINE];
+    await openConnected();
+    expect(rows()).toHaveLength(1);
+  });
+
   it('shows what is older on request, as exactly as it is known', async () => {
     server.happened = { ...server.happened, events: [event()], older_before: '2026-11-24' };
     server.older = [OLD];
@@ -323,6 +357,38 @@ describe('the past', () => {
     await pass(0);
     expect(rows()).toHaveLength(2);
     expect(document.activeElement?.textContent).toContain('コード205');
+  });
+
+  it('does not take the focus from something else when what is older arrives', async () => {
+    server.happened = { ...server.happened, events: [event()], older_before: '2026-11-24' };
+    const { answer, wait } = later();
+    server.overrides.set(EVENTS, (request) =>
+      request.url.includes('before=') ? wait() : json(server.happened),
+    );
+    await openConnected();
+    pressOlder();
+    const [link] = within(section('これまで')).getAllByRole('link');
+    act(() => link?.focus());
+    answer(json({ ...server.happened, events: [OLD], older_before: null, seen: null }));
+    await pass(0);
+    expect(rows()).toHaveLength(2);
+    expect(document.activeElement).toBe(link);
+  });
+
+  it('tries what is older again, which keeps nothing else waiting', async () => {
+    server.happened = { ...server.happened, events: [event()], older_before: '2026-11-24' };
+    server.older = [OLD];
+    server.overrides.set(EVENTS, (request) =>
+      request.url.includes('before=') ? failure(500, 'internal') : json(server.happened),
+    );
+    await openConnected();
+    expect(server.seen).toHaveLength(1);
+    pressOlder();
+    expect(past()).toContain('以前のお知らせを取得できません');
+    server.overrides.delete(EVENTS);
+    await passConnected(MINUTE);
+    expect(past()).not.toContain('取得できません');
+    expect(rows()).toHaveLength(2);
   });
 
   it('says that it could not be loaded, and goes on until it is', async () => {
@@ -468,6 +534,187 @@ describe('what is new', () => {
     expect(server.count(SEEN)).toBe(2);
     expect(server.seen).toEqual([FIRST]);
   });
+});
+
+describe('what is new and goes on', () => {
+  const start = '2026-12-24T02:00:00Z';
+  const goesOn = (kind: Event['kind'], change: Partial<Event> = {}) =>
+    event({ kind, start, code: null, end: null, ending: 'ongoing', is_new: true, ...change });
+  const bell = () => screen.getAllByRole('link', { name: /^お知らせ/ })[0];
+  const hasDot = () => bell()?.querySelector('circle') !== null;
+
+  it('is not seen before the stream has said so, and then at once', async () => {
+    server.happened.events = [goesOn('fault'), OFFLINE];
+    server.hasNew = true;
+    await open();
+    await pass(5000);
+    expect(server.seen).toEqual([]);
+    sendState();
+    sendReading({ fault: true });
+    await pass(0);
+    expect(now()).toContain('機器に異常があります');
+    expect(server.seen).toEqual([server.happened.seen]);
+  });
+
+  it('is seen as a row if the stream says that it is over', async () => {
+    server.happened.events = [goesOn('fault')];
+    await openConnected();
+    expect(rows()).toHaveLength(1);
+    expect(server.seen).toHaveLength(1);
+  });
+
+  it('is not seen while the collector is expected back', async () => {
+    server.happened.events = [goesOn('collector_offline')];
+    await open();
+    sendCollector({ connection: 'connecting' });
+    await pass(1000);
+    expect(server.seen).toEqual([]);
+    sendCollector({ connection: 'offline' });
+    await pass(0);
+    expect(server.seen).toHaveLength(1);
+  });
+
+  it('is not seen while another notice hides it, until the list says how it is', async () => {
+    server.happened.events = [goesOn('device_not_found')];
+    server.hasNew = true;
+    await openConnected();
+    // The first answer came before the stream, which says something else than the list.
+    server.seen.length = 0;
+    await move('/account');
+    server.hasNew = true;
+    await pass(MINUTE);
+    expect(hasDot()).toBe(true);
+    await move('/sites/1/notices');
+    sendCollector({ connection: 'offline', device: 'not_found' });
+    const asked = server.requests.length;
+    for (let i = 0; i < 4; i++) {
+      act(() => FakeEventSource.last.send('ping'));
+      await pass(MINUTE / 4);
+    }
+    expect(now()).toContain('コレクターと通信できません');
+    expect(rows()).toEqual([]);
+    expect(server.count(SEEN)).toBe(1);
+    expect(hasDot()).toBe(true);
+    // Only the list, once after the change and once each minute.
+    expect(server.requests.slice(asked).filter((name) => name === EVENTS).length).toBeLessThan(4);
+    // Now nobody can say whether it goes on, which is a row.
+    server.happened.events = [
+      goesOn('collector_offline'),
+      goesOn('device_not_found', { ending: 'unknown', end: '2026-12-24T03:01:00Z' }),
+    ];
+    for (let i = 0; i < 5; i++) {
+      act(() => FakeEventSource.last.send('ping'));
+      await pass(MINUTE / 4);
+    }
+    expect(rows()).toHaveLength(1);
+    expect(server.count(SEEN)).toBe(2);
+    expect(hasDot()).toBe(false);
+  });
+
+  it('keeps the dot for as long as nobody has seen it', async () => {
+    server.happened.events = [goesOn('fault')];
+    server.hasNew = true;
+    await open();
+    await move('/account');
+    expect(hasDot()).toBe(true);
+    await move('/sites/1/notices');
+    act(() => FakeEventSource.last.break());
+    await pass(5 * MINUTE);
+    expect(now()).toContain('サーバーに接続できません');
+    expect(server.count(SEEN)).toBe(0);
+    expect(hasDot()).toBe(true);
+  });
+
+  it('is seen without the stream if the server says it in another way', async () => {
+    server.happened.events = [goesOn('fault')];
+    const current = { site: HOME, ...STATE, reading: reading({ fault: true }) };
+    server.overrides.set('GET /api/v1/sites/1/current', () => json(current));
+    await open();
+    expect(server.seen).toEqual([]);
+    act(() => FakeEventSource.last.refuse());
+    await pass(0);
+    expect(now()).toContain('機器に異常があります');
+    expect(server.seen).toHaveLength(1);
+  });
+
+  it('is not seen if this page does not know what it is', async () => {
+    server.happened.events = [event({ kind: 'later' as Event['kind'], is_new: true })];
+    await openConnected();
+    await passConnected(2 * MINUTE);
+    expect(server.count(SEEN)).toBe(0);
+  });
+});
+
+describe('another visit', () => {
+  it('does not mark again what was seen on the last one', async () => {
+    const isNew = { is_new: true };
+    server.happened = {
+      ...server.happened,
+      ...{ events: [event(isNew)], older_before: '2026-11-24' },
+    };
+    server.older = [{ ...OLD, ...isNew }];
+    await openConnected();
+    expect(past().match(/新着/g)).toHaveLength(2);
+    expect(server.seen).toHaveLength(1);
+    await move('/account');
+    await pass(1000);
+    const { answer, wait } = later();
+    server.overrides.set(EVENTS, wait);
+    await move('/sites/1/notices');
+    // Both lists are still those of the last visit.
+    expect(rows()).toHaveLength(1);
+    expect(past()).not.toContain('新着');
+    expect(server.seen).toHaveLength(1);
+    answer(json({ ...server.happened, events: [event()] }));
+    await pass(0);
+    expect(past()).not.toContain('新着');
+    expect(server.seen).toHaveLength(2);
+  });
+
+  it('of another home begins from the start', async () => {
+    const isNew = { is_new: true };
+    server.happened = {
+      ...server.happened,
+      ...{ events: [event(isNew)], older_before: '2026-11-24' },
+    };
+    server.older = [OLD];
+    await openConnected();
+    pressOlder();
+    await pass(0);
+    expect(rows()).toHaveLength(2);
+    expect(localStorage.getItem('nichikon.site')).toBe('1');
+    // The same times, but they were seen there.
+    server.happened = { ...server.happened, events: [event()] };
+    await move('/sites/2/notices');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('実家のお知らせ');
+    expect(rows()).toHaveLength(1);
+    expect(olderButton()).toBeDefined();
+    expect(past()).not.toContain('新着');
+    expect(server.requests.filter((name) => name.startsWith('PUT'))).toEqual([
+      SEEN,
+      'PUT /api/v1/sites/2/events/seen',
+    ]);
+    expect(localStorage.getItem('nichikon.site')).toBe('2');
+  });
+});
+
+it('tells the server one thing after the other', async () => {
+  server.happened.events = [event({ is_new: true })];
+  const { answer, wait } = later();
+  server.overrides.set(SEEN, wait);
+  await openConnected();
+  const changed = { events_at: '2026-12-24T03:01:00Z', readings_at: '2026-12-24T03:01:00Z' };
+  server.happened = { ...server.happened, seen: changed };
+  sendCollector({ connection: 'offline' });
+  // Before the first request is given up.
+  await pass(12_500);
+  expect(server.count(EVENTS)).toBeGreaterThan(1);
+  expect(server.count(SEEN)).toBe(1);
+  answer(new Response(null, { status: 204 }));
+  await pass(0);
+  server.overrides.delete(SEEN);
+  await passConnected(MINUTE);
+  expect(server.seen).toEqual([changed]);
 });
 
 it('ends when the home is not shared any more', async () => {

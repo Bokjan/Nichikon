@@ -10,8 +10,9 @@ import { Badge } from '../ui/Badge';
 import { Group, LinkRow } from '../ui/Rows';
 import ui from '../ui/ui.module.css';
 import styles from './Notices.module.css';
+import { isShown } from './state';
 import { type Event, type EventLists, keyOf, type List } from './useEvents';
-import { dayText, inexactText, isKnown, nothingText, timeText, titleOf } from './words';
+import { dayText, inexactText, nothingText, timeText, titleOf } from './words';
 
 interface Props {
   site: Site;
@@ -32,9 +33,7 @@ export function Past({ site, lists, over, minute }: Props) {
   const content = useRef<HTMLElement>(null);
   const [isOpen, setOpen] = useState(false);
   const pastOf = (list: Events | null) =>
-    (list?.events ?? []).filter(
-      (event) => isKnown(event) && (event.ending !== 'ongoing' || over.has(event.kind)),
-    );
+    (list?.events ?? []).filter((event) => isShown(event, over, NONE));
   const first = pastOf(recent.value);
   const others = pastOf(older.value);
   // One of the first list can have begun before all of the other.
@@ -117,6 +116,9 @@ export function Past({ site, lists, over, minute }: Props) {
     </section>
   );
 }
+
+/** Of what goes on, only what is over by now belongs here. */
+const NONE: ReadonlySet<Event['kind']> = new Set();
 
 const byStart = (one: Event, other: Event) => Date.parse(other.start) - Date.parse(one.start);
 
