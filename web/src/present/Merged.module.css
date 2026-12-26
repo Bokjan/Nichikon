@@ -107,7 +107,7 @@
 
   position: relative;
   flex: 1;
-  min-height: 4.5rem;
+  min-height: var(--bands-room);
   max-height: 9rem;
   overflow: hidden;
   contain: strict;

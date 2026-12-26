@@ -110,6 +110,8 @@
 
   /* How high the bar at the top is, with a name in large letters. A wide screen has none. */
   --bar: calc(max(var(--target), 1.8rem) + 8 * var(--px) + var(--safe-top));
+  /* And that at the bottom. */
+  --tabs: calc(58 * var(--px) + 1px + var(--safe-bottom));
 
   /* What the screen of a phone covers: its notch, its corners and the bar at the bottom. */
   --safe-top: env(safe-area-inset-top, 0px);

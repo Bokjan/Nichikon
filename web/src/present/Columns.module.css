@@ -10,6 +10,34 @@
   display: contents;
 }
 
+/*
+ * On a phone, the picture takes what is left of the first screen, so that the battery below it can be seen whole: less
+ * the bar at the top, the line of the state, the bar at the bottom and the distances. It is not smaller than its content,
+ * and the page scrolls then, as with a notice above it. On a very narrow and high phone, the next card comes into view
+ * instead. `svh`, or it would change its size while the bars of the browser come and go.
+ */
+@media screen and (max-width: 42.49em) {
+  .first {
+    display: flex;
+    flex-direction: column;
+    gap: var(--gap);
+    min-height: min(
+      100svh -
+      var(--bar) -
+      var(--tabs) -
+      1.5rem -
+      16 *
+      var(--px) -
+      var(--gap),
+      170vw
+    );
+  }
+
+  .flow {
+    flex: 1 0 auto;
+  }
+}
+
 /* So that the bars are not lower than what they are for. */
 .more > [data-tall] {
   min-height: 17rem;

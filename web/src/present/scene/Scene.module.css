@@ -582,10 +582,9 @@
   font-weight: 400;
 }
 
-/* For the house up to its ridge and the pole, and a little more. A wide card has no larger ones. */
 .space {
   flex: 1;
-  min-height: min(52cqi, 236 * var(--px));
+  min-height: var(--house-room);
 }
 
 /*
