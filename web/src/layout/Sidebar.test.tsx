@@ -42,15 +42,15 @@ describe('the button that collapses the menu', () => {
     const { user } = openApp('/sites/1');
     await heading('自宅');
     const button = toggle();
-    expect([button.textContent, isCollapsed(), tips()]).toEqual(['メニューを閉じる', false, []]);
+    expect([button.textContent, isCollapsed(), tips()]).toEqual(['メニューをたたむ', false, []]);
     act(() => button.focus());
     await user.keyboard('{Enter}');
     expect(isCollapsed()).toBe(true);
     expect([toggle(), document.activeElement]).toEqual([button, button]);
-    expect(names('button')).toEqual(['住まい 自宅', 'メニューを開く']);
+    expect(names('button')).toEqual(['住まい 自宅', 'メニューを広げる']);
     await user.keyboard(' ');
     expect([isCollapsed(), document.activeElement]).toEqual([false, button]);
-    expect(names('button')).toEqual(['住まい 自宅', 'メニューを閉じる']);
+    expect(names('button')).toEqual(['住まい 自宅', 'メニューをたたむ']);
   });
 
   it('takes no word from screen readers, and shows them beside the icons', async () => {
@@ -69,7 +69,7 @@ describe('the button that collapses the menu', () => {
     expect(landmarks()).toEqual(['住まい', 'メニュー']);
     expect(menu().getByRole('link', { current: 'page' }).textContent).toContain('履歴');
     expect(tips()).toEqual([
-      ...['自宅', '現在', '履歴', '設定', 'メニューを開く', 'サーバーの管理'],
+      ...['自宅', '現在', '履歴', '設定', 'メニューを広げる', 'サーバーの管理'],
       'アカウント（alice）',
     ]);
     for (const tip of sidebar().querySelectorAll('[class*=_tip_]')) {
@@ -234,12 +234,39 @@ describe('the homes in the menu', () => {
     const { user } = openApp('/sites/3');
     await heading('実家');
     expect(names('heading')).toEqual(['daveさんの住まい 実家']);
+    await user.click(toggle());
+    expect(tips()[0]).toBe('実家（daveさん）');
+    // With the same words for screen readers.
+    expect(names('heading')).toEqual(['daveさんの住まい 実家']);
+    await user.click(toggle());
     await user.click(switcher());
     expect(
       homes()
         .getAllByRole('link')
         .map((link) => link.textContent),
-    ).toEqual(['自宅 ', '実家 共有carol', '実家 共有dave']);
+    ).toEqual(['自宅 ', '実家 共有carolさん', '実家 共有daveさん']);
+  });
+
+  it('keep the focus in the list when the one that has it is no longer shared', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    server.users.alice = { password: '', sites: [HOME, PARENTS, DAVES] };
+    openApp('/sites/1');
+    await heading('自宅');
+    fireEvent.click(switcher());
+    const press = (key: string) => fireEvent.keyDown(document.activeElement as Element, { key });
+    for (let i = 0; i < 2; i++) press('ArrowDown');
+    expect(document.activeElement?.textContent).toContain('dave');
+    server.users.alice = { password: '', sites: [HOME, PARENTS] };
+    // It is asked for once a minute.
+    await act(() => vi.advanceTimersByTimeAsync(61_000));
+    const [own, parents] = homes().getAllByRole('link');
+    expect(homes().getAllByRole('link')).toHaveLength(2);
+    expect(document.activeElement).toBe(own);
+    press('ArrowDown');
+    expect(document.activeElement).toBe(parents);
+    press('Escape');
+    expect(homes().queryAllByRole('link')).toEqual([]);
+    expect(document.activeElement).toBe(switcher());
   });
 
   it('can be chosen where there is none at the address', async () => {

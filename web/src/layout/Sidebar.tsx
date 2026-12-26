@@ -54,7 +54,7 @@ export function Sidebar({ sites, site }: Props) {
         {/* Its name says what it does, and for screen readers nothing is hidden. So it has no `aria-expanded`. */}
         <button type="button" className={styles.row} onClick={() => collapseMenu(!isCollapsed)}>
           <span className={styles.lead}>{isCollapsed ? <ExpandIcon /> : <CollapseIcon />}</span>
-          <Words>{isCollapsed ? 'メニューを開く' : 'メニューを閉じる'}</Words>
+          <Words>{isCollapsed ? 'メニューを広げる' : 'メニューをたたむ'}</Words>
         </button>
         <AccountLinks />
       </div>

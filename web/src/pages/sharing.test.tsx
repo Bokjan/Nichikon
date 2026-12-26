@@ -245,7 +245,7 @@ describe('a viewer', () => {
   it('leaves a home', async () => {
     const { user } = openApp('/account');
     await heading('アカウント');
-    expect(main().getByText('所有者：carol')).toBeDefined();
+    expect(main().getByText('所有者：carolさん')).toBeDefined();
     await user.click(button('「実家」の共有から抜ける'));
     await user.click(button('共有から抜ける'));
     const done = await main().findByText('「実家」の共有から抜けました。');
@@ -282,7 +282,7 @@ describe('a viewer', () => {
     openApp('/');
     await heading('自宅');
     const names = homeLinks().map((link) => link.textContent);
-    expect(new Set(names)).toEqual(new Set(['自宅 ', '実家 共有carol', '実家 共有dave']));
+    expect(new Set(names)).toEqual(new Set(['自宅 ', '実家 共有carolさん', '実家 共有daveさん']));
   });
 });
 

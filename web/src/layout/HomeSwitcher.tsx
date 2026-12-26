@@ -2,6 +2,7 @@ import {
   type FocusEvent,
   type KeyboardEvent,
   useEffect,
+  useEffectEvent,
   useId,
   useLayoutEffect,
   useRef,
@@ -32,13 +33,19 @@ export function HomeSwitcher({ sites, site }: Props) {
   const list = useRef<HTMLDivElement>(null);
   const listId = useId();
   const links = () => [...(list.current?.querySelectorAll('a') ?? [])];
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: only when it opens
-  useLayoutEffect(() => {
-    if (!isOpen) return;
+  const focusChosen = useEffectEvent(() => {
     const all = links();
     (all.find((link) => link.hasAttribute('aria-current')) ?? all[0])?.focus();
+  });
+
+  useLayoutEffect(() => {
+    if (isOpen) focusChosen();
   }, [isOpen]);
+  // If the home with the focus is gone, because it is no longer shared, no key would reach the list any more.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only when the homes change
+  useLayoutEffect(() => {
+    if (isOpen && document.activeElement === document.body) focusChosen();
+  }, [sites]);
   useEffect(() => {
     if (!isOpen) return;
     const closeOutside = ({ target }: Event) => {
@@ -73,8 +80,9 @@ export function HomeSwitcher({ sites, site }: Props) {
     if (relatedTarget && !place.current?.contains(relatedTarget)) setIsOpen(false);
   };
 
-  const whose =
-    site?.shared_by && isAmbiguous(site, sites) ? `${person(site.shared_by)}の住まい` : '住まい';
+  // Only if there is another one with the same name.
+  const owner = site?.shared_by && isAmbiguous(site, sites) ? person(site.shared_by) : null;
+  const name = site?.name ?? '住まいを選ぶ';
   return (
     <nav ref={place} aria-label="住まい" onKeyDown={press} onBlur={leave}>
       <h2 className={styles.heading}>
@@ -89,13 +97,13 @@ export function HomeSwitcher({ sites, site }: Props) {
           <span className={styles.lead}>
             <HouseIcon />
           </span>
-          <Words tip={site?.name ?? '住まいを選ぶ'}>
+          <Words tip={owner ? `${name}（${owner}）` : name}>
             <span className={styles.over}>
-              <span className={styles.whose}>{whose}</span>
+              <span className={styles.whose}>{owner ? `${owner}の住まい` : '住まい'}</span>
               <ChooseIcon />
             </span>{' '}
             <span className={styles.name} title={site?.name}>
-              {site?.name ?? '住まいを選ぶ'}
+              {name}
             </span>
           </Words>
         </button>

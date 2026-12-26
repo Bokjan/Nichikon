@@ -122,7 +122,7 @@ function SharedHomes() {
               <div>
                 <h3>{site.name}</h3>
                 {site.shared_by !== null && (
-                  <p className={styles.muted}>所有者：{site.shared_by}</p>
+                  <p className={styles.muted}>所有者：{person(site.shared_by)}</p>
                 )}
               </div>
               <Confirm

@@ -1,5 +1,6 @@
 import { Link, useLocation, useMatch } from 'react-router';
 import type { Site } from '../api/client';
+import { person } from '../format';
 import { Badge } from '../ui/Badge';
 import { CheckIcon, HouseIcon } from './icons';
 import styles from './Links.module.css';
@@ -50,7 +51,7 @@ export function SiteLinks({ sites, chosen, isMenu, onSelect }: Props) {
             <span className={styles.name}>
               {site.name} <SharedMark site={site} />
               {site.shared_by !== null && isAmbiguous(site, sites) && (
-                <span className={styles.owner}>{site.shared_by}</span>
+                <span className={styles.owner}>{person(site.shared_by)}</span>
               )}
             </span>
             <span className={styles.check}>
