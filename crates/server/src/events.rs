@@ -14,6 +14,9 @@
 //! collectors get the time that they need to come back. For one that does, nothing is known about the time
 //! after the last look. For one that does not, the home counts as offline since the start of the server or, if
 //! the server was running, since the connection was lost.
+//!
+//! Until that time is over, the time of the last look in the database stays as it is. Another stop or failure
+//! within it would otherwise have what nobody knows count as known.
 
 use std::{collections::HashMap, mem, time::Duration};
 
@@ -122,16 +125,24 @@ impl Recorder {
         };
         // Kept only once everything is written. Otherwise the next run has to find the same again.
         let mut memory = self.memory.clone();
-        let changes = memory.look(now, checked_at, homes, &app.hub);
+        let found = memory.look(now, checked_at, homes, &app.hub);
         // The server itself closes the connections when it stops. If it has begun with that, some of them may
         // already have been missing.
         if app.shutdown.is_cancelled() {
             return Ok(());
         }
-        store(&app.pool, now.ts, &changes).await?;
+        store(&app.pool, now.ts, &found).await?;
         self.memory = memory;
         Ok(())
     }
+}
+
+/// What has been found at one look.
+#[derive(Debug)]
+struct Found {
+    changes: Vec<Change>,
+    /// Whether it was known of every home how it was.
+    is_certain: bool,
 }
 
 /// What has to be remembered from one look to the next.
@@ -147,6 +158,8 @@ struct Memory {
     /// Collectors have time until then to come back after it.
     grace_until: Instant,
     links: HashMap<SiteId, Link>,
+    /// When a collector that was connected has last said that the device was missing.
+    missing_at: HashMap<SiteId, Instant>,
 }
 
 /// How a home was at the last look.
@@ -172,19 +185,15 @@ impl Memory {
             known_until: Timestamp::MIN,
             grace_until: started,
             links: HashMap::new(),
+            missing_at: HashMap::new(),
         }
     }
 
-    /// Looks at all homes. `checked_at` is when that was last done, also before the start of the server.
+    /// Looks at all homes. `checked_at` is up to when it was known how they were, also before the start of the
+    /// server.
     ///
     /// The hub has to be asked after the database, and after `now`.
-    fn look(
-        &mut self,
-        now: Moment,
-        checked_at: Timestamp,
-        homes: Vec<Home>,
-        hub: &Hub,
-    ) -> Vec<Change> {
+    fn look(&mut self, now: Moment, checked_at: Timestamp, homes: Vec<Home>, hub: &Hub) -> Found {
         // A shorter failure makes no difference: even with the time to come back, a collector that was not
         // accepted because of it is away for less than the tolerance.
         let grace = hub.timing().start_grace;
@@ -202,6 +211,7 @@ impl Memory {
         }
         let mut changes = Vec::new();
         let before = mem::take(&mut self.links);
+        let missing_before = mem::take(&mut self.missing_at);
         for mut home in homes {
             let site = home.site;
             let collectors = mem::take(&mut home.collectors);
@@ -215,18 +225,30 @@ impl Memory {
             let mut add = |kind, what: Option<What>| {
                 changes.extend(what.map(|what| Change { site, kind, what }));
             };
-            let connection = combined.collector.connection;
-            let offline = self.offline(now, &home, connection, before, link);
+            let offline = self.offline(now, &home, before, link);
             add(Kind::CollectorOffline, offline);
             // What the database has may be what the collector said before it was away, until it has had
             // time to say something else. So this waits for the look after the one that finds it online.
             let is_settled = before == Some(Link::Online);
+            let missing_at = match combined.collector.device {
+                DeviceState::NotFound if link == Link::Online && is_settled => Some(now.at),
+                _ => missing_before.get(&site).copied(),
+            };
+            self.missing_at.extend(missing_at.map(|at| (site, at)));
             let missing = self.missing(now, &home, &combined, is_settled);
             add(Kind::DeviceNotFound, missing);
         }
         self.last_look = Some(now.at);
         self.has_failed = false;
-        changes
+        Found {
+            changes,
+            is_certain: self.is_grace_over(now),
+        }
+    }
+
+    /// Whether a collector that is not there is missing, and not only expected back.
+    fn is_grace_over(&self, now: Moment) -> bool {
+        now.at >= self.grace_until
     }
 
     /// `lost` is when the last of its collectors has lost its connection, if any has.
@@ -245,7 +267,7 @@ impl Memory {
             ConnectionState::Offline if collector.last_seen_at.is_none() && !has_reading => {
                 return Link::NotSetUp;
             }
-            ConnectionState::Offline => now.at >= self.grace_until,
+            ConnectionState::Offline => self.is_grace_over(now),
         };
         let (since, was_certain) = match (before, self.last_look) {
             (Some(Link::Away { since, is_certain }), _) => (since, is_certain),
@@ -260,14 +282,7 @@ impl Memory {
         }
     }
 
-    fn offline(
-        &self,
-        now: Moment,
-        home: &Home,
-        connection: ConnectionState,
-        before: Option<Link>,
-        link: Link,
-    ) -> Option<What> {
+    fn offline(&self, now: Moment, home: &Home, before: Option<Link>, link: Link) -> Option<What> {
         match (link, home.offline_since) {
             (Link::Online | Link::NotSetUp, Some(start)) => {
                 let is_known = match before {
@@ -279,9 +294,9 @@ impl Memory {
                 Some(What::Ended(end.min(now.ts).max(start)))
             }
             (Link::Away { since, is_certain }, None) => {
-                let is_offline = is_certain && connection == ConnectionState::Offline;
+                // Longer than any collector is only expected back.
                 let has_lasted = now.at.saturating_duration_since(since) >= self.tolerance;
-                (is_offline && has_lasted).then(|| What::Started(now.ts_of(since)))
+                (is_certain && has_lasted).then(|| What::Started(now.ts_of(since)))
             }
             _ => None,
         }
@@ -320,8 +335,12 @@ impl Memory {
                 if !is_news && !is_settled {
                     return None;
                 }
-                let end = if is_news { said_at.min(now.ts) } else { now.ts };
-                Some(What::Ended(end.max(start)))
+                let end = if is_news { said_at } else { now.ts };
+                // The clock of the collector may have been wrong, but by that of the server it was still
+                // missing then.
+                let last = self.missing_at.get(&home.site);
+                let earliest = last.map_or(start, |at| now.ts_of(*at).max(start));
+                Some(What::Ended(end.max(earliest).min(now.ts.max(start))))
             }
             (_, None) => None,
         }
@@ -381,10 +400,10 @@ async fn load(pool: &PgPool) -> sqlx::Result<(Timestamp, Vec<Home>)> {
     Ok((checked_at.into(), homes))
 }
 
-/// Writes all changes, and that the homes were looked at. Either both or nothing.
-async fn store(pool: &PgPool, now: Timestamp, changes: &[Change]) -> sqlx::Result<()> {
+/// Writes all changes, and up to when it is known how the homes were. Either both or nothing.
+async fn store(pool: &PgPool, now: Timestamp, found: &Found) -> sqlx::Result<()> {
     let mut tx = pool.begin().await?;
-    for change in changes {
+    for change in &found.changes {
         let (site, kind) = (change.site.0, change.kind.column());
         match change.what {
             // There is one already if another server uses the same database.
@@ -407,11 +426,13 @@ async fn store(pool: &PgPool, now: Timestamp, changes: &[Change]) -> sqlx::Resul
         .execute(&mut *tx)
         .await?;
     }
-    sqlx::query!("UPDATE event_recording SET checked_at = $1", now.to_sqlx())
-        .execute(&mut *tx)
-        .await?;
+    if found.is_certain {
+        sqlx::query!("UPDATE event_recording SET checked_at = $1", now.to_sqlx())
+            .execute(&mut *tx)
+            .await?;
+    }
     tx.commit().await?;
-    for change in changes {
+    for change in &found.changes {
         match change.what {
             What::Started(at) => {
                 info!(site = change.site.0, kind = change.kind.column(), %at, "event started")
@@ -532,9 +553,11 @@ mod tests {
                 ts: ts(self.second()),
             };
             let homes = vec![self.home.clone()];
-            let changes = self.memory.look(now, self.checked_at, homes, &self.hub);
-            self.checked_at = now.ts;
-            for Change { site, kind, what } in changes {
+            let found = self.memory.look(now, self.checked_at, homes, &self.hub);
+            if found.is_certain {
+                self.checked_at = now.ts;
+            }
+            for Change { site, kind, what } in found.changes {
                 assert_eq!(site, HOME);
                 let open = match kind {
                     CollectorOffline => &mut self.home.offline_since,
@@ -676,6 +699,37 @@ mod tests {
         assert_eq!(world.rows, [(CollectorOffline, 100, Some(500))]);
     }
 
+    /// As after a correction in the settings. The time between the stops is no more known than before.
+    #[tokio::test(start_paused = true)]
+    async fn an_event_ends_before_the_first_of_two_stops_in_a_row() {
+        let mut world = World::online().await;
+        world.lose(1);
+        world.run_until(500).await;
+        for stop in [4130, 4230] {
+            world.stop();
+            world.wait_until(stop - 30).await;
+            world.start();
+            world.run_until(stop).await;
+        }
+        world.connect(1);
+        world.run_until(5000).await;
+        assert_eq!(world.rows, [(CollectorOffline, 100, Some(500))]);
+
+        // With enough time in between, it was seen that it was still offline.
+        world.lose(1);
+        world.run_until(6000).await;
+        world.stop();
+        world.wait_until(7000).await;
+        world.start();
+        world.run_until(7062).await;
+        world.stop();
+        world.wait_until(8000).await;
+        world.start();
+        world.connect(1);
+        world.run_until(9000).await;
+        assert_eq!(world.rows[1..], [(CollectorOffline, 5000, Some(7060))]);
+    }
+
     #[tokio::test(start_paused = true)]
     async fn a_home_that_does_not_come_back_is_offline_since_the_start_of_the_server() {
         // Also if it was offline for a moment before.
@@ -773,10 +827,10 @@ mod tests {
             assert_eq!(world.rows, []);
             world.run_until(680).await;
             assert_eq!(world.rows, [(DeviceNotFound, 499, None)]);
-            world.run_until(1000).await;
-            world.say(1, state, 998);
+            world.run_until(1002).await;
+            world.say(1, state, 1001);
             world.run_until(2000).await;
-            assert_eq!(world.rows, [(DeviceNotFound, 499, Some(998))], "{state}");
+            assert_eq!(world.rows, [(DeviceNotFound, 499, Some(1001))], "{state}");
         }
         let mut world = World::online().await;
         world.say(1, "not_found", 100);
@@ -810,6 +864,37 @@ mod tests {
         world.say(2, "found", 2500);
         world.run_until(4000).await;
         assert_eq!(world.rows, [(DeviceNotFound, 100, Some(2500)), offline]);
+    }
+
+    /// It can have started with an old clock, and does not correct what it has said by it.
+    #[tokio::test(start_paused = true)]
+    async fn a_missing_device_is_not_back_before_the_server_has_last_heard_that_it_was_missing() {
+        // Whether the collector stays connected or was away.
+        for is_lost in [false, true] {
+            let mut world = World::online().await;
+            world.say(1, "not_found", 100);
+            world.run_until(5003).await;
+            if is_lost {
+                world.lose(1);
+                world.run_until(5100).await;
+                world.connect(1);
+                // It still says what it had said before, which is no news.
+                world.run_until(5105).await;
+            }
+            world.say(1, "found", 1500);
+            world.run_until(6000).await;
+            assert_eq!(world.rows, [(DeviceNotFound, 100, Some(5000))]);
+        }
+        // Another device is missing later. What was known of the first one does not matter then.
+        let mut world = World::online().await;
+        for (since, until) in [(100, 1001), (2000, 3002)] {
+            world.say(1, "not_found", since);
+            world.run_until(until).await;
+            world.say(1, "found", until);
+            world.run_until(until + 100).await;
+        }
+        let ends: Vec<_> = world.rows.iter().map(|(_, _, end)| *end).collect();
+        assert_eq!(ends, [Some(1001), Some(3002)]);
     }
 
     #[tokio::test(start_paused = true)]
@@ -905,6 +990,16 @@ mod tests {
         world.home.released_at = Some(ts(3000));
         world.run_until(3010).await;
         assert_eq!(world.rows[1..], [(DeviceNotFound, 2000, Some(3000))]);
+
+        // The clock was set back or forward in between. An end before the start would be refused.
+        for (released, end) in [(50, 100), (9000, 1005)] {
+            let mut world = World::online().await;
+            world.say(1, "not_found", 100);
+            world.run_until(1001).await;
+            world.home.released_at = Some(ts(released));
+            world.run_until(1010).await;
+            assert_eq!(world.rows, [(DeviceNotFound, 100, Some(end))]);
+        }
     }
 
     #[tokio::test(start_paused = true)]
@@ -951,16 +1046,29 @@ mod tests {
         world.run_until(5000).await;
         assert_eq!(world.rows, [(CollectorOffline, 2000, Some(3000))]);
 
-        // The hub knows more than the database about a failure that was short.
+        // It fails again and again, and never works for as long as a collector needs to come back.
         world.lose(1);
         world.run_until(6000).await;
-        world.is_failing = true;
-        world.run_until(6050).await;
-        world.is_failing = false;
-        world.run_until(6060).await;
+        for start in [6000, 6100, 6200] {
+            world.is_failing = true;
+            world.run_until(start + 70).await;
+            world.is_failing = false;
+            world.run_until(start + 100).await;
+        }
         world.connect(1);
         world.run_until(7000).await;
-        assert_eq!(world.rows[1..], [(CollectorOffline, 5000, Some(6065))]);
+        assert_eq!(world.rows[1..], [(CollectorOffline, 5000, Some(6000))]);
+
+        // The hub knows more than the database about a failure that was short.
+        world.lose(1);
+        world.run_until(8000).await;
+        world.is_failing = true;
+        world.run_until(8050).await;
+        world.is_failing = false;
+        world.run_until(8060).await;
+        world.connect(1);
+        world.run_until(9000).await;
+        assert_eq!(world.rows[2..], [(CollectorOffline, 7000, Some(8065))]);
     }
 
     /// A failure up to the first of these times counts as none, and then a collector needs up to the second one
@@ -970,6 +1078,8 @@ mod tests {
         let config = ServerConfig::new("127.0.0.1:0".parse().unwrap(), String::new());
         let grace = config.live.start_grace;
         assert!(grace + grace + config.event_interval < config.event_tolerance);
+        // Nor can one that has only just lost its connection.
+        assert!(config.live.lost_grace < config.event_tolerance);
     }
 
     /// The database refuses an end before the start, and then nothing would be written for any home.

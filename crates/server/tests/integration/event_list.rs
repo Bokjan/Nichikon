@@ -288,7 +288,7 @@ async fn readings_that_are_sent_later_correct_the_list() {
 async fn an_event_that_crosses_the_boundary_is_only_in_the_first_list() {
     let quarter = "/900";
     for (states, first, second) in [
-        // It goes on for a while.
+        // It goes on for a while, and its end was seen by the minute.
         (
             vec![(-600..-120, FINE), (-120..30, faulty(7)), (30..60, FINE)],
             vec![format!("fault -120..30 ended code 7 {quarter}")],
@@ -298,7 +298,7 @@ async fn an_event_that_crosses_the_boundary_is_only_in_the_first_list() {
         (
             vec![(-600..-120, FINE), (-120..0, ISLANDED), (0..60, FINE)],
             vec![],
-            vec![format!("islanded -120..0 ended {quarter}")],
+            vec![format!("islanded -120..0 unknown {quarter}")],
         ),
         (
             vec![(-600..0, FINE), (0..30, ISLANDED), (30..60, FINE)],
@@ -420,11 +420,11 @@ async fn older_events_are_as_coarse_as_what_is_left() {
         };
         assert_eq!(found().await, ["fault -125..-110 ended code 7"], "one day");
         store(&storage, boundary, [(-60 * 1440..-60 * 1440 + 10, FINE)]).await;
-        assert_eq!(found().await, ["fault -135..-105 ended code 7 /900"]);
+        assert_eq!(found().await, ["fault -135..-105 unknown code 7 /900"]);
         let long_ago = at("2023-06-01T00:00:00Z");
         store(&storage, long_ago, [(0..10, FINE)]).await;
         // The last hour has only 40 of its minutes, but the one with the fault has all.
-        assert_eq!(found().await, ["fault -180..-60 ended code 7 /3600"]);
+        assert_eq!(found().await, ["fault -180..-60 unknown code 7 /3600"]);
     })
     .await;
 }
@@ -460,9 +460,9 @@ async fn coarse_data_does_not_say_that_something_goes_on() {
         };
         let ts = |minute| json!(noon + minutes(minute));
         let fault = (old - noon).as_mins();
-        let fault = format!("fault {}..{} ended code 7 /900", fault - 30, fault - 15);
+        let fault = format!("fault {}..{} unknown code 7 /900", fault - 30, fault - 15);
         let (events, seen) = found().await;
-        assert_eq!(events, ["islanded -15..-2 ended /900", &fault]);
+        assert_eq!(events, ["islanded -15..-2 unknown /900", &fault]);
         // A mark that is older than everything here is moved to the newest reading.
         set_marks(
             server,
@@ -478,6 +478,12 @@ async fn coarse_data_does_not_say_that_something_goes_on() {
         let (events, seen) = found().await;
         assert_eq!(events, ["islanded -15.. ongoing /900", &fault]);
         assert_eq!(seen, ts(-1));
+
+        // The reading at the mark says that there was nothing. That is in the middle of a step, so it is not enough
+        // to look only at what comes after it.
+        set_marks(server, home.site, at(NOW), noon + minutes(-13)).await;
+        let new = new_events(server, home.site, cookie, "within a step").await;
+        assert!(new.is_empty(), "{new:?}");
     })
     .await;
 }

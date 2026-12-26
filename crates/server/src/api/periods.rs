@@ -290,6 +290,9 @@ pub struct Section {
     pub islanded: Option<bool>,
     /// Whether most readings of its rows are missing.
     pub is_sparse: bool,
+    /// Whether its rows are single readings. Coarser ones say only that something was the case at any time, and
+    /// neither when it was over nor whether that is known.
+    pub is_exact: bool,
 }
 
 /// Each change begins a section, which lasts until the end of the last row before the next change.
@@ -313,6 +316,7 @@ fn sections(changes: &[Change], tier: Tier, until: Timestamp) -> Vec<Section> {
             mode: change.mode.map(|code| column::to_mode(code).into()),
             islanded: change.islanded,
             is_sparse: change.is_sparse,
+            is_exact: tier == Tier::Minute,
         })
         .collect()
 }
@@ -392,7 +396,7 @@ pub struct Run<V> {
     pub end: Timestamp,
     pub value: V,
     /// Whether readings say that it was not the case any more right after the end. Otherwise there are none,
-    /// or they have another value.
+    /// they have another value, or they are only known in steps.
     pub has_ended: bool,
 }
 
@@ -407,7 +411,7 @@ fn join<V>(
 ) -> Vec<Run<V>> {
     let mut runs: Vec<Run<V>> = Vec::new();
     let mut is_open = false;
-    let mut was_sparse = false;
+    let mut was_exact = false;
     for section in sections {
         let Some(value) = value(section) else {
             continue;
@@ -418,12 +422,11 @@ fn join<V>(
             last.filter(|last| was_open && section.start.duration_since(last.end) <= TOLERANCE);
         let Some(value) = value else {
             if let Some(last) = last {
-                // Within a step that has few readings, they may have stopped before it was over.
-                last.has_ended = !was_sparse;
+                last.has_ended = was_exact;
             }
             continue;
         };
-        was_sparse = section.is_sparse;
+        was_exact = section.is_exact;
         match last.and_then(|last| Some((merge(&last.value, &value)?, last))) {
             Some((merged, last)) => {
                 last.end = section.end;
@@ -515,6 +518,7 @@ mod tests {
             mode: None,
             islanded: Some(false),
             is_sparse: false,
+            is_exact: true,
         }
     }
 
@@ -631,9 +635,9 @@ mod tests {
 
     #[test]
     fn only_a_reading_that_says_so_ends_a_period() {
-        let islanded_at = |start, end, is_sparse| Section {
+        let islanded_at = |start, end, is_exact| Section {
             islanded: Some(true),
-            is_sparse,
+            is_exact,
             ..section(start, end)
         };
         let unknown = |start, end| Section {
@@ -644,7 +648,7 @@ mod tests {
             let runs = islanded(sections);
             runs.iter().map(|run| run.has_ended).collect()
         };
-        let without = |start, end| islanded_at(start, end, false);
+        let without = |start, end| islanded_at(start, end, true);
         assert_eq!(ended(&[without(0, 10), section(10, 20)]), [true]);
         assert_eq!(ended(&[without(0, 10), section(13, 20)]), [true]);
         let gap = [without(0, 10), section(14, 20), without(20, 21)];
@@ -652,8 +656,11 @@ mod tests {
         assert_eq!(ended(&[without(0, 10), unknown(10, 20)]), [false]);
         let late = [without(0, 10), unknown(10, 14), section(14, 20)];
         assert_eq!(ended(&late), [false]);
-        let sparse = [islanded_at(0, 60, true), section(60, 120)];
-        assert_eq!(ended(&sparse), [false]);
+        // The readings may have stopped within the step.
+        let coarse = islanded_at(0, 60, false);
+        assert_eq!(ended(&[coarse.clone(), section(60, 120)]), [false]);
+        let seen_by_the_minute = [coarse, without(60, 70), section(70, 80)];
+        assert_eq!(ended(&seen_by_the_minute), [true]);
 
         // The other code may hide the first one.
         let codes = [fault(0, 5, Some(7)), fault(5, 9, Some(9)), section(9, 10)];

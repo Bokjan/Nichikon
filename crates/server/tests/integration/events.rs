@@ -1,7 +1,13 @@
 //! What the server writes down about homes that are offline and devices that do not answer. Every case is a unit
 //! test in `src/events.rs`; here, collectors, stops and failures are real, and only the times are short.
+//!
+//! A busy computer can take any time for anything. So where something has to happen in time, there is as much as
+//! ever needed.
 
-use std::{slice::from_ref, time::Duration};
+use std::{
+    slice::from_ref,
+    time::{Duration, Instant},
+};
 
 use jiff::{SignedDuration, Timestamp};
 use nichikon_protocol::{CollectorMessage, DeviceState};
@@ -31,12 +37,39 @@ fn quick(config: &mut ServerConfig) {
     config.live.start_grace = GRACE;
 }
 
+/// The same with so much time to come back that a collector does so in any case.
+fn patient(config: &mut ServerConfig) {
+    quick(config);
+    config.live.start_grace = PATIENCE;
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Event {
     id: i64,
     kind: String,
     start: Timestamp,
     end: Option<Timestamp>,
+    recorded: Timestamp,
+}
+
+impl Event {
+    /// Checks how long before it was written it has started.
+    ///
+    /// Both times come from the same look. So no pause of the program and no correction of the clock changes how
+    /// far they are apart, unlike the time that this test takes from the clock.
+    fn assert_started_before(&self, least: Duration, most: Duration) {
+        let before = self.recorded.duration_since(self.start).unsigned_abs();
+        // The database keeps microseconds.
+        let rounding = Duration::from_micros(1);
+        assert!(
+            least <= before + rounding,
+            "{before:?} is less than {least:?}"
+        );
+        assert!(
+            before <= most + rounding,
+            "{before:?} is more than {most:?}"
+        );
+    }
 }
 
 async fn events(pool: &PgPool, site: SiteId) -> Vec<Event> {
@@ -45,19 +78,22 @@ async fn events(pool: &PgPool, site: SiteId) -> Vec<Event> {
         String,
         jiff_sqlx::Timestamp,
         Option<jiff_sqlx::Timestamp>,
+        jiff_sqlx::Timestamp,
     );
     let rows: Vec<Row> = sqlx::query_as(
-        "SELECT id, kind, started_at, ended_at FROM site_events WHERE site_id = $1 ORDER BY id",
+        "SELECT id, kind, started_at, ended_at, recorded_at FROM site_events
+         WHERE site_id = $1 ORDER BY id",
     )
     .bind(site.0)
     .fetch_all(pool)
     .await
     .unwrap();
-    let event = |(id, kind, start, end): Row| Event {
+    let event = |(id, kind, start, end, recorded): Row| Event {
         id,
         kind,
         start: start.to_jiff(),
         end: end.map(jiff_sqlx::Timestamp::to_jiff),
+        recorded: recorded.to_jiff(),
     };
     rows.into_iter().map(event).collect()
 }
@@ -77,7 +113,7 @@ async fn wait_for(pool: &PgPool, site: SiteId, goes_on: bool) -> Event {
     timeout(PATIENCE, waiting).await.expect("an event")
 }
 
-/// When the server has last looked at all homes.
+/// Up to when the server has known how all homes were.
 async fn checked_at(connection: &mut PgConnection) -> Timestamp {
     let at: jiff_sqlx::Timestamp = sqlx::query_scalar("SELECT checked_at FROM event_recording")
         .fetch_one(connection)
@@ -120,20 +156,12 @@ async fn a_lost_connection_is_recorded_and_stays_when_the_readings_are_sent_late
         client
             .store(vec![Values::default().at(recent_minute(-5))])
             .await;
-        // Shorter than what is recorded.
-        drop(client);
-        server.wait_until_offline(home.site).await;
-        let client = online(server, &home, 1).await;
-        sleep(LONG).await;
-        assert_eq!(events(&server.pool, home.site).await, []);
 
-        let before = Timestamp::now();
+        let before = Instant::now();
         drop(client);
-        server.wait_until_offline(home.site).await;
-        let after = Timestamp::now();
         let event = wait_for(&server.pool, home.site, true).await;
         assert_eq!(event.kind, "collector_offline");
-        assert!(stored(before) <= event.start && event.start <= after);
+        event.assert_started_before(TOLERANCE, before.elapsed());
 
         let before = Timestamp::now();
         let mut client = online(server, &home, 1).await;
@@ -146,6 +174,27 @@ async fn a_lost_connection_is_recorded_and_stays_when_the_readings_are_sent_late
         sleep(LONG).await;
         assert_eq!(events(&server.pool, home.site).await, [ended]);
         assert_eq!(events(&server.pool, other.site).await, []);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_connection_that_comes_back_in_time_is_not_recorded_as_lost() {
+    let configure = |config: &mut ServerConfig| {
+        quick(config);
+        config.event_tolerance = PATIENCE;
+    };
+    with_server(configure, async |server| {
+        let home = server.site().await;
+        for _ in 0..2 {
+            drop(online(server, &home, 1).await);
+            server.wait_until_offline(home.site).await;
+            // The server takes it for offline in that time.
+            sleep(GRACE).await;
+        }
+        let _client = online(server, &home, 1).await;
+        sleep(LONG).await;
+        assert_eq!(events(&server.pool, home.site).await, []);
     })
     .await;
 }
@@ -165,7 +214,7 @@ async fn a_server_that_is_started_again_knows_what_went_on_before() {
         let home = home.unwrap();
         // Longer than what is recorded, but the home has nothing to do with it.
         sleep(TOLERANCE * 2).await;
-        run_server(url.clone(), quick, async |server| {
+        run_server(url.clone(), patient, async |server| {
             // Late enough to be recorded if it was not expected back.
             sleep(TOLERANCE * 3 / 2).await;
             let _client = online(server, &home, 1).await;
@@ -176,11 +225,13 @@ async fn a_server_that_is_started_again_knows_what_went_on_before() {
 
         sleep(TOLERANCE).await;
         let started = Timestamp::now();
+        let begun = Instant::now();
         let mut event = None;
         run_server(url.clone(), quick, async |server| {
-            let running = Timestamp::now();
             let new = wait_for(&server.pool, home.site, true).await;
-            assert!(stored(started) <= new.start && new.start <= running + TOLERANCE);
+            assert!(stored(started) <= new.start);
+            // Since the start, and not since the end of the time that it had to come back.
+            new.assert_started_before(GRACE, begun.elapsed());
             event = Some(new);
         })
         .await;
@@ -193,8 +244,13 @@ async fn a_server_that_is_started_again_knows_what_went_on_before() {
         .await;
 
         let last = checked_at(&mut outside).await;
-        sleep(TOLERANCE).await;
-        run_server(url, quick, async |server| {
+        // Stopped again before anybody could come back.
+        run_server(url.clone(), patient, async |server| {
+            sleep(TOLERANCE).await;
+            assert_eq!(events(&server.pool, home.site).await, from_ref(&event));
+        })
+        .await;
+        run_server(url, patient, async |server| {
             // What cannot be written at first is still the same when it can.
             sqlx::raw_sql(
                 "CREATE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql AS
@@ -258,7 +314,11 @@ async fn a_server_that_has_crashed_knows_as_much_as_one_that_was_stopped() {
         assert!(last > event.start && last < Timestamp::now() - TOLERANCE / 2);
 
         let started = Timestamp::now();
-        run_server(url, quick, async |server| {
+        let configure = |config: &mut ServerConfig| {
+            quick(config);
+            config.live.start_grace = PATIENCE / 3;
+        };
+        run_server(url, configure, async |server| {
             let _clients = [
                 online(server, &offline, 1).await,
                 online(server, &back, 2).await,
@@ -321,52 +381,56 @@ async fn connections_that_the_server_closes_when_it_stops_are_not_lost_ones() {
 
 #[tokio::test]
 async fn a_device_is_missing_for_the_time_that_the_collector_says() {
-    with_server(quick, async |server| {
-        let home = server.site().await;
-        // As if it had been there for longer. Nothing can be known about the time before.
-        sqlx::raw_sql(
-            "UPDATE sites SET created_at = created_at - interval '1 hour';
-             UPDATE event_recording SET since = since - interval '1 hour'",
-        )
-        .execute(&server.pool)
-        .await
-        .unwrap();
-        let mut client = online(server, &home, 1).await;
-        let not_found = async |client: &mut Client, since| {
-            client
-                .send(&status_at(DeviceState::NotFound, Some(1), since))
-                .await;
+    let configure = |config: &mut ServerConfig| {
+        quick(config);
+        // The devices are missing for longer, but no collector is away for as long.
+        config.event_tolerance = PATIENCE;
+        // Longer than a collector that has come back needs to say something new.
+        config.event_interval = Duration::from_millis(500);
+    };
+    with_server(configure, async |server| {
+        let missing = async |number: u8| {
+            let home = server.site().await;
+            // As if it had been there for longer. Nothing can be known about the time before.
+            sqlx::raw_sql(
+                "UPDATE sites SET created_at = now() - interval '1 hour';
+                 UPDATE event_recording SET since = now() - interval '1 hour'",
+            )
+            .execute(&server.pool)
+            .await
+            .unwrap();
+            let since = seconds_ago(300);
+            let mut client = online(server, &home, number).await;
+            let not_found = status_at(DeviceState::NotFound, Some(number), since);
+            client.send(&not_found).await;
             let event = wait_for(&server.pool, home.site, true).await;
-            assert_eq!(
-                (event.kind.as_str(), event.start),
-                ("device_not_found", since)
-            );
-            event
+            let expected = ("device_not_found", since);
+            assert_eq!((event.kind.as_str(), event.start), expected);
+            (home, client, event)
         };
-        let first = not_found(&mut client, seconds_ago(300)).await;
         // It goes on while the collector is away, and the device comes back in that time.
+        let (home, client, event) = missing(1).await;
         drop(client);
         server.wait_until_offline(home.site).await;
-        sleep(TOLERANCE / 2).await;
-        assert_eq!(events(&server.pool, home.site).await, [first]);
-        let found = seconds_ago(200);
+        sleep(TOLERANCE).await;
+        assert_eq!(events(&server.pool, home.site).await, [event]);
+        let found = stored(Timestamp::now());
         let mut client = server.connect(&home.token).await;
         client.send(&hello(Some(1))).await;
-        client
-            .send(&status_at(DeviceState::Found, Some(1), found))
-            .await;
+        let message = status_at(DeviceState::Found, Some(1), found);
+        client.send(&message).await;
         let ended = wait_for(&server.pool, home.site, false).await;
         assert_eq!(ended.end, Some(found));
 
-        not_found(&mut client, seconds_ago(100)).await;
-        let other = seconds_ago(50);
-        client
-            .send(&status_at(DeviceState::OtherDeviceFound, Some(2), other))
-            .await;
+        // The collector says by a clock that is wrong that another one is there.
+        let (home, mut client, event) = missing(2).await;
+        let message = status_at(DeviceState::OtherDeviceFound, Some(3), seconds_ago(200));
+        client.send(&message).await;
         let ended = wait_for(&server.pool, home.site, false).await;
-        assert_eq!(ended.end, Some(other));
+        // The two clocks of the server are not read at quite the same moment.
+        assert!(ended.end.unwrap() > event.recorded - TOLERANCE);
 
-        not_found(&mut client, seconds_ago(40)).await;
+        let (home, mut client, _) = missing(4).await;
         let released = stored(Timestamp::now());
         accounts::release_device(&server.pool, released, home.site)
             .await
@@ -376,7 +440,7 @@ async fn a_device_is_missing_for_the_time_that_the_collector_says() {
         // The collector still says that it does not answer.
         client.send(&status(DeviceState::NotFound)).await;
         sleep(LONG).await;
-        assert_eq!(events(&server.pool, home.site).await.pop(), Some(ended));
+        assert_eq!(events(&server.pool, home.site).await, [ended]);
     })
     .await;
 }
@@ -395,15 +459,17 @@ async fn what_happens_while_the_database_fails_is_recorded_afterwards() {
                 .unwrap();
         };
         rename("event_recording", "elsewhere").await;
-        let before = Timestamp::now();
+        let before = Instant::now();
         drop(client);
         server.wait_until_offline(home.site).await;
-        let after = Timestamp::now();
+        let after = Instant::now();
         sleep(LONG).await;
         assert_eq!(events(&server.pool, home.site).await, []);
+        let failed = after.elapsed();
         rename("elsewhere", "event_recording").await;
         let event = wait_for(&server.pool, home.site, true).await;
-        assert!(stored(before) <= event.start && event.start <= after);
+        // When the connection was lost, and not when that could be seen.
+        event.assert_started_before(failed, before.elapsed());
         let _client = online(server, &home, 1).await;
         let ended = wait_for(&server.pool, home.site, false).await;
         assert_eq!(ended.start, event.start);

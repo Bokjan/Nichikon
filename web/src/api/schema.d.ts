@@ -501,7 +501,8 @@ export interface paths {
         /**
          * Whether something has happened that the user has not seen
          * @description The same as whether any event of both answers of `/events` `is_new`. Quick enough to be asked for every
-         *     minute.
+         *     minute: usually a few milliseconds, and as long as the first list while a fault has gone on for more than
+         *     31 days.
          */
         get: operations["get_unread"];
         put?: never;
@@ -895,8 +896,9 @@ export interface components {
         };
         /**
          * @description `ongoing`: it is still the case. `ended`: it was seen that it was over. `unknown`: neither. The readings
-         *     stop while it was the case, the fault has another code, which can hide the one before, or no
-         *     collector is there to say whether the device answers.
+         *     stop while it was the case, the fault has another code, which can hide the one before, no collector is
+         *     there to say whether the device answers, or only steps of 15 minutes or an hour are left of the end,
+         *     which cannot tell. So most of what is older is `unknown`.
          * @enum {string}
          */
         Ending: "ongoing" | "ended" | "unknown";
@@ -1063,7 +1065,7 @@ export interface components {
             /**
              * Format: date-time
              * @description `null` as long as it goes on. If it is not known how it went on, the last moment at which it was
-             *     still the case.
+             *     still the case, or the end of the last step if `step_s` is more than 60.
              */
             end: string | null;
             ending: components["schemas"]["Ending"];

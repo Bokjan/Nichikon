@@ -2360,7 +2360,7 @@
     "/api/v1/sites/{id}/events/unread": {
       "get": {
         "summary": "Whether something has happened that the user has not seen",
-        "description": "The same as whether any event of both answers of `/events` `is_new`. Quick enough to be asked for every\nminute.",
+        "description": "The same as whether any event of both answers of `/events` `is_new`. Quick enough to be asked for every\nminute: usually a few milliseconds, and as long as the first list while a fault has gone on for more than\n31 days.",
         "operationId": "get_unread",
         "parameters": [
           {
@@ -3843,7 +3843,7 @@
       },
       "Ending": {
         "type": "string",
-        "description": "`ongoing`: it is still the case. `ended`: it was seen that it was over. `unknown`: neither. The readings\nstop while it was the case, the fault has another code, which can hide the one before, or no\ncollector is there to say whether the device answers.",
+        "description": "`ongoing`: it is still the case. `ended`: it was seen that it was over. `unknown`: neither. The readings\nstop while it was the case, the fault has another code, which can hide the one before, no collector is\nthere to say whether the device answers, or only steps of 15 minutes or an hour are left of the end,\nwhich cannot tell. So most of what is older is `unknown`.",
         "enum": [
           "ongoing",
           "ended",
@@ -4155,7 +4155,7 @@
               "null"
             ],
             "format": "date-time",
-            "description": "`null` as long as it goes on. If it is not known how it went on, the last moment at which it was\nstill the case."
+            "description": "`null` as long as it goes on. If it is not known how it went on, the last moment at which it was\nstill the case, or the end of the last step if `step_s` is more than 60."
           },
           "ending": {
             "$ref": "#/components/schemas/Ending"

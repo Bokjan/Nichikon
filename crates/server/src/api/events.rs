@@ -69,7 +69,7 @@ pub struct Event {
     #[schema(value_type = String, format = DateTime)]
     start: Timestamp,
     /// `null` as long as it goes on. If it is not known how it went on, the last moment at which it was
-    /// still the case.
+    /// still the case, or the end of the last step if `step_s` is more than 60.
     #[schema(required, value_type = Option<String>, format = DateTime)]
     end: Option<Timestamp>,
     ending: Ending,
@@ -97,8 +97,9 @@ pub enum EventKind {
 }
 
 /// `ongoing`: it is still the case. `ended`: it was seen that it was over. `unknown`: neither. The readings
-/// stop while it was the case, the fault has another code, which can hide the one before, or no
-/// collector is there to say whether the device answers.
+/// stop while it was the case, the fault has another code, which can hide the one before, no collector is
+/// there to say whether the device answers, or only steps of 15 minutes or an hour are left of the end,
+/// which cannot tell. So most of what is older is `unknown`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Ending {
@@ -204,7 +205,8 @@ pub async fn get_events(
 /// Whether something has happened that the user has not seen
 ///
 /// The same as whether any event of both answers of `/events` `is_new`. Quick enough to be asked for every
-/// minute.
+/// minute: usually a few milliseconds, and as long as the first list while a fault has gone on for more than
+/// 31 days.
 #[utoipa::path(
     get,
     path = "/sites/{id}/events/unread",
@@ -505,8 +507,6 @@ impl<'a> Home<'a> {
         sections.retain(|section| section.start < start);
         if let Some(last) = sections.last_mut() {
             last.end = last.end.min(start);
-            // It is known how it went on from there.
-            last.is_sparse = false;
         }
         sections.push(Section {
             start,
@@ -514,6 +514,7 @@ impl<'a> Home<'a> {
             fault: metrics.fault,
             code: metrics.fault_code.map(i32::from),
             islanded: metrics.grid_connection.map(GridConnection::is_islanded),
+            is_exact: true,
             ..Section::default()
         });
         Ok(())
