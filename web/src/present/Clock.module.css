@@ -18,10 +18,15 @@
   line-height: 1;
 }
 
-/* Digits of a font are higher than its small letters, between which a colon stands. */
+/*
+ * In the middle of the digits, which are higher than the small letters it is made for, and not too near to them. Some
+ * fonts lift a colon between digits by themselves. A box of its own keeps them from it, so that it is the same everywhere.
+ */
 .colon {
   position: relative;
-  bottom: 0.06em;
+  bottom: 0.11em;
+  display: inline-block;
+  margin-inline: 0.05em;
 }
 
 /* Slowly paler and back within two seconds, like breathing. It says that the screen is alive, even when no value changes. */
