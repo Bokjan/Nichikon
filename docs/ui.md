@@ -15,14 +15,14 @@ The web app is in Japanese only. Its everyday screens are 「現在」 (the pres
 
 ## Old and missing values
 
-「リアルタイム」 is shown only if the collector is connected, the device is found and the value is at most 10 seconds old. If one of the following is true, a band says why and when the last reading was, and the values turn pale, the lines stop, and the remaining time is hidden. Only the first one is shown, because nothing is known about what is behind it, and because a problem with the server must not be taken for a fault at home:
+「リアルタイム」 is shown only if the collector is connected, the device is found and the value is at most 10 seconds old. If one of the following is true, a notice says why and when the last reading was, and the values turn pale, the lines stop, and the remaining time is hidden. Only the first one is shown, because nothing is known about what is behind it, and because a problem with the server must not be taken for a fault at home:
 
 1. The browser cannot reach the server, for 10 seconds or more.
 2. The collector is not connected.
 3. The device does not answer, or another one or several were found.
 4. The last reading is more than 3 minutes old, for an unknown reason. There should be one every minute.
 
-- **No false alarm.** After opening a page, returning to it, or a recovery, 2.5 seconds pass before anything is judged, since the first value usually comes in this time. While the server expects the collector back (`connecting`), there is only 「コレクターの接続待ち」 without a band, because the user can do nothing.
+- **No false alarm.** After opening a page, returning to it, or a recovery, 2.5 seconds pass before anything is judged, since the first value usually comes in this time. While the server expects the collector back (`connecting`), there is only 「コレクターの接続待ち」 without a notice, because the user can do nothing.
 - Old values stay visible with their time. A fault or a time without the grid that is known only from an old reading is told in the past tense, with its time.
 - Totals and curves are fetched separately from the live values, so they show their own time (「15:20時点」) if they have not been updated for 3 minutes.
 - **Notes that are needed to read a value right** are short and directly below it. Several are folded into one line that says how many there are; otherwise they would push the charts off a phone. The mark at the heading and this line are always visible.
@@ -41,7 +41,6 @@ The web app is in Japanese only. Its everyday screens are 「現在」 (the pres
 - The remaining time is shown only if it fits the present state, since it is calculated from the last 15 minutes. The times of the mode are shown only if they are those of the present mode: during manual charging, the device still gives those of the last automatic one.
 - **Without the grid** there is a notice 「自立運転中です」. It never speaks of a power cut, because the device does not say why. If the connection was lost since, it says that the present state is not known.
 - Which day is 「今日」 follows from the clock of the server and the time zone of the home, never from the clock of the browser. At midnight an open page changes to the new day, even without a connection.
-
 - **前日比** compares the hours that are over with the same ones of yesterday, by the rules of the [comparison](#comparison). Beside the heading is which hours these are.
 - Today's totals are newer than the days that the week and the month are made of. They take the place of today there, so that one amount never has two values on the screen. With them, the month and today's bar get old; what is over does not.
 - 「今日の最大」 includes the present reading, since the curves come up to a minute later.
@@ -77,6 +76,11 @@ On a PC, 「現在」 shows everything at once, as high as the window, so that i
 - It is `?view=full` in the address, so it survives a reload after an update. The browser does not give all of the screen by itself again, which needs a press of the button.
 - 「メニューを表示」 brings the menu back as it was, open or collapsed.
 - It ends with the button, with Escape and when another screen is opened, but not when another home is chosen. It is offered only if the dashboard has room on the screen without the menu.
+
+### On a phone
+
+- The picture is as high as the first screen allows with the whole card of the battery below it. On small phones, and in a browser with its bars, it has its least height, and the page scrolls.
+- **Notices are one line above the bar at the bottom**, because they can stay for hours and would push the values off the screen as bands. A touch shows all of them with what to do. The time of the last values stays beside 「最終更新」, so nobody has to open anything to see how old they are. Before there are any values, the notice is what the screen is about, and stays a band.
 
 ## The menu of a PC
 
@@ -176,14 +180,12 @@ The history is for looking things up, a report is for reading: one page about a 
 - The layout for computers starts at 60 em (960 px with the usual text), so large text gets the layout of phones earlier. The smallest width is 320 px. Numbers are never cut off.
 - On phones the page itself cannot be zoomed, by the user's decision, since it is used like an installed app. Sizes follow the text size of the browser, but an iPhone does not pass on that of its system. Two fingers still zoom the charts. Safari only respects `touch-action` for this, and text fields need at least 16 px, or iOS zooms in on them.
 - What can be touched is at least 44 px high.
-- Everything also works with the keyboard and a screen reader: charts are sliders with a summary, and a new period is announced. Values that change all the time are not read out, and a band is read out once.
+- Everything also works with the keyboard and a screen reader: charts are sliders with a summary, and a new period is announced. Values that change all the time are not read out, and a notice is read out once.
 - Colour is never the only sign. With high contrast of the system (`forced-colors`), surfaces get borders, and the colours of data stay.
 - Movement stops if the system asks for less of it.
 - **Light or dark** is that of the system, unless one of them is chosen in 「アカウント」. The choice belongs to the browser, so that a display on a wall can stay dark. `data-scheme` of the page says which one it is, and style sheets go by that and never by `prefers-color-scheme`. A small script of its own (`src/early.js`) sets it before the first paint, or a dark page would begin with a white flash. While the system forces its own colours upon the page, the choice does not count, because the background is that of the system.
 - **Paper is always light** and keeps the layout of the screen, with smaller text and the name of the home. The flows are 「標準」 there, and cards that were not loaded are left out, since 「－」 would look like a missing value. Look at a PDF from Chrome after a change, upright and across.
 - A small window of a PC shows the numbers of the picture without scrolling: its card is never higher than the window.
-- On a phone, the picture is as high as the first screen allows with the whole card of the battery below it. On small phones, and in a browser with its bars, it has its least height, and the page scrolls.
-- **Notices on a phone** are one line above the bar at the bottom, because they can stay for hours and would push the values off the screen as bands. A touch shows all of them with what to do. The time of the last values stays beside 「最終更新」, so nobody has to open anything to see how old they are. Before there are any values, the notice is what the screen is about, and stays a band.
 - A control that has reached its end is `aria-disabled`, not `disabled`; otherwise it would lose the focus. If something with the focus disappears, the focus goes to what took its place.
 - **A number and its unit stay on one line.** Use `withUnit` of `web/src/format.ts`. Safari even breaks lines within 「12月」.
 - **No space between Japanese and numbers or Latin letters**: 「約2時間」, 「62%」, 「aliceさん」. Only units in Latin letters have one (「5.2 kWh」), and two things that merely stand beside each other, such as a date and a time (`sideBySide`). `text.test.ts` finds what breaks either rule.

@@ -4,7 +4,7 @@ What is still to be done. As of 2026-12-26.
 
 Done are the reference of the device, collector, server and rollups (stages 0 and 1), login, API and 「現在」 (2a), 「履歴」 (2b), accounts, homes, sharing, administration and the installable app (3), and the [server](deployment.md) with its backup (first part of 4). Since 2026-12-25 the server is in use, with a collector on a Raspberry Pi. With the release of the collector, the first version is complete.
 
-Added since then are the health of the battery and times without the grid, 「現在」 as a dashboard, comparison with any period, reports of months and years, a choice of pictures for the flows, a menu that can be collapsed, and the whole content of the dashboard on a phone.
+Added since then are the health of the battery and times without the grid, 「現在」 as a dashboard, comparison with any period, reports of months and years, a choice of pictures for the flows, a menu that can be collapsed, the whole content of the dashboard on a phone, a choice of light or dark, and the name 「ひだまり」 with its icon.
 
 ## Release of the collector
 
@@ -53,10 +53,11 @@ On real phones, which need HTTPS for the installed app:
 | Opening an invitation from a messenger | iPhone, Android | Does it open in the browser or the app? Can one join and return in both? |
 | 「ライセンス」 | iPhone | Can one return from there? |
 | Choosing a period to compare with | iPhone, Android | Does the calendar open after the list of the system, and can it be closed? |
-| 「現在」 with each picture | iPhone, Android | Does it move smoothly, and does the phone stay cool? Can everything be read in the sun? |
+| 「現在」 with each picture | Android | Does it move smoothly, and does the phone stay cool? On an iPhone it does |
+| 「現在」 on the first screen | iPhone, Android | Is the card of the battery whole? Does the bar keep clear of the line for going home? Can the line with the notices be read and opened? |
 | Printing a report | iPhone, Android | Is it light and complete? A month should be one page of A4, a year two |
 
-On a large display: does it stay awake in the full view, and can everything be read from a distance? Safari and Firefox have not been tried with the dashboard, the pictures of the flows and the reports at all.
+A large display stays awake in the full view. Safari and Firefox on a computer have not been tried with the dashboard, the pictures of the flows and the reports at all.
 
 ## Later
 
