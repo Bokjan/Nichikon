@@ -1,0 +1,235 @@
+/* Grows with its card, so that no large part of that is empty. */
+.whole {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: calc(16 * var(--px));
+}
+
+.picture {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  width: 100%;
+  max-width: 32rem;
+  margin: auto;
+}
+
+.ends {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.end {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.3;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.ends:first-child {
+  padding-bottom: calc(6 * var(--px));
+}
+
+.ends:last-child {
+  padding-top: calc(6 * var(--px));
+}
+
+/* As high as a badge. */
+.sign {
+  display: grid;
+  place-items: center;
+  height: max(1.375rem, 22 * var(--px));
+  color: var(--color);
+}
+
+.name {
+  font-size: min(max(0.8125rem, 4cqi), 7cqi);
+}
+
+.number {
+  font-size: min(8.2cqi, 2rem);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+}
+
+.unit {
+  margin-left: 0.2em;
+  color: var(--text-muted);
+  font-size: 0.5em;
+  font-weight: 400;
+}
+
+/* Not what is below the number, which is of another time. */
+.end[data-idle] > span {
+  color: var(--text-muted);
+}
+
+.end[data-idle] .number {
+  font-weight: 400;
+}
+
+.end[data-idle] > .sign > svg {
+  color: var(--border-control);
+}
+
+[data-place="solar"] {
+  --color: var(--solar);
+}
+
+[data-place="grid"] {
+  --color: var(--grid);
+}
+
+[data-place="sold"] {
+  --color: var(--sold);
+}
+
+[data-place="house"] {
+  --color: var(--house);
+}
+
+[data-place="battery"] {
+  --color: var(--battery);
+}
+
+[data-place="discharged"] {
+  --color: var(--discharged);
+}
+
+/* Several layers on top of each other: the bands, what moves over them, and the card around them. */
+.bands {
+  --around: var(--card);
+
+  position: relative;
+  flex: 1;
+  min-height: 4.5rem;
+  max-height: 9rem;
+  overflow: hidden;
+  contain: strict;
+  /* Without the colours, nothing would be left of it. */
+  forced-color-adjust: none;
+}
+
+.bands > * {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.bands path {
+  fill: var(--color);
+}
+
+.bands .around {
+  fill: var(--around);
+}
+
+/* Paler towards the middle, where nobody knows any more what is what. */
+.stripes {
+  overflow: hidden;
+  background: linear-gradient(
+    var(--to),
+    transparent 20%,
+    color-mix(in srgb, var(--around) 40%, transparent)
+  );
+}
+
+.bands[data-side="above"] {
+  --to: to bottom;
+}
+
+.bands[data-side="below"] {
+  --to: to top;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .bands[data-moving] .stripes::after {
+    position: absolute;
+    inset: calc(-32 * var(--px)) 0 0;
+    background: repeating-linear-gradient(
+      transparent 0 calc(10 * var(--px)),
+      color-mix(in srgb, var(--around) 18%, transparent) calc(16 * var(--px)) calc(22 * var(--px)),
+      transparent calc(30 * var(--px)) calc(32 * var(--px))
+    );
+    content: "";
+    animation: down 1.6s linear infinite;
+  }
+}
+
+@keyframes down {
+  to {
+    transform: translateY(calc(32 * var(--px)));
+  }
+}
+
+/* As wide as the bands together. */
+.middle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  align-content: center;
+  justify-content: center;
+  flex: none;
+  gap: 2cqi;
+  height: 2.5rem;
+  background: var(--surface-active);
+  clip-path: inset(0 var(--beside, 0) round var(--radius-small));
+  white-space: nowrap;
+}
+
+.what {
+  color: var(--text-muted);
+  font-size: min(max(0.75rem, 3.6cqi), 4.5cqi);
+  line-height: 1.3;
+}
+
+.foot {
+  padding-top: calc(12 * var(--px));
+  border-top: 1px solid var(--border);
+}
+
+.whole[data-large] .bands {
+  max-height: 15rem;
+}
+
+.whole[data-large] .middle {
+  flex-flow: column;
+  align-items: center;
+  gap: 0;
+  height: 4.25rem;
+}
+
+.whole[data-large] .what {
+  font-size: 0.8125rem;
+}
+
+/* None of the values is that of now, and so none of them has its colour. */
+.whole[data-stale] :is(.end, .middle, .sign) {
+  color: var(--text-muted);
+}
+
+.whole[data-stale] .number {
+  font-weight: 400;
+}
+
+.whole[data-stale] .bands [data-place] {
+  /* These are larger areas than the lines of the other picture. */
+  --color: color-mix(in srgb, var(--border-control) 60%, var(--around));
+}
+
+/* The colour of the card is that of the system there. */
+@media (forced-colors: active) {
+  .bands {
+    --around: Canvas;
+  }
+
+  .middle {
+    border-block: 1px solid;
+  }
+}

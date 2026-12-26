@@ -317,7 +317,7 @@ describe('after an update of the server', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     openApp('/sites/1');
     await heading('自宅');
-    fireEvent.click(screen.getByRole('button', { name: /切り替える/ }));
+    fireEvent.click(screen.getByRole('button', { name: /住まいを切り替える/ }));
     tell('two');
     await pass(6 * 60_000);
     expect(reload).not.toHaveBeenCalled();

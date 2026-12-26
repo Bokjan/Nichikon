@@ -15,7 +15,7 @@ vi.mock('../charts/LineChart', () => ({ default: () => null }));
 beforeAll(async () => {
   await Promise.all([
     ...[import('../charts/LineChart'), import('../present/Dashboard')],
-    ...[import('../present/More'), import('./HistoryPage')],
+    ...[import('../present/More'), import('../present/Merged'), import('./HistoryPage')],
   ]);
 });
 
@@ -249,6 +249,24 @@ describe('the dashboard', () => {
     sendReading({ pv_power_w: 200, house_power_w: 1200 });
     expect(text('電力の流れ')).toContain('今日の発電の最大 3.50 kW');
     expect(text('電力の流れ')).toContain('今日の消費の最大 1.20 kW');
+  });
+
+  it('has the picture that was chosen in this browser, for every home and size', async () => {
+    await open();
+    const isMerged = () => card('電力の流れ')?.querySelector('[data-side]') !== null;
+    expect(isMerged()).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: '図を切り替える' }));
+    fireEvent.click(screen.getByRole('button', { name: /^合流/ }));
+    await pass(0);
+    expect(isMerged()).toBe(true);
+    fireEvent.click(screen.getByRole('link', { name: /実家/ }));
+    await pass(0);
+    expect(address.pathname).toBe('/sites/2');
+    expect(isMerged()).toBe(true);
+    resize(24, 50);
+    await pass(0);
+    expect(isDashboard()).toBe(false);
+    expect(isMerged()).toBe(true);
   });
 
   it('shines only as long as the sun does, and the value is of now', async () => {

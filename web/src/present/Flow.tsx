@@ -1,40 +1,24 @@
-import { type CSSProperties, memo, type ReactNode } from 'react';
-import type { Reading } from '../api/client';
+import type { CSSProperties, ReactNode } from 'react';
 import {
   batteryStream,
   gridStream,
-  modeText,
-  periodText,
+  NO_POWERS,
   type Stream,
   solarStream,
   thickness,
 } from '../energy/streams';
-import { formatPower, isFlowing, sideBySide, usedPower } from '../format';
+import { formatPower, isFlowing, usedPower } from '../format';
 import { PLACE_ICONS } from '../layout/icons';
 import { Badge } from '../ui/Badge';
-import ui from '../ui/ui.module.css';
+import { BatteryFacts, ChargeRing, MostToday } from './beside';
 import styles from './Flow.module.css';
+import type { PictureProps } from './pictures';
 
-interface Props {
-  /** `null` before the first one. Then everything is in its place, but without values. */
-  reading: Reading | null;
-  /** Without movement and full colours, because the values are not those of the present. */
-  isStale: boolean;
-  /** Where there is room for more. The same object as long as nothing changes in it. */
-  large?: Large;
-}
+/** Of the sun, from which on it shines as brightly as it can. Few homes have more. */
+const BRIGHTEST_W = 6000;
 
-/** What a dashboard shows in and around the picture. */
-export interface Large {
-  /** In the line of the mode. */
-  readonly title: ReactNode;
-  /** How brightly the sun shines, from 0 to 1. */
-  readonly glow: number;
-  /** Around the battery. */
-  readonly ring: ReactNode;
-  /** To the right of each of them. */
-  readonly beside: Readonly<Record<'solar' | 'house' | 'battery', ReactNode>>;
-}
+/** By the root, as the eye sees light: a little of it can already be seen. */
+const glowOf = (watts: number) => Math.min(Math.sqrt(watts / BRIGHTEST_W), 1);
 
 /**
  * The flow of power as a cross, in the arrangement that the app of the vendor has: the sun above the
@@ -43,8 +27,8 @@ export interface Large {
  * Each number is one that the device has measured. How much of the solar power goes into the battery,
  * for example, is not known, and so the lines all end at the house.
  */
-export const Flow = memo(function Flow({ reading, isStale, large }: Props) {
-  const { pv_power_w, grid_power_w, house_power_w, battery_power_w } = reading ?? NOTHING;
+export function Flow({ reading, isStale, large }: PictureProps) {
+  const { pv_power_w, grid_power_w, house_power_w, battery_power_w } = reading ?? NO_POWERS;
   const solar = solarStream(pv_power_w);
   const grid = gridStream(grid_power_w);
   const battery = batteryStream(battery_power_w);
@@ -56,27 +40,19 @@ export const Flow = memo(function Flow({ reading, isStale, large }: Props) {
       data-stale={isStale || undefined}
       data-large={large !== undefined || undefined}
     >
-      {large ? (
-        <div className={styles.top}>
-          {large.title}
-          <Mode reading={reading} />
-        </div>
-      ) : (
-        <Mode reading={reading} />
-      )}
       <div className={styles.flow}>
         <Node place="solar" stream={solar} watts={pv_power_w}>
-          {large && !isStale && solar.direction !== 'none' && (
+          {large && !isStale && isFlowing(pv_power_w) && (
             <span
               className={styles.glow}
-              style={{ '--strength': large.glow } as CSSProperties}
+              style={{ '--strength': glowOf(pv_power_w) } as CSSProperties}
               aria-hidden="true"
             />
           )}
         </Node>
         {large ? (
           <div className={styles.beside} data-place="solar">
-            {large.beside.solar}
+            <MostToday of="発電" watts={large.highest.solar} />
             {restraint && <p>{restraint}</p>}
           </div>
         ) : (
@@ -97,29 +73,26 @@ export const Flow = memo(function Flow({ reading, isStale, large }: Props) {
         />
         {large && (
           <div className={styles.beside} data-place="house">
-            {large.beside.house}
+            <MostToday of="消費" watts={large.highest.house} />
           </div>
         )}
         <Line place="battery" stream={battery} watts={battery_power_w} isMoving={!isStale} />
         <Node place="battery" stream={battery} watts={battery_power_w}>
-          {large && <span className={styles.ring}>{large.ring}</span>}
+          {large && (
+            <span className={styles.ring}>
+              <ChargeRing reading={reading} isStale={isStale} />
+            </span>
+          )}
         </Node>
         {large && (
           <div className={styles.beside} data-place="battery">
-            {large.beside.battery}
+            <BatteryFacts reading={reading} estimate={large.estimate} isStale={isStale} />
           </div>
         )}
       </div>
     </div>
   );
-});
-
-const NOTHING = {
-  pv_power_w: null,
-  grid_power_w: null,
-  house_power_w: null,
-  battery_power_w: null,
-};
+}
 
 interface NodeProps {
   place: keyof typeof PLACE_ICONS;
@@ -184,25 +157,5 @@ function Line({ place, stream: { place: color, direction }, watts, isMoving }: L
       <span className={styles.shaft} />
       <span className={styles.head} />
     </span>
-  );
-}
-
-function Mode({ reading }: { reading: Reading | null }) {
-  const { operation_mode = null, schedule = null } = reading ?? {};
-  const mode = modeText(operation_mode);
-  return (
-    <div className={styles.mode}>
-      {mode && (
-        <p className={styles.modeName}>
-          <span className={ui.hidden}>運転モード</span> {mode}
-        </p>
-      )}
-      {schedule && (
-        <div className={styles.schedule}>
-          <p>{sideBySide('充電', periodText(schedule.charge_start, schedule.charge_stop))}</p>
-          <p>{sideBySide('放電', periodText(schedule.discharge_start, schedule.discharge_stop))}</p>
-        </div>
-      )}
-    </div>
   );
 }

@@ -11,16 +11,6 @@
   gap: var(--gap);
 }
 
-.flow {
-  position: relative;
-  /* What shines in it stays behind its texts and in front of the card. */
-  isolation: isolate;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  container-type: inline-size;
-}
-
 .column {
   display: flex;
   flex-direction: column;

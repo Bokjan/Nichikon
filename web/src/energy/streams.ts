@@ -12,6 +12,14 @@ export interface Stream {
   readonly direction: Direction;
 }
 
+/** The powers before the first reading. */
+export const NO_POWERS = {
+  pv_power_w: null,
+  grid_power_w: null,
+  house_power_w: null,
+  battery_power_w: null,
+};
+
 export function solarStream(watts: number | null): Stream {
   return { label: '太陽光', place: 'solar', direction: isFlowing(watts) ? 'to_house' : 'none' };
 }

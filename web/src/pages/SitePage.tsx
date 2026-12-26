@@ -19,7 +19,7 @@ import { Battery } from '../present/Battery';
 import { Clock } from '../present/Clock';
 import { Curves } from '../present/Curves';
 import { judge, noticeText, OLD_S } from '../present/condition';
-import { Flow } from '../present/Flow';
+import { FlowCard } from '../present/FlowCard';
 import { FullViewButtons } from '../present/FullViewButtons';
 import { usePresentLayout } from '../present/layout';
 import { Notice } from '../present/Notice';
@@ -104,12 +104,7 @@ function Screen({ site, live }: { site: Site; live: LiveSnapshot }) {
   const more = date !== null && { site, live, today, date, minute, isStale, canFetch };
   const usual = (
     <div className={styles.content}>
-      <section aria-labelledby="flow" className={`${ui.card} ${styles.flow}`}>
-        <h2 id="flow" className={`${ui.title} ${styles.flowTitle}`}>
-          電力の流れ
-        </h2>
-        <Flow reading={reading} isStale={isStale} />
-      </section>
+      <FlowCard reading={reading} isStale={isStale} className={styles.flow} />
       <div className={styles.battery}>
         <Battery reading={reading} estimate={live.state?.estimate ?? null} isStale={isStale} />
       </div>

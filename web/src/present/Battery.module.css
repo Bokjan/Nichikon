@@ -69,6 +69,6 @@
   font-weight: 400;
 }
 
-.battery[data-stale] .fill {
+.level[data-stale] .fill {
   background: var(--border-control);
 }

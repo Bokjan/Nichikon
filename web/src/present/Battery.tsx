@@ -37,12 +37,19 @@ export const Battery = memo(function Battery({ reading, estimate, isStale }: Pro
         </span>
         <Stored reading={reading} className={styles.stored} />
       </p>
-      <div className={styles.level} aria-hidden="true">
-        <div className={styles.fill} style={{ transform: `scaleX(${fillOf(percent)})` }} />
-      </div>
+      <Level percent={percent} isStale={isStale} />
     </section>
   );
 });
+
+/** The charge as a bar. */
+export function Level({ percent, isStale }: { percent: number | null; isStale: boolean }) {
+  return (
+    <div className={styles.level} data-stale={isStale || undefined} aria-hidden="true">
+      <div className={styles.fill} style={{ transform: `scaleX(${fillOf(percent)})` }} />
+    </div>
+  );
+}
 
 interface StoredProps {
   reading: Reading | null;

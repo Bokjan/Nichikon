@@ -2,7 +2,7 @@ import type { LiveState, Reading } from '../api/client';
 import { batteryText, estimateText, fillOf } from '../energy/streams';
 import { formatPercent, formatPower, NONE, withUnit } from '../format';
 import ui from '../ui/ui.module.css';
-import { Stored } from './Battery';
+import { Level, Stored } from './Battery';
 import styles from './beside.module.css';
 import { Ring } from './Ring';
 
@@ -37,25 +37,34 @@ export function ChargeRing({ reading, isStale }: Props) {
   );
 }
 
+interface FactsProps extends Props {
+  estimate: LiveState['estimate'];
+  /** As wide as the card, with a bar, for a picture that has no ring. */
+  isAcross?: boolean;
+}
+
 /** What the card of the battery has on other screens. */
-export function BatteryFacts(props: Props & { estimate: LiveState['estimate'] }) {
-  const { reading, estimate, isStale } = props;
+export function BatteryFacts({ reading, estimate, isStale, isAcross = false }: FactsProps) {
   const percent = reading?.soc_percent ?? null;
   const state = reading && batteryText(reading);
   const until = reading && !isStale && estimateText(estimate, reading);
   return (
-    <section aria-labelledby="battery" className={styles.beside}>
-      <h3 id="battery" className={ui.hidden}>
+    <section
+      aria-labelledby="battery"
+      className={isAcross ? `${styles.beside} ${styles.across}` : styles.beside}
+    >
+      <h3 id="battery" className={isAcross ? styles.what : ui.hidden}>
         蓄電池
       </h3>
-      <p>
+      <p className={styles.charge}>
         <span className={styles.what}>残量</span>{' '}
         <span className={styles.percent}>
           {formatPercent(percent)}
           {percent !== null && <span className={styles.unit}>%</span>}
         </span>
       </p>
-      <p className={styles.what}>
+      {isAcross && <Level percent={percent} isStale={isStale} />}
+      <p className={`${styles.what} ${styles.stored}`}>
         <Stored reading={reading} className={undefined} />
       </p>
       {/* One of them is always there, so that nothing moves. Until when it charges says that it does. */}

@@ -73,19 +73,10 @@
   gap: var(--gap);
 }
 
-.flow {
-  display: flex;
-  flex-direction: column;
-  gap: calc(4 * var(--px));
-  container-type: inline-size;
-}
-
-/* On a phone, the top bar already shows the name and whether the home is shared, and the picture speaks for
-   itself. */
+/* On a phone, the top bar already shows the name and whether the home is shared. */
 @media (max-width: 59.99em) {
   .title,
-  .title + span,
-  .flowTitle {
+  .title + span {
     position: absolute;
     width: 1px;
     height: 1px;

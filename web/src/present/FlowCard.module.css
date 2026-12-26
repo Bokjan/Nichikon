@@ -1,0 +1,84 @@
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: calc(8 * var(--px));
+  /* The sizes in the pictures follow the width of the card. */
+  container-type: inline-size;
+}
+
+.card[data-large] {
+  position: relative;
+  /* What shines in it stays behind its texts and in front of the card. */
+  isolation: isolate;
+  gap: 1rem;
+  overflow: hidden;
+}
+
+/* The name, the mode at its end, and the button in the corner. The times of the mode are below. */
+.head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  column-gap: calc(12 * var(--px));
+}
+
+.title {
+  line-height: 1.75rem;
+}
+
+/* They come with the first reading, and nothing moves then. */
+.mode {
+  grid-area: 1 / 2;
+  min-height: 1.75rem;
+  font-size: var(--type-medium);
+  font-weight: 600;
+  line-height: 1.75rem;
+  text-align: end;
+  white-space: nowrap;
+}
+
+.schedule {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  justify-content: flex-end;
+  gap: 0 calc(12 * var(--px));
+  min-height: 1.6em;
+  color: var(--text-muted);
+  font-size: var(--type-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.schedule p {
+  white-space: nowrap;
+}
+
+.head[data-stale] .mode {
+  color: var(--text-muted);
+}
+
+/* On a phone, the picture speaks for itself. */
+@media (max-width: 59.99em) {
+  .title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .mode {
+    grid-column: 1 / 3;
+    text-align: start;
+  }
+
+  .schedule {
+    justify-content: flex-start;
+    font-size: var(--type-tiny);
+  }
+}
+
+/* About as high as a picture, for the moment until it is there. */
+.coming {
+  flex: 1;
+  min-height: 20rem;
+}

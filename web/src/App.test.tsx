@@ -236,7 +236,7 @@ describe('the homes', () => {
     server.user = 'bob';
     open('/');
     await heading('別荘');
-    expect(screen.queryByRole('button', { name: /切り替える/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /住まいを切り替える/ })).toBeNull();
     expect(screen.queryByText('住まい', { selector: 'h2' })).toBeNull();
     expect(screen.getByRole('link', { name: 'アカウント（bob）' })).toBeDefined();
   });
@@ -523,7 +523,7 @@ describe('a sheet', () => {
     server.user = 'alice';
     const user = open('/sites/1');
     await heading('自宅');
-    const button = screen.getByRole('button', { name: /切り替える/ });
+    const button = screen.getByRole('button', { name: /住まいを切り替える/ });
     await user.click(button);
     return { user, button, sheet: screen.getByRole('dialog', { name: '住まいの切り替え' }) };
   };

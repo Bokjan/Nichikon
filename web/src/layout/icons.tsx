@@ -57,6 +57,14 @@ export const ReportIcon = () => (
   </Icon>
 );
 
+/** A picture in its frame. */
+export const PictureIcon = () => (
+  <Icon>
+    <path d="M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM4.5 16.5 9 12l3.5 3.5 2.5-2.5 4.5 4.5" />
+    <circle cx="15" cy="8.5" r="1" />
+  </Icon>
+);
+
 export const PrintIcon = () => (
   <Icon>
     <path d="M7 9V4h10v5M7 17H4V9h16v8h-3M7 14h10v6H7z" />

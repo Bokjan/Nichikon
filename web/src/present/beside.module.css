@@ -45,6 +45,44 @@
   font-weight: 400;
 }
 
+/* In three lines: the charge, the bar, and what the battery is doing before how much is in it. */
+.across {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: baseline;
+  column-gap: 0.75rem;
+}
+
+.across h3 {
+  margin: 0;
+  font-weight: 400;
+}
+
+.across .charge {
+  display: flex;
+  grid-column: 2 / -1;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.across .percent {
+  font-size: 2.25rem;
+}
+
+/* The bar. */
+.across > div {
+  grid-column: 1 / -1;
+  margin: 0.25rem 0 0.375rem;
+}
+
+.across .state {
+  grid-area: 3 / 1 / auto / 3;
+}
+
+.across .stored {
+  grid-area: 3 / 3;
+}
+
 /* As in `Flow.module.css`: in the smallest card, 「13.0 / 13.0 kWh」 has to fit. */
 @container (max-width: 22rem) {
   .what {
