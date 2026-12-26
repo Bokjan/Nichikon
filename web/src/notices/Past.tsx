@@ -87,7 +87,7 @@ export function Past({ site, lists, over, minute }: Props) {
       ))}
       {hasOlder && isOpen && (
         <>
-          <Failure list={older} title="以前のお知らせを取得できません" />
+          <Failure list={older} title="これより前のお知らせを取得できません" />
           {older.value === null && older.failure === null && <Waiting />}
         </>
       )}
@@ -106,7 +106,7 @@ export function Past({ site, lists, over, minute }: Props) {
               setOpen(true);
             }}
           >
-            以前のお知らせを表示
+            これより前のお知らせを表示
             {others.some(isNew) && <Badge>新着</Badge>}
           </button>
         )

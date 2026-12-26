@@ -10,15 +10,15 @@ import {
 } from '../format';
 import { longText } from '../history/details/capacity';
 import { codeText } from '../history/events';
-import { PAST_FAULT, PAST_ISLANDED } from '../present/notices';
+import { PAST_FAULT } from '../present/notices';
 import type { Event } from './useEvents';
 
 const MINUTE_MS = 60_000;
 
-/** As the notices of 「現在」 say it of what is over. */
+/** What was the case all of the time that is beside it, whether or not it is known how that ended. */
 const TITLES: Record<Event['kind'], string> = {
   fault: PAST_FAULT.title,
-  islanded: PAST_ISLANDED.title,
+  islanded: '自立運転をしていました',
   collector_offline: 'コレクターと通信できませんでした',
   device_not_found: '蓄電システムが応答しませんでした',
 };
@@ -53,7 +53,7 @@ export function timeText(event: Event, timeZone: string): string {
   const known =
     start < end
       ? `${withUnit(from, 'から')}${withUnit(to, 'までは')}続いていました。`
-      : `${withUnit(from, 'に')}確認しました。`;
+      : `${withUnit(from, '時点')}のことです。`;
   return `${known}${UNKNOWN}`;
 }
 
@@ -74,23 +74,24 @@ function endText(start: number, end: number, timeZone: string): string {
 export const dayText = (date: string, other: string) =>
   partsOf(date).year === partsOf(other).year ? formatDay(date) : formatFullDay(date);
 
-/** Why some times are not exact. Nothing if all of them are. */
+/** Why some times are not exact, and that their end need not have been seen. Nothing if all of them are exact. */
 export function inexactText(events: readonly Event[]): string | null {
   const steps = [...new Set(events.filter(isInexact).map(({ step_s }) => step_s))];
   if (steps.length === 0) return null;
   const names = steps
     .sort((one, other) => one - other)
     .map((step) => (step % 3600 === 0 ? withUnit(step / 3600, '時間') : withUnit(step / 60, '分')));
-  return `「の間」とある時刻は、${names.join('または')}ごとの記録しか残っていないため、正確には分かりません。`;
+  return `「～の間」とあるものは、${names.join('または')}ごとの記録しか残っていないため、正確な時刻や、いつまで続いたかは分かりません。`;
 }
 
 export function recordedText(since: string, { timezone }: Site, today: string): string {
   const day = dayText(dateIn(since, timezone), today);
-  return `コレクターと通信できたか、蓄電システムが応答したかは、${withUnit(day, 'から')}記録しています。それより前のことは分かりません。`;
+  return `コレクターと通信できなかった時間と、蓄電システムが応答しなかった時間は、${withUnit(day, 'から')}記録しています。それより前にあったかどうかは分かりません。`;
 }
 
 /** What was looked for in vain. */
 export function nothingText(olderBefore: string | null, today: string): string {
-  const since = olderBefore === null ? '' : `${withUnit(dayText(olderBefore, today), '以降に')}`;
-  return `${since}終わったお知らせは見つかりませんでした。`;
+  const since =
+    olderBefore === null ? '' : `、${withUnit(dayText(olderBefore, today), '以降には')}`;
+  return `これまでのお知らせは${since}見つかりませんでした。`;
 }

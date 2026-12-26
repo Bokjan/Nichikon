@@ -45,7 +45,7 @@ describe('the time of an event', () => {
       '15:12から15:59までは続いていました。その後は分かりません。',
     );
     expect(text({ ending: 'unknown', end: '2026-12-22T06:12:40Z' })).toBe(
-      '15:12に確認しました。その後は分かりません。',
+      '15:12時点のことです。その後は分かりません。',
     );
   });
 
@@ -61,14 +61,17 @@ describe('the time of an event', () => {
     expect(text(hours)).toBe('3:00～5:00の間');
     expect(text({ ...hours, ending: 'unknown' })).toBe('3:00～5:00の間');
     expect(inexactText([event()])).toBeNull();
-    expect(inexactText([event(), event(hours)])).toContain('1時間ごとの記録');
+    expect(inexactText([event(), event(hours)])).toBe(
+      '「～の間」とあるものは、1時間ごとの記録しか残っていないため、正確な時刻や、いつまで続いたかは分かりません。',
+    );
     expect(inexactText([event(hours), event({ step_s: 900 })])).toContain(
       '15分または1時間ごとの記録',
     );
   });
 });
 
-it('says of all events that they are over, and of a fault its code', () => {
+it('says of all events what was the case, and of a fault its code', () => {
+  expect(titleOf(event({ kind: 'islanded' }))).toBe('自立運転をしていました');
   expect(titleOf(event({ code: 101 }))).toBe('機器に異常がありました（コード101）');
   expect(titleOf(event())).toBe('機器に異常がありました');
   for (const kind of ['islanded', 'collector_offline', 'device_not_found'] as const) {
@@ -83,10 +86,12 @@ it('leaves out what only a newer server knows', () => {
 
 it('says from when on it knows, by the day at the home, and never that there was nothing', () => {
   const since = (today: string) => recordedText('2026-06-29T15:00:00Z', HOME, today);
-  expect(since('2026-12-24')).toContain('、6月30日（火）から記録しています。');
+  expect(since('2026-12-24')).toBe(
+    'コレクターと通信できなかった時間と、蓄電システムが応答しなかった時間は、6月30日（火）から記録しています。それより前にあったかどうかは分かりません。',
+  );
   expect(since('2027-01-01')).toContain('、2026年6月30日（火）から記録しています。');
   expect(nothingText('2026-11-24', '2026-12-24')).toBe(
-    '11月24日（火）以降に終わったお知らせは見つかりませんでした。',
+    'これまでのお知らせは、11月24日（火）以降には見つかりませんでした。',
   );
-  expect(nothingText(null, '2026-12-24')).toBe('終わったお知らせは見つかりませんでした。');
+  expect(nothingText(null, '2026-12-24')).toBe('これまでのお知らせは見つかりませんでした。');
 });

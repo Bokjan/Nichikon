@@ -112,7 +112,9 @@ const rows = () =>
   within(section('これまで'))
     .queryAllByRole('listitem')
     .map((row) => row.textContent?.trim());
-const olderButton = () => screen.getByRole('button', { name: /^以前のお知らせを表示/ });
+const OLDER = /^これより前のお知らせを表示/;
+const olderButton = () => screen.getByRole('button', { name: OLDER });
+const hasOlderButton = () => screen.queryByRole('button', { name: OLDER }) !== null;
 const pressOlder = () =>
   act(() => {
     olderButton().focus();
@@ -216,13 +218,13 @@ describe('the past', () => {
       '/sites/1/history/day/2026-12-22',
       '/sites/1/history/day/2026-12-21',
     ]);
-    expect(screen.queryByRole('button', { name: /以前/ })).toBeNull();
+    expect(hasOlderButton()).toBe(false);
     expect(screen.getByText(/12月1日（火）から記録しています。/)).toBeDefined();
   });
 
   it.each([
     [{ fault: true }, {}, 'fault', '機器に異常が'],
-    [{}, { grid: 'islanded' }, 'islanded', '自立運転中'],
+    [{}, { grid: 'islanded' }, 'islanded', '自立運転'],
     [
       {},
       { collector: { ...STATE.collector, device: 'not_found' } },
@@ -272,8 +274,8 @@ describe('the past', () => {
   it('says that it has found nothing, and not that there was nothing', async () => {
     await openConnected();
     expect(rows()).toEqual([]);
-    expect(past()).toContain('終わったお知らせは見つかりませんでした。');
-    expect(screen.getByText(/それより前のことは分かりません。/)).toBeDefined();
+    expect(past()).toContain('これまでのお知らせは見つかりませんでした。');
+    expect(screen.getByText(/それより前にあったかどうかは分かりません。/)).toBeDefined();
   });
 
   it('says if there are more than it has', async () => {
@@ -309,12 +311,13 @@ describe('the past', () => {
     await openConnected();
     expect(rows()).toHaveLength(1);
     expect(past()).not.toContain('の間');
+    expect(hasOlderButton()).toBe(true);
     pressOlder();
     await pass(0);
     expect(rows()[1]).toBe('機器に異常がありました（コード205） 21:00～23:00の間');
     expect(screen.getByRole('heading', { name: '2025年8月12日（火）' })).toBeDefined();
     expect(past()).toContain('1時間ごとの記録しか残っていない');
-    expect(screen.queryByRole('button', { name: /以前/ })).toBeNull();
+    expect(hasOlderButton()).toBe(false);
     // The button is gone. What came instead has the focus.
     expect(document.activeElement?.getAttribute('href')).toBe('/sites/1/history/day/2025-08-12');
   });
@@ -334,9 +337,9 @@ describe('the past', () => {
   it('says that there is nothing older', async () => {
     server.happened = { ...server.happened, older_before: '2026-11-24' };
     await openConnected();
-    expect(past()).toContain('11月24日（火）以降に終わったお知らせは見つかりませんでした。');
+    expect(past()).toContain('これまでのお知らせは、11月24日（火）以降には見つかりませんでした。');
     expect(past()).toContain('これより前のお知らせは見つかりませんでした。');
-    expect(screen.queryByRole('button', { name: /以前/ })).toBeNull();
+    expect(hasOlderButton()).toBe(false);
   });
 
   it('gives the focus to what comes later than the button goes', async () => {
@@ -384,7 +387,7 @@ describe('the past', () => {
     await openConnected();
     expect(server.seen).toHaveLength(1);
     pressOlder();
-    expect(past()).toContain('以前のお知らせを取得できません');
+    expect(past()).toContain('これより前のお知らせを取得できません');
     server.overrides.delete(EVENTS);
     await passConnected(MINUTE);
     expect(past()).not.toContain('取得できません');

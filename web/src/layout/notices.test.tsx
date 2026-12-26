@@ -12,7 +12,7 @@ const UNREAD = 'GET /api/v1/sites/1/events/unread';
 const UNREAD_OF_PARENTS = 'GET /api/v1/sites/2/events/unread';
 const SEEN = 'PUT /api/v1/sites/1/events/seen';
 const MINUTE = 60_000;
-const NEW = 'お知らせ、新着あり';
+const NEW = 'お知らせ（新着あり）';
 
 let server: FakeServer;
 let isWide: boolean;
