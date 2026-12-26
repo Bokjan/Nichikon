@@ -53,16 +53,16 @@ export function Columns(props: Props) {
   const recent = useRecent(site, day, firstDay, today.energy, canAsk && isNear);
   return (
     <div className={styles.content}>
-      <FlowCard
-        reading={reading}
-        isStale={isStale}
-        isIslanded={live.state?.grid === 'islanded'}
-        minute={minute}
-        timeZone={site.timezone}
-        highest={highest}
-        className={styles.flow}
-      />
-      <div className={styles.battery}>
+      <div className={styles.first}>
+        <FlowCard
+          reading={reading}
+          isStale={isStale}
+          isIslanded={live.state?.grid === 'islanded'}
+          minute={minute}
+          timeZone={site.timezone}
+          highest={highest}
+          className={styles.flow}
+        />
         <Battery reading={reading} estimate={live.state?.estimate ?? null} isStale={isStale} />
       </div>
       <div className={`${ui.card} ${styles.totals}`}>

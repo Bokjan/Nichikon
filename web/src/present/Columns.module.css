@@ -5,6 +5,11 @@
   gap: var(--gap);
 }
 
+/* The flow and the battery, which are one column only where there are two. */
+.first {
+  display: contents;
+}
+
 /* So that the bars are not lower than what they are for. */
 .more > [data-tall] {
   min-height: 17rem;
@@ -31,22 +36,34 @@
   }
 }
 
-/* The flow is as high as what is to its right, less the battery below it. */
+/*
+ * The flow is as high as what is to its right, less the battery below it. But not higher than what one sees of it without
+ * scrolling, from its place below the heading on: a high card has its most important numbers at the lower edge.
+ */
 @media (min-width: 60em) {
   .content,
   .more {
     grid-template-columns: minmax(20rem, 2fr) minmax(0, 3fr);
   }
 
-  .totals {
-    grid-area: 1 / 2;
+  .content {
+    grid-template-rows: auto 1fr auto;
   }
 
-  .battery {
-    grid-area: 3 / 1;
+  .first {
+    display: flex;
+    grid-area: 1 / 1 / 3;
+    flex-direction: column;
+    gap: var(--gap);
+  }
+
+  .flow {
+    flex: 1;
+    min-height: min-content;
+    max-height: calc(100dvh - 5.75rem);
   }
 
   .curves {
-    grid-area: 2 / 2 / 4 / 3;
+    grid-area: 2 / 2;
   }
 }
