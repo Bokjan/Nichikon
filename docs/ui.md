@@ -39,7 +39,7 @@ The web app is in Japanese only. Its everyday screens are 「現在」 (the pres
 - 「充電中」, 「放電中」 and 「待機中」 follow the measured power, not the state that the device reports, which changes later and would contradict the picture.
 - The charge in percent is that of the device (`E4`), as in the vendor's app. The energy beside it is what can really be used (`A5` of `A3`), not the rated capacity, which can never be used completely. The two can differ by a few points.
 - The remaining time is shown only if it fits the present state, since it is calculated from the last 15 minutes. The times of the mode are shown only if they are those of the present mode: during manual charging, the device still gives those of the last automatic one.
-- **Without the grid** there is a band 「自立運転中です」. It never speaks of a power cut, because the device does not say why. If the connection was lost since, it says that the present state is not known.
+- **Without the grid** there is a notice 「自立運転中です」. It never speaks of a power cut, because the device does not say why. If the connection was lost since, it says that the present state is not known.
 - Which day is 「今日」 follows from the clock of the server and the time zone of the home, never from the clock of the browser. At midnight an open page changes to the new day, even without a connection.
 
 - **前日比** compares the hours that are over with the same ones of yesterday, by the rules of the [comparison](#comparison). Beside the heading is which hours these are.
@@ -183,6 +183,7 @@ The history is for looking things up, a report is for reading: one page about a 
 - **Paper is always light** and keeps the layout of the screen, with smaller text and the name of the home. The flows are 「標準」 there, and cards that were not loaded are left out, since 「－」 would look like a missing value. Look at a PDF from Chrome after a change, upright and across.
 - A small window of a PC shows the numbers of the picture without scrolling: its card is never higher than the window.
 - On a phone, the picture is as high as the first screen allows with the whole card of the battery below it. On small phones, and in a browser with its bars, it has its least height, and the page scrolls.
+- **Notices on a phone** are one line above the bar at the bottom, because they can stay for hours and would push the values off the screen as bands. A touch shows all of them with what to do. The time of the last values stays beside 「最終更新」, so nobody has to open anything to see how old they are. Before there are any values, the notice is what the screen is about, and stays a band.
 - A control that has reached its end is `aria-disabled`, not `disabled`; otherwise it would lose the focus. If something with the focus disappears, the focus goes to what took its place.
 - **A number and its unit stay on one line.** Use `withUnit` of `web/src/format.ts`. Safari even breaks lines within 「12月」.
 - **No space between Japanese and numbers or Latin letters**: 「約2時間」, 「62%」, 「aliceさん」. Only units in Latin letters have one (「5.2 kWh」), and two things that merely stand beside each other, such as a date and a time (`sideBySide`). `text.test.ts` finds what breaks either rule.
@@ -237,6 +238,7 @@ Texts are short, polite (「です・ます」) and explain the technology only 
 | ログアウトする | One logs out *from* a device: 端末から | 端末をログアウト |
 | 取り消す, 解除する, 失効させる, 外す | For, in this order, an invitation, sharing, a credential, the device. Who sees a shared home does 「共有から抜ける」 | 住まいから抜ける |
 | 確認する, 再起動する, バージョン | Check, restart, version | 確かめる, 起動し直す, 版 |
+| お知らせ | All notices of 「現在」 together, on a phone. More than one: 「ほか1件」 | 通知, which is what a system sends |
 | 含まれている | Of the energy of some time that is in a total or a bar | 「含む」 at the end of a sentence, 入っている |
 | 途切れる, 測定の途切れ | Of times without readings. 「一部欠測」 is only the mark beside a heading | 欠測 |
 | 消費 | What the house uses, in every place, also in the middle of the picture of the flows | – |

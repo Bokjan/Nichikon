@@ -24,7 +24,7 @@
     min-height: min(
       100svh -
       var(--bar) -
-      var(--tabs) -
+      var(--tabs-and-strip, var(--tabs)) -
       1.5rem -
       16 *
       var(--px) -
@@ -35,6 +35,16 @@
 
   .flow {
     flex: 1 0 auto;
+  }
+
+  /* Less that of the notices. */
+  .content[data-strip] {
+    --tabs-and-strip: calc(var(--tabs) + var(--strip));
+  }
+
+  /* On a usual iPhone, the bar of the battery just stays above it then. */
+  .content[data-strip] .flow {
+    --house-room: 45cqi;
   }
 }
 

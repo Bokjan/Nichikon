@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
@@ -101,7 +101,9 @@ const notices = () =>
     .getAllByRole('status')
     .map((status) => status.textContent)
     .filter(Boolean);
-/** The band with this title: its colour. */
+/** The time beside the name of the home. */
+const lastUpdate = (time: string) => screen.getByText(new RegExp(`^最終更新\\s*${time}$`));
+/** The band or the strip with this title: its colour. */
 const kindOf = (title: RegExp) =>
   /warning|fault|info/.exec(
     screen.getByText(title).closest('[role=status]')?.parentElement?.parentElement?.className ?? '',
@@ -254,7 +256,7 @@ describe('values that are not those of the present', () => {
     expect(battery()).not.toContain('満充電');
     // The values themselves are still there, and their time.
     expect(flow()).toContain('太陽光 3.21 kW');
-    expect(screen.getByText('最後の測定：11:59')).toBeDefined();
+    expect(lastUpdate('11:59')).toBeDefined();
     expect(screen.queryByText('リアルタイム')).toBeNull();
     expect(screen.getByRole('heading', { level: 1, name: '自宅' })).toBeDefined();
   };
@@ -298,7 +300,7 @@ describe('values that are not those of the present', () => {
     await open();
     sendCollector({ connection: 'offline' });
     sendReading({ ts: '2026-12-23T12:04:00Z', age_s: 53_760 });
-    expect(screen.getByText('最後の測定：12月23日 21:04')).toBeDefined();
+    expect(lastUpdate('12月23日 21:04')).toBeDefined();
   });
 
   it('have the date from midnight on, also without the server', async () => {
@@ -308,9 +310,9 @@ describe('values that are not those of the present', () => {
     server.overrides.set('GET /api/v1/sites/1/current', () => failure(503, 'unavailable'));
     act(() => FakeEventSource.last.refuse());
     await pass(15_000);
-    expect(screen.getByText('最後の測定：23:58')).toBeDefined();
+    expect(lastUpdate('23:58')).toBeDefined();
     await pass(90_000);
-    expect(screen.getByText('最後の測定：12月24日 23:58')).toBeDefined();
+    expect(lastUpdate('12月24日 23:58')).toBeDefined();
   });
 
   it('have the date by the clock of the server', async () => {
@@ -319,7 +321,7 @@ describe('values that are not those of the present', () => {
     await openConnected();
     sendCollector({ connection: 'offline' });
     sendReading({ ts: '2026-12-24T03:00:00Z', age_s: 86_400 });
-    expect(screen.getByText('最後の測定：12月24日 12:00')).toBeDefined();
+    expect(lastUpdate('12月24日 12:00')).toBeDefined();
   });
 
   it('are announced once, and live numbers are not', async () => {
@@ -334,7 +336,7 @@ describe('values that are not those of the present', () => {
     expect(observer.takeRecords()).not.toHaveLength(0);
     // One that was on its way changes the time that is shown, but nobody has to hear that.
     sendReading({ pv_power_w: 2000, ts: '2026-12-24T02:50:00Z' });
-    expect(screen.getByText('最後の測定：11:50')).toBeDefined();
+    expect(lastUpdate('11:50')).toBeDefined();
     expect(observer.takeRecords()).toHaveLength(0);
     observer.disconnect();
   });
@@ -483,7 +485,18 @@ describe('a fault', () => {
     expect(notices().map((text) => text?.slice(0, 5))).toEqual(['コレクター', '機器に異常']);
     // Nobody knows whether it is still there.
     expect(notices()[1]).toContain('機器に異常がありました（11:59時点）');
-    expect(kindOf(/機器に異常/)).toBe('fault');
+    // What is wrong now comes first, and all of it after a touch.
+    expect(kindOf(/コレクターと通信/)).toBe('warning');
+    expect(screen.getByText('ほか1件')).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: 'お知らせを開く' }));
+    const sheet = within(screen.getByRole('dialog', { name: 'お知らせ' }));
+    expect(sheet.getByText(/機器に異常がありました/).closest('[class*=fault]')).not.toBeNull();
+    expect(sheet.getByText('最後の測定：11:59')).toBeDefined();
+    expect(sheet.getByRole('link', { name: '「コレクター」を開く' }).getAttribute('href')).toBe(
+      '/sites/1/settings/collector',
+    );
+    // They have been said, and are not said again.
+    expect(sheet.queryByRole('status')).toBeNull();
     send('state', STATE);
     expect(notices()).toHaveLength(1);
     expect(notices()[0]).toContain('機器に異常があります');
@@ -508,8 +521,12 @@ describe('operation without the grid', () => {
     // Readings know nothing of it.
     sendReading();
     expect(notices()).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'お知らせを開く' }));
+    // Nothing is left of it, also not of what had been opened.
     send('state', { ...STATE, grid: null });
     expect(notices()).toEqual([]);
+    expect(screen.queryByRole('dialog', { name: 'お知らせ' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'お知らせを開く' })).toBeNull();
   });
 
   it('is in the past once the values are old', async () => {

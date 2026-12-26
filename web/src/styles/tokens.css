@@ -115,6 +115,7 @@
    * all of them empty, the bar would look as if it had been pushed up.
    */
   --below-tabs: min(var(--safe-bottom), 20px);
+  --strip: var(--target);
   --tabs: calc(58 * var(--px) + 1px + var(--below-tabs));
 
   /* What the screen of a phone covers: its notch, its corners and the bar at the bottom. */

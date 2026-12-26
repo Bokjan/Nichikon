@@ -1,0 +1,93 @@
+/*
+ * Directly above the bar at the bottom, from edge to edge as that. At the end of the page it has its own place, so that
+ * it hides nothing for good.
+ */
+.strip {
+  position: sticky;
+  bottom: var(--tabs);
+  /* Above what is moved out of the flow in the cards. */
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: calc(10 * var(--px));
+  min-height: var(--strip);
+  /* The page has some room below its content, which would come between the two bars. */
+  margin: var(--gap) calc(-1 * (var(--gutter) + var(--safe-right)))
+    calc(-16 * var(--px) - var(--safe-bottom)) calc(-1 * (var(--gutter) + var(--safe-left)));
+  padding: calc(6 * var(--px)) calc(var(--gutter) + 4 * var(--px) + var(--safe-right))
+    calc(6 * var(--px)) calc(var(--gutter) + 4 * var(--px) + var(--safe-left));
+  border-top: 1px solid;
+}
+
+.strip > svg {
+  flex: none;
+}
+
+/* Out of the way, but still there for screen readers to notice what comes. */
+.absent {
+  position: absolute;
+}
+
+.warning {
+  border-color: var(--warning-border);
+  background: var(--warning-surface);
+}
+
+.fault {
+  border-color: var(--fault-border);
+  background: var(--fault-surface);
+}
+
+.texts {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.others {
+  flex: none;
+  font-size: var(--type-small);
+}
+
+.button {
+  display: grid;
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+/* All of the strip can be touched. */
+.button::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+
+.button:focus-visible {
+  outline: none;
+}
+
+.button:focus-visible::after {
+  outline: 3px solid var(--text);
+  outline-offset: -3px;
+}
+
+/* Their distance is that of the list. */
+.list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: calc(12 * var(--px));
+}
+
+.list > * {
+  margin: 0;
+}

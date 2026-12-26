@@ -34,6 +34,8 @@ export interface PresentProps {
 interface Props extends Omit<PresentProps, 'date'> {
   /** `null` as long as only the server knows. */
   date: string | null;
+  /** Something is above the bar at the bottom. */
+  hasStrip: boolean;
 }
 
 /**
@@ -41,7 +43,7 @@ interface Props extends Omit<PresentProps, 'date'> {
  * matters most comes first, and what is far below is only fetched when somebody comes near it.
  */
 export function Columns(props: Props) {
-  const { site, live, today, date, minute, isStale, highest, canFetch } = props;
+  const { site, live, today, date, minute, isStale, highest, canFetch, hasStrip } = props;
   const reading = live.reading?.value ?? null;
   // Everything has its place before anything is known, and a guess is good enough for that.
   const day = date ?? dateIn(minute, site.timezone);
@@ -52,7 +54,7 @@ export function Columns(props: Props) {
   const yesterday = useYesterday(site, day, firstDay, canAsk);
   const recent = useRecent(site, day, firstDay, today.energy, canAsk && isNear);
   return (
-    <div className={styles.content}>
+    <div className={styles.content} data-strip={hasStrip || undefined}>
       <div className={styles.first}>
         <FlowCard
           reading={reading}

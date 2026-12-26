@@ -13,6 +13,7 @@ import { useCollapsed } from '../layout/menu';
 import { Sheet } from '../layout/Sheet';
 import { SharedMark, SiteLinks } from '../layout/SiteLinks';
 import { findSite, rememberSite } from '../layout/sites';
+import { usePaper } from '../layout/usePaper';
 import type { LiveSnapshot } from '../live/connection';
 import { useIsOlder, useLive } from '../live/useLive';
 import { useMinute } from '../live/useMinute';
@@ -23,7 +24,8 @@ import { Dashboard } from '../present/Dashboard';
 import { FullViewButtons } from '../present/FullViewButtons';
 import { useHighest } from '../present/highest';
 import { usePresentLayout } from '../present/layout';
-import { Notice } from '../present/Notice';
+import { Notice, type NoticeProps } from '../present/Notice';
+import { NoticeStrip } from '../present/NoticeStrip';
 import { useToday } from '../present/useToday';
 import { useSession } from '../session/context';
 import { ErrorBoundary } from './ErrorBoundary';
@@ -94,6 +96,7 @@ function Screen({ site, live }: { site: Site; live: LiveSnapshot }) {
   const isCollapsed = useCollapsed();
   const menu = isFull ? 'none' : isCollapsed ? 'collapsed' : 'open';
   const layout = usePresentLayout({ menu, hasBand });
+  const isPaper = usePaper();
   const { date } = useHomeDate(site, minute, canFetch);
   const reports = <NewReports site={site} reports={useNewReports(site, date, canFetch)} />;
   const lastReading = reading && formatMoment(reading.ts, site.timezone, minute);
@@ -101,7 +104,28 @@ function Screen({ site, live }: { site: Site; live: LiveSnapshot }) {
   const isPast = isStale && (notice !== null || live.state?.collector.connection === 'connecting');
   const isReason = notice === 'no_collector' || notice === 'no_reading';
   const shown = { site, live, today, minute, isStale, highest, canFetch };
-  const columns = <Columns {...shown} date={date} />;
+  const notices: NoticeProps[] = [
+    {
+      kind: isReason ? 'info' : 'warning',
+      text: notice && noticeText(notice, site.role),
+      lastReading,
+    },
+    {
+      kind: 'fault',
+      text: reading?.fault ? (isPast ? PAST_FAULT : FAULT) : null,
+      asOf: isPast ? lastReading : null,
+    },
+    // Unlike a fault, this comes with the state, which says nothing new until the server is there again. So it is past
+    // as soon as the values are old, whatever the reason.
+    {
+      kind: 'warning',
+      text: isIslanded ? (isStale ? PAST_ISLANDED : ISLANDED) : null,
+      asOf: isStale ? lastReading : null,
+    },
+  ];
+  // Before there are any values, the notice is what the screen is about. Paper has no bar at the bottom.
+  const isStrip = layout === 'narrow' && !isPaper && !isReason;
+  const columns = <Columns {...shown} date={date} hasStrip={isStrip && hasBand} />;
   return (
     <>
       <div className={styles.head}>
@@ -115,30 +139,16 @@ function Screen({ site, live }: { site: Site; live: LiveSnapshot }) {
           site={site}
           live={live}
           lastReading={isStale ? lastReading : null}
-          isHidden={notice !== null}
+          isHidden={notice !== null && !isStrip}
         />
         {layout === 'dashboard' && reports}
         {layout === 'dashboard' && <Clock site={site} minute={minute} />}
         {layout !== 'narrow' && <FullViewButtons />}
       </div>
       {layout !== 'dashboard' && reports}
-      <Notice
-        kind={isReason ? 'info' : 'warning'}
-        text={notice && noticeText(notice, site.role)}
-        lastReading={lastReading}
-      />
-      <Notice
-        kind="fault"
-        text={reading?.fault ? (isPast ? PAST_FAULT : FAULT) : null}
-        asOf={isPast ? lastReading : null}
-      />
-      {/* Unlike a fault, this comes with the state, which says nothing new until the server is there again. So
-          it is past as soon as the values are old, whatever the reason. */}
-      <Notice
-        kind="warning"
-        text={isIslanded ? (isStale ? PAST_ISLANDED : ISLANDED) : null}
-        asOf={isStale ? lastReading : null}
-      />
+      {!isStrip &&
+        // biome-ignore lint/suspicious/noArrayIndexKey: each kind of notice always has the same place
+        notices.map((notice, index) => <Notice key={index} {...notice} />)}
       {notice === 'no_collector' ? null : layout === 'dashboard' && date !== null ? (
         // If something only a dashboard has fails, there is still what a phone has.
         <ErrorBoundary fallback={columns}>
@@ -147,6 +157,7 @@ function Screen({ site, live }: { site: Site; live: LiveSnapshot }) {
       ) : (
         columns
       )}
+      {isStrip && <NoticeStrip notices={notices} />}
     </>
   );
 }
