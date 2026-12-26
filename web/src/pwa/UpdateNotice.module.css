@@ -5,7 +5,7 @@
 @media (min-height: 35em) {
   .place {
     position: sticky;
-    bottom: calc(4.5rem + var(--safe-bottom));
+    bottom: calc(var(--tabs) + 12 * var(--px));
     z-index: 1;
   }
 }

@@ -49,7 +49,7 @@ html {
 /* What gets the focus must not be behind the bars at the top and at the bottom of a phone. */
 @media (max-width: 59.99em) {
   html {
-    scroll-padding: calc(var(--bar) + 8px) 0 calc(4.5rem + var(--safe-bottom));
+    scroll-padding: calc(var(--bar) + 8px) 0 calc(var(--tabs) + 12px);
   }
 }
 
@@ -62,7 +62,7 @@ html {
 
 @media (min-height: 35em) and (max-width: 59.99em) {
   html {
-    scroll-padding-bottom: calc(4.5rem + var(--safe-bottom) + var(--notice, 0px));
+    scroll-padding-bottom: calc(var(--tabs) + 12px + var(--notice, 0px));
   }
 }
 

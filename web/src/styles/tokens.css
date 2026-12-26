@@ -110,8 +110,12 @@
 
   /* How high the bar at the top is, with a name in large letters. A wide screen has none. */
   --bar: calc(max(var(--target), 1.8rem) + 8 * var(--px) + var(--safe-top));
-  /* And that at the bottom. */
-  --tabs: calc(58 * var(--px) + 1px + var(--safe-bottom));
+  /*
+   * And that at the bottom. An iPhone asks for 34 px below it, but its line for going home only takes the lowest 13. With
+   * all of them empty, the bar would look as if it had been pushed up.
+   */
+  --below-tabs: min(var(--safe-bottom), 20px);
+  --tabs: calc(58 * var(--px) + 1px + var(--below-tabs));
 
   /* What the screen of a phone covers: its notch, its corners and the bar at the bottom. */
   --safe-top: env(safe-area-inset-top, 0px);
