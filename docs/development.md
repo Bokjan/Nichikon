@@ -140,8 +140,8 @@ The program is static and needs nothing from the system. The cryptography of rus
 
 **The collector** is built by GitHub, each time on the system itself:
 
-1. Raise `version` in `Cargo.toml`, commit and push.
-2. Push the tag `v<version>`. `.github/workflows/release.yml` refuses one that differs from `Cargo.toml`, builds and tests, and makes a draft of a release with the archives, the scripts and `SHA256SUMS`.
+1. Raise `version` in `Cargo.toml`, build once so that `Cargo.lock` follows, commit both and push.
+2. Push the tag `v<version>`. `.github/workflows/release.yml` refuses one that differs from `Cargo.toml`, builds and tests, and makes a draft of a release with the archives, the scripts and `SHA256SUMS`. If GitHub has no free Mac within 15 minutes, that job is cancelled; "Re-run failed jobs" is enough then.
 3. Look at the draft and publish it. From then on, the commands on the settings page install this version.
 
 Each archive has the licences of the libraries in it, collected by `cargo-about` with `crates/collector/about.toml`. A library with a licence that is not listed there stops the build.

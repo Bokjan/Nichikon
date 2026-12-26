@@ -9,8 +9,8 @@ Added since then are the health of the battery and times without the grid, „ÄåÁè
 ## Release of the collector
 
 - The first [release](development.md#release-builds). Until it is published, the commands on the settings page lead nowhere.
-- Before that, start `.github/workflows/collector.yml` by hand. It has never run.
-- Then try the [installation](collector.md#installation) on a Mac and on Windows. There it was only tested with a made-up system, and the code for Windows was only compiled. Does the service find the real device?
+- Before that, `.github/workflows/collector.yml`, started by hand, has to pass on every system. In its first run (2026-12-26) a real service was installed, updated and removed on Linux and macOS, with a simulated device. On Windows only the tests passed: the installation stopped at its first step, so all that comes after it has never run there.
+- Then try the [installation](collector.md#installation) on a Mac and on Windows at home. Does the service find the real device?
 - On a Raspberry Pi with 64-bit Debian 13, `nichikon-collector install` was run with a program built by hand. The service finds the real device, delivers, and comes back after it was killed. Still open there: a restart of the computer, an update with unsent readings, and `install.sh`, which downloads the program.
 
 It is done when somebody can install both parts on a new Raspberry Pi and a new server by following the instructions. The server with a Caddy of its own (`compose.caddy.yaml`) has not been tried yet, only the one behind a shared proxy.
