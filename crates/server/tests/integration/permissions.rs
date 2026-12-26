@@ -57,6 +57,9 @@ GET     /sites/{id}/energy                       login   hidden     hidden     2
 GET     /sites/{id}/summary                      login   hidden     hidden     200             200                 hidden  200
 GET     /sites/{id}/periods                      login   hidden     hidden     200             200                 hidden  200
 GET     /sites/{id}/extent                       login   hidden     hidden     200             200                 hidden  200
+GET     /sites/{id}/events                       login   hidden     hidden     200             200                 hidden  200
+GET     /sites/{id}/events/unread                login   hidden     hidden     200             200                 hidden  200
+PUT     /sites/{id}/events/seen                  login   hidden     hidden     204             204                 hidden  204
 DELETE  /sites/{id}/membership                   login   hidden     hidden     204             owner_cannot_leave  hidden  204
 PATCH   /sites/{id}                              login   hidden     hidden     not_owner       200                 hidden  not_owner
 GET     /sites/{id}/settings                     login   hidden     hidden     not_owner       200                 hidden  not_owner
@@ -259,6 +262,12 @@ GET /sites/{id}/periods
     periods: code end kind mode start
 GET /sites/{id}/extent
     first_day last_day
+GET /sites/{id}/events
+    older_before recorded_since truncated
+    events: code end ending is_new kind start step_s
+    seen: events_at readings_at
+GET /sites/{id}/events/unread
+    has_new
 ";
 
 /// The endpoints of [`FIELDS_OF_VIEWERS`], with their fields.
@@ -536,6 +545,17 @@ impl<'a> World<'a> {
                 self.server.add_viewer(site, self.users[name]).await;
             }
         }
+        // The first home has something that is new to all of its members, the other one has not.
+        for (home, time) in self.homes.iter().zip(["epoch", "now"]) {
+            sqlx::query(
+                "UPDATE site_members SET readings_seen_at = $2::text::timestamptz WHERE site_id = $1",
+            )
+            .bind(home.of.site.0)
+            .bind(time)
+            .execute(&self.server.pool)
+            .await
+            .unwrap();
+        }
     }
 
     fn role(&self, person: &str, home: &Home) -> Role {
@@ -684,6 +704,10 @@ impl<'a> World<'a> {
                 Some(json!({"name": format!("New {count}"), "timezone": "Asia/Tokyo"}))
             }
             (_, "/sites/{id}") => Some(json!({"name": "Renamed"})),
+            (_, "/sites/{id}/events/seen") => {
+                let now = Timestamp::now();
+                Some(json!({"events_at": now, "readings_at": now}))
+            }
             (_, "/sites/{id}/collectors") => Some(json!({"name": "Another"})),
             (_, "/sites/{id}/devices") => {
                 let cookie = self.cookie(home.owner).await;
@@ -852,6 +876,12 @@ fn sign_of(what: &str, body: &Value) -> Value {
             json!(codes.collect::<BTreeSet<_>>())
         }
         "extent" => body["first_day"].clone(),
+        "events" => {
+            let codes = list(&body["events"]);
+            let codes = codes.iter().filter_map(|event| event["code"].as_i64());
+            json!(codes.collect::<BTreeSet<_>>())
+        }
+        "unread" => body["has_new"].clone(),
         _ => panic!("{what} has readings"),
     }
 }
@@ -870,6 +900,8 @@ async fn readings_are_those_of_the_home_that_was_asked_for() {
             ("summary", json!(100), json!(700)),
             ("periods", json!([0x0A0A]), json!([0x0C0C])),
             ("extent", json!(first_day(alices)), json!(first_day(carols))),
+            ("events", json!([0x0A0A]), json!([0x0C0C])),
+            ("unread", json!(true), json!(false)),
         ];
         let rows = table();
         let shown = rows.iter().filter(|row| {

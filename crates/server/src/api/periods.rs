@@ -1,6 +1,8 @@
 //! When something was different from usual: restraint, faults, times without the grid, missing readings,
 //! and which mode was selected.
 
+use std::collections::BTreeMap;
+
 use axum::{Json, extract::State};
 use jiff::{Timestamp, ToSpan as _};
 use jiff_sqlx::ToSqlx as _;
@@ -19,12 +21,12 @@ use super::{
 use crate::{SiteId, db::column, rollup::calendar, server::AppState};
 
 /// Up to here, every minute is looked at, if it is still there.
-const MAX_DAYS_BY_MINUTE: i32 = 31;
+pub const MAX_DAYS_BY_MINUTE: i32 = 31;
 /// Up to here, every quarter of an hour. As long as they are usually kept.
 const MAX_YEARS_BY_QUARTER: i32 = 3;
 
 /// Most periods of one kind in an answer. A month in which something changes every hour or two fits.
-const MAX_PER_KIND: usize = 500;
+pub const MAX_PER_KIND: usize = 500;
 
 /// When something was different from usual.
 #[derive(Debug, Serialize, ToSchema)]
@@ -99,21 +101,9 @@ pub async fn get_periods(
     let (pool, site) = (&app.pool, access.site);
     let zone = calendar::zone_of(site, &access.details(&app).await?.timezone);
     let (start, end) = dates.bounds(&zone)?;
-    let finest = if dates.days() <= MAX_DAYS_BY_MINUTE {
-        Tier::Minute
-    } else if !dates.is_longer_than(MAX_YEARS_BY_QUARTER.years()) {
-        Tier::Quarter
-    } else {
-        Tier::Hour
-    };
-    let tier = tier::choose(pool, site, finest, start, end).await?;
+    let tier = tier::choose(pool, site, finest(&dates), start, end).await?;
     let until = end.min(last_full_minute(app.clock.now()));
-    let changes = match tier {
-        Tier::Minute => read_minutes(pool, site, start, until).await?,
-        Tier::Quarter => read_quarters(pool, site, start, until).await?,
-        Tier::Hour => read_hours(pool, site, start, until).await?,
-    };
-    let sections = sections(&changes, tier, until);
+    let sections = read(pool, site, tier, start, until).await?;
     let missing_from = if tier::has_readings(pool, site, None, start).await? {
         Some(start)
     } else {
@@ -127,6 +117,33 @@ pub async fn get_periods(
         periods(&sections, missing_from, until),
         MAX_PER_KIND,
     )))
+}
+
+/// How finely so many days are looked at, if the data is still there.
+pub fn finest(dates: &Dates) -> Tier {
+    if dates.days() <= MAX_DAYS_BY_MINUTE {
+        Tier::Minute
+    } else if !dates.is_longer_than(MAX_YEARS_BY_QUARTER.years()) {
+        Tier::Quarter
+    } else {
+        Tier::Hour
+    }
+}
+
+/// What the readings say about the time from `start` up to `until`.
+pub async fn read(
+    pool: &PgPool,
+    site: SiteId,
+    tier: Tier,
+    start: Timestamp,
+    until: Timestamp,
+) -> sqlx::Result<Vec<Section>> {
+    let changes = match tier {
+        Tier::Minute => read_minutes(pool, site, start, until).await?,
+        Tier::Quarter => read_quarters(pool, site, start, until).await?,
+        Tier::Hour => read_hours(pool, site, start, until).await?,
+    };
+    Ok(sections(&changes, tier, until))
 }
 
 /// A row that differs from the one before it, that does not follow it directly, or that is the last one.
@@ -262,16 +279,17 @@ async fn read_hours(
 }
 
 /// A time in which everything stayed the same. Unknown values are `None`.
-#[derive(Debug, Clone, PartialEq)]
-struct Section {
-    start: Timestamp,
-    end: Timestamp,
-    restrained: Option<bool>,
-    fault: Option<bool>,
-    code: Option<i32>,
-    mode: Option<Mode>,
-    islanded: Option<bool>,
-    is_sparse: bool,
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Section {
+    pub start: Timestamp,
+    pub end: Timestamp,
+    pub restrained: Option<bool>,
+    pub fault: Option<bool>,
+    pub code: Option<i32>,
+    pub mode: Option<Mode>,
+    pub islanded: Option<bool>,
+    /// Whether most readings of its rows are missing.
+    pub is_sparse: bool,
 }
 
 /// Each change begins a section, which lasts until the end of the last row before the next change.
@@ -306,17 +324,8 @@ fn periods(sections: &[Section], missing_from: Option<Timestamp>, until: Timesta
         |section| section.restrained.map(|is| is.then_some(())),
         |(), ()| Some(()),
     );
-    // A fault whose code is not known all the time is still the same.
-    let faults = join(
-        sections,
-        |section| section.fault.map(|is| is.then_some(section.code)),
-        |code, next| (code.is_none() || next.is_none() || code == next).then_some(code.or(*next)),
-    );
-    let islanded = join(
-        sections,
-        |section| section.islanded.map(|is| is.then_some(())),
-        |(), ()| Some(()),
-    );
+    let faults = faults(sections);
+    let islanded = islanded(sections);
     let modes = join(
         sections,
         |section| section.mode.map(Some),
@@ -359,11 +368,32 @@ fn periods(sections: &[Section], missing_from: Option<Timestamp>, until: Timesta
         .collect()
 }
 
+/// The times with a fault, and its code. If that is not known all the time, it is still the same fault.
+pub fn faults(sections: &[Section]) -> Vec<Run<Option<i32>>> {
+    join(
+        sections,
+        |section| section.fault.map(|is| is.then_some(section.code)),
+        |code, next| (code.is_none() || next.is_none() || code == next).then_some(code.or(*next)),
+    )
+}
+
+/// The times without the grid.
+pub fn islanded(sections: &[Section]) -> Vec<Run<()>> {
+    join(
+        sections,
+        |section| section.islanded.map(|is| is.then_some(())),
+        |(), ()| Some(()),
+    )
+}
+
 /// A time in which something had the same value.
-struct Run<V> {
-    start: Timestamp,
-    end: Timestamp,
-    value: V,
+pub struct Run<V> {
+    pub start: Timestamp,
+    pub end: Timestamp,
+    pub value: V,
+    /// Whether readings say that it was not the case any more right after the end. Otherwise there are none,
+    /// or they have another value.
+    pub has_ended: bool,
 }
 
 /// Puts together the sections for which `value` gives a value. `None` means that nothing is known, and
@@ -377,17 +407,23 @@ fn join<V>(
 ) -> Vec<Run<V>> {
     let mut runs: Vec<Run<V>> = Vec::new();
     let mut is_open = false;
+    let mut was_sparse = false;
     for section in sections {
         let Some(value) = value(section) else {
             continue;
         };
         let was_open = std::mem::replace(&mut is_open, value.is_some());
-        let Some(value) = value else {
-            continue;
-        };
         let last = runs.last_mut();
         let last =
             last.filter(|last| was_open && section.start.duration_since(last.end) <= TOLERANCE);
+        let Some(value) = value else {
+            if let Some(last) = last {
+                // Within a step that has few readings, they may have stopped before it was over.
+                last.has_ended = !was_sparse;
+            }
+            continue;
+        };
+        was_sparse = section.is_sparse;
         match last.and_then(|last| Some((merge(&last.value, &value)?, last))) {
             Some((merged, last)) => {
                 last.end = section.end;
@@ -397,6 +433,7 @@ fn join<V>(
                 start: section.start,
                 end: section.end,
                 value,
+                has_ended: false,
             }),
         }
     }
@@ -426,23 +463,35 @@ fn missing(sections: &[Section], from: Timestamp, until: Timestamp) -> Vec<Perio
 impl Periods {
     /// `periods` has each kind in order of time.
     fn new(periods: Vec<Period>, max_per_kind: usize) -> Self {
-        use PeriodKind::{Fault, Islanded, Missing, Mode, Restraint};
-        let mut truncated = Vec::new();
-        let mut kept = Vec::new();
-        for kind in [Restraint, Fault, Islanded, Mode, Missing] {
-            let of_kind = periods.iter().filter(|period| period.kind == kind);
-            let excess = of_kind.clone().count().saturating_sub(max_per_kind);
-            if excess > 0 {
-                truncated.push(kind);
-            }
-            kept.extend(of_kind.skip(excess).cloned());
-        }
-        kept.sort_by_key(|period| (period.start, period.kind));
-        Self {
-            periods: kept,
-            truncated,
-        }
+        let (mut periods, truncated) = keep_newest(periods, max_per_kind, |period| period.kind);
+        periods.sort_by_key(|period| (period.start, period.kind));
+        Self { periods, truncated }
     }
+}
+
+/// Keeps only the last ones of each kind, and tells which kinds had more. The order stays.
+pub fn keep_newest<T, K: Copy + Ord>(
+    mut all: Vec<T>,
+    max_per_kind: usize,
+    kind_of: impl Fn(&T) -> K,
+) -> (Vec<T>, Vec<K>) {
+    let mut excess = BTreeMap::new();
+    for one in &all {
+        *excess.entry(kind_of(one)).or_insert(0_usize) += 1;
+    }
+    excess.retain(|_, count| {
+        *count = count.saturating_sub(max_per_kind);
+        *count > 0
+    });
+    let truncated = excess.keys().copied().collect();
+    all.retain(|one| match excess.get_mut(&kind_of(one)) {
+        Some(left) if *left > 0 => {
+            *left -= 1;
+            false
+        }
+        _ => true,
+    });
+    (all, truncated)
 }
 
 #[cfg(test)]
@@ -578,6 +627,39 @@ mod tests {
                 (Fault, 10, 11, None, None),
             ]
         );
+    }
+
+    #[test]
+    fn only_a_reading_that_says_so_ends_a_period() {
+        let islanded_at = |start, end, is_sparse| Section {
+            islanded: Some(true),
+            is_sparse,
+            ..section(start, end)
+        };
+        let unknown = |start, end| Section {
+            islanded: None,
+            ..section(start, end)
+        };
+        let ended = |sections: &[Section]| -> Vec<bool> {
+            let runs = islanded(sections);
+            runs.iter().map(|run| run.has_ended).collect()
+        };
+        let without = |start, end| islanded_at(start, end, false);
+        assert_eq!(ended(&[without(0, 10), section(10, 20)]), [true]);
+        assert_eq!(ended(&[without(0, 10), section(13, 20)]), [true]);
+        let gap = [without(0, 10), section(14, 20), without(20, 21)];
+        assert_eq!(ended(&gap), [false, false]);
+        assert_eq!(ended(&[without(0, 10), unknown(10, 20)]), [false]);
+        let late = [without(0, 10), unknown(10, 14), section(14, 20)];
+        assert_eq!(ended(&late), [false]);
+        let sparse = [islanded_at(0, 60, true), section(60, 120)];
+        assert_eq!(ended(&sparse), [false]);
+
+        // The other code may hide the first one.
+        let codes = [fault(0, 5, Some(7)), fault(5, 9, Some(9)), section(9, 10)];
+        let runs = faults(&codes);
+        let runs: Vec<_> = runs.iter().map(|run| (run.value, run.has_ended)).collect();
+        assert_eq!(runs, [(Some(7), false), (Some(9), true)]);
     }
 
     #[test]

@@ -74,7 +74,7 @@ pub fn parameter<'a>(parts: &'a Parts, name: &str) -> Option<&'a str> {
 }
 
 /// Reads a date like `2026-12-24`. The library would also accept other forms, and times.
-fn parse_date(text: &str) -> Option<Date> {
+pub fn parse_date(text: &str) -> Option<Date> {
     let date: Date = text.parse().ok()?;
     (YEARS.contains(&date.year()) && date.to_string() == text).then_some(date)
 }

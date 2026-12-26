@@ -2152,6 +2152,282 @@
         }
       }
     },
+    "/api/v1/sites/{id}/events": {
+      "get": {
+        "summary": "What has happened in a home",
+        "description": "Faults, times without the grid, times without a collector, and times in which the device did not answer.\nWithout `before`, those that were still the case within the last 31 days. With it, all that ended before\nthis day; the first answer says which day to give. So nothing is in both.\n\nUp to 3 minutes without readings do not end an event.",
+        "operationId": "get_events",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Number of the site",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "`older_before` of the first answer",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The events",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Events"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`, also if the user may not see the site",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`unavailable`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sites/{id}/events/seen": {
+      "put": {
+        "summary": "Say that the user has seen what has happened",
+        "description": "With `seen` of the list that was shown, so that what has arrived since stays new. Never makes anything new\nagain, and later times than those of what there is count as these.",
+        "operationId": "put_seen",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Number of the site",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Seen"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Noted"
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden_origin`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`, also if the user may not see the site",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`request_too_large`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "`unsupported_media_type`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`unavailable`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sites/{id}/events/unread": {
+      "get": {
+        "summary": "Whether something has happened that the user has not seen",
+        "description": "The same as whether any event of both answers of `/events` `is_new`. Quick enough to be asked for every\nminute.",
+        "operationId": "get_unread",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Number of the site",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Whether there is something new",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Unread"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`, also if the user may not see the site",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`unavailable`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/sites/{id}/extent": {
       "get": {
         "summary": "The first and the last day with data",
@@ -3565,6 +3841,15 @@
           }
         }
       },
+      "Ending": {
+        "type": "string",
+        "description": "`ongoing`: it is still the case. `ended`: it was seen that it was over. `unknown`: neither. The readings\nstop while it was the case, the fault has another code, which can hide the one before, or no\ncollector is there to say whether the device answers.",
+        "enum": [
+          "ongoing",
+          "ended",
+          "unknown"
+        ]
+      },
       "Energy": {
         "type": "object",
         "required": [
@@ -3842,6 +4127,117 @@
           "empty",
           "full"
         ]
+      },
+      "Event": {
+        "type": "object",
+        "description": "Something that has happened.",
+        "required": [
+          "kind",
+          "start",
+          "end",
+          "ending",
+          "code",
+          "step_s",
+          "is_new"
+        ],
+        "properties": {
+          "code": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Only for the kind `fault`: the code that the device gives. What the codes mean is not public.\n`null` also if the device gave none."
+          },
+          "end": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "`null` as long as it goes on. If it is not known how it went on, the last moment at which it was\nstill the case."
+          },
+          "ending": {
+            "$ref": "#/components/schemas/Ending"
+          },
+          "is_new": {
+            "type": "boolean",
+            "description": "Whether it was not known yet when the user last looked."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/EventKind"
+          },
+          "start": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "step_s": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How exact start and end are, in seconds: 60, or 900 or 3600 for what is older. Then they are the bounds\nof the steps in which it was the case at any time."
+          }
+        }
+      },
+      "EventKind": {
+        "type": "string",
+        "description": "`fault`: the device reported a fault. `islanded`: the home was supplied without the grid; the device does\nnot say why. `collector_offline`: no collector was connected. `device_not_found`: the device did not\nanswer the collector.",
+        "enum": [
+          "fault",
+          "islanded",
+          "collector_offline",
+          "device_not_found"
+        ]
+      },
+      "Events": {
+        "type": "object",
+        "description": "What has happened in a home.",
+        "required": [
+          "events",
+          "truncated",
+          "older_before",
+          "recorded_since",
+          "seen"
+        ],
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Event"
+            },
+            "description": "The newest start first."
+          },
+          "older_before": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "To be given as `before`, to get what ended before this day. `null` if there is nothing before it, and in\nthe answer about that."
+          },
+          "recorded_since": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Since when `collector_offline` and `device_not_found` are recorded. Nothing is known about them\nbefore."
+          },
+          "seen": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Seen",
+                "description": "To be sent back once the user has seen the list. `null` in an answer about what is older."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "truncated": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EventKind"
+            },
+            "description": "Kinds that have more events than fit into an answer. Only the newest 500 of each are listed."
+          }
+        }
       },
       "Extent": {
         "type": "object",
@@ -4850,6 +5246,26 @@
           }
         }
       },
+      "Seen": {
+        "type": "object",
+        "description": "Up to where a user has seen what has happened in a home. Only for sending it back as it is.",
+        "required": [
+          "events_at",
+          "readings_at"
+        ],
+        "properties": {
+          "events_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Of what is recorded."
+          },
+          "readings_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Of what is found in the readings."
+          }
+        }
+      },
       "Site": {
         "type": "object",
         "description": "A site that a user may see.",
@@ -5093,6 +5509,19 @@
             "description": "Lowest charge of the battery in percent.",
             "maximum": 100,
             "minimum": 0
+          }
+        }
+      },
+      "Unread": {
+        "type": "object",
+        "description": "Whether there is something new.",
+        "required": [
+          "has_new"
+        ],
+        "properties": {
+          "has_new": {
+            "type": "boolean",
+            "description": "Whether any event `is_new`, also among the older ones."
           }
         }
       },

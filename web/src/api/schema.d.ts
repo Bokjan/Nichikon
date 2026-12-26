@@ -446,6 +446,72 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sites/{id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What has happened in a home
+         * @description Faults, times without the grid, times without a collector, and times in which the device did not answer.
+         *     Without `before`, those that were still the case within the last 31 days. With it, all that ended before
+         *     this day; the first answer says which day to give. So nothing is in both.
+         *
+         *     Up to 3 minutes without readings do not end an event.
+         */
+        get: operations["get_events"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sites/{id}/events/seen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Say that the user has seen what has happened
+         * @description With `seen` of the list that was shown, so that what has arrived since stays new. Never makes anything new
+         *     again, and later times than those of what there is count as these.
+         */
+        put: operations["put_seen"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sites/{id}/events/unread": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Whether something has happened that the user has not seen
+         * @description The same as whether any event of both answers of `/events` `is_new`. Quick enough to be asked for every
+         *     minute.
+         */
+        get: operations["get_unread"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sites/{id}/extent": {
         parameters: {
             query?: never;
@@ -827,6 +893,13 @@ export interface components {
             /** @description Without those that had expired. */
             ended: number;
         };
+        /**
+         * @description `ongoing`: it is still the case. `ended`: it was seen that it was over. `unknown`: neither. The readings
+         *     stop while it was the case, the fault has another code, which can hide the one before, or no
+         *     collector is there to say whether the device answers.
+         * @enum {string}
+         */
+        Ending: "ongoing" | "ended" | "unknown";
         Energy: {
             /**
              * @description One for each hour, day, month or year of the period, in order of time and without gaps. Those
@@ -979,6 +1052,60 @@ export interface components {
          * @enum {string}
          */
         EstimateKind: "empty" | "full";
+        /** @description Something that has happened. */
+        Event: {
+            /**
+             * Format: int32
+             * @description Only for the kind `fault`: the code that the device gives. What the codes mean is not public.
+             *     `null` also if the device gave none.
+             */
+            code: number | null;
+            /**
+             * Format: date-time
+             * @description `null` as long as it goes on. If it is not known how it went on, the last moment at which it was
+             *     still the case.
+             */
+            end: string | null;
+            ending: components["schemas"]["Ending"];
+            /** @description Whether it was not known yet when the user last looked. */
+            is_new: boolean;
+            kind: components["schemas"]["EventKind"];
+            /** Format: date-time */
+            start: string;
+            /**
+             * Format: int64
+             * @description How exact start and end are, in seconds: 60, or 900 or 3600 for what is older. Then they are the bounds
+             *     of the steps in which it was the case at any time.
+             */
+            step_s: number;
+        };
+        /**
+         * @description `fault`: the device reported a fault. `islanded`: the home was supplied without the grid; the device does
+         *     not say why. `collector_offline`: no collector was connected. `device_not_found`: the device did not
+         *     answer the collector.
+         * @enum {string}
+         */
+        EventKind: "fault" | "islanded" | "collector_offline" | "device_not_found";
+        /** @description What has happened in a home. */
+        Events: {
+            /** @description The newest start first. */
+            events: components["schemas"]["Event"][];
+            /**
+             * Format: date
+             * @description To be given as `before`, to get what ended before this day. `null` if there is nothing before it, and in
+             *     the answer about that.
+             */
+            older_before: string | null;
+            /**
+             * Format: date-time
+             * @description Since when `collector_offline` and `device_not_found` are recorded. Nothing is known about them
+             *     before.
+             */
+            recorded_since: string;
+            seen: components["schemas"]["Seen"] | null;
+            /** @description Kinds that have more events than fit into an answer. Only the newest 500 of each are listed. */
+            truncated: components["schemas"]["EventKind"][];
+        };
         /** @description The days between which there is data. There can be days without any in between. */
         Extent: {
             /**
@@ -1381,6 +1508,19 @@ export interface components {
             /** @example 23:59 */
             discharge_stop: string;
         };
+        /** @description Up to where a user has seen what has happened in a home. Only for sending it back as it is. */
+        Seen: {
+            /**
+             * Format: date-time
+             * @description Of what is recorded.
+             */
+            events_at: string;
+            /**
+             * Format: date-time
+             * @description Of what is found in the readings.
+             */
+            readings_at: string;
+        };
         /** @description A site that a user may see. */
         Site: {
             /** Format: int64 */
@@ -1470,6 +1610,11 @@ export interface components {
              * @description Lowest charge of the battery in percent.
              */
             soc_min: number | null;
+        };
+        /** @description Whether there is something new. */
+        Unread: {
+            /** @description Whether any event `is_new`, also among the older ones. */
+            has_new: boolean;
         };
         /** @description A user, as administrators see them. Without anything about homes. */
         User: {
@@ -3258,6 +3403,233 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `not_found`, also if the user may not see the site */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `internal` */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unavailable` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_events: {
+        parameters: {
+            query?: {
+                /** @description `older_before` of the first answer */
+                before?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Number of the site */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The events */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Events"];
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `not_found`, also if the user may not see the site */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `internal` */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unavailable` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    put_seen: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Number of the site */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Seen"];
+            };
+        };
+        responses: {
+            /** @description Noted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `forbidden_origin` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `not_found`, also if the user may not see the site */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `request_too_large` */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unsupported_media_type` */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `internal` */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unavailable` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_unread: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Number of the site */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Whether there is something new */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Unread"];
                 };
             };
             /** @description `unauthenticated` */

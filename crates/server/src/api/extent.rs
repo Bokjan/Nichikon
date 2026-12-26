@@ -16,7 +16,7 @@ use crate::{SiteId, server::AppState};
 pub struct Extent {
     /// In the time zone of the site. `null` if there is no data yet.
     #[schema(required, value_type = Option<String>, format = Date)]
-    first_day: Option<jiff::civil::Date>,
+    pub first_day: Option<jiff::civil::Date>,
     /// `null` if there is no data yet.
     #[schema(required, value_type = Option<String>, format = Date)]
     last_day: Option<jiff::civil::Date>,
@@ -42,7 +42,8 @@ pub async fn get_extent(
     Ok(Json(read(&app.pool, access.site).await?))
 }
 
-async fn read(pool: &PgPool, site: SiteId) -> sqlx::Result<Extent> {
+/// Quick, however much data there is.
+pub async fn read(pool: &PgPool, site: SiteId) -> sqlx::Result<Extent> {
     // PostgreSQL finds each of them in the index, without reading the days in between.
     let row = sqlx::query!(
         "SELECT min(day) AS first_day, max(day) AS last_day FROM rollup_1d WHERE site_id = $1",

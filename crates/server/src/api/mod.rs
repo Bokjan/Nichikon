@@ -27,6 +27,7 @@ mod current;
 mod energy;
 mod error;
 mod estimate;
+mod events;
 mod extent;
 mod invitations;
 mod live;
@@ -147,6 +148,8 @@ fn endpoints() -> OpenApiRouter<AppState> {
         .routes(routes!(current::get_current))
         .routes(routes!(live::get_live))
         .routes(routes!(extent::get_extent))
+        .routes(routes!(events::get_unread))
+        .routes(routes!(events::put_seen))
         .merge(long_answers());
     OpenApiRouter::default().nest("/v1", v1)
 }
@@ -166,6 +169,7 @@ fn long_answers() -> OpenApiRouter<AppState> {
         .routes(routes!(energy::get_energy))
         .routes(routes!(summary::get_summary))
         .routes(routes!(periods::get_periods))
+        .routes(routes!(events::get_events))
         .layer(CompressionLayer::new().compress_when(worthwhile))
 }
 

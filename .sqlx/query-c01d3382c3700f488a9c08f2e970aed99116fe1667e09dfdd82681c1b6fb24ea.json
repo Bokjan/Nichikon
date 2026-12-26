@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH hours AS (\n                   SELECT bucket_start FROM rollup_1h\n                   WHERE site_id = $1 AND bucket_start > $2::timestamptz - interval '1 hour'\n                     AND (faulty > 0 OR islanded > 0)\n               )\n               SELECT EXISTS (\n                   SELECT FROM hours WHERE bucket_start > $2\n                     AND bucket_start <= $4::timestamptz - interval '1 hour'\n                     AND NOT EXISTS (\n                         SELECT FROM rollup_1h AS before\n                         WHERE before.site_id = $1 AND before.bucket_start < hours.bucket_start\n                           AND before.bucket_start >= hours.bucket_start - interval '1 hour'\n                           AND (before.faulty > 0 OR before.islanded > 0)\n                     )\n               ) AS \"has_started!\",\n               EXISTS (SELECT FROM hours) OR EXISTS (\n                   SELECT FROM samples_1m\n                   WHERE site_id = $1 AND ts > greatest($2, $3) AND ts < $4\n                     AND (fault OR grid_connection = $5)\n               ) AS \"is_possible!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "has_started!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "is_possible!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Timestamptz",
+        "Timestamptz",
+        "Timestamptz",
+        "Int2"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "c01d3382c3700f488a9c08f2e970aed99116fe1667e09dfdd82681c1b6fb24ea"
+}

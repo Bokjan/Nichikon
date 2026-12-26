@@ -72,7 +72,7 @@ async fn run(seeds: RangeInclusive<u64>, rounds: usize, at_once: bool) {
 }
 
 /// SplitMix64. The same seed gives the same history on every machine and in every version.
-struct Random(u64);
+pub struct Random(pub u64);
 
 impl Random {
     fn next(&mut self) -> u64 {
@@ -83,7 +83,7 @@ impl Random {
         z ^ (z >> 31)
     }
 
-    fn below(&mut self, limit: u64) -> u64 {
+    pub fn below(&mut self, limit: u64) -> u64 {
         self.next() % limit
     }
 

@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT events_seen_at, readings_seen_at FROM site_members\n         WHERE site_id = $1 AND user_id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "events_seen_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "site_members",
+            "name": "events_seen_at"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "readings_seen_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "site_members",
+            "name": "readings_seen_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "cce7dcd8f66722f950f1acfc59968edf013783fdf6ccac8057ce4d270bcf6624"
+}

@@ -1,0 +1,67 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT kind AS \"kind!\", started_at AS \"started_at!\", ended_at,\n                      recorded_at AS \"recorded_at!\"\n               FROM (\n                   SELECT *, row_number() OVER (PARTITION BY kind ORDER BY started_at DESC) AS number\n                   FROM site_events\n                   WHERE site_id = $1 AND (coalesce(ended_at, 'infinity') <= $2) = $3\n               ) AS numbered\n               WHERE number <= $4",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "kind!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "site_events",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "started_at!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "site_events",
+            "name": "started_at"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "ended_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "site_events",
+            "name": "ended_at"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "recorded_at!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "site_events",
+            "name": "recorded_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Timestamptz",
+        "Bool",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "61bba84fad257d58349fdd91a1b3411f8a200ad7d41ff86c0b3a644b2c1118d3"
+}

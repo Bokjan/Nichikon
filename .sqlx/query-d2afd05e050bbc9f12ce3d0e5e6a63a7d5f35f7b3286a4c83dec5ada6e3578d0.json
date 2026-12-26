@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT ts FROM samples_1m\n             WHERE site_id = $1 AND ts >= $2 AND ts <= $3 AND NOT fault AND grid_connection <> $4\n             ORDER BY ts DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "ts",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "samples_1m",
+            "name": "ts"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Timestamptz",
+        "Timestamptz",
+        "Int2"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "d2afd05e050bbc9f12ce3d0e5e6a63a7d5f35f7b3286a4c83dec5ada6e3578d0"
+}

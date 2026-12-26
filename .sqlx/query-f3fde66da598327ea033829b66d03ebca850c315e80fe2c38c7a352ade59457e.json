@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE site_members\n             SET events_seen_at = greatest(events_seen_at, $3),\n                 readings_seen_at = greatest(readings_seen_at, least($4, coalesce(\n                     (SELECT ts FROM site_latest WHERE site_id = $1), readings_seen_at)))\n             WHERE site_id = $1 AND user_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f3fde66da598327ea033829b66d03ebca850c315e80fe2c38c7a352ade59457e"
+}

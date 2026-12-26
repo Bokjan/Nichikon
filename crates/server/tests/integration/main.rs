@@ -15,6 +15,7 @@ mod client;
 mod common;
 mod data;
 mod device;
+mod event_list;
 mod events;
 mod homes;
 mod live;
