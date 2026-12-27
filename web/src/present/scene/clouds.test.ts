@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { ceilingOf, cloudsOf, DRIFT, rainFrom } from './clouds';
+import { cloudsOf, DRIFT, greysOf, rainFrom } from './clouds';
 import { highOf, LAYERS, strokesOf, WIDE } from './falling';
 import { placesOf, type Room, USUAL_ROOM } from './places';
+import { SHAPES } from './shapes';
 
 const room = (width: number, ground: number, top: number, right: number, bottom: number): Room => ({
   ...{ width, pad: 16, ground, depth: 44 },
@@ -21,31 +22,31 @@ describe.each(ROOMS)('on %s', (_, room) => {
   const { texts, width, ground } = room;
 
   it('no cloud is behind the texts, wherever it goes', () => {
-    for (const { x, y, width: wide } of cloudsOf(places)) {
+    for (const { x, y, width: wide, shape } of cloudsOf(places)) {
+      const highest = y - (wide / SHAPES[shape].width) * SHAPES[shape].height;
       const isBeside = x - wide / 2 - DRIFT >= texts.right;
-      const isBelow = y - wide * 0.2 >= texts.bottom;
-      expect(isBeside || isBelow).toBe(true);
-      expect(y - wide * 0.2).toBeGreaterThan(texts.top - 14);
-      expect(x).toBeLessThan(width);
+      const isBelow = highest >= texts.bottom;
+      expect(isBeside || isBelow, `${shape} at ${x}, ${highest}`).toBe(true);
+      // Not behind the line of the button either.
+      expect(highest).toBeGreaterThan(texts.top - 22);
       expect(y).toBeLessThan(ground);
     }
   });
 
   it('there are more clouds, the more of the sky they cover', () => {
-    const count = (clouds: number) => cloudsOf(places).filter(({ from }) => from <= clouds).length;
+    const count = (clouds: number) =>
+      cloudsOf(places).filter(({ from, until }) => from <= clouds && clouds < until).length;
     expect(count(0)).toBe(0);
     expect(count(10)).toBeGreaterThan(0);
     expect(count(30)).toBeGreaterThan(count(10));
     expect(count(60)).toBeGreaterThan(count(30));
   });
 
-  it('the ceiling goes from side to side, also when it moves', () => {
-    for (const { path, height } of ceilingOf(places)) {
-      const ends = [...path.matchAll(/A\S+ \S+ 0 0 0 (\S+) (\S+?)(?=A|V)/g)];
-      expect(Number(ends.at(-1)?.[1])).toBeCloseTo(width + 2 * DRIFT, 0);
-      for (const [, , y] of ends) expect(Number(y)).toBeLessThanOrEqual(height);
-      expect(height).toBeLessThan(ground);
-    }
+  it('an overcast sky goes from side to side, also when it moves', () => {
+    const greys = greysOf(places);
+    expect(Math.min(...greys.map(({ x, width }) => x - width / 2))).toBeLessThan(-DRIFT);
+    expect(Math.max(...greys.map(({ x, width }) => x + width / 2))).toBeGreaterThan(width + DRIFT);
+    for (const { y } of greys) expect(y).toBeLessThan(ground);
   });
 
   it('nothing falls behind the texts', () => {

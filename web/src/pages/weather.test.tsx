@@ -146,7 +146,7 @@ describe('asks again after a minute', () => {
     await openConnected();
     await pass(13);
     expect(server.count(ASK)).toBe(1);
-    expect(card().querySelector('[class*=_layer_]')).not.toBeNull();
+    expect(card().querySelector('[class*=_cloud_][data-grey]')).not.toBeNull();
     expect(credit()).toBeNull();
   });
 

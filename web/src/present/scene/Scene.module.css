@@ -1,8 +1,9 @@
 /*
  * The colours of the scenery. They are not values: those have the colours of `tokens.css`, here as well. For each phase
  * of the day these are the sky at the top, in the middle and at the horizon, what is in the shade, walls, wood, roofs
- * and leaves. `old` is for values that are not those of the present, which have no hour. The program mixes `--top` and
- * the others from two phases.
+ * and leaves, clouds on their lit side, as such and below, and the grey of an overcast sky. That one is bluish in the
+ * evening: it is mixed with warm light, and a warm grey would become brown. `old` is for values that are not those of the
+ * present, which have no hour. The program mixes `--top` and the others from two phases.
  */
 .whole {
   --night-top: #a9b4d6;
@@ -13,7 +14,9 @@
   --night-wood: #85798c;
   --night-roof: #4b5475;
   --night-leaf: #667c8c;
-  --night-cloud: #d3d8ea;
+  --night-lit: #e2e6f3;
+  --night-cloud: #cbd1e6;
+  --night-shade: #b0b8d3;
   --night-grey: #a9b0c6;
 
   --dawn-top: #b4c1e2;
@@ -24,7 +27,9 @@
   --dawn-wood: #a58780;
   --dawn-roof: #555a78;
   --dawn-leaf: #7a9196;
-  --dawn-cloud: #eee6ee;
+  --dawn-lit: #fdf0ee;
+  --dawn-cloud: #e5dcea;
+  --dawn-shade: #bcbdda;
   --dawn-grey: #b6b9cb;
 
   --morning-top: #aed7f3;
@@ -35,8 +40,10 @@
   --morning-wood: #c89b76;
   --morning-roof: #57616f;
   --morning-leaf: #86a88e;
-  --morning-cloud: #ffffff;
-  --morning-grey: #c3cad1;
+  --morning-lit: #fffdf9;
+  --morning-cloud: #eaf0f6;
+  --morning-shade: #c6d5e6;
+  --morning-grey: #bdc8d3;
 
   --day-top: #9dd0f3;
   --day-mid: #b3daf6;
@@ -46,8 +53,10 @@
   --day-wood: #d0a27b;
   --day-roof: #535f6c;
   --day-leaf: #7dab87;
-  --day-cloud: #ffffff;
-  --day-grey: #c0cad2;
+  --day-lit: #ffffff;
+  --day-cloud: #e6f1fa;
+  --day-shade: #c0d7ed;
+  --day-grey: #b9c8d5;
 
   --evening-top: #c0cfe9;
   --evening-mid: #efd3cb;
@@ -57,8 +66,10 @@
   --evening-wood: #c58d68;
   --evening-roof: #5a5a6e;
   --evening-leaf: #8c9f80;
-  --evening-cloud: #fff1e8;
-  --evening-grey: #c5c0c8;
+  --evening-lit: #fff6ec;
+  --evening-cloud: #f8e2da;
+  --evening-shade: #d6c1d1;
+  --evening-grey: #bfc3d1;
 
   --dusk-top: #aab2d8;
   --dusk-mid: #cbbedb;
@@ -68,8 +79,10 @@
   --dusk-wood: #96798a;
   --dusk-roof: #4f5375;
   --dusk-leaf: #708595;
-  --dusk-cloud: #e0d9ea;
-  --dusk-grey: #afb1c8;
+  --dusk-lit: #f7e4e6;
+  --dusk-cloud: #dccfe2;
+  --dusk-shade: #b3abcf;
+  --dusk-grey: #acb2cb;
 
   --old-top: #e9ecef;
   --old-mid: #eef0f3;
@@ -95,6 +108,8 @@
   /* A sky with snow is darker than one without, or the flakes would not be seen. Not darker than the texts can bear. */
   --snowy: rgb(157 171 184 / 0.8);
   --shaded: 13%;
+  /* How different the greys of an overcast sky are. */
+  --grey-range: 1.7;
   /* Behind the windows, and what of it falls in front of the house. */
   --inside-top: #fff1cf;
   --inside-bottom: #ffb84f;
@@ -118,7 +133,9 @@
     --night-wood: #43383a;
     --night-roof: #151a26;
     --night-leaf: #1d332f;
-    --night-cloud: #3c4a69;
+    --night-lit: #4a597b;
+    --night-cloud: #35425f;
+    --night-shade: #253048;
     --night-grey: #1f2838;
 
     --dawn-top: #151f3a;
@@ -129,7 +146,9 @@
     --dawn-wood: #57423d;
     --dawn-roof: #191d29;
     --dawn-leaf: #2a3f39;
-    --dawn-cloud: #6a6684;
+    --dawn-lit: #c08a8c;
+    --dawn-cloud: #6e6787;
+    --dawn-shade: #484b70;
     --dawn-grey: #343a4e;
 
     --morning-top: #265a96;
@@ -140,8 +159,10 @@
     --morning-wood: #956c52;
     --morning-roof: #2f3843;
     --morning-leaf: #527b5c;
-    --morning-cloud: #dce4ec;
-    --morning-grey: #4b5359;
+    --morning-lit: #f8ece0;
+    --morning-cloud: #c9d5e3;
+    --morning-shade: #8fabcb;
+    --morning-grey: #4a5563;
 
     --day-top: #10569f;
     --day-mid: #116bb0;
@@ -151,8 +172,10 @@
     --day-wood: #a87b59;
     --day-roof: #36424e;
     --day-leaf: #5b9763;
-    --day-cloud: #e9f3fb;
-    --day-grey: #4d555c;
+    --day-lit: #f6fbfe;
+    --day-cloud: #cfe3f3;
+    --day-shade: #9dc2e1;
+    --day-grey: #495866;
 
     --evening-top: #243453;
     --evening-mid: #6a5068;
@@ -162,8 +185,10 @@
     --evening-wood: #7b533e;
     --evening-roof: #27282f;
     --evening-leaf: #465541;
-    --evening-cloud: #9b8290;
-    --evening-grey: #4d4954;
+    --evening-lit: #f0c2a0;
+    --evening-cloud: #ae8a9b;
+    --evening-shade: #6f5f84;
+    --evening-grey: #454a60;
 
     --dusk-top: #131a35;
     --dusk-mid: #322f56;
@@ -173,8 +198,10 @@
     --dusk-wood: #4d3c3e;
     --dusk-roof: #171a27;
     --dusk-leaf: #243833;
-    --dusk-cloud: #524d72;
-    --dusk-grey: #292d43;
+    --dusk-lit: #a9788a;
+    --dusk-cloud: #5f5479;
+    --dusk-shade: #403d62;
+    --dusk-grey: #272f49;
 
     --old-top: #202427;
     --old-mid: #23272a;
@@ -201,6 +228,7 @@
     --snow: #dde6ef;
     --snowy: transparent;
     --shaded: 8%;
+    --grey-range: 1.1;
     --inside-top: #ffe3b0;
     --inside-bottom: #f0a453;
     --lamp: #ffc073;
@@ -224,11 +252,6 @@
   --shaded-top: color-mix(in oklab, var(--moon) var(--shaded), var(--top));
   --shaded-mid: color-mix(in oklab, var(--moon) var(--shaded), var(--mid));
   --shaded-low: color-mix(in oklab, var(--moon) var(--shaded), var(--low));
-
-  /* Of the ceiling of clouds, from the farthest layer to the nearest. */
-  --grey-far: color-mix(in oklab, var(--cloud) 35%, var(--grey));
-  --grey-near: color-mix(in oklab, var(--cloud) 15%, var(--grey));
-  --grey-nearest: color-mix(in oklab, var(--ink) 5%, var(--grey));
 
   position: absolute;
   z-index: -1;

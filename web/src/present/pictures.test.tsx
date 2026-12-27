@@ -535,8 +535,8 @@ describe('the weather in the scenery', () => {
   const falls = (what: string) => count(`[data-what="${what}"] [data-layer]`);
   /** Everything that there is only because of the weather. */
   const seen = () => ({
-    clouds: count('[class*=_cloud_]'),
-    ceiling: count('[class*=_layer_]'),
+    clouds: count('[class*=_cloud_]:not([data-grey])'),
+    ceiling: count('[class*=_cloud_][data-grey]'),
     rain: falls('rain'),
     snow: falls('snow'),
   });
@@ -554,17 +554,19 @@ describe('the weather in the scenery', () => {
   });
 
   it('differs for each kind of weather and strength', async () => {
-    const { rerender, unmount } = await open('scene', {}, known({ cloud_cover_percent: 0 }));
-    expect(seen()).toEqual(NOTHING);
-    rerender(show({}, known({ cloud_cover_percent: 20 })));
-    const few = seen();
-    expect(few.clouds).toBeGreaterThan(0);
-    rerender(show({}, known({ cloud_cover_percent: 60 })));
-    expect(seen().clouds).toBeGreaterThan(few.clouds);
-    expect(seen().ceiling).toBe(0);
-    unmount();
+    // Each opened anew, or those that are still going would count as well.
+    let last = 0;
+    for (const cloud_cover_percent of [0, 20, 60]) {
+      const { unmount } = await open('scene', {}, known({ cloud_cover_percent }));
+      const { clouds, ...others } = seen();
+      if (cloud_cover_percent === 0) expect(clouds).toBe(0);
+      else expect(clouds).toBeGreaterThan(last);
+      expect(others).toEqual({ ceiling: 0, rain: 0, snow: 0 });
+      last = clouds;
+      unmount();
+    }
     const { rerender: change } = await open('scene', {}, known({ cloud_cover_percent: 95 }));
-    expect(seen()).toEqual({ ...NOTHING, ceiling: 3 });
+    expect(seen()).toEqual({ ...NOTHING, ceiling: 4 });
     for (const what of ['rain', 'snow'] as const) {
       const layers = (['light', 'moderate', 'heavy'] as const).map((intensity) => {
         change(show({}, known({ precipitation: what, intensity })));
@@ -608,10 +610,43 @@ describe('the weather in the scenery', () => {
 
   it('is gone at once with old values', async () => {
     const { rerender } = await open('scene', {}, known({ precipitation: 'snow' }));
-    expect(seen()).toMatchObject({ ceiling: 3, snow: 1 });
+    expect(seen()).toMatchObject({ ceiling: 4, snow: 1 });
     rerender(show({}, { ...known({ precipitation: 'snow' }), isStale: true }));
     expect(seen()).toEqual(NOTHING);
     expect(credit()).toBeNull();
+  });
+
+  it('has names of its own in each picture, if there are several', async () => {
+    const { rerender } = render(<div />);
+    localStorage.setItem(KEY, 'scene');
+    for (const cloud_cover_percent of [60, 95]) {
+      rerender(
+        <>
+          {show({}, known({ cloud_cover_percent }))}
+          {show({}, known({ cloud_cover_percent }))}
+        </>,
+      );
+      await arrive('scene');
+      const ids = [...document.querySelectorAll('[class*=_cloud_] [id]')].map(({ id }) => id);
+      expect(ids.length).toBeGreaterThan(20);
+      expect(new Set(ids).size).toBe(ids.length);
+    }
+  });
+
+  it('has the light of the clouds from where the sun is, without beginning their movement again', async () => {
+    const weather = known({ cloud_cover_percent: 60 });
+    const clouds = () => [...card().querySelectorAll<SVGElement>('[class*=_cloud_]')];
+    const light = () => clouds().map((cloud) => cloud.querySelector('radialGradient')?.outerHTML);
+    const { rerender } = await open('scene', {}, weather);
+    const [before, noon] = [clouds(), light()];
+    const styles = before.map((cloud) => cloud.getAttribute('style'));
+    rerender(show({}, { ...weather, minute: NOON + 3 * 3_600_000 }));
+    expect(light()).not.toEqual(noon);
+    expect(clouds()).toHaveLength(before.length);
+    clouds().forEach((cloud, index) => {
+      expect(cloud).toBe(before[index]);
+      expect(cloud.getAttribute('style')).toBe(styles[index]);
+    });
   });
 
   it('never says how bright it is: that is what the power does', async () => {

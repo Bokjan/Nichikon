@@ -1,33 +1,58 @@
-import { type Places, round } from './places';
+import type { Places } from './places';
+import { SHAPES } from './shapes';
 
-/** One cloud: where its middle is, how wide it is, and which of the shapes it has. */
+/** One cloud: where the middle of its lower edge is, how wide it is, and which of the shapes it has. */
 export interface Cloud {
-  /** From how much cover on it is there. */
-  readonly from: number;
+  /** Other ones beside the texts than below them, or some would seem to go from one place to the other. */
+  readonly key: string;
   readonly x: number;
   readonly y: number;
   readonly width: number;
-  readonly shape: 0 | 1;
+  readonly shape: keyof typeof SHAPES;
+  /** How far away, from 0 to 1. What is far is smaller, lower, and more like the sky at the horizon. */
+  readonly far: number;
+  /** Left and right the other way round. */
+  readonly isTurned?: boolean;
 }
 
+/** One that is only there with some cover. */
+export interface ScatteredCloud extends Cloud {
+  /** From how much of it on, and from how much on no longer. */
+  readonly from: number;
+  readonly until: number;
+}
+
+/** Before it is known how much room there is. */
+type Placed<Of extends Cloud> = Omit<Of, 'key' | 'width'> & { readonly size: number };
+
+/** How far a cloud goes to each side. */
+export const DRIFT = 9;
+
 /**
- * From how much cover on, where in the free part of the sky, from 0 to 1, how large, and which shape. Below the texts
- * there is room for more of them than beside the texts, where they would become one heap.
+ * Where in the free part of the sky, from 0 to 1, and how wide at the usual size, from the back to the front. With more
+ * than a few of them, there is a large one with others around it, and not more of the same. Those left of 0 are below
+ * the texts.
  */
-const BELOW = [
-  { from: 1, x: 0.84, y: 0.2, size: 0.8, shape: 0 },
-  { from: 15, x: 0.2, y: 0.5, size: 0.62, shape: 1 },
-  { from: 28, x: 0.62, y: 0.78, size: 0.5, shape: 0 },
-  { from: 41, x: 0.36, y: 0.12, size: 1.35, shape: 1 },
-  { from: 41, x: 0.8, y: 0.48, size: 1.6, shape: 0 },
-  { from: 60, x: 0.1, y: 0.8, size: 1.2, shape: 0 },
-] as const;
-const BESIDE = [
-  { from: 1, x: 0.86, y: 0.3, size: 0.62, shape: 0 },
-  { from: 15, x: 0.16, y: 0.62, size: 0.5, shape: 1 },
-  { from: 41, x: 0.34, y: 0.34, size: 0.95, shape: 1 },
-  { from: 41, x: 0.78, y: 0.76, size: 1.1, shape: 0 },
-] as const;
+const BELOW: readonly Placed<ScatteredCloud>[] = [
+  { from: 1, until: 41, x: 0.79, y: 0.3, size: 132, shape: 'round', far: 0 },
+  { from: 15, until: 41, x: 0.17, y: 0.55, size: 80, shape: 'leaning', far: 0.2 },
+  { from: 28, until: 41, x: 0.72, y: 0.84, size: 88, shape: 'flat', far: 0.45 },
+  { from: 60, until: 101, x: 0.8, y: 0.8, size: 132, shape: 'round', far: 0.5 },
+  { from: 41, until: 101, x: 0.44, y: 0.9, size: 84, shape: 'flat', far: 0.5 },
+  { from: 41, until: 101, x: 0.17, y: 0.2, size: 72, shape: 'small', far: 0.15 },
+  { from: 41, until: 101, x: 0.19, y: 0.68, size: 148, shape: 'round', far: 0.15, isTurned: true },
+  { from: 41, until: 101, x: 0.8, y: -0.08, size: 136, shape: 'leaning', far: 0 },
+  { from: 41, until: 101, x: 0.66, y: 0.48, size: 256, shape: 'large', far: 0 },
+];
+const BESIDE: readonly Placed<ScatteredCloud>[] = [
+  { from: 1, until: 41, x: 0.77, y: 0.55, size: 84, shape: 'round', far: 0 },
+  { from: 15, until: 41, x: -0.5, y: 1, size: 54, shape: 'flat', far: 0.4 },
+  { from: 28, until: 41, x: 0.19, y: 0.86, size: 46, shape: 'small', far: 0.2 },
+  { from: 60, until: 101, x: -0.45, y: 1.04, size: 84, shape: 'leaning', far: 0.4 },
+  { from: 41, until: 101, x: 0.17, y: 0.6, size: 46, shape: 'small', far: 0.15 },
+  { from: 41, until: 101, x: 0.77, y: 0.34, size: 70, shape: 'leaning', far: 0.05 },
+  { from: 41, until: 101, x: 0.58, y: 1, size: 152, shape: 'large', far: 0 },
+];
 
 /** The ridge of the roof above the ground, in units of the house. */
 const RIDGE = 164;
@@ -42,54 +67,47 @@ function freeOf({ room, house, way }: Places) {
     : { isBelow, left: texts.right + 4, right: width, top: texts.top - 8, bottom: bottom - 4 };
 }
 
-export function cloudsOf(places: Places): readonly Cloud[] {
+export function cloudsOf(places: Places): readonly ScatteredCloud[] {
   const { isBelow, left, right, top, bottom } = freeOf(places);
-  const usual = Math.min((right - left) * 0.36, 118);
-  return (isBelow ? BELOW : BESIDE).map(({ from, x, y, size, shape }) => {
-    const width = usual * size;
-    // None of them reaches the texts, also when it moves.
-    const least = isBelow ? 0 : left + width / 2 + DRIFT;
-    return {
-      ...{ from, shape, width },
-      x: Math.max(left + (right - left) * x, least),
-      y: top + (bottom - top) * y,
-    };
+  const { texts } = places.room;
+  const [width, height] = [right - left, bottom - top];
+  const scale = isBelow ? Math.min(width / 430, 1.2) : Math.min(width / 213, height / 105, 1.4);
+  return (isBelow ? BELOW : BESIDE).map(({ x: across, y: down, size, ...cloud }, index) => {
+    const wide = size * scale;
+    const high = (wide / SHAPES[cloud.shape].width) * SHAPES[cloud.shape].height;
+    let x = left + width * across;
+    let y = top + height * down;
+    // None of them reaches the texts, also when it moves: it is on their right, or below them.
+    if (y - high < texts.bottom + 4) {
+      if (x > texts.right) x = Math.max(x, texts.right + DRIFT + wide / 2);
+      else y = texts.bottom + 4 + high;
+    }
+    return { ...cloud, key: `${isBelow ? 'below' : 'beside'}${index}`, width: wide, x, y };
   });
 }
 
-/** How far a cloud goes to each side. */
-export const DRIFT = 9;
+/**
+ * An overcast sky, from the highest to the lowest: where across the card, and how wide in cards. What is far is lighter
+ * here.
+ */
+const GREYS: readonly Placed<Cloud>[] = [
+  { x: 0.84, y: 0.02, size: 0.96, shape: 'large', far: 0.15 },
+  { x: 0.14, y: 0.32, size: 1.06, shape: 'large', far: 0.22, isTurned: true },
+  { x: 0.84, y: 0.58, size: 1.12, shape: 'large', far: 0.32, isTurned: true },
+  { x: 0.4, y: 0.92, size: 1.3, shape: 'large', far: 0.46 },
+];
 
-/** The ceiling of an overcast sky, in layers from the farthest to the nearest. */
-const LAYERS = [
-  { reach: 0.66, bump: 104 },
-  { reach: 0.38, bump: 138 },
-  { reach: 0.1, bump: 116 },
-] as const;
-
-/** As a path that is wider than the card by {@link DRIFT} on each side, and how high it is. */
-export function ceilingOf(places: Places): readonly { path: string; height: number }[] {
-  const { texts, width } = places.room;
-  const { top, bottom, left } = freeOf(places);
-  return LAYERS.map(({ reach, bump }, layer) => {
-    const usual = top + (bottom - top) * reach;
-    // Not across the texts, but below them.
-    const besideTexts = Math.max(usual, texts.bottom + 12 - layer * 3);
-    const size = bump * Math.min(places.scale, 1);
-    const edge = width + 2 * DRIFT;
-    let path = `M0 0V${round(besideTexts)}`;
-    let height = 0;
-    for (let x = 0, index = layer; x < edge; index++) {
-      // Always the same, but without an order that one sees.
-      const across = size * (0.45 + 1.1 * ((index * 0.618) % 1));
-      const lift = ((index * 0.38) % 1) * 0.22 * size;
-      x = Math.min(x + across, edge);
-      const y = (x < left + DRIFT ? besideTexts : usual) - lift;
-      path += `A${round(across * 0.52)} ${round(across * 0.3)} 0 0 0 ${round(x)} ${round(y)}`;
-      height = Math.max(height, y + across * 0.3);
-    }
-    return { path: `${path}V0z`, height: Math.ceil(Math.max(height, besideTexts + size * 0.5)) };
-  });
+export function greysOf(places: Places): readonly Cloud[] {
+  const { isBelow, left, top, bottom } = freeOf(places);
+  const { width } = places.room;
+  return GREYS.map(({ x, y, size, far, ...cloud }, index) => ({
+    ...{ ...cloud, key: `grey${index}` },
+    // Beside the texts, they are also behind them, and darker for that.
+    far: isBelow ? far : far * 0.6,
+    width: width * size,
+    x: width * x + left * 0.2,
+    y: top + (bottom - top) * y,
+  }));
 }
 
 /** Where rain and snow come out of the ceiling: beside the texts, and below them. */

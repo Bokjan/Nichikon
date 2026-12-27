@@ -11,11 +11,11 @@
 .veil {
   position: absolute;
   inset: 0;
+  /* Brightest at the horizon, where there are no texts. */
   background: linear-gradient(
     to bottom,
-    var(--grey),
-    var(--grey) 45%,
-    color-mix(in oklab, var(--grey) 75%, var(--low))
+    var(--grey) 25%,
+    color-mix(in oklab, var(--lit) 34%, var(--grey)) 80%
   );
 }
 
@@ -26,8 +26,8 @@
 }
 
 .cloud,
-.layer,
-.glow {
+.glow,
+.shimmer {
   position: absolute;
   top: calc(var(--y) * var(--px));
   left: calc(var(--x) * var(--px));
@@ -35,21 +35,30 @@
   height: calc(var(--h) * var(--px));
 }
 
+/* What is farther away has more of the colour of the horizon. */
 .cloud {
-  fill: var(--cloud);
+  --of-lit: color-mix(in oklab, var(--low) calc(var(--far) * 100%), var(--lit));
+  --of-cloud: color-mix(in oklab, var(--low) calc(var(--far) * 100%), var(--cloud));
+  --of-shade: color-mix(in oklab, var(--low) calc(var(--far) * 100%), var(--shade));
 }
 
-/* What is farther away is lighter, as the hills are. */
-.layer[data-layer="0"] {
-  fill: var(--grey-far);
-}
-
-.layer[data-layer="1"] {
-  fill: var(--grey-near);
-}
-
-.layer[data-layer="2"] {
-  fill: var(--grey-nearest);
+/* An overcast sky is made of the same, but larger, in greys, and lighter the lower they are. */
+.cloud[data-grey] {
+  --of-lit: color-mix(
+    in oklab,
+    var(--lit) calc(var(--far) * 100% * var(--grey-range)),
+    var(--grey)
+  );
+  --of-cloud: color-mix(
+    in oklab,
+    var(--lit) calc(var(--far) * 100% * var(--grey-range) * 0.6),
+    var(--grey)
+  );
+  --of-shade: color-mix(
+    in oklab,
+    var(--lit) calc(var(--far) * 100% * var(--grey-range) * 0.25),
+    var(--grey)
+  );
 }
 
 .glow {
@@ -120,9 +129,9 @@
     transition: opacity 1s linear;
   }
 
-  .cloud,
-  .layer {
-    animation: drift calc(38s + 9s * var(--nth)) ease-in-out calc(-13s * var(--nth)) infinite
+  /* What is farther away is slower. */
+  .cloud {
+    animation: drift calc(40s + 70s * var(--far)) ease-in-out calc(-13s * var(--nth)) infinite
       alternate;
   }
 

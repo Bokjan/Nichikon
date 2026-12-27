@@ -156,7 +156,10 @@ function Amount({ watts }: { watts: number | null }) {
 }
 
 /** What the style sheet has for each phase. */
-const COLORS = ['top', 'mid', 'low', 'ink', 'wall', 'wood', 'roof', 'leaf', 'cloud', 'grey'];
+const COLORS = [
+  ...['top', 'mid', 'low', 'ink', 'wall', 'wood', 'roof', 'leaf'],
+  ...['lit', 'cloud', 'shade', 'grey'],
+];
 
 /** The colours of an hour, mixed from those of the two phases that it lies between. */
 function colorsOf(hour: Hour | null): CSSProperties {

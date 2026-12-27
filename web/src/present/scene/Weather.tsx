@@ -1,10 +1,11 @@
 import { type CSSProperties, memo, type ReactNode } from 'react';
 import { Fading } from '../Fading';
-import { type Cloud, ceilingOf, cloudsOf, DRIFT, rainFrom } from './clouds';
+import { type Cloud, cloudsOf, greysOf, rainFrom } from './clouds';
 import { type Cover, type Falling, isOvercast } from './cover';
 import { highOf, LAYERS, type Layer, strokesOf, WIDE } from './falling';
 import { discThrough } from './light';
 import { type Places, type Point, round, round3 } from './places';
+import { SHAPES } from './shapes';
 import styles from './Weather.module.css';
 
 /*
@@ -37,9 +38,12 @@ export function Clouds({ id, places, cover, sun, sunshine }: CloudsProps) {
       <Fade isShown={isGrey}>
         <div className={styles.veil} />
       </Fade>
-      <Scattered places={places} clouds={isGrey ? 0 : clouds} />
+      <Scattered id={id} places={places} clouds={isGrey ? 0 : clouds} sun={round(sun.x)} />
+      <Fade isShown={!isGrey && clouds > 0 && sunshine > 0}>
+        <Shimmer {...{ id, places, sun }} />
+      </Fade>
       <Fade isShown={isGrey}>
-        <Ceiling places={places} />
+        <Ceiling id={id} places={places} sun={round(sun.x)} />
       </Fade>
       <Fade isShown={cover?.falling?.what === 'snow'}>
         <div className={styles.snowy} />
@@ -60,53 +64,135 @@ const box = (x: number, y: number, width: number, height: number) =>
     '--h': round(height),
   }) as CSSProperties;
 
-/** Of 120 x 48, with a flat lower edge. */
-const SHAPES = [
-  'M12 48a12 12 0 0 1 0-24h3A17 17 0 0 1 42 13A22 22 0 0 1 82 14A16 16 0 0 1 104 24h4a12 12 0 0 1 0 24z',
-  'M11 48a11 11 0 0 1 0-22h8A15 15 0 0 1 36 15A19 19 0 0 1 71 11A15 15 0 0 1 93 24h16a12 12 0 0 1 0 24z',
-];
-
-const Scattered = memo(function Scattered({ places, clouds }: { places: Places; clouds: number }) {
-  return cloudsOf(places).map((cloud, index) => (
-    // biome-ignore lint/suspicious/noArrayIndexKey: each of them always has the same place
-    <Fade key={index} isShown={clouds >= cloud.from}>
-      <OneCloud {...cloud} index={index} />
+const Scattered = memo(function Scattered({
+  id,
+  places,
+  clouds,
+  sun,
+}: {
+  id: string;
+  places: Places;
+  clouds: number;
+  sun: number;
+}) {
+  return cloudsOf(places).map(({ key, ...cloud }, index) => (
+    <Fade key={key} isShown={clouds >= cloud.from && clouds < cloud.until}>
+      <OneCloud {...cloud} id={`${id}${key}`} index={index} sun={sun} />
     </Fade>
   ));
 });
 
-function OneCloud({ x, y, width, shape, index }: Cloud & { index: number }) {
-  const height = width * 0.4;
+/** From how far to the side the light comes, from -1 at the left to 1. */
+const sideOf = (x: number, sun: number) => round3(Math.max(-1, Math.min((sun - x) / 120, 1)));
+
+/**
+ * Its outline, which is in the shade at the lower edge, with light on each of its round parts, and a lower row of them in
+ * front. All of it is gradients, since a filter would cost much more.
+ */
+function OneCloud({
+  id,
+  x,
+  y,
+  width,
+  shape,
+  far,
+  isTurned,
+  index,
+  sun,
+  isGrey,
+}: Omit<Cloud, 'key'> & { id: string; index: number; sun: number; isGrey?: boolean }) {
+  const { width: wide, height, outline, puffs, front } = SHAPES[shape];
+  const scale = width / wide;
+  // On the drawing, which may be turned.
+  const side = (isTurned ? -1 : 1) * sideOf(x, sun);
   return (
     <svg
       className={styles.cloud}
-      viewBox="0 0 120 48"
+      viewBox={`-1 ${-height} ${wide + 2} ${height + 4}`}
       style={
-        { ...box(x - width / 2, y - height / 2, width, height), '--nth': index } as CSSProperties
+        {
+          ...box(
+            x - width / 2 - scale,
+            y - height * scale,
+            width + 2 * scale,
+            (height + 4) * scale,
+          ),
+          '--nth': index,
+          '--far': far,
+        } as CSSProperties
       }
+      data-grey={isGrey}
       aria-hidden="true"
     >
-      <path d={SHAPES[shape]} />
+      <linearGradient id={`${id}all`} x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stopColor="var(--of-cloud)" />
+        <stop offset="0.5" stopColor="var(--of-cloud)" />
+        <stop offset="0.86" stopColor="var(--of-shade)" />
+        <stop offset="1" stopColor="var(--of-shade)" stopOpacity="0.5" />
+      </linearGradient>
+      <radialGradient id={`${id}puff`} cx={round3(0.5 + side * 0.22)} cy="0.02" r="0.72">
+        <stop offset="0" stopColor="var(--of-lit)" />
+        <stop offset="0.45" stopColor="var(--of-lit)" stopOpacity="0.72" />
+        <stop offset="1" stopColor="var(--of-lit)" stopOpacity="0" />
+      </radialGradient>
+      {/* Nothing is left of it at the lower edge. */}
+      <linearGradient
+        id={`${id}front`}
+        gradientUnits="userSpaceOnUse"
+        x1="0"
+        y1={-height * 0.56}
+        x2="0"
+        y2="-2"
+      >
+        <stop offset="0" stopColor="var(--of-lit)" stopOpacity="0.95" />
+        <stop offset="0.45" stopColor="var(--of-lit)" stopOpacity="0.6" />
+        <stop offset="1" stopColor="var(--of-lit)" stopOpacity="0" />
+      </linearGradient>
+      <g transform={isTurned ? `translate(${wide}) scale(-1 1)` : undefined}>
+        <path d={outline} fill={`url(#${id}all)`} />
+        {puffs.map(([cx, cy, r]) => (
+          <circle key={`${cx} ${cy}`} cx={cx} cy={cy} r={r} fill={`url(#${id}puff)`} />
+        ))}
+        {front && <path d={front} fill={`url(#${id}front)`} />}
+      </g>
     </svg>
   );
 }
 
-const Ceiling = memo(function Ceiling({ places }: { places: Places }) {
-  const width = places.room.width + 2 * DRIFT;
-  return ceilingOf(places).map(({ path, height }, index) => (
-    <svg
-      // biome-ignore lint/suspicious/noArrayIndexKey: each of them always has the same place
-      key={index}
-      className={styles.layer}
-      viewBox={`0 0 ${round(width)} ${height}`}
-      style={{ ...box(-DRIFT, 0, width, height), '--nth': index } as CSSProperties}
-      data-layer={index}
-      aria-hidden="true"
-    >
-      <path d={path} />
-    </svg>
+const Ceiling = memo(function Ceiling({
+  id,
+  places,
+  sun,
+}: {
+  id: string;
+  places: Places;
+  sun: number;
+}) {
+  return greysOf(places).map(({ key, ...cloud }, index) => (
+    <OneCloud key={key} {...cloud} id={`${id}${key}`} index={index} sun={sun} isGrey />
   ));
 });
+
+/** The sun shines through a cloud that goes by, so that one always sees where it is. */
+function Shimmer({ id, places, sun }: Pick<CloudsProps, 'id' | 'places' | 'sun'>) {
+  const radius = places.disc * 2;
+  return (
+    <svg
+      className={styles.shimmer}
+      viewBox="-2 -2 4 4"
+      style={box(sun.x - radius, sun.y - radius, 2 * radius, 2 * radius)}
+      aria-hidden="true"
+    >
+      <radialGradient id={`${id}shimmer`}>
+        <stop offset="0" stopColor="var(--sun-middle)" stopOpacity="0.7" />
+        <stop offset="0.4" stopColor="var(--sun-edge)" stopOpacity="0.42" />
+        <stop offset="0.56" stopColor="var(--sun-edge)" stopOpacity="0.2" />
+        <stop offset="1" stopColor="var(--sun-edge)" stopOpacity="0" />
+      </radialGradient>
+      <circle r="2" fill={`url(#${id}shimmer)`} />
+    </svg>
+  );
+}
 
 /** The sun behind the clouds, which are thin there if much is generated. */
 function Glow({ id, places, sun, sunshine }: Omit<CloudsProps, 'cover'>) {
