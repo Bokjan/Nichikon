@@ -23,10 +23,14 @@ use std::fs;
 use std::hash::{BuildHasher, Hasher, RandomState};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(not(target_os = "macos"))]
+use std::time::Instant as SteadyTime;
 
 use jiff::{SignedDuration, Timestamp};
 use nichikon_protocol::MAX_CLOCK_SKEW;
+#[cfg(target_os = "macos")]
+use nix::time::ClockId;
 use serde::{Deserialize, Serialize};
 use tokio::time::sleep;
 
@@ -226,13 +230,35 @@ pub fn build_time() -> Timestamp {
         .unwrap_or(Timestamp::UNIX_EPOCH)
 }
 
+/// A moment by a clock that never jumps and goes on while the computer sleeps. If it stood still
+/// then, the wall clock would seem to have been changed, and good samples to be wrong.
+///
+/// [`Instant`](std::time::Instant) is such a clock on Windows. On macOS it stands still, and so it
+/// does on Linux, where it is only used if the uptime cannot be read.
+#[cfg(target_os = "macos")]
+#[derive(Debug)]
+struct SteadyTime(Duration);
+
+#[cfg(target_os = "macos")]
+impl SteadyTime {
+    fn now() -> Self {
+        // Not CLOCK_MONOTONIC, which follows the corrections of the wall clock.
+        let clock = ClockId::from_raw(nix::libc::CLOCK_MONOTONIC_RAW);
+        Self(clock.now().expect("macOS has this clock").into())
+    }
+
+    fn elapsed(&self) -> Duration {
+        Self::now().0.saturating_sub(self.0)
+    }
+}
+
 /// The clock of the operating system.
 #[derive(Debug)]
 pub struct SystemClock {
     boot: String,
     /// The file that tells the uptime, if there is one.
     uptime: Option<PathBuf>,
-    started: Instant,
+    started: SteadyTime,
     /// Uptime at `started`, in milliseconds.
     started_ms: i64,
 }
@@ -248,7 +274,7 @@ impl SystemClock {
         // comparable between runs of the program.
         let boot = fs::read_to_string(proc.join("sys/kernel/random/boot_id"));
         let uptime = proc.join("uptime");
-        let started = Instant::now();
+        let started = SteadyTime::now();
         match (boot, read_uptime(&uptime)) {
             (Ok(boot), Some(started_ms)) => Self {
                 boot: boot.trim().to_owned(),
@@ -266,8 +292,8 @@ impl SystemClock {
     }
 
     fn steady_ms(&self) -> i64 {
-        // If reading fails for once, this is off by the time that the host slept, whereas a wrong
-        // uptime would look like a change of the clock.
+        // If reading fails for once on Linux, this is off by the time that the host slept, whereas a
+        // wrong uptime would look like a change of the clock.
         self.uptime
             .as_deref()
             .and_then(read_uptime)
@@ -327,6 +353,25 @@ mod tests {
         assert!(build_time() > Timestamp::from_second(1_700_000_000).unwrap());
         let before = clock.stamp();
         assert!(before.agrees_with(&clock.stamp()));
+    }
+
+    /// On a Mac that has slept since it was started, this fails with a clock that stands still then.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_steady_clock_of_macos_counts_sleep() {
+        // { sec = 1795834543, usec = 529600 } Sat Nov 28 11:55:43 2026
+        let output = std::process::Command::new("/usr/sbin/sysctl")
+            .args(["-n", "kern.boottime"])
+            .output()
+            .unwrap();
+        let text = String::from_utf8(output.stdout).unwrap();
+        let second = text.split([' ', ',']).find_map(|word| word.parse().ok());
+        let boot = Timestamp::from_second(second.unwrap()).unwrap();
+        let expected = Timestamp::now().duration_since(boot).unsigned_abs();
+        // The wall clock is corrected all the time, and this one never.
+        let tolerance = Duration::from_secs(60) + expected / 10_000;
+        let difference = SteadyTime::now().0.abs_diff(expected);
+        assert!(difference < tolerance, "{difference:?} of {expected:?}");
     }
 
     #[test]
