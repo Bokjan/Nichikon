@@ -578,6 +578,15 @@ describe('the new cards', () => {
     expect(facts('自給率')).toEqual(['昨日 75%', '今月 75%', '去年の12月 75%']);
   });
 
+  it('have shares that are nearly all or nearly nothing', async () => {
+    server.items = (start, unit) => ({
+      ...complete(unit),
+      ...{ house_wh: 20_000, bought_wh: start < '2026-01-01' ? 19_900 : 80 },
+    });
+    await open();
+    expect(facts('自給率')).toEqual(['昨日 99%以上', '今月 99%以上', '去年の12月 1%未満']);
+  });
+
   it('leave out the year before if there was nothing', async () => {
     server.items = (start, unit) => (start < '2026-01-01' ? EMPTY : complete(unit));
     server.extent = { first_day: '2026-01-01', last_day: '2026-12-24' };

@@ -3,14 +3,13 @@ import type { Key } from '../charts/parts';
 import { AMOUNTS } from '../energy/columns';
 import { DOUBTS, type Doubt, doubtsOf } from '../energy/doubts';
 import { limitsOf, TOLERANCE_MS } from '../energy/power';
-import { selfConsumption, selfSufficiency } from '../energy/shares';
+import { consumptionIn, type Part, piecesOf, sufficiencyIn } from '../energy/split';
 import { SETTLED_AFTER_MS } from '../energy/update';
 import {
   addDays,
   addMonths,
   formatEnergy,
   formatMinute,
-  formatPercent,
   knowsZone,
   NONE,
   partsOf,
@@ -325,7 +324,7 @@ export interface Difference {
   readonly name: string;
   readonly here: string;
   readonly there: string;
-  /** With its sign. {@link NONE} if there is none, or if it would mislead. */
+  /** With its sign. {@link NONE} if there is none, or if it would mislead. Empty if a word stands for it in `unit`. */
   readonly difference: string;
   /** Written small after the difference if that is not in the unit of the table. */
   readonly unit: string | null;
@@ -414,9 +413,16 @@ export function compareSides({ here, there }: Sides, names: Names): Comparison {
   });
   const shares = SHARES.map((share): Difference => {
     const [a, b] = [shareOf(here, share), shareOf(there, share)];
-    const row = { place: null, name: share.name, here: formatPercent(a), there: formatPercent(b) };
+    const row = {
+      ...{ place: null, name: share.name },
+      ...{ here: a?.share ?? NONE, there: b?.share ?? NONE },
+    };
     if (!isComparable || a === null || b === null) return { ...row, ...unknown(...share.from) };
-    const difference = Math.round(a) - Math.round(b);
+    if (isNearlySame(a, b)) {
+      const nearly = { difference: '', unit: NEARLY_SAME, percent: null, words: NEARLY_SAME };
+      return { ...row, ...nearly, isNoted: false };
+    }
+    const difference = numberOf(a) - numberOf(b);
     return {
       ...row,
       ...{ difference: signed(difference, 0), unit: 'ポイント' },
@@ -430,20 +436,35 @@ export function compareSides({ here, there }: Sides, names: Names): Comparison {
 
 interface Share {
   readonly name: string;
-  readonly of: (energy: EnergyItem) => number | null;
+  readonly of: (energy: EnergyItem) => Part | null;
   /** The amounts from which it follows. */
   readonly from: readonly string[];
 }
 
-const SUFFICIENCY: Share = { name: '自給率', of: selfSufficiency, from: ['消費', '買電'] };
+const SUFFICIENCY: Share = { name: '自給率', of: sufficiencyIn, from: ['消費', '買電'] };
 const SHARES = [
   SUFFICIENCY,
-  { name: '自家消費率', of: selfConsumption, from: ['発電', '売電'] },
+  { name: '自家消費率', of: consumptionIn, from: ['発電', '売電'] },
 ] satisfies Share[];
 
 /** Without all of an amount, its share is not that of the time, and not even nearly. */
 const shareOf = (side: Side | null, { of, from }: Share) =>
   side && !from.some((amount) => side.partial.includes(amount)) ? of(side.energy) : null;
+
+const NEARLY_SAME = 'ほぼ同じ';
+
+/** The number that is shown: 99 for 「99%以上」, and 1 for 「1%未満」. */
+const numberOf = ({ share }: Part) => Number(piecesOf(share).number);
+
+/**
+ * Whether they are 「99%以上」 and 99% or 100%, or 「1%未満」 and 1% or 0%. Neither a difference of 0 points nor of a
+ * whole one would be right then.
+ */
+function isNearlySame(a: Part, b: Part): boolean {
+  const both = [numberOf(a), numberOf(b)];
+  const isAtEnd = both.every((number) => number >= 99) || both.every((number) => number <= 1);
+  return isAtEnd && a.share !== b.share && [a, b].some(({ share }) => piecesOf(share).limit);
+}
 
 /** 「自給率」 of some time, `null` if it is not known. */
 export const sufficiencyOf = (side: Side | null) => shareOf(side, SUFFICIENCY);

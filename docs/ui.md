@@ -8,6 +8,7 @@ The web app is in Japanese only. Its everyday screens are 「現在」 (the pres
 - **A missing value is not made up.** A line has a gap where nothing was measured, a missing amount is 「－」, and an amount that is only partly right has a mark and an explanation.
 - **One colour stands for one thing on every screen**: orange for solar, blue for the grid and what is bought, green for the battery and what is charged, purple for the house. What is sold (pink) and discharged (yellow-green) differs from its opposite in totals, tables, bubbles and charts, and in the picture of the flows. A name is always beside it, and everything else, such as buttons, marks and differences, is neutral. The colours are in `web/src/styles/tokens.css`, with a contrast of at least 3:1 and tested for colour blindness; check both light and dark after a change. The vendor's app uses the same colour for different things, which is hard to read.
 - **Units never change**: power in kW with two decimals, energy in kWh with one. A value that jumps between W and kW is misread.
+- **Shares of energy have one rule on every screen** (`web/src/energy/split.ts`): 「99%以上」 if a little is lacking and 「1%未満」 if there is only a little, never 100 % or 0 %, while an amount shown as 0.0 counts as nothing.
 - **The same thing has the same name everywhere** ([glossary](#glossary)).
 - **Nothing moves while somebody reads or touches it.** The place for a value is there before the value, and a number may change its length without moving anything else.
 - **Phone and computer have the same functions**, only laid out differently.
@@ -155,7 +156,7 @@ What goes on in a home, and what has happened: `/sites/1/notices`, for owners an
 - A year ago means 52 weeks ago for a week, so that the days of the week match. The dates of the other period are always shown.
 - **A period that is not over is compared with the same part of the other one**: today up to the last full hour, the others up to yesterday. The same applies if the other one is not over.
 - Compared values are always sums of `energy`, by hours for a day and by days otherwise. Finished amounts would not say where something is missing.
-- The difference is that of the numbers shown, so that it can be checked. It is not coloured as good or bad: for sold and bought it would be the opposite, and for the house neither. A percentage is only added if the other value is at least 1 kWh, both lengths are the same within 1 %, and it is at most 200 %.
+- The difference is that of the numbers shown, so that it can be checked. It is not coloured as good or bad: for sold and bought it would be the opposite, and for the house neither. A percentage is only added if the other value is at least 1 kWh, both lengths are the same within 1 %, and it is at most 200 %. For the difference of two shares, 「99%以上」 counts as 99 and 「1%未満」 as 1. Where 「99%以上」 is beside 99 or 100 %, or 「1%未満」 beside 0 or 1 %, neither 0 nor 1 would be right, and it says 「ほぼ同じ」.
 - **If the energy of one side is incomplete, there is no difference** (「－※」), and a note with the same sign says why. This concerns a gap at the start or end, the first reading of the home within the period, a replaced device, and a reset during a gap, if more than 1 % of the period and more than 3 minutes are affected. A gap in the middle does not matter. If a single quantity is missing, only that one has no difference.
 - **Hours are compared by the clock**, not by their order. Where the clocks change, one has nothing beside it, and the bubble says so. Counted from midnight, all later ones would be beside a wrong hour.
 - Where a legend is narrow, it only says 「比較」 or 「前日」, since the dates are above the charts.
@@ -167,7 +168,7 @@ What goes on in a home, and what has happened: `/sites/1/notices`, for owners an
 - **Only hours that are completely known get a colour.** Others are grey and hatched, and future ones empty. `knownHours.ts` decides this for both parts.
 - The shades are steps, so that they can be compared with the legend. Their range covers 99 % of the values, so that charging a car once does not make everything else look the same. So the same shade can mean another amount in another period.
 - **No sentence says more than the data can support**: the busiest hour of the average day is named only if all 24 hours have 5 days, and equal numbers count as equal.
-- Shares add up to 100 %, and a small amount is 「1%未満」, not 0 %. The axis of the capacity starts at 0, so that a small loss does not look dramatic, and so does that of the health, whose course is shown only if it has changed.
+- Shares add up to 100 %. The axis of the capacity starts at 0, so that a small loss does not look dramatic, and so does that of the health, whose course is shown only if it has changed.
 - A public holiday counts as a weekday, because the app has no calendar of them.
 - The parts of the used energy are only those that follow from counters. Those of the generated energy have one estimate, 「直接使った分」, with a note that says what it assumes. If it cannot be right, the parts at home are 「－」 and their place in the bar is hatched, while 「売電」 and 「自家消費率」 stay.
 
@@ -181,7 +182,6 @@ The history is for looking things up, a report is for reading: one page about a 
 - That there was no fault or restraint is limited to what was measured if readings are missing. That there was no time without the grid is never said, because the [data cannot tell](data.md#tiers).
 - Missing times come from `periods`, never from counting readings: only so can their days be named.
 - Other times are compared by the rules of the comparison. If the home began within the period, the report says from when on it speaks, and compares nothing.
-- All shares have one rule (`ownOf`), so that nothing is 「99%以上」 in one place and 100% in another.
 - From today one says 「去年」, from the period on the screen 「前年」. An old report would name the wrong year otherwise.
 - **On paper** there is one page of A4 for a month and two for a year. An installed app on an iPhone cannot print, so there is no button.
 

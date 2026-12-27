@@ -492,6 +492,40 @@ describe('what differs', () => {
     ).toBe('+5ポイント');
   });
 
+  it('is in points that fit the shares as they are shown', () => {
+    /** Of 100 kWh, how many Wh were not bought. */
+    const own = (wh: number) => ({ house_wh: 100_000, bought_wh: 100_000 - wh });
+    const points = (here: number, there: number) => {
+      const { rows } = compareSides(
+        { here: side(...NOVEMBER, own(here)), there: side(...SEPTEMBER, own(there)) },
+        NAMES,
+      );
+      const share = rows.find(({ name }) => name === '自給率');
+      return [share?.here, share?.there, `${share?.difference}${share?.unit}`, share?.words];
+    };
+    const [NEARLY_ALL, LITTLE] = [99_600, 400];
+    expect(points(NEARLY_ALL, 75_000)).toEqual([
+      ...['99%以上', '75%', '+24ポイント', '24ポイント高い'],
+    ]);
+    expect(points(LITTLE, 75_000)).toEqual([...['1%未満', '75%', '−74ポイント', '74ポイント低い']]);
+    expect(points(NEARLY_ALL, 98_000)[2]).toBe('+1ポイント');
+    expect(points(LITTLE, 2_000)[2]).toBe('−1ポイント');
+    expect(points(NEARLY_ALL, LITTLE)[2]).toBe('+98ポイント');
+    // As with amounts, what looks the same is the same.
+    expect(points(NEARLY_ALL, 99_300).slice(2)).toEqual(['±0ポイント', '同じ']);
+    // Between these, there is less than a point or hardly more, but not nothing.
+    for (const [one, other] of [
+      [NEARLY_ALL, 100_000],
+      [NEARLY_ALL, 99_000],
+      [LITTLE, 0],
+      [LITTLE, 1_000],
+    ] as const) {
+      expect(points(one, other).slice(2)).toEqual(['ほぼ同じ', 'ほぼ同じ']);
+      expect(points(other, one).slice(2)).toEqual(['ほぼ同じ', 'ほぼ同じ']);
+    }
+    expect(points(100_000, 99_000)[2]).toBe('+1ポイント');
+  });
+
   it('is not known as long as one of them is not there, which leaves the other one', () => {
     const { rows, notes } = compareSides({ here: side(...NOVEMBER), there: null }, NAMES);
     expect([rows.length, notes]).toEqual([8, []]);

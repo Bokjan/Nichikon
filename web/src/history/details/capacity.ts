@@ -1,8 +1,8 @@
 import type { EnergyItem, Summary } from '../../api/client';
 import { energyScale, PERCENT_SCALE, type Scale } from '../../charts/axis';
+import { shareText } from '../../energy/split';
 import { formatEnergy, formatPercent, withUnit } from '../../format';
 import { durationText } from '../events';
-import { shareText } from './split';
 
 /** Longer times are rounded to hours. Nobody needs the minutes of a hundred of them. */
 const EXACT_MINUTES = 10 * 60;

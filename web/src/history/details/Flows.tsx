@@ -1,10 +1,16 @@
 import type { Summary } from '../../api/client';
 import type { Key } from '../../charts/parts';
+import {
+  type Destinations,
+  destinationOf,
+  type Part,
+  type Split,
+  sourceOf,
+} from '../../energy/split';
 import type { Part as Fetched } from '../../energy/update';
 import { NONE, withUnit } from '../../format';
 import styles from './Details.module.css';
 import { Loading } from './parts';
-import { type Destinations, destinationOf, type Part, type Split, sourceOf } from './split';
 
 /** Where the generated energy went, and where the used energy came from. */
 export function Flows({ summary }: { summary: Fetched<Summary> }) {

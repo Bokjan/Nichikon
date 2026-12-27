@@ -3,7 +3,7 @@ import type { EnergyItem } from '../api/client';
 /**
  * What can be calculated from the energy of a period. Only here: the server does not do it, and every
  * screen has to come to the same result. The shares of several days are those of their sums, and not
- * the average of the shares of each day.
+ * the average of the shares of each day. How they are shown is decided in `split.ts`.
  */
 
 /**

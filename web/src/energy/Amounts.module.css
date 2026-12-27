@@ -14,8 +14,8 @@
   margin-left: auto;
 }
 
-/* Two of them do not fit beside the title there. Below it, they begin where it does. */
-@container (max-width: 32.49rem) {
+/* Two of them, both 「99%以上」, do not fit beside the title there. Below it, they begin where it does. */
+@container (max-width: 34.99rem) {
   .shares[data-count="2"] {
     flex: 1 0 100%;
     margin: calc(2 * var(--px)) 0;
@@ -36,6 +36,10 @@
 .share .number {
   font-size: var(--type-large);
   line-height: 1;
+}
+
+.limit {
+  font-size: var(--type-small);
 }
 
 /*

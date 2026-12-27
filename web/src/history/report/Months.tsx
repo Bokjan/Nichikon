@@ -3,8 +3,8 @@ import { Link } from 'react-router';
 import { leftAt, widthOf } from '../../charts/geometry';
 import { PlainBars } from '../../charts/PlainBars';
 import { Legend } from '../../charts/parts';
+import { piecesOf, sufficiencyIn } from '../../energy/split';
 import { formatEnergy, formatMonth, NONE, partsOf, withUnit } from '../../format';
-import { JOINER } from '../../noBreak';
 import ui from '../../ui/ui.module.css';
 import { COURSES } from '../details/capacity';
 import { MARKS } from '../notes';
@@ -15,7 +15,6 @@ import charts from './Charts.module.css';
 import type { Content } from './content';
 import styles from './Report.module.css';
 import { hasReport, reportAddress } from './reportPeriod';
-import { ownOf } from './statements';
 
 /** What was generated and used in each month of a year, and how much of that was not bought. */
 export function Months({ site, limits, rows }: Content) {
@@ -27,7 +26,7 @@ export function Months({ site, limits, rows }: Content) {
   const notes = rows.flatMap(({ date, marks }) =>
     marks.map((mark) => `${NAMES.month.short(date ?? '')}：${MARKS[mark]}`),
   );
-  const shareText = (row: Row) => (isMissing(row) ? null : ownOf(row.item))?.share ?? NONE;
+  const shareText = (row: Row) => (isMissing(row) ? null : sufficiencyIn(row.item))?.share ?? NONE;
   return (
     <section aria-labelledby="months" className={ui.card} data-wide>
       <div className={ui.head}>
@@ -115,11 +114,11 @@ export function Months({ site, limits, rows }: Content) {
 
 /** 「99%以上」 without its unit, which is above all of them, and with what is after that below the number. */
 const Narrow = ({ share }: { share: string }) => {
-  const [number, more] = share.replace(JOINER, '').split('%');
+  const { number, limit } = piecesOf(share);
   return (
     <>
       {number}
-      {more && <span className={charts.limit}>{more}</span>}
+      {limit && <span className={charts.limit}>{limit}</span>}
     </>
   );
 };

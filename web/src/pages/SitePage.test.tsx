@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
@@ -978,6 +978,21 @@ describe('the totals and curves of today', () => {
     server.energy = { ...server.energy, device_replaced: true };
     await openConnected();
     expect(totals()).toContain('＊機器を交換したため、');
+  });
+
+  it('have a share that is not all of it if a little was bought', async () => {
+    const part = () => document.querySelector('[class*=_today_] [class*=_part_]');
+    server.energy = { pv_wh: 12_340, house_wh: 20_000, bought_wh: 80, sold_wh: 80 };
+    await openConnected();
+    expect(section('自給率')).toContain('今日 99%以上');
+    // The ring is not closed.
+    const [length = 100] = part()?.getAttribute('stroke-dasharray')?.split(' ').map(Number) ?? [];
+    expect(length).toBeLessThan(96);
+    cleanup();
+    server.energy = { pv_wh: 12_340, house_wh: 3_000, bought_wh: 40, sold_wh: 80 };
+    await openConnected();
+    expect(section('自給率')).toContain('今日 100%');
+    expect(part()?.getAttribute('stroke-dasharray')).toBe('100 100');
   });
 
   it('need no explanation if there are none', async () => {

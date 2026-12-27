@@ -1,10 +1,10 @@
 import type { EnergyItem, Summary } from '../../api/client';
 import { AMOUNTS } from '../../energy/columns';
 import { TOLERANCE_MS } from '../../energy/power';
+import { shareText, sourceOf, sufficiencyIn } from '../../energy/split';
 import { formatDay, formatEnergy, NONE, partsOf, withUnit } from '../../format';
 import { isWhole, notesOnSide, partialText, type Side, sideOf, sufficiencyOf } from '../compare';
 import { LEAST_DAYS } from '../details/average';
-import { shareText, sourceOf } from '../details/split';
 import { COUNTED, type Unusual } from '../events';
 import { hasEnergy } from '../notes';
 import { beginsIn, type Days, KINDS, type Period } from '../period';
@@ -67,8 +67,7 @@ export function conclusionOf({ period, energy, whole, yearAgo, beginning }: Know
     };
   }
   /** What is said of the time a year ago is only right beside something of the same length. */
-  const isAlike = isAll && yearAgo !== null && isWhole(yearAgo) && sufficiencyOf(yearAgo) !== null;
-  const share = isAlike ? ownOf(yearAgo.energy) : null;
+  const share = isAll && yearAgo !== null && isWhole(yearAgo) ? sufficiencyOf(yearAgo) : null;
   const more = [
     ...(share === null
       ? []
@@ -185,14 +184,8 @@ export const isKnown = ({ item, marks, isBefore, isOpen }: Row) =>
 /** From this share on, a day has a mark. Discharging always takes a little from the grid, so 100 % is rare. */
 export const MOSTLY_PERCENT = 90;
 
-/**
- * 「自給率」 of some time. All of a report has it from here, so that nothing is 「99%以上」 in one place and 100% in
- * another. `null` if it is not known or if nothing was used.
- */
-export const ownOf = (energy: EnergyItem) => sourceOf(energy).parts?.own ?? null;
-
-/** The same of a day or a month, in percent. */
-export const shareOf = ({ item }: Row): number | null => ownOf(item)?.percent ?? null;
+/** 「自給率」 of a day or a month, in percent. */
+export const shareOf = ({ item }: Row): number | null => sufficiencyIn(item)?.percent ?? null;
 
 /** As it is shown. */
 export const isMostlyOwn = (row: Row) => Math.round(shareOf(row) ?? 0) >= MOSTLY_PERCENT;

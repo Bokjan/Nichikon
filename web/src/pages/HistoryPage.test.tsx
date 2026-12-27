@@ -449,6 +449,12 @@ describe('what is shown', () => {
     expect(totals()).not.toContain('一部欠測');
   });
 
+  it('has shares that are nearly all or nearly nothing', async () => {
+    server.energy = { ...KNOWN, house_wh: 20_000, bought_wh: 80, pv_wh: 20_000, sold_wh: 19_900 };
+    await open();
+    expect(totals()).toContain('自給率 99%以上自家消費率 1%未満');
+  });
+
   it('has four charts with the same time axis and one position for all of them', async () => {
     await open();
     expect(drawn).toHaveLength(4);
@@ -2103,6 +2109,15 @@ describe('comparing', () => {
     await choose('なし');
     expect(address()).toBe('/sites/1/history/month/2026-11-10');
     expect(screen.queryByRole('region', { name: '比較' })).toBeNull();
+  });
+
+  it('has shares without their unit, and no points between those that are nearly the same', async () => {
+    server.items = (start, unit) => ({
+      ...{ gap_from: start, samples: unit === 'hour' ? 60 : 1440 },
+      ...{ house_wh: 20_000, bought_wh: start < '2026' ? 0 : 80 },
+    });
+    await open('/sites/1/history/month/2026-11-10?compare=year');
+    expect(difference('自給率')).toEqual(['99以上', '100', 'ほぼ同じ ほぼ同じ']);
   });
 
   it('stays on the way to other periods, kinds and homes, and back', async () => {

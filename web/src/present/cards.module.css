@@ -18,6 +18,17 @@
   flex: 1;
 }
 
+/* On the smallest phones, 「99%以上」 has to fit beside the ring as well, or the card would be higher with it. */
+@media (max-width: 21rem) {
+  .sufficiency {
+    column-gap: 0.5rem;
+  }
+
+  .sufficiency > dl > div {
+    gap: 0.5rem;
+  }
+}
+
 /* The share in the middle of its ring. */
 .today {
   position: relative;
@@ -55,6 +66,14 @@
   margin-left: 0.125em;
   font-size: var(--type-medium);
   font-weight: 400;
+}
+
+/* Below the number: beside it, there is no room within the ring. */
+.limit {
+  display: block;
+  font-size: var(--type-tiny);
+  font-weight: 400;
+  text-align: center;
 }
 
 .today[data-stale] {

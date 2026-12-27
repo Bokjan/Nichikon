@@ -1,6 +1,7 @@
-import type { EnergyItem } from '../../api/client';
-import { selfConsumption, selfSufficiency } from '../../energy/shares';
-import { formatEnergy, withUnit } from '../../format';
+import type { EnergyItem } from '../api/client';
+import { formatEnergy, withUnit } from '../format';
+import { JOINER } from '../noBreak';
+import { selfConsumption, selfSufficiency } from './shares';
 
 /** A part of an amount of energy. */
 export interface Part {
@@ -17,6 +18,12 @@ export function shareText(percent: number): string {
   if (percent > 0 && percent < 1) return withUnit(1, '%未満');
   if (percent > 99 && percent < 100) return withUnit(99, '%以上');
   return withUnit(Math.round(percent), '%');
+}
+
+/** 「99%以上」 as 99 and 「以上」, to write the words smaller, or the unit somewhere else. */
+export function piecesOf(share: string): { number: string; limit: string } {
+  const [number = '', limit = ''] = share.replace(JOINER, '').split('%');
+  return { number, limit };
 }
 
 export interface Split {
@@ -94,3 +101,12 @@ function divided(own: Part, charged_wh: number, share: number): Destinations['ke
 /** Where the used energy came from. */
 export const sourceOf = (energy: EnergyItem): Split =>
   split(energy.house_wh, energy.bought_wh, selfSufficiency(energy));
+
+/**
+ * 「自給率」 and 「自家消費率」 as they are shown. Every screen has them from here, so that nothing is 「99%以上」 in one
+ * place and 100% in another. `null` if they are not known, or if nothing was used or generated.
+ */
+export const sufficiencyIn = (energy: EnergyItem): Part | null =>
+  sourceOf(energy).parts?.own ?? null;
+export const consumptionIn = (energy: EnergyItem): Part | null =>
+  destinationOf(energy).parts?.own ?? null;

@@ -65,7 +65,7 @@ describe('the last days and the month', () => {
     ]);
     expect(month?.energy.house_wh).toBe(20_000);
     expect(monthFrom).toBe('2026-12-01');
-    expect(sufficiencyOf(yesterday)).toBe(75);
+    expect(sufficiencyOf(yesterday)?.share).toBe('75%');
     // That today is not over is not something that is missing.
     expect(month && notesOnSide(month, '今月')).toEqual([]);
   });

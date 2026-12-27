@@ -111,6 +111,10 @@
   font-size: var(--type-tiny);
 }
 
+.limit {
+  font-size: var(--type-tiny);
+}
+
 /* Beside the name of a share. */
 .table th .unit {
   margin-left: 0.25em;

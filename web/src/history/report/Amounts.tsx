@@ -1,12 +1,12 @@
 import { Link } from 'react-router';
 import type { EnergyItem } from '../../api/client';
 import { AMOUNTS } from '../../energy/columns';
+import { destinationOf, type Part, sourceOf } from '../../energy/split';
 import { formatEnergy, NONE, partsOf, withUnit } from '../../format';
 import { PLACE_ICONS } from '../../layout/icons';
 import { Badge } from '../../ui/Badge';
 import ui from '../../ui/ui.module.css';
 import { ABOUT_PARTS, PROBLEMS } from '../details/Flows';
-import { destinationOf, type Part, sourceOf } from '../details/split';
 import { notesOn } from '../notes';
 import { addressOf, KINDS } from '../period';
 import { whereIn } from '../rows';

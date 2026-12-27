@@ -1,11 +1,12 @@
 import type { ReactNode } from 'react';
 import type { Key } from '../charts/parts';
-import { formatEnergy, formatPercent, withUnit } from '../format';
+import { formatEnergy, NONE, withUnit } from '../format';
 import { PLACE_ICONS } from '../layout/icons';
 import { Badge } from '../ui/Badge';
 import { Notes } from '../ui/Notes';
 import ui from '../ui/ui.module.css';
 import styles from './Amounts.module.css';
+import { type Part, piecesOf } from './split';
 
 export interface Amount extends Key {
   /** In Wh. */
@@ -22,8 +23,7 @@ interface Props {
   time: string | null;
   /** A short mark beside the title. */
   badge?: string | null;
-  /** In percent. */
-  shares: readonly { name: string; value: number | null }[];
+  shares: readonly { name: string; part: Part | null }[];
   amounts: readonly Amount[];
   /** They are not of now, although the screen is about now. */
   isStale: boolean;
@@ -61,11 +61,18 @@ export function Amounts(props: Props) {
         {badge && <Badge>{badge}</Badge>}
         {!isElsewhere && shares.length > 0 && (
           <div className={styles.shares} data-count={shares.length}>
-            {shares.map(({ name, value }) => (
-              <p key={name} className={styles.share}>
-                {name} <span className={styles.number}>{withUnit(formatPercent(value), '%')}</span>
-              </p>
-            ))}
+            {shares.map(({ name, part }) => {
+              const { number, limit } = piecesOf(part?.share ?? NONE);
+              return (
+                <p key={name} className={styles.share}>
+                  {name}{' '}
+                  <span className={styles.number}>
+                    {withUnit(number, '%')}
+                    {limit && <span className={styles.limit}>{limit}</span>}
+                  </span>
+                </p>
+              );
+            })}
           </div>
         )}
       </div>

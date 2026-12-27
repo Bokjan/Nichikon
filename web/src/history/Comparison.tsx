@@ -1,5 +1,6 @@
 import { memo, useMemo, useRef, useState } from 'react';
 import type { EnergyItem, Site } from '../api/client';
+import { piecesOf } from '../energy/split';
 import { formatFullDay, withUnit } from '../format';
 import { PLACE_ICONS } from '../layout/icons';
 import { Dialog, type DialogHandle } from '../layout/Sheet';
@@ -327,6 +328,9 @@ function Differences({ period, other, compare, compared, isSame }: DifferencesPr
       <tbody>
         {compared.rows.map((row) => {
           const Icon = row.place && PLACE_ICONS[row.place];
+          const value = (text: string) => (row.place === null ? <Share text={text} /> : text);
+          // An amount stays as it is.
+          const { number, limit } = piecesOf(row.here);
           return (
             <tr key={row.name}>
               <th scope="row" data-place={row.place ?? undefined}>
@@ -334,10 +338,10 @@ function Differences({ period, other, compare, compared, isSame }: DifferencesPr
                 {row.name}
                 {row.place === null && <span className={styles.unit}>%</span>}
               </th>
-              <td>{row.here}</td>
+              <td>{value(row.here)}</td>
               {isSame ? (
                 <>
-                  <Room text={row.here} />
+                  <Room text={number + limit} />
                   {/* On the smallest phones, a percentage is on a line of its own. */}
                   <td>
                     {SPACE}
@@ -346,7 +350,7 @@ function Differences({ period, other, compare, compared, isSame }: DifferencesPr
                 </>
               ) : (
                 <>
-                  <td>{row.there}</td>
+                  <td>{value(row.there)}</td>
                   <td>
                     <span className={ui.hidden}>{row.words}</span>
                     <span aria-hidden="true" className={styles.difference}>
@@ -368,6 +372,17 @@ function Differences({ period, other, compare, compared, isSame }: DifferencesPr
         })}
       </tbody>
     </table>
+  );
+}
+
+/** 「99%以上」 without its unit, which is beside the name. */
+function Share({ text }: { text: string }) {
+  const { number, limit } = piecesOf(text);
+  return (
+    <>
+      {number}
+      {limit && <span className={styles.limit}>{limit}</span>}
+    </>
   );
 }
 

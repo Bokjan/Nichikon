@@ -1,9 +1,9 @@
 import { memo } from 'react';
 import type { EnergyItem, Site } from '../api/client';
 import { AMOUNTS } from '../energy/columns';
-import { selfSufficiency } from '../energy/shares';
+import { piecesOf, type Part as Share, sufficiencyIn } from '../energy/split';
 import type { Part } from '../energy/update';
-import { formatEnergy, formatMinute, formatPercent, NONE, partsOf, withUnit } from '../format';
+import { formatEnergy, formatMinute, NONE, partsOf, withUnit } from '../format';
 import { notesOnSide, type Side, sufficiencyOf } from '../history/compare';
 import { hasEnergy } from '../history/notes';
 import type { LiveSnapshot } from '../live/connection';
@@ -33,7 +33,8 @@ interface SufficiencyProps {
 /** 「自給率」 of today as a ring, and beside it, what it was at other times. */
 export const SelfSufficiency = memo(function SelfSufficiency(props: SufficiencyProps) {
   const { energy, recent, today, site, isStale } = props;
-  const share = energy.value && selfSufficiency(energy.value);
+  const share = energy.value && sufficiencyIn(energy.value);
+  const { number, limit } = piecesOf(share?.share ?? NONE);
   const isOld = isStale || energy.asOf !== null;
   // The other times are over.
   const isMonthOld = isStale || recent.asOf !== null;
@@ -43,11 +44,10 @@ export const SelfSufficiency = memo(function SelfSufficiency(props: SufficiencyP
     ...(yesterday ? notesOnSide(yesterday, '昨日') : []),
     ...(lastYear ? notesOnSide(lastYear, lastYearName(today)) : []),
   ];
-  const fact = (name: string, side: Side | null | undefined, isNoted: boolean): Fact => ({
-    name: isNoted ? `${name}＊` : name,
-    value: formatPercent(sufficiencyOf(side ?? null)),
-    unit: '%',
-  });
+  const fact = (name: string, side: Side | null | undefined, isNoted: boolean): Fact => {
+    const { number, limit } = piecesOf(sufficiencyOf(side ?? null)?.share ?? NONE);
+    return { name: isNoted ? `${name}＊` : name, value: number, unit: `%${limit}` };
+  };
   const hasNotes = (side: Side | null | undefined) => !!side && notesOnSide(side, '').length > 0;
   const facts = [
     // Of what was before the first record, there is nothing to say.
@@ -70,12 +70,13 @@ export const SelfSufficiency = memo(function SelfSufficiency(props: SufficiencyP
       </div>
       <div className={styles.sufficiency}>
         <div className={styles.today} data-stale={isOld || undefined}>
-          <Ring part={share && share / 100} place="house" width={10} isStale={isOld} />
+          <Ring part={share && ringPart(share)} place="house" width={10} isStale={isOld} />
           <p>
             <span className={styles.when}>今日</span>{' '}
             <span className={styles.share}>
-              {formatPercent(share)}
+              {number}
               {share !== null && <span className={styles.unit}>%</span>}
+              {limit && <span className={styles.limit}>{limit}</span>}
             </span>
           </p>
         </div>
@@ -85,6 +86,11 @@ export const SelfSufficiency = memo(function SelfSufficiency(props: SufficiencyP
     </section>
   );
 });
+
+/** The round ends of the ring would meet beyond this, and it would look full. */
+const MOST_OF_RING = 0.945;
+const ringPart = ({ percent }: Share) =>
+  percent < 100 ? Math.min(percent / 100, MOST_OF_RING) : 1;
 
 /** 「去年の12月」 */
 const lastYearName = (today: string) => `去年の${withUnit(partsOf(today).month, '月')}`;
