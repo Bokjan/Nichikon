@@ -1,10 +1,13 @@
 //! Where a home is, and its weather.
 
-use std::time::{Duration, Instant};
+use std::{
+    ops::RangeInclusive,
+    time::{Duration, Instant},
+};
 
 use futures_util::future::join_all;
 use jiff::Timestamp;
-use nichikon_server::{ServerConfig, SiteId, WeatherService, accounts::create_site};
+use nichikon_server::{ServerConfig, SiteId, WeatherService, accounts::create_site, partitions};
 use serde_json::{Value, json};
 use tokio::time::sleep;
 
@@ -460,18 +463,35 @@ async fn without_a_weather_service_there_is_still_the_position() {
     assert!(!log.text().contains("weather from the service"));
 }
 
-/// A home whose panels generated 2000 W at this time on each of these days before, and now this.
-async fn sunny_home(server: &TestServer, name: &str, days: i64, now: Values) -> (SiteId, String) {
+/// A home whose panels generated 2000 W around this time on each of these days before, and now this. At another time of
+/// some days, there was more: 9000 W for a quarter of an hour.
+async fn sunny_home(
+    server: &TestServer,
+    name: &str,
+    days: RangeInclusive<i64>,
+    more: Option<i64>,
+    now: Values,
+) -> (SiteId, String) {
     let (home, cookie) = server.home(name, "Asia/Tokyo").await;
     let storage = Storage::of(server, &home);
     let start = recent_minute(-9);
-    for day in (1..=days).rev() {
-        let sunny = Values {
-            pv_power: 2000,
-            ..Values::default()
-        };
-        let day = start - minutes(day * 24 * 60);
-        let samples: Vec<_> = (-5..15).map(|m| sunny.at(day + minutes(m))).collect();
+    let day_before = |day: i64| start - minutes(day * 24 * 60);
+    let generating = |pv_power| Values {
+        pv_power,
+        ..Values::default()
+    };
+    // Those of a month before have no place yet.
+    partitions::create_upcoming(&server.pool, day_before(22))
+        .await
+        .unwrap();
+    if let Some(day) = more {
+        let quarter = (0..30).map(|m| day_before(day) + minutes(m - 5 * 60));
+        let samples: Vec<_> = quarter.map(|ts| generating(9000).at(ts)).collect();
+        storage.store(&samples).await;
+    }
+    for day in days.rev() {
+        let around = (-40..50).map(|m| day_before(day) + minutes(m));
+        let samples: Vec<_> = around.map(|ts| generating(2000).at(ts)).collect();
         storage.store(&samples).await;
     }
     let samples: Vec<_> = (0..10).map(|m| now.at(start + minutes(m))).collect();
@@ -547,7 +567,7 @@ async fn without_a_postal_code_the_clouds_are_guessed_from_the_generated_power()
                     Some(95),
                 ),
             ] {
-                let (site, cookie) = sunny_home(server, name, days, now).await;
+                let (site, cookie) = sunny_home(server, name, 1..=days, None, now).await;
                 let expected = match percent {
                     Some(percent) => guessed_at(Value::Null, percent),
                     None => unknown_at(Value::Null),
@@ -561,13 +581,42 @@ async fn without_a_postal_code_the_clouds_are_guessed_from_the_generated_power()
 }
 
 #[tokio::test]
+async fn the_last_21_days_count_for_a_guess() {
+    with_server(
+        |_| {},
+        async |server| {
+            let now = Values {
+                pv_power: 1000,
+                ..Values::default()
+            };
+            for (name, days, more, percent) in [
+                ("first", 17..=21, None, Some(60)),
+                // Only four of them count.
+                ("too_early", 18..=22, None, None),
+                // The sun was much higher at another time, so it is low now.
+                ("low_sun", 1..=5, Some(20), None),
+                ("long_ago", 1..=5, Some(22), Some(60)),
+            ] {
+                let (site, cookie) = sunny_home(server, name, days, more, now).await;
+                let expected = match percent {
+                    Some(percent) => guessed_at(Value::Null, percent),
+                    None => unknown_at(Value::Null),
+                };
+                assert_eq!(server.weather(site, &cookie).await, expected, "{name}");
+            }
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
 async fn the_clouds_are_guessed_while_the_weather_service_fails() {
     with_service(without_pauses, async |server, service| {
         let now = Values {
             pv_power: 1000,
             ..Values::default()
         };
-        let (site, alice) = sunny_home(server, "alice", 5, now).await;
+        let (site, alice) = sunny_home(server, "alice", 1..=5, None, now).await;
         server.put_code(site, &alice, json!(CODE)).await;
         assert_eq!(server.weather(site, &alice).await, rain_at(tokyo(), 93));
 

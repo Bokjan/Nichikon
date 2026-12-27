@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT m.ts, m.pv_power, m.grid_power, m.soc_percent, m.chargeable_wh, m.output_restraint,\n                  m.grid_connection, m.fault,\n                  (SELECT max(pv_power_avg) FROM rollup_15m\n                   WHERE site_id = $1 AND bucket_start > $2::timestamptz - 21 * interval '24 hours') AS highest\n           FROM generate_series(0, 21) AS day\n           CROSS JOIN LATERAL (\n               SELECT ts, soc_percent, chargeable_wh, output_restraint, grid_connection, fault,\n                      coalesce(pv_power_avg, pv_power_w) AS pv_power,\n                      coalesce(grid_power_avg, grid_power_w) AS grid_power\n               FROM samples_1m\n               WHERE site_id = $1 AND ts >= $2::timestamptz - day * interval '24 hours' - interval '15 minutes'\n                 AND ts <= $2::timestamptz - day * interval '24 hours' + interval '5 minutes'\n           ) AS m",
+  "query": "SELECT m.ts, m.pv_power, m.grid_power, m.soc_percent, m.chargeable_wh, m.output_restraint,\n                  m.grid_connection, m.fault,\n                  (SELECT max(pv_power_avg) FROM rollup_15m\n                   WHERE site_id = $1 AND bucket_start > $2) AS highest\n           FROM unnest($3::timestamptz[], $4::timestamptz[]) AS span (first, last)\n           CROSS JOIN LATERAL (\n               SELECT ts, soc_percent, chargeable_wh, output_restraint, grid_connection, fault,\n                      coalesce(pv_power_avg, pv_power_w) AS pv_power,\n                      coalesce(grid_power_avg, grid_power_w) AS grid_power\n               FROM samples_1m\n               WHERE site_id = $1 AND ts >= span.first AND ts <= span.last\n           ) AS m",
   "describe": {
     "columns": [
       {
@@ -91,7 +91,9 @@
     "parameters": {
       "Left": [
         "Int8",
-        "Timestamptz"
+        "Timestamptz",
+        "TimestamptzArray",
+        "TimestamptzArray"
       ]
     },
     "nullable": [
@@ -106,5 +108,5 @@
       null
     ]
   },
-  "hash": "f653954ff8f9f3e5dab208479d54434a9c87e2a0885b41bca3eff19f8c49f76f"
+  "hash": "942a8382573ad2c9db07ffeb9e5e10df7986221704d45af6bef19471d877b6ee"
 }

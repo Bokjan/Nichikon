@@ -177,11 +177,13 @@ For the picture on 「現在」, and stored nowhere (`crates/server/src/weather/
 
 - To change the sky, a limit has to be crossed by 0.05 more than that, for an hour after the guess before.
 - The second-best day, because the sun between clouds can give more than a clear sky. A day needs 10 usable readings, and there have to be 5 days.
+- **So two of the 21 days have to have been sunny at that time of the day.** If only every fifth day is, that fails in about 6 % of all cases, and if only every tenth is, in about 36 %: in the rainy season, or in winter at the Sea of Japan. Then a grey sky is compared with another grey one and is called clear or cloudy. Nothing notices that.
 - **No guess is better than a wrong one.** There is none with fewer than 5 readings in the last 10 minutes, if the newest is older than 3 minutes, or if a single one of them has a reason other than clouds for little power: restraint, a fault, no grid, or a battery from 95 % on while less than 50 W are sold, because the panels then only give what the house uses. If the charge is not known, it counts as full. Such readings of the days before are left out.
-- There is also none if that second-best day has less than a quarter of the highest 15 minutes of the 21 days. The sun is low then, and sunset has moved by up to half an hour in three weeks. Nor below 0.02: snow on the panels, or they are switched off.
+- There is also none **where the sunny days themselves are steep**: if the second-best day has less than 0.8 of that power half an hour earlier or later. Sunrise and sunset move by up to half an hour in three weeks, so a clear sky in autumn would be called cloudy or even overcast, in the afternoon with a roof to the west and in the morning with one to the east. Nor if it has less than a quarter of the highest 15 minutes of the 21 days, because the sun is low then. What is left around noon is about 8 hours a day in June and 5 in December for a roof to the south, and 7 to 8 and about 4 for one to the west or east.
+- Nor is there one below 0.02: snow on the panels, or they are switched off.
 - Rain and snow cannot be guessed and are `null`.
 
-All of these numbers are first guesses. With 60 days of made-up history from autumn, clear, cloudy and overcast were about as frequent at noon as such days are in it. In the last hour before the guesses end there were too few clear ones. The real sky has not been compared.
+All of these numbers are first guesses. With 60 days of made-up history from autumn, there were guesses from 9:30 to 15:00, and clear, cloudy and overcast were about as frequent as such days are in it, at all these hours. With a calculated sky without clouds over Tokyo and Sapporo, and roofs to the south, southwest, west and east, no time of the year was called cloudy. The real sky, haze and shadows on the panels have not been compared.
 
 ## Estimates and derived values
 
