@@ -62,6 +62,7 @@
 }
 
 .field .box {
+  min-height: max(var(--control), 2.2em);
   /* Phones enlarge the page if this is smaller. */
   font-size: var(--type-body);
 }

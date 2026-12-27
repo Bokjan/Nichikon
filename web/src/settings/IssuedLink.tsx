@@ -1,7 +1,7 @@
 import { type ReactNode, useState } from 'react';
 import { linkTo } from '../links';
 import { JOINER } from '../noBreak';
-import entry from '../ui/Entry.module.css';
+import form from '../ui/Form.module.css';
 import ui from '../ui/ui.module.css';
 import { CopyBox } from './CopyBox';
 import { isLoopback } from './command';
@@ -36,16 +36,21 @@ export function IssuedLink({ label, path, token, message, children }: Props) {
   };
   return (
     <div className={styles.other}>
-      <CopyBox label={label} text={url} />
-      {/* Missing in some browsers, and everywhere over plain HTTP. */}
-      {'share' in navigator && (
-        <div className={entry.row}>
-          <button type="button" className={ui.action} onClick={() => void send()}>
-            ほかのアプリで送る…
-          </button>
-          <span role="status">{problem}</span>
-        </div>
-      )}
+      <CopyBox label={label} text={url}>
+        {/* Missing in some browsers, and everywhere over plain HTTP. */}
+        {'share' in navigator && (
+          <>
+            <button
+              type="button"
+              className={`${ui.action} ${form.submit}`}
+              onClick={() => void send()}
+            >
+              ほかのアプリで送る…
+            </button>
+            <span role="status">{problem}</span>
+          </>
+        )}
+      </CopyBox>
       {children}
       <p className={styles.important}>
         リンクを知っていれば誰でも使えるため、本人だけに送ってください。この画面を離れると、もう表示できません。

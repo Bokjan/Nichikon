@@ -1,5 +1,6 @@
 import styles from '../ui/Entry.module.css';
 import { Fold } from '../ui/Fold';
+import form from '../ui/Form.module.css';
 import { Section } from '../ui/Section';
 import ui from '../ui/ui.module.css';
 import { dismissInstall, install, useInstallWay } from './install';
@@ -24,11 +25,20 @@ export function InstallHint() {
       )}
       <div className={styles.row}>
         {way === 'button' && (
-          <button type="button" className={ui.action} onClick={() => void install()}>
+          <button
+            type="button"
+            className={`${ui.action} ${form.submit}`}
+            onClick={() => void install()}
+          >
             追加する
           </button>
         )}
-        <button type="button" className={ui.action} onClick={dismissInstall}>
+        <button
+          type="button"
+          // Alone, it is as wide as its text.
+          className={way === 'button' ? `${ui.action} ${form.submit}` : ui.action}
+          onClick={dismissInstall}
+        >
           今後表示しない
         </button>
       </div>

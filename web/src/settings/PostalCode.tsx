@@ -5,6 +5,7 @@ import { withUnit } from '../format';
 import { JOINER } from '../noBreak';
 import { forgetWeather } from '../present/useWeather';
 import { useSession } from '../session/context';
+import form from '../ui/Form.module.css';
 import { Page } from '../ui/Page';
 import { Section } from '../ui/Section';
 import ui from '../ui/ui.module.css';
@@ -101,7 +102,7 @@ export function PostalCode({ site }: { site: Site }) {
             </p>
             <button
               type="button"
-              className={ui.action}
+              className={`${ui.action} ${form.submit}`}
               disabled={removal.isPending}
               onClick={() => void removal.run(remove)}
             >

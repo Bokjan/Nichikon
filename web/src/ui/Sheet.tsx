@@ -8,6 +8,7 @@ import {
   useRef,
 } from 'react';
 import styles from './Sheet.module.css';
+import ui from './ui.module.css';
 
 export interface DialogHandle {
   readonly open: () => void;
@@ -115,7 +116,7 @@ export function Dialog(props: DialogProps & { ref: Ref<DialogHandle> }) {
           {title}
         </h2>
         {children(close)}
-        <button type="button" className={styles.close} onClick={close}>
+        <button type="button" className={`${ui.action} ${styles.close}`} onClick={close}>
           閉じる
         </button>
       </div>

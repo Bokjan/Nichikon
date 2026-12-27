@@ -214,7 +214,7 @@ function Logout() {
         </div>
         <button
           type="button"
-          className={ui.action}
+          className={`${ui.action} ${styles.equal}`}
           disabled={logout.isPending}
           onClick={() => logout.mutate()}
         >
@@ -230,7 +230,11 @@ function Logout() {
       </li>
       <li className={styles.entry}>
         <h3>この端末</h3>
-        <button type="button" className={ui.action} onClick={() => void store.logout()}>
+        <button
+          type="button"
+          className={`${ui.action} ${styles.equal}`}
+          onClick={() => void store.logout()}
+        >
           この端末からログアウト
         </button>
       </li>

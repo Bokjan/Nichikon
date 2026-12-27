@@ -99,6 +99,8 @@
 
   /* Large enough for a finger. */
   --target: calc(44 * var(--px));
+  /* Of fields and of buttons with words, which are often below or beside each other. */
+  --control: calc(48 * var(--px));
   /* Of a card, of what is in it, and of what is in that. */
   --radius-card: calc(14 * var(--px));
   --radius: calc(10 * var(--px));

@@ -56,6 +56,28 @@
   gap: 10px;
 }
 
+/* Two buttons below each other, as wide as the longer one, or as all of a phone. What they say is beside or below. */
+.pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+}
+
+.pair > [role="status"]:empty {
+  position: absolute;
+}
+
+@media (min-width: 60em) {
+  .pair {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .pair > button {
+    grid-column: 1;
+  }
+}
+
 /* An option of a command, within which a line could end after its hyphens. */
 .run p > code {
   white-space: nowrap;

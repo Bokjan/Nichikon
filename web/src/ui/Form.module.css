@@ -37,7 +37,7 @@
 
 .field input {
   width: 100%;
-  min-height: 48px;
+  min-height: var(--control);
   padding: 8px 12px;
   border: 1px solid var(--border-control);
   border-radius: var(--radius);
@@ -68,9 +68,13 @@
   margin-bottom: 16px;
 }
 
-/* As wide as the fields, but for the screens in the frame of a wide window. */
+/*
+ * As wide as the fields, but for the screens in the frame of a wide window. Also for one below or beside it, so that
+ * they are equally wide, filled or not.
+ */
 .submit {
   width: var(--submit-width, 100%);
+  min-width: min(100%, 12em);
 }
 
 /* It gets the focus from the program, to be read out. */

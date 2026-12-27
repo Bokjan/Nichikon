@@ -146,12 +146,12 @@
   pointer-events: none;
 }
 
-/* For what has to be done with some thought. As high as a finger needs, and with words. */
+/* For what has to be done with some thought, with words. As high as a field, whether it is filled or not. */
 .action {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: var(--target);
+  min-height: var(--control);
   padding: calc(8 * var(--px)) calc(18 * var(--px));
   /* Where the system chooses the colours, this is all that is left of the area. */
   border: 1px solid transparent;
@@ -165,7 +165,6 @@
 
 /* The one thing that the screen or the question is there for. */
 .primary {
-  min-height: calc(48 * var(--px));
   min-width: min(100%, 12em);
   background: var(--button);
   color: var(--button-text);
