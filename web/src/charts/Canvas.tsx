@@ -22,19 +22,22 @@ export function Canvas<T>({ content, optionOf }: Props<T>) {
   const host = useRef<HTMLDivElement>(null);
   const [chart, setChart] = useState<EChartsType | null>(null);
   const look = useLook();
-  /** What the lengths in the picture follow from. */
+  /** What the lengths in the picture follow from. Empty if it is not the present picture. */
   const drawnFor = useRef('');
 
   const draw = (chart: EChartsType) => {
     if (!host.current || chart.isDisposed()) return;
+    drawnFor.current = '';
+    if (isHidden(host.current)) return;
     const theme = themeOf(host.current);
     drawnFor.current = sizesOf(theme);
     chart.setOption(optionOf(content, theme), { notMerge: true });
   };
   const follow = useEffectEvent((chart: EChartsType) => {
+    if (!host.current || isHidden(host.current)) return;
     chart.resize();
     // It would only be wider or higher, with its margins and text as they were.
-    if (host.current && sizesOf(themeOf(host.current)) !== drawnFor.current) draw(chart);
+    if (sizesOf(themeOf(host.current)) !== drawnFor.current) draw(chart);
   });
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: a canvas keeps its resolution
@@ -54,7 +57,7 @@ export function Canvas<T>({ content, optionOf }: Props<T>) {
   useEffect(() => {
     if (!chart) return;
     // It has another width, and is printed before the observer would tell.
-    if (look.isPaper) chart.resize();
+    if (look.isPaper && host.current && !isHidden(host.current)) chart.resize();
     draw(chart);
     if (look.isPaper) settle(host.current);
   }, [chart, content, optionOf, look.isDark, look.isPaper]);
@@ -75,5 +78,11 @@ function settle(host: HTMLElement | null) {
 
 /** Two are not enough. */
 const READINGS = 3;
+
+/**
+ * As on a phone while it shows the table instead. ECharts would take the `100%` of the style sheet for 100 pixels, and
+ * fail at a colour that changes at a part of no height. After that, it ignores everything, so the chart waits.
+ */
+const isHidden = (host: HTMLElement) => host.clientHeight === 0;
 
 const sizesOf = ({ height, rem }: Theme) => `${height} ${rem}`;
