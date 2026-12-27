@@ -183,7 +183,10 @@
   --hills: color-mix(in oklab, var(--ink) 34%, var(--low));
   --roofs: color-mix(in oklab, var(--ink) 54%, var(--low));
   --near: color-mix(in oklab, var(--ink) 78%, var(--low));
-  /* The side of the moon without light. Not transparent, or a star or the way of the moon would be seen in it. */
+  /*
+   * The side of the moon without light. Not transparent, or a star or the way of the moon would be seen in it, as they
+   * are while it fades.
+   */
   --shaded-top: color-mix(in oklab, var(--moon) var(--shaded), var(--top));
   --shaded-mid: color-mix(in oklab, var(--moon) var(--shaded), var(--mid));
   --shaded-low: color-mix(in oklab, var(--moon) var(--shaded), var(--low));

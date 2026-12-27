@@ -117,7 +117,7 @@ function heightAt(time: number, { latitude, longitude }: Observer): number {
   return degrees(height) - moon.parallax + LIFTED;
 }
 
-/** Longer than it is up anywhere in Japan, where it is up and down for at least eight hours each. */
+/** Longer than it is up anywhere in Japan, where it is up and down for at least seven hours each. */
 const LONGEST_MS = 24 * HOUR_MS;
 
 /**

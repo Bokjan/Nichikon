@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { daylight, hourAt } from './hour';
+import { moonUpAt } from './moon';
+import { MIDDLE_OF_JAPAN } from './observer';
 
 const JAPAN = 'Asia/Tokyo';
 const at = (time: string, timeZone = JAPAN) => hourAt(Date.parse(`${time}+09:00`), timeZone);
@@ -51,9 +53,10 @@ describe('the hour of the sky', () => {
   it('has no moon that is not up, too thin, or up by day', () => {
     expect(at('2026-12-18T01:00:00').moon).toBeNull();
     expect(at('2026-12-02T22:00:00').moon).toBeNull();
-    // It is new on the 9th at 9:52, and still up shortly after sunset.
-    expect(at('2026-12-09T17:00:00').moon).toBeNull();
-    expect(at('2026-12-09T17:00:00').isDay).toBe(false);
+    // It was new on the 9th. On the 10th it is up until 17:18, after sunset, but less than a fiftieth of it is lit.
+    const evening = Date.parse('2026-12-10T17:00:00+09:00');
+    expect(moonUpAt(evening, MIDDLE_OF_JAPAN)?.set).toBeGreaterThan(evening + 10 * MINUTE);
+    expect(hourAt(evening, JAPAN)).toMatchObject({ isDay: false, moon: null });
     expect(at('2026-12-11T17:20:00').moon?.lit).toBeLessThan(0.06);
     // High in the sky, in the morning after the last quarter.
     expect(at('2026-12-02T08:00:00').moon).toBeNull();

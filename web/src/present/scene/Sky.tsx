@@ -65,17 +65,18 @@ function MoonDisc({ id, places, moon }: { id: string; places: Places; moon: Moon
   const { x, y } = onWay(places, moon.way);
   const radius = places.disc * MOON;
   const lit = Math.max(moon.lit, LEAST_LIT);
-  const [top, bottom] = [`${round(x)} ${round(y - radius)}`, `${round(x)} ${round(y + radius)}`];
   // Down along the edge, and up along the border of the shade: half an ellipse, on the lit side of the middle or beyond.
   const down = moon.isWaxing ? 1 : 0;
   const up = lit > 0.5 ? down : 1 - down;
   const [edge, shade] = [round3(radius), round3(radius * Math.abs(1 - 2 * lit))];
+  // The ends are exactly two radii apart. A tenth of a pixel less, and each side would be a whole one flatter.
+  const top = `${round(x)} ${round3(round(y) - edge)}`;
   return (
     <g className={styles.fades} opacity={round3(moon.clear)}>
       <circle cx={round(x)} cy={round(y)} r={edge} fill={`url(#${id}shaded)`} />
       <path
         className={styles.moon}
-        d={`M${top}A${edge} ${edge} 0 0 ${down} ${bottom}A${shade} ${edge} 0 0 ${up} ${top}z`}
+        d={`M${top}a${edge} ${edge} 0 0 ${down} 0 ${2 * edge}a${shade} ${edge} 0 0 ${up} 0 ${-2 * edge}z`}
       />
     </g>
   );
@@ -88,6 +89,8 @@ function Stars({ places, hour }: { places: Places; hour: Hour }) {
   const { room, disc, horizon } = places;
   const { texts, width, pad } = room;
   const moon = hour.moon && onWay(places, hour.moon.way);
+  // It grows while the moon comes out, so that the stars around it do not all go at once.
+  const free = disc * 2.4 * (hour.moon?.clear ?? 0);
   const height = Math.max(60, horizon - texts.top - 60);
   const stars = Array.from({ length: STARS }, (_, index) => ({
     x: (index * 137.5 + 31) % width,
@@ -96,7 +99,7 @@ function Stars({ places, hour }: { places: Places; hour: Hour }) {
   })).filter(
     ({ x, y }) =>
       !(x > pad - 4 && x < texts.right + 8 && y < texts.bottom + 10) &&
-      !(moon && Math.hypot(x - moon.x, y - moon.y) < disc * 2.4),
+      !(moon && Math.hypot(x - moon.x, y - moon.y) < free),
   );
   // Lines without a length, whose round ends are what one sees.
   const draw = (isLarge: boolean) =>

@@ -302,7 +302,7 @@ describe('the scenery', () => {
     /** On which side of the middle the edge of the lit part goes down, and the border of the shade up again. */
     const sides = () => {
       const path = one('moon').getAttribute('d') ?? '';
-      const [edge, shade] = [...path.matchAll(/A\S+ \S+ 0 0 ([01])/g)].map(([, sweep]) => sweep);
+      const [edge, shade] = [...path.matchAll(/a\S+ \S+ 0 0 ([01])/g)].map(([, sweep]) => sweep);
       return [edge === '1' ? 'right' : 'left', shade === '0' ? 'right' : 'left'];
     };
     const night = (time: string) => show({}, { minute: Date.parse(`${time}:00+09:00`) });
@@ -319,6 +319,40 @@ describe('the scenery', () => {
     expect(sides()).toEqual(['left', 'right']);
     rerender(night('2026-12-06T05:00'));
     expect(sides()).toEqual(['left', 'left']);
+  });
+
+  it('has a round moon, wherever it is', async () => {
+    const { rerender } = await open('scene', {}, { minute: NIGHT });
+    for (let minute = 0; minute < 60; minute++) {
+      rerender(show({}, { minute: NIGHT + minute * 60_000 }));
+      const numbers =
+        one('moon')
+          .getAttribute('d')
+          ?.match(/-?[\d.]+/g)
+          ?.map(Number) ?? [];
+      const [x, top, radius = 0, high, , , , across, down = 0, , , , , , , up] = numbers;
+      // Half a circle needs ends that are two radii apart. It is the same circle as that of the shade.
+      expect([high, across, down, up]).toEqual([radius, 0, 2 * radius, -2 * radius]);
+      const disc = one('moon').previousElementSibling as Element;
+      const [cx, cy, r] = ['cx', 'cy', 'r'].map((key) => Number(disc.getAttribute(key)));
+      expect([x, r]).toEqual([cx, radius]);
+      expect(top).toBeCloseTo((cy ?? 0) - radius, 3);
+    }
+  });
+
+  it('fades the moon while it goes', async () => {
+    const { rerender } = await open('scene', {}, { minute: NIGHT });
+    const opacities: number[] = [];
+    // It sets shortly after midnight.
+    for (let minute = 0; minute < 50; minute++) {
+      const time = Date.parse('2026-12-17T23:25:00+09:00') + minute * 60_000;
+      rerender(show({}, { minute: time }));
+      opacities.push(Number(one('moon')?.closest('[opacity]')?.getAttribute('opacity') ?? 0));
+    }
+    expect([opacities[0], opacities.at(-1)]).toEqual([1, 0]);
+    expect(opacities.filter((opacity) => opacity > 0.1 && opacity < 0.9).length).toBeGreaterThan(
+      10,
+    );
   });
 
   it('has only stars in a night without a moon, and none of them near a moon', async () => {
