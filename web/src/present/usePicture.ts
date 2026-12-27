@@ -11,6 +11,7 @@ const chosen = storedChoice('nichikon.picture');
 /** Also the same one again, for one that could not be loaded. */
 export function choosePicture({ id, code }: Picture): void {
   code.load();
+  code.setBroken(false);
   chosen.choose(id);
 }
 
@@ -20,7 +21,7 @@ export function loadPictures(): void {
 }
 
 /** Why another picture than the chosen one is shown. */
-export type Instead = 'failed' | 'colors' | 'paper';
+export type Instead = 'failed' | 'broken' | 'colors' | 'paper';
 
 export interface ShownPicture {
   /** What was chosen in this browser. */
@@ -35,7 +36,7 @@ export interface ShownPicture {
 export function useShownPicture(): ShownPicture {
   const picture = pictureOf(useStored(chosen));
   const { code } = picture;
-  const { Show, hasFailed } = useSyncExternalStore(code.subscribe, code.read);
+  const { Show, hasFailed, isBroken } = useSyncExternalStore(code.subscribe, code.read);
   const isPaper = usePaper();
   const isPlain = useMedia('(forced-colors: active)');
   const instead =
@@ -45,7 +46,9 @@ export function useShownPicture(): ShownPicture {
         ? 'colors'
         : hasFailed
           ? 'failed'
-          : null;
+          : isBroken
+            ? 'broken'
+            : null;
   if (instead === null) return { chosen: picture, shown: picture, Show, instead };
   const [first] = PICTURES;
   return { chosen: picture, shown: first, Show: first.code.read().Show, instead };

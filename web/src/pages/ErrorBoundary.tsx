@@ -6,6 +6,7 @@ interface Props {
   address?: string;
   /** What to show instead, for a part of a screen that the rest can do without. */
   fallback?: ReactNode;
+  onError?: () => void;
   children: ReactNode;
 }
 
@@ -18,6 +19,10 @@ export class ErrorBoundary extends Component<Props, { hasFailed: boolean }> {
 
   static getDerivedStateFromError() {
     return { hasFailed: true };
+  }
+
+  override componentDidCatch() {
+    this.props.onError?.();
   }
 
   override componentDidUpdate({ address }: Props) {

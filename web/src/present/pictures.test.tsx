@@ -6,6 +6,7 @@ import { weatherOf } from '../test/server';
 import { FlowCard } from './FlowCard';
 import type { Highest } from './highest';
 import { type Large, PICTURES, pictureOf } from './pictures';
+import { choosePicture } from './usePicture';
 
 /** In Japan. */
 const NOON = Date.parse('2026-12-24T03:00:00Z');
@@ -551,6 +552,26 @@ describe('the weather in the scenery', () => {
     expect(credit()).toBeNull();
   });
 
+  it('comes slowly, but is there at once if it was known before', async () => {
+    const first = () => count('[data-first]');
+    const parts = () => count('[class*=_fading_]');
+    const { rerender, unmount } = await open('scene');
+    rerender(show({}, known({ precipitation: 'snow' })));
+    expect(parts()).toBeGreaterThan(4);
+    expect(first()).toBe(0);
+    unmount();
+    const { rerender: change } = await open('scene', {}, known({ precipitation: 'snow' }));
+    expect(parts()).toBeGreaterThan(4);
+    expect(first()).toBe(parts());
+    // What goes and comes again does so slowly.
+    vi.useFakeTimers();
+    change(show());
+    act(() => vi.advanceTimersByTime(5000));
+    change(show({}, known({ precipitation: 'snow' })));
+    expect(parts()).toBeGreaterThan(4);
+    expect(first()).toBe(0);
+  });
+
   it('is gone at once with old values', async () => {
     const { rerender } = await open('scene', {}, known({ precipitation: 'snow' }));
     expect(seen()).toMatchObject({ ceiling: 3, snow: 1 });
@@ -618,6 +639,22 @@ describe('the weather in the scenery', () => {
     }
     await open('merged', {}, { weather: FORECAST });
     expect(credit()).toBeNull();
+  });
+
+  it('is over if the picture has a mistake, until it is chosen again', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { rerender } = await open('scene', {}, { weather: FORECAST });
+    expect(credit()).not.toBeNull();
+    const isScene = () => card().querySelector('[class*=_scenery_]') !== null;
+    // No time at all, for which there is no sky.
+    rerender(show({}, { weather: FORECAST, minute: Number.NaN }));
+    expect(isScene()).toBe(false);
+    expect(text()).toContain('3.21');
+    expect(credit()).toBeNull();
+    rerender(show({}, { weather: FORECAST }));
+    expect(isScene()).toBe(false);
+    act(() => choosePicture(pictureOf('scene')));
+    expect(isScene()).toBe(true);
   });
 
   it('is nothing for a screen reader but that link', async () => {

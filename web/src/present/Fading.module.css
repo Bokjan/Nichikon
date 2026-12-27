@@ -9,7 +9,7 @@
 
   /* Browsers that do not know this show it at once. */
   @starting-style {
-    .fading {
+    .fading:not([data-first]) {
       opacity: 0;
     }
   }

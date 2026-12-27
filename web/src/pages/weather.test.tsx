@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, useNavigate } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
@@ -165,7 +165,10 @@ describe('asks again after a minute', () => {
   });
 });
 
-it('does not use an answer any more after half an hour', async () => {
+it('does not use an answer any more after half an hour, but still where the home is', async () => {
+  // So far in the west that the sun is elsewhere than in the middle of Japan.
+  server.weather = { ...RAIN, position: { latitude: 26, longitude: 127 } };
+  const sun = () => card().querySelector('[class*=_sun_]')?.getAttribute('cx');
   await openConnected();
   server.overrides.set(ASK, () => failure(500, 'internal'));
   await pass(28);
@@ -173,6 +176,40 @@ it('does not use an answer any more after half an hour', async () => {
   await pass(3);
   expect(isRaining()).toBe(false);
   expect(credit()).toBeNull();
+  const there = sun();
+  // Of the same minute in the middle of Japan.
+  cleanup();
+  server.weather = weatherOf();
+  server.overrides.clear();
+  await openConnected();
+  expect(Number(there) - Number(sun())).toBeGreaterThan(5);
+});
+
+it('asks nothing while the values are old', async () => {
+  await openConnected();
+  // The server is there, but has nothing new of the home.
+  for (let i = 0; i < 20 * 6; i++) {
+    await act(() => vi.advanceTimersByTimeAsync(MINUTE / 6));
+    act(() => FakeEventSource.last.send('ping'));
+  }
+  await settle();
+  expect(server.count(ASK)).toBe(1);
+  send();
+  await settle();
+  expect(server.count(ASK)).toBe(2);
+});
+
+it('is there at once when somebody comes back from another screen', async () => {
+  await openConnected();
+  await act(async () => void navigate('/sites/1/history'));
+  await pass(8);
+  await act(async () => void navigate('/sites/1'));
+  await settle();
+  send();
+  await settle();
+  expect(server.count(ASK)).toBe(1);
+  expect(isRaining()).toBe(true);
+  expect(card().querySelectorAll('[class*=_fading_]:not([data-first])').length).toBe(0);
 });
 
 it('asks nothing while nobody looks, and then at once', async () => {
@@ -203,21 +240,29 @@ it('does not ask again when somebody looks again soon', async () => {
   expect(isRaining()).toBe(true);
 });
 
-it('asks at once after the postal code was changed, and shows nothing of the other place', async () => {
-  await openConnected();
-  await act(async () => void navigate('/sites/1/settings/postal-code'));
-  await settle();
-  const field = screen.getByRole<HTMLInputElement>('textbox', { name: '郵便番号' });
-  field.value = '100-0001';
-  await act(async () => field.form?.requestSubmit());
-  await settle();
-  expect(server.postalCodes.get(1)).toBe('1000001');
-  const answer = later();
-  server.overrides.set(ASK, answer.wait);
-  await act(async () => void navigate('/sites/1'));
-  await settle();
-  send();
-  await settle();
-  expect(server.count(ASK)).toBe(2);
-  expect(isRaining()).toBe(false);
-});
+it.each([
+  ['was changed', undefined],
+  // It may have been changed all the same.
+  ['may have been changed', () => failure(500, 'internal')],
+])(
+  'asks at once after the postal code %s, and shows nothing of the other place',
+  async (_, fail) => {
+    await openConnected();
+    if (fail) server.overrides.set('PUT /api/v1/sites/1/postal-code', fail);
+    await act(async () => void navigate('/sites/1/settings/postal-code'));
+    await settle();
+    const field = screen.getByRole<HTMLInputElement>('textbox', { name: '郵便番号' });
+    field.value = '100-0001';
+    await act(async () => field.form?.requestSubmit());
+    await settle();
+    expect(server.postalCodes.get(1)).toBe(fail ? undefined : '1000001');
+    const answer = later();
+    server.overrides.set(ASK, answer.wait);
+    await act(async () => void navigate('/sites/1'));
+    await settle();
+    send();
+    await settle();
+    expect(server.count(ASK)).toBe(2);
+    expect(isRaining()).toBe(false);
+  },
+);

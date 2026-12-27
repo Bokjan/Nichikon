@@ -46,6 +46,8 @@ export function useWeather(site: Site, minute: number, canFetch: boolean): Weath
     },
     enabled: isWanted,
     staleTime: Number.POSITIVE_INFINITY,
+    // Who comes back from another screen sees the same sky as before, and at once.
+    gcTime: Number.POSITIVE_INFINITY,
     retry: false,
   });
   // biome-ignore lint/correctness/useExhaustiveDependencies: each minute, and at once when somebody looks again

@@ -39,8 +39,12 @@ export const FlowCard = memo(function FlowCard(
         {shown.hasWeather && !isStale && <Credit weather={weather} />}
         <PictureChoice {...picture} />
       </div>
-      {/* If it has a mistake, there is still the first one. */}
-      <ErrorBoundary key={shown.id} fallback={<Flow {...rest} />}>
+      {/* If it has a mistake, there is still the first one, and nothing of the weather is needed. */}
+      <ErrorBoundary
+        key={shown.id}
+        fallback={<Flow {...rest} />}
+        onError={() => shown.code.setBroken(true)}
+      >
         {Show ? <Show {...rest} /> : <div className={styles.coming} data-picture={shown.id} />}
       </ErrorBoundary>
     </section>

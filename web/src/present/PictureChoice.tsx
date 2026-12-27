@@ -7,8 +7,8 @@ import { choosePicture, type Instead, loadPictures, type ShownPicture } from './
 
 const NAME = '図を切り替える';
 
-/** Why the picture with the tick is not the one that is shown. On paper, there is no list. */
-const REASONS: Readonly<Record<Exclude<Instead, 'paper'>, string>> = {
+/** Why the picture with the tick is not the one that is shown. On paper there is no list, and a mistake is ours. */
+const REASONS: Readonly<Partial<Record<Instead, string>>> = {
   failed: `読み込めないため、「${PICTURES[0].name}」を表示しています。自動でもう一度試します。`,
   colors: `この端末のコントラストの設定に合わせて、「${PICTURES[0].name}」を表示しています。`,
 };
@@ -52,7 +52,7 @@ export function PictureChoice({ chosen, shown, instead }: ShownPicture) {
                     <span>
                       <span className={styles.name}>{picture.name}</span>
                       <span className={styles.about}>{picture.about}</span>
-                      {picture === chosen && instead !== null && instead !== 'paper' && (
+                      {picture === chosen && instead !== null && REASONS[instead] && (
                         <span className={styles.instead}>{REASONS[instead]}</span>
                       )}
                     </span>
