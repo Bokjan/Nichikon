@@ -54,9 +54,36 @@ if [ -n "$before" ] && [ -n "$backup" ]; then
     fi
 fi
 
-sed "s/^NICHIKON_VERSION=.*/NICHIKON_VERSION=$version/" .env >.env.new
-grep -q "^NICHIKON_VERSION=$version\$" .env.new || echo "NICHIKON_VERSION=$version" >>.env.new
+# The key for notifications, if .env does not mention one. An empty one says that nobody wants them. Whatever
+# goes wrong here does not keep the version from being started.
+key=
+if ! grep -q '^[^#]*VAPID_PRIVATE_KEY' .env; then
+    code=0
+    # Without a log, because Docker would write the key into it.
+    key=$(docker run --rm --pull never --network none --log-driver none --no-healthcheck --read-only \
+        --cap-drop ALL --security-opt no-new-privileges:true \
+        "nichikon-server:$version" vapid-key 2>/dev/null) || code=$?
+    case $key in *[!A-Za-z0-9+/=]*) key= ;; esac
+    [ "$code" -eq 0 ] || key=
+    # 2 is an earlier version, which does not know the command and has no notifications.
+    if [ -z "$key" ] && [ "$code" -ne 2 ]; then
+        echo "No key for notifications could be made, so there are none. The next start tries again." \
+            "To see why:" >&2
+        echo "  docker run --rm --log-driver none nichikon-server:$version vapid-key >/dev/null" >&2
+    fi
+fi
+
+# If any of it fails, .env stays as it was.
+{
+    sed "s/^NICHIKON_VERSION=.*/NICHIKON_VERSION=$version/" .env
+    # Somebody may have written the last line without an end.
+    [ -z "$(tail -c 1 .env)" ] || echo
+    grep -q '^NICHIKON_VERSION=' .env || echo "NICHIKON_VERSION=$version"
+    # Built into the shell, so the key is in no list of processes.
+    [ -z "$key" ] || printf 'VAPID_PRIVATE_KEY=%s\n' "$key"
+} >.env.new
 mv .env.new .env
+[ -z "$key" ] || echo "Added a key for notifications to $PWD/.env, as VAPID_PRIVATE_KEY."
 
 if docker compose up --detach --wait --wait-timeout 180 --remove-orphans; then
     echo "Version $version is running."

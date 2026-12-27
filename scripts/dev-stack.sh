@@ -2,10 +2,12 @@
 # Runs everything together for development: the database, a simulated device, the collector, the
 # server and the pages. Ctrl-C stops all of it.
 #
-#   scripts/dev-stack.sh [--built] [--reset | --history]
+#   scripts/dev-stack.sh [--built] [--push] [--reset | --history]
 #
 # --built  The server delivers the pages itself, as in production. Without it, Vite does, and a
 #          change in web/src is seen at once.
+# --push   With notifications. They then go to the REAL push services of the browsers (Apple, Google,
+#          Mozilla, Microsoft). Without it, the server has no key and cannot send anything.
 # --reset  Begin anew, for example after a migration has been changed.
 # --history
 #          Begin anew as well, but with five years of made-up history, which take about 20 seconds.
@@ -32,6 +34,7 @@ stack=$root/.dev/stack
 lock=$root/.dev/stack.lock
 login=$stack/login.txt
 token=$stack/collector-token
+push_key=$stack/push-key
 database=nichikon_stack
 bin=${NICHIKON_PG_BIN:-/opt/homebrew/opt/postgresql@18/bin}
 target=${CARGO_TARGET_DIR:-$root/target}/debug
@@ -40,19 +43,24 @@ device_port=13610
 # The made-up device, whose manufacturer code is the usual one.
 device_id=FE00006C53494D554C41544F5230303031
 
+# Not whatever the caller has: only --push may lead to messages.
+unset VAPID_PRIVATE_KEY
+
 built=
+push=
 reset=
 history=
 for argument in "$@"; do
     case $argument in
     --built) built=1 ;;
+    --push) push=1 ;;
     --reset) reset=1 ;;
     --history)
         reset=1
         history=1
         ;;
     *)
-        echo "Usage: $0 [--built] [--reset | --history]" >&2
+        echo "Usage: $0 [--built] [--push] [--reset | --history]" >&2
         exit 2
         ;;
     esac
@@ -161,9 +169,16 @@ mkfifo "$stack/simulator.in"
 exec 3<>"$stack/simulator.in"
 start simulator "$target/nichikon-simulator" --bind "127.0.0.1:$device_port" \
     --unique-id "$device_id"
+if [ -n "$push" ]; then
+    # Kept, because browsers are registered for one key.
+    [ -s "$push_key" ] || "$target/nichikon-server" vapid-key >"$push_key"
+    VAPID_PRIVATE_KEY=$(cat "$push_key")
+    export VAPID_PRIVATE_KEY
+fi
 # Cookies without Secure, because Safari does not accept those over plain HTTP, not even from
 # localhost.
 start server "$target/nichikon-server" --listen "127.0.0.1:$port" --insecure-cookies
+unset VAPID_PRIVATE_KEY
 COLLECTOR_TOKEN=$(cat "$token")
 export COLLECTOR_TOKEN
 start collector env -u INTERFACE_IP "$target/nichikon-collector" \
@@ -194,6 +209,11 @@ Open   $page
 Login  $login
 Logs   $stack/*.log
 Ctrl-C stops everything.
+END
+[ -z "$push" ] || cat <<END
+
+NOTIFICATIONS ARE ON. Messages go to the real push services of the browsers (Apple, Google, Mozilla,
+Microsoft), for every browser that is registered in this database.
 END
 
 while :; do

@@ -67,6 +67,19 @@ case "$1 ${2:-}" in
     [ -x image/nichikon-server ] && [ -f image/Dockerfile ] || exit 9
     touch "$state/image-${6#nichikon-server:}"
     ;;
+"run --rm")
+    for version in "$@"; do case $version in nichikon-server:*) break ;; esac done
+    [ -f "$state/image-${version#nichikon-server:}" ] || exit 125
+    if [ -f "$state/earlier-${version#nichikon-server:}" ]; then
+        echo "error: unrecognized subcommand" >&2
+        exit 2
+    fi
+    # Not a multiple of 3, so that there is a "=" at the end.
+    key=$(head -c 137 /dev/urandom | base64 | tr -d '\n')
+    echo "$key" >>"$WORK/keys"
+    echo "$key${KEY_REST:-}"
+    exit "${KEY_CODE:-0}"
+    ;;
 *) exit 9 ;;
 esac
 END
@@ -105,6 +118,9 @@ expect() {
         echo "FAILED: $what: code $actual instead of $code, or not \"$text\" in:"
         echo "$output" | sed 's/^/    /'
         failures=$((failures + 1))
+    fi
+    if [ -s "$work/keys" ] && echo "$output" | grep -qFf "$work/keys"; then
+        same "$what: a key in the output" yes no
     fi
 }
 # with <variable>=<value> <command>...
@@ -168,6 +184,7 @@ same "who may read the file for Caddy" "$(ls -l "$home/Caddyfile" | cut -c1-10)"
 start() { "$shell" "$home/start.sh" "$@"; }
 expect "an .env that lacks something" 1 "" with CONFIG_CODE=1 start "$first"
 same "the version after that" "$(sed -n 's/^NICHIKON_VERSION=//p' "$home/.env")" ""
+[ ! -e "$work/keys" ] || same "a key before everything is filled in" yes no
 expect "the first start" 0 "Version $first is running" start "$first"
 same "the server" "$(server)" "$first"
 [ ! -d "$home/backups" ] || same "backups before there was a database" yes no
@@ -205,6 +222,100 @@ expect "another one that does not work" 1 "./start.sh $third" with UP_CODE=1 sta
 expect "no backup" 1 "./start.sh $first --no-backup" with BROKEN=pg_dump with BROKEN_CODE=1 start "$first"
 same "the version after that" "$(sed -n 's/^NICHIKON_VERSION=//p' "$home/.env")" "$second"
 expect "without a backup" 0 "is running" with BROKEN=pg_dump with BROKEN_CODE=1 start "$first" --no-backup
+
+# --- Key for notifications ----------------------------------------------------------------------------------
+key() { sed -n 's/^VAPID_PRIVATE_KEY=//p' "$home/.env"; }
+made() { grep -c . "$work/keys"; }
+# without_key [<line>]: with the line in its place
+without_key() {
+    grep -v '^[^#]*VAPID_PRIVATE_KEY' "$home/.env" >"$work/env"
+    [ $# -eq 0 ] || echo "$1" >>"$work/env"
+    cat "$work/env" >"$home/.env"
+}
+# rest: all that is not the key or the version
+rest() { grep -v -e '^VAPID_PRIVATE_KEY=' -e '^NICHIKON_VERSION=' "$home/.env"; }
+
+# Everything above used the one from the first start.
+same "the keys made so far" "$(made)" 1
+same "the key" "$(key)" "$(cat "$work/keys")"
+case $(key) in *=) ;; *) same "the end of the key" "$(key)" "with =" ;; esac
+echo 'OWN="a $ and = # of somebody"' >>"$home/.env"
+rest >"$work/rest"
+present=$(key)
+touch "$work/state/earlier-$first"
+expect "an earlier version with a key" 0 "Version $first is running" start "$first"
+expect "forward again" 0 "Version $second is running" start "$second"
+says_not "forward again" "key for notifications"
+same "the key after going back and forward" "$(key)" "$present"
+for line in "VAPID_PRIVATE_KEY=" "export VAPID_PRIVATE_KEY=own" " VAPID_PRIVATE_KEY = own"; do
+    without_key "$line"
+    expect "a line \"$line\"" 0 "is running" start "$second"
+    says_not "a line \"$line\"" "key for notifications"
+    same "a line \"$line\"" "$(grep '^[^#]*VAPID_PRIVATE_KEY' "$home/.env")" "$line"
+done
+same "the keys made for those" "$(made)" 1
+
+without_key
+expect "an earlier version without a key" 0 "Version $first is running" start "$first"
+says_not "an earlier version without a key" "key for notifications"
+says_not "an earlier version without a key" "unrecognized"
+same "the key after it" "$(grep -c '^VAPID' "$home/.env" || true)" 0
+for how in KEY_CODE=1 KEY_CODE=125 "KEY_REST= and more"; do
+    expect "a failure with $how" 0 "No key for notifications could be made" with "$how" start "$second"
+    case $output in *"Version $second is running"*) ;; *) same "a failure with $how" "$output" "running" ;; esac
+    same "the lines after $how" "$(grep -c '^VAPID' "$home/.env" || true)" 0
+done
+cp "$home/.env" "$work/env"
+before=$(made)
+expect "no backup and no key" 1 "Nothing has been changed" with BROKEN=pg_dump with BROKEN_CODE=1 start "$second"
+cmp "$home/.env" "$work/env" || same "the file without a backup" changed "as before"
+same "the keys without a backup" "$(made)" "$before"
+
+# A disk that is full after so many blocks, whose size depends on the shell. The comment makes the end of the
+# file, which is the key, the first that does not fit.
+full() (
+    trap '' 25
+    ulimit -f "$1"
+    shift
+    "$@"
+)
+full 1 head -c 5000 /dev/zero >"$work/block" 2>/dev/null || true
+block=$(wc -c <"$work/block")
+size=$(wc -c <"$home/.env")
+blocks=$((size / block + 1))
+{ printf '#%*s\n' $((blocks * block - size - 12)) "" && cat "$home/.env"; } >"$work/env"
+cat "$work/env" >"$home/.env"
+for limit in 1 "$blocks"; do
+    expect "a full disk after $limit blocks" 1 "" full "$limit" "$shell" "$home/start.sh" "$second" --no-backup
+    cmp "$home/.env" "$work/env" || same "the file on a full disk" changed "as before"
+done
+
+# The programs that are started, with what everybody on the computer can see of them.
+mkdir "$work/watched"
+for program in cat cp grep head mv sed tail tr; do
+    printf '#!/bin/sh\necho "$0 $*" >>"$WORK/programs.log"\nexec %s "$@"\n' "$(command -v $program)" \
+        >"$work/watched/$program"
+done
+chmod +x "$work/watched/"*
+# The last line without an end.
+grep -v '^NICHIKON_VERSION=' "$work/env" >"$home/.env"
+printf 'NICHIKON_VERSION=%s' "$second" >>"$home/.env"
+expect "a missing key" 0 "Added a key for notifications to $home/.env" \
+    with "PATH=$work/watched:$PATH" start "$second"
+same "the lines about it" "$(echo "$output" | grep -c 'key for notifications')" 1
+same "the added key" "$(key)" "$(tail -n 1 "$work/keys")"
+same "the version beside it" "$(sed -n 's/^NICHIKON_VERSION=//p' "$home/.env")" "$second"
+# shellcheck disable=SC2012
+same "who may read it" "$(ls -l "$home/.env" | cut -c1-10)" -rw-------
+rest | grep -v '^# *$' >"$work/rest-now"
+cmp "$work/rest" "$work/rest-now" || same "the rest of the file" changed "as before"
+grep -q "/sed " "$work/programs.log" || same "the watched programs" none some
+if grep -qFf "$work/keys" "$work/programs.log" "$work/docker.log"; then same "a key in the arguments" yes no; fi
+same "keys made with a network or a log" \
+    "$(grep '^run' "$work/docker.log" | grep -vc -e '--rm .*--network none --log-driver none ' || true)" 0
+same "with what" "$(grep '^run' "$work/docker.log" | tail -n 1 | sed 's/.* \(.* .*\)/\1/')" \
+    "nichikon-server:$second vapid-key"
+expect "back to the first version" 0 "is running" start "$first"
 
 # --- Backup -------------------------------------------------------------------------------------------------
 rm -rf "$home/backups"

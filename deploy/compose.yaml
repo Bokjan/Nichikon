@@ -18,6 +18,7 @@ services:
       DATABASE_URL: postgres://nichikon:${POSTGRES_PASSWORD:?missing in .env}@nichikon-postgres/nichikon
       TRUSTED_PROXY: ${TRUSTED_PROXY:-}
       NO_SERVICE_WORKER: ${NO_SERVICE_WORKER:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
     networks:
       database: {}
     read_only: true
