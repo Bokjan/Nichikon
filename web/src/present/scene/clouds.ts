@@ -67,6 +67,9 @@ function freeOf({ room, house, way }: Places) {
     : { isBelow, left: texts.right + 4, right: width, top: texts.top - 8, bottom: bottom - 4 };
 }
 
+/** How far above the texts of the sun a cloud beside them may reach. A little higher is the line above them. */
+const ABOVE_TEXTS = 6;
+
 export function cloudsOf(places: Places): readonly ScatteredCloud[] {
   const { isBelow, left, right, top, bottom } = freeOf(places);
   const { texts } = places.room;
@@ -79,8 +82,11 @@ export function cloudsOf(places: Places): readonly ScatteredCloud[] {
     let y = top + height * down;
     // None of them reaches the texts, also when it moves: it is on their right, or below them.
     if (y - high < texts.bottom + 4) {
-      if (x > texts.right) x = Math.max(x, texts.right + DRIFT + wide / 2);
-      else y = texts.bottom + 4 + high;
+      if (x > texts.right) {
+        x = Math.max(x, texts.right + DRIFT + wide / 2);
+        // With much sky, a share of it is a long way up.
+        y = Math.max(y, texts.top - ABOVE_TEXTS + high);
+      } else y = texts.bottom + 4 + high;
     }
     return { ...cloud, key: `${isBelow ? 'below' : 'beside'}${index}`, width: wide, x, y };
   });

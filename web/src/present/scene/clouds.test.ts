@@ -15,6 +15,9 @@ const ROOMS: [string, Room][] = [
   ['a phone', room(362, 316, 72, 145, 150)],
   ['a low card', room(430, 340, 71, 175, 141)],
   ['a dashboard', USUAL_ROOM],
+  ['a high card', room(350, 1190, 92, 145, 170)],
+  ['a very high card', room(350, 2090, 92, 145, 170)],
+  ['a very high and wider card', room(450, 2050, 92, 176, 179)],
 ];
 
 describe.each(ROOMS)('on %s', (_, room) => {
@@ -27,8 +30,8 @@ describe.each(ROOMS)('on %s', (_, room) => {
       const isBeside = x - wide / 2 - DRIFT >= texts.right;
       const isBelow = highest >= texts.bottom;
       expect(isBeside || isBelow, `${shape} at ${x}, ${highest}`).toBe(true);
-      // Not behind the line of the button either.
-      expect(highest).toBeGreaterThan(texts.top - 22);
+      // Not behind the line above them either, which is so far away.
+      expect(highest).toBeGreaterThan(texts.top - 8);
       expect(y).toBeLessThan(ground);
     }
   });

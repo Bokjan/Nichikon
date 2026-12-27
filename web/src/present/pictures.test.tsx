@@ -649,6 +649,26 @@ describe('the weather in the scenery', () => {
     });
   });
 
+  it('keeps the light of the clouds in place at midnight, and moves it slowly at dusk and dawn', async () => {
+    const weather = known({ cloud_cover_percent: 60 });
+    const lights = () =>
+      [...card().querySelectorAll('[class*=_cloud_] radialGradient')].map((light) =>
+        Number(light.getAttribute('cx')),
+      );
+    // Every minute from before sunset to after sunrise.
+    const start = NIGHT - 7 * 3_600_000;
+    const { rerender } = await open('scene', {}, { ...weather, minute: start });
+    let before = lights();
+    expect(before.length).toBeGreaterThan(0);
+    for (let minute = start; minute < start + 16 * 3_600_000; minute += 60_000) {
+      rerender(show({}, { ...weather, minute }));
+      lights().forEach((light, index) => {
+        expect(Math.abs(light - (before[index] ?? 0))).toBeLessThan(0.01);
+      });
+      before = lights();
+    }
+  });
+
   it('never says how bright it is: that is what the power does', async () => {
     const bright = () =>
       ['light', 'reflection'].map((name) =>

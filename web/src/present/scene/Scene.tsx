@@ -15,7 +15,7 @@ import { PictureWords } from '../PictureWords';
 import type { PictureProps } from '../pictures';
 import { coverOf, isOvercast } from './cover';
 import { BatteryUnit, Garden, House } from './House';
-import { type Hour, hourAt } from './hour';
+import { fromSunOf, type Hour, hourAt } from './hour';
 import { Lines } from './Lines';
 import { lampsOf, sunshineOf } from './light';
 import { Neighbourhood } from './Neighbourhood';
@@ -76,7 +76,13 @@ export default function Scene({
           <Sky {...{ id, places, hour, sunshine }} />
         </svg>
         {/* They have the colours of an hour. */}
-        {hour && <Clouds {...{ id, places, cover, sun }} sunshine={hour.isDay ? sunshine : 0} />}
+        {hour && (
+          <Clouds
+            {...{ id, places, cover, sun }}
+            fromSun={fromSunOf(hour)}
+            sunshine={hour.isDay ? sunshine : 0}
+          />
+        )}
         <svg className={styles.drawing} viewBox={view} aria-hidden="true">
           <Neighbourhood places={places} />
           {hour && (

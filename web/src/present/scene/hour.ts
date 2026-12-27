@@ -124,6 +124,12 @@ function moonAt(time: number, down: number, observer: Observer): Moon | null {
 }
 
 /**
+ * How much the light comes from the side of the sun, from 0 to 1. None of it at night, when the sun goes from where it
+ * went down to where it comes up. Until it is dusk and from dawn on, it is all of it.
+ */
+export const fromSunOf = ({ from, part }: Hour) => (from === 'night' ? part : 1);
+
+/**
  * What the sky of a home looks like, by its clock, without the weather. It is decoration: where the home is, is known
  * roughly or not at all.
  */

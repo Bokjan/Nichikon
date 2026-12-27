@@ -18,6 +18,8 @@ interface CloudsProps {
   places: Places;
   cover: Cover | null;
   sun: Point;
+  /** How much of the light on them comes from its side, from 0 to 1. The rest is from the middle. */
+  fromSun: number;
   /** From 0 to 1. None if the sun is not up. */
   sunshine: number;
 }
@@ -30,20 +32,21 @@ const Fade = ({ isShown, children }: { isShown: boolean; children: ReactNode }) 
 );
 
 /** Between the sky with what is up there, and the hills. */
-export function Clouds({ id, places, cover, sun, sunshine }: CloudsProps) {
+export function Clouds({ id, places, cover, sun, fromSun, sunshine }: CloudsProps) {
   const clouds = cover?.clouds ?? 0;
   const isGrey = isOvercast(clouds);
+  const light = { sun: round(sun.x), fromSun: round3(fromSun) };
   return (
     <>
       <Fade isShown={isGrey}>
         <div className={styles.veil} />
       </Fade>
-      <Scattered id={id} places={places} clouds={isGrey ? 0 : clouds} sun={round(sun.x)} />
+      <Scattered id={id} places={places} clouds={isGrey ? 0 : clouds} {...light} />
       <Fade isShown={!isGrey && clouds > 0 && sunshine > 0}>
         <Shimmer {...{ id, places, sun }} />
       </Fade>
       <Fade isShown={isGrey}>
-        <Ceiling id={id} places={places} sun={round(sun.x)} />
+        <Ceiling id={id} places={places} {...light} />
       </Fade>
       <Fade isShown={cover?.falling?.what === 'snow'}>
         <div className={styles.snowy} />
@@ -64,26 +67,28 @@ const box = (x: number, y: number, width: number, height: number) =>
     '--h': round(height),
   }) as CSSProperties;
 
+/** Where the sun is across the card, and how much of the light comes from there. */
+interface Light {
+  sun: number;
+  fromSun: number;
+}
+
 const Scattered = memo(function Scattered({
   id,
   places,
   clouds,
-  sun,
-}: {
-  id: string;
-  places: Places;
-  clouds: number;
-  sun: number;
-}) {
+  ...light
+}: Light & { id: string; places: Places; clouds: number }) {
   return cloudsOf(places).map(({ key, ...cloud }, index) => (
     <Fade key={key} isShown={clouds >= cloud.from && clouds < cloud.until}>
-      <OneCloud {...cloud} id={`${id}${key}`} index={index} sun={sun} />
+      <OneCloud {...cloud} id={`${id}${key}`} index={index} {...light} />
     </Fade>
   ));
 });
 
 /** From how far to the side the light comes, from -1 at the left to 1. */
-const sideOf = (x: number, sun: number) => round3(Math.max(-1, Math.min((sun - x) / 120, 1)));
+const sideOf = (x: number, { sun, fromSun }: Light) =>
+  round3(fromSun * Math.max(-1, Math.min((sun - x) / 120, 1)));
 
 /**
  * Its outline, which is in the shade at the lower edge, with light on each of its round parts, and a lower row of them in
@@ -98,13 +103,13 @@ function OneCloud({
   far,
   isTurned,
   index,
-  sun,
   isGrey,
-}: Omit<Cloud, 'key'> & { id: string; index: number; sun: number; isGrey?: boolean }) {
+  ...light
+}: Omit<Cloud, 'key'> & Light & { id: string; index: number; isGrey?: boolean }) {
   const { width: wide, height, outline, puffs, front } = SHAPES[shape];
   const scale = width / wide;
   // On the drawing, which may be turned.
-  const side = (isTurned ? -1 : 1) * sideOf(x, sun);
+  const side = (isTurned ? -1 : 1) * sideOf(x, light);
   return (
     <svg
       className={styles.cloud}
@@ -162,14 +167,10 @@ function OneCloud({
 const Ceiling = memo(function Ceiling({
   id,
   places,
-  sun,
-}: {
-  id: string;
-  places: Places;
-  sun: number;
-}) {
+  ...light
+}: Light & { id: string; places: Places }) {
   return greysOf(places).map(({ key, ...cloud }, index) => (
-    <OneCloud key={key} {...cloud} id={`${id}${key}`} index={index} sun={sun} isGrey />
+    <OneCloud key={key} {...cloud} id={`${id}${key}`} index={index} {...light} isGrey />
   ));
 });
 
@@ -195,7 +196,7 @@ function Shimmer({ id, places, sun }: Pick<CloudsProps, 'id' | 'places' | 'sun'>
 }
 
 /** The sun behind the clouds, which are thin there if much is generated. */
-function Glow({ id, places, sun, sunshine }: Omit<CloudsProps, 'cover'>) {
+function Glow({ id, places, sun, sunshine }: Omit<CloudsProps, 'cover' | 'fromSun'>) {
   const radius = places.disc * 6;
   return (
     <svg

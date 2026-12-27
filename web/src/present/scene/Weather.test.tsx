@@ -14,6 +14,7 @@ const show = (room: Room, clouds: number) => (
     places={placesOf(room)}
     cover={{ clouds, falling: null }}
     sun={{ x: 200, y: 100 }}
+    fromSun={1}
     sunshine={0.5}
   />
 );
