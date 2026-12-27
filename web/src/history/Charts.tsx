@@ -43,11 +43,6 @@ import { type ComparisonData, hasRoom, otherIn, type PeriodData, usePartOfWeek }
 
 const MINUTE_MS = 60_000;
 
-/** Heights in rem. The last one has the hours of a day below it. */
-const HEIGHTS = [11, 8.5, 8.5, 7.25] as const;
-/** Beside another period, generation and consumption have a chart each. Four lines would be too many. */
-const COMPARED_HEIGHTS = [8.5, 8.5, 8.5, 8.5, 7.25] as const;
-
 interface CourseProps {
   data: PeriodData;
   /** The period before, for as long as the curves of this one are not there. */
@@ -70,7 +65,7 @@ export const Course = memo(function Course(props: CourseProps) {
   const { value: power, hasFailed } = all;
   const curves = power ?? (hasFailed ? null : (picture?.power?.value ?? null));
   const isWeek = period.kind === 'week';
-  const height = stackHeight(hasRoom(data.comparison) ? COMPARED_HEIGHTS : HEIGHTS);
+  const height = hasRoom(data.comparison) ? COMPARED_HEIGHT : HEIGHT;
 
   const zoom = useZoom(`${period.kind} ${period.from}`);
   const starts = useMemo(
@@ -316,24 +311,35 @@ function comparedRows(rows: readonly Value[], others: readonly Value[] | null): 
 
 type Colors = Pick<Series, 'color' | 'above' | 'below'>;
 
-/** What the charts show if there is another period behind them, in their order. */
+/**
+ * What the charts show if there is another period behind them, in their order. Generation and consumption have a chart
+ * each, since four lines would be too many.
+ */
 const COMPARED = [
   {
     ...{ place: 'solar', keys: [{ place: 'solar', name: '発電' }], colors: { color: '--solar' } },
-    of: (power) => power.pv_power_w,
+    ...{ height: 8.5, of: (power) => power.pv_power_w },
   },
   {
     ...{ place: 'house', keys: [{ place: 'house', name: '消費' }], colors: { color: '--house' } },
-    of: (power) => power.house_power_w,
+    ...{ height: 8.5, of: (power) => power.house_power_w },
   },
-  { place: 'grid', ...BOTH_WAYS.grid, isSigned: true, of: (power) => power.grid_power_w },
-  { place: 'battery', ...BOTH_WAYS.battery, isSigned: true, of: (power) => power.battery_power_w },
+  {
+    ...{ place: 'grid', ...BOTH_WAYS.grid, isSigned: true },
+    ...{ height: 8.5, of: (power) => power.grid_power_w },
+  },
+  {
+    ...{ place: 'battery', ...BOTH_WAYS.battery, isSigned: true },
+    ...{ height: 8.5, of: (power) => power.battery_power_w },
+  },
 ] as const satisfies readonly {
   /** That of the other period. */
   place: Key['place'];
   keys: readonly Key[];
   colors: Colors;
   isSigned?: boolean;
+  /** In rem. */
+  height: number;
   of: (power: Power) => readonly (number | null)[];
 }[];
 
@@ -360,14 +366,13 @@ function comparedChartsOf(
   };
   /** Without a name, there is no other period, and only the room for it. */
   const paleOf = (place: Key['place']) => (name === null ? {} : { pale: { place, name } });
-  const flows = COMPARED.map((one, position): Chart => {
-    const { place, keys, colors, of } = one;
+  const flows = COMPARED.map((one): Chart => {
+    const { place, keys, colors, height, of } = one;
     const isSigned = 'isSigned' in one;
     const inUnit = isSigned ? inSignedKw : inKw;
     const [values, others] = [of(power), other && of(other)];
     return {
-      ...{ keys, ...paleOf(place), unit: 'kW' },
-      height: COMPARED_HEIGHTS[position] ?? 0,
+      ...{ keys, ...paleOf(place), unit: 'kW', height },
       series: [
         { ...colors, values: inUnit(values), isArea: true, meaning: mine.power },
         ...behind(colors, others && inUnit(others), theirs?.power),
@@ -402,7 +407,8 @@ function chargeOf(power: Power): Chart {
   return {
     keys: [{ place: 'battery', name: '蓄電池の残量' }],
     unit: '%',
-    height: HEIGHTS[3],
+    // The hours of a day are below it.
+    height: 7.25,
     series: [
       {
         ...{ color: '--battery', values: power.soc_percent },
@@ -425,7 +431,7 @@ function chartsOf(power: Power): Chart[] {
         { place: 'house', name: '消費' },
       ],
       unit: 'kW',
-      height: HEIGHTS[0],
+      height: 11,
       series: [
         { color: '--solar', values: inKw(pv_power_w), ...shape },
         { color: '--house', values: inKw(house_power_w), meaning: meaning.power },
@@ -440,20 +446,31 @@ function chartsOf(power: Power): Chart[] {
     {
       keys: BOTH_WAYS.grid.keys,
       unit: 'kW',
-      height: HEIGHTS[1],
+      height: 8.5,
       series: [{ ...BOTH_WAYS.grid.colors, values: inSignedKw(grid_power_w), ...shape }],
       scaleOf: (from, to, { side }) => signedPowerScale(grid_power_w.slice(from, to), side),
     },
     {
       keys: BOTH_WAYS.battery.keys,
       unit: 'kW',
-      height: HEIGHTS[2],
+      height: 8.5,
       series: [{ ...BOTH_WAYS.battery.colors, values: inSignedKw(battery_power_w), ...shape }],
       scaleOf: (from, to, { side }) => signedPowerScale(battery_power_w.slice(from, to), side),
     },
     chargeOf(power),
   ];
 }
+
+/** Charts are as high without values as with them. */
+const NO_POWER: Power = {
+  ...{ start: '', end: '', step_s: 60 },
+  ...{ pv_power_w: [], pv_power_max_w: [], house_power_w: [], house_power_max_w: [] },
+  ...{ grid_power_w: [], battery_power_w: [], soc_percent: [], dischargeable_wh: [] },
+};
+const heightOf = (charts: readonly Chart[]) => stackHeight(charts.map(({ height }) => height));
+/** Of all charts, in rem, for what takes their place. */
+const HEIGHT = heightOf(chartsOf(NO_POWER));
+const COMPARED_HEIGHT = heightOf(comparedChartsOf(NO_POWER, 0, null, null));
 
 interface DaysProps {
   /** Where each of them begins, and at last, where the week ends. */

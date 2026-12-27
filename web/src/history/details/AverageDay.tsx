@@ -23,19 +23,20 @@ import { HOURS } from './knownHours';
 import { Loading } from './parts';
 import type { DayHours } from './useDayHours';
 
-/** In rem. */
-const HEIGHTS = [8, 8] as const;
-const HEIGHT = stackHeight(HEIGHTS) + 1.5;
-
 const SHOWN = [
-  { place: 'house', color: '--house', name: '消費', of: (item) => item.house_wh },
-  { place: 'solar', color: '--solar', name: '発電', of: (item) => item.pv_wh },
+  { place: 'house', color: '--house', name: '消費', height: 8, of: (item) => item.house_wh },
+  { place: 'solar', color: '--solar', name: '発電', height: 8, of: (item) => item.pv_wh },
 ] as const satisfies readonly {
   place: Row['place'];
   color: Color;
   name: string;
+  /** In rem. */
+  height: number;
   of: (item: EnergyItem) => number | null;
 }[];
+
+/** Of all of it, with the hours below the charts. */
+const HEIGHT = stackHeight(SHOWN.map(({ height }) => height)) + 1.5;
 
 interface Props {
   period: Period;
@@ -163,14 +164,14 @@ function Averages({ period, averages, isOver, hasUnknown, switches }: AveragesPr
 const LINES = [6, 12, 18];
 
 function chartOf({ weekdays, weekends }: Pair, index: number): BarsOf {
-  const { place, color, name } = SHOWN[index] ?? SHOWN[0];
+  const { place, color, name, height } = SHOWN[index] ?? SHOWN[0];
   const inKwh = ({ values }: Average) => values.map((value) => value && value / 1000);
   const hasWeekends = isStarted(weekends);
   const all = [weekdays.values, ...(hasWeekends ? [weekends.values] : [])];
   return {
     keys: [{ place, name: `${name}（平日）` }],
     ...(hasWeekends && { pale: { place, name: '土日' } }),
-    ...{ unit: 'kWh', height: HEIGHTS[index] ?? 0, write: String },
+    ...{ unit: 'kWh', height, write: String },
     series: [
       { color, values: inKwh(weekdays) },
       ...(hasWeekends ? [{ color, values: inKwh(weekends), isPale: true }] : []),

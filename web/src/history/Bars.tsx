@@ -46,12 +46,6 @@ import {
 } from './rows';
 import { type ComparisonData, hasRoom, otherIn, type PeriodData } from './usePeriod';
 
-/** Heights in rem. */
-const HEIGHTS = [11, 8.5, 8.5] as const;
-/** Beside another period, generation and consumption have a chart each: on a phone, 31 days have no room for four
- * bars each. */
-const COMPARED_HEIGHTS = [8.5, 8.5, 8.5, 8.5] as const;
-
 /** What differs between hours, days, months and years. */
 const UNITS = {
   hour: {
@@ -90,7 +84,7 @@ export const BarCourse = memo(function BarCourse(props: SectionProps) {
   const drawn = value === null ? (hasFailed ? null : picture) : data;
   const { unit } = KINDS[period.kind];
   const { each, it } = UNITS[unit];
-  const height = stackHeight(hasRoom(data.comparison) ? COMPARED_HEIGHTS : HEIGHTS);
+  const height = hasRoom(data.comparison) ? COMPARED_HEIGHT : HEIGHT;
   return (
     <Frame
       {...{ period, asOf, site, hasFailed, height }}
@@ -359,22 +353,25 @@ const write = (value: number) => formatEnergy(Math.round(value * 1000));
 
 type Colors = Pick<Series, 'color' | 'above' | 'below'>;
 
-/** The charts of one quantity, or of two that go opposite ways. */
+/**
+ * The charts of one quantity, or of two that go opposite ways. Beside another period, generation and consumption have a
+ * chart each: on a phone, 31 days have no room for four bars each.
+ */
 const FLOWS = [
   {
     ...{ place: 'solar', keys: [{ place: 'solar', name: '発電' }], colors: { color: '--solar' } },
-    up: (item) => item.pv_wh,
+    ...{ height: 8.5, up: (item) => item.pv_wh },
   },
   {
     ...{ place: 'house', keys: [{ place: 'house', name: '消費' }], colors: { color: '--house' } },
-    up: (item) => item.house_wh,
+    ...{ height: 8.5, up: (item) => item.house_wh },
   },
   {
-    ...{ place: 'grid', ...BOTH_WAYS.grid },
+    ...{ place: 'grid', ...BOTH_WAYS.grid, height: 8.5 },
     ...{ up: (item) => item.sold_wh, down: (item) => item.bought_wh },
   },
   {
-    ...{ place: 'battery', ...BOTH_WAYS.battery },
+    ...{ place: 'battery', ...BOTH_WAYS.battery, height: 8.5 },
     ...{ up: (item) => item.charged_wh, down: (item) => item.discharged_wh },
   },
 ] as const satisfies readonly {
@@ -382,6 +379,8 @@ const FLOWS = [
   place: Key['place'];
   keys: readonly Key[];
   colors: Colors;
+  /** In rem. */
+  height: number;
   up: (item: EnergyItem) => number | null;
   down?: (item: EnergyItem) => number | null;
 }[];
@@ -396,16 +395,14 @@ function chartsOf(items: Items, isOpen: boolean, unit: Unit): BarsOf[] {
   const both = [of(solar.up), of(house.up)];
   return [
     {
-      ...{ keys: [...solar.keys, ...house.keys], unit: 'kWh', height: HEIGHTS[0], write },
+      ...{ keys: [...solar.keys, ...house.keys], unit: 'kWh', height: 11, write },
       series: [solar, house].map(({ colors, up }) => ({
         ...colors,
         values: inKwh(of(up).values),
       })),
       scaleOf: scaleOf(both, unit),
     },
-    ...others.map((flow, index) =>
-      bothWays(flow, HEIGHTS[index + 1] ?? 0, [{ items, isOpen }], unit),
-    ),
+    ...others.map((flow) => bothWays(flow, [{ items, isOpen }], unit)),
   ];
 }
 
@@ -432,17 +429,16 @@ interface Shown {
  * other period, and only the room for it.
  */
 function comparedChartsOf(both: readonly Shown[], name: string | null, unit: Unit): BarsOf[] {
-  return FLOWS.map((flow, index) => {
-    const height = COMPARED_HEIGHTS[index] ?? 0;
+  return FLOWS.map((flow) => {
     const pale = name === null ? {} : { pale: { place: flow.place, name } };
-    if ('down' in flow) return { ...bothWays(flow, height, both, unit), ...pale };
+    if ('down' in flow) return { ...bothWays(flow, both, unit), ...pale };
     const lists = both.map(
       ({ items, isOpen }): Weighed => ({
         ...{ values: amountsOf(items, flow.up), isSummed: areSummed(items), isOpen },
       }),
     );
     return {
-      ...{ keys: flow.keys, ...pale, unit: 'kWh', height, write },
+      ...{ keys: flow.keys, ...pale, unit: 'kWh', height: flow.height, write },
       series: lists.map(({ values }, index) => ({
         ...{ ...flow.colors, values: inKwh(values), isPale: index > 0 },
       })),
@@ -451,15 +447,15 @@ function comparedChartsOf(both: readonly Shown[], name: string | null, unit: Uni
   });
 }
 
+const heightOf = (charts: readonly BarsOf[]) => stackHeight(charts.map(({ height }) => height));
+/** Of all charts, in rem, for what takes their place. It is the same without values, and for all units. */
+const HEIGHT = heightOf(chartsOf([], false, 'day'));
+const COMPARED_HEIGHT = heightOf(comparedChartsOf([], null, 'day'));
+
 type BothWays = Extract<(typeof FLOWS)[number], { down: unknown }>;
 
 /** A chart of what went one way above 0, and of what went the other way below. */
-function bothWays(
-  { keys, colors, up, down }: BothWays,
-  height: number,
-  all: readonly Shown[],
-  unit: Unit,
-) {
+function bothWays({ keys, colors, height, up, down }: BothWays, all: readonly Shown[], unit: Unit) {
   const { color, above = color, below = color }: Colors = colors;
   const sides = all.flatMap(({ items, isOpen }, index) => {
     const isSummed = areSummed(items);

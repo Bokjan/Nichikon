@@ -568,6 +568,21 @@ describe('the average day', () => {
       .slice(-2)
       .map(({ series }) => series.map(({ values }) => values[7] ?? null));
 
+  it('has a place as high as its charts before they come', async () => {
+    isWide = true;
+    const heights = () =>
+      [...item(AVERAGE).querySelectorAll<HTMLElement>('[style*=height]')]
+        .map(({ style }) => style.height)
+        .filter((height) => height !== '');
+    server.overrides.set('GET /api/v1/sites/1/energy', () => failure(500, 'internal'));
+    await open(MONTH);
+    // With the legends, and with the hours below.
+    expect(heights()).toEqual(['20.5rem']);
+    server.overrides.clear();
+    await pass(60_000);
+    expect(heights()).toEqual(['1.5rem', '8rem', '1.5rem', '8rem']);
+  });
+
   it('has weekdays and weekends beside each other', async () => {
     isWide = true;
     server.items = (start, unit) => {

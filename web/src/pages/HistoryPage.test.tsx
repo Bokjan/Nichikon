@@ -157,6 +157,36 @@ const notices = () =>
     .filter((text) => /履歴を/.test(text));
 const value = () => screen.getByRole('slider').getAttribute('aria-valuetext');
 
+describe('the place of the charts', () => {
+  const heights = () =>
+    [
+      ...screen
+        .getByRole('region', { name: '推移' })
+        .querySelectorAll<HTMLElement>('[style*=height]'),
+    ]
+      .map(({ style }) => style.height)
+      .filter((height) => height !== '')
+      .map(Number.parseFloat);
+  /** With the legend above each of them. */
+  const LEGEND = 1.5;
+
+  it.each([
+    ['day/2026-12-20', [11, 8.5, 8.5, 7.25]],
+    ['day/2026-12-20?compare=previous', [8.5, 8.5, 8.5, 8.5, 7.25]],
+    ['month/2026-11-01', [11, 8.5, 8.5]],
+    ['month/2026-11-01?compare=previous', [8.5, 8.5, 8.5, 8.5]],
+  ])('is as high as they are before they come: %s', async (path, all) => {
+    const what = path.startsWith('day') ? 'power' : 'energy';
+    server.overrides.set(`GET /api/v1/sites/1/${what}`, () => failure(500, 'internal'));
+    await open(`/sites/1/history/${path}`);
+    const parts = all.flatMap((height) => [LEGEND, height]);
+    expect(heights()).toEqual([parts.reduce((a, b) => a + b)]);
+    server.overrides.clear();
+    await pass(MINUTE);
+    expect(heights()).toEqual(parts);
+  });
+});
+
 describe('the address', () => {
   it('leads to the present day without a date', async () => {
     await open('/sites/1');
