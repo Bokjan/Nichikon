@@ -6,7 +6,6 @@ use std::fmt;
 const TABLE: &[u8] = include_bytes!("../../data/postal_codes.bin");
 
 /// Cells in a degree.
-#[allow(dead_code)]
 const CELLS: f64 = 20.0;
 
 /// A Japanese postal code of 7 digits, whether there is one or not.
@@ -49,7 +48,6 @@ pub(crate) struct Cell {
     column: i32,
 }
 
-#[allow(dead_code)]
 impl Cell {
     /// Latitude and longitude of its middle.
     pub fn middle(self) -> (f64, f64) {

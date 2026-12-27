@@ -2,12 +2,15 @@
 # Runs everything together for development: the database, a simulated device, the collector, the
 # server and the pages. Ctrl-C stops all of it.
 #
-#   scripts/dev-stack.sh [--built] [--push] [--reset | --history]
+#   scripts/dev-stack.sh [--built] [--push] [--weather] [--reset | --history]
 #
 # --built  The server delivers the pages itself, as in production. Without it, Vite does, and a
 #          change in web/src is seen at once.
 # --push   With notifications. They then go to the REAL push services of the browsers (Apple, Google,
 #          Mozilla, Microsoft). Without it, the server has no key and cannot send anything.
+# --weather
+#          Asks the REAL Open-Meteo for the weather of a home that has a postal code. Enter that of a
+#          public place, not your own. Without it, the weather is only guessed.
 # --reset  Begin anew, for example after a migration has been changed.
 # --history
 #          Begin anew as well, but with five years of made-up history, which take about 20 seconds.
@@ -43,24 +46,26 @@ device_port=13610
 # The made-up device, whose manufacturer code is the usual one.
 device_id=FE00006C53494D554C41544F5230303031
 
-# Not whatever the caller has: only --push may lead to messages.
-unset VAPID_PRIVATE_KEY
+# Not whatever the caller has: only --push may lead to messages, and only --weather to requests.
+unset VAPID_PRIVATE_KEY WEATHER
 
 built=
 push=
+weather=
 reset=
 history=
 for argument in "$@"; do
     case $argument in
     --built) built=1 ;;
     --push) push=1 ;;
+    --weather) weather=1 ;;
     --reset) reset=1 ;;
     --history)
         reset=1
         history=1
         ;;
     *)
-        echo "Usage: $0 [--built] [--push] [--reset | --history]" >&2
+        echo "Usage: $0 [--built] [--push] [--weather] [--reset | --history]" >&2
         exit 2
         ;;
     esac
@@ -177,7 +182,8 @@ if [ -n "$push" ]; then
 fi
 # Cookies without Secure, because Safari does not accept those over plain HTTP, not even from
 # localhost.
-start server "$target/nichikon-server" --listen "127.0.0.1:$port" --insecure-cookies
+start server "$target/nichikon-server" --listen "127.0.0.1:$port" --insecure-cookies \
+    ${weather:+--weather}
 unset VAPID_PRIVATE_KEY
 COLLECTOR_TOKEN=$(cat "$token")
 export COLLECTOR_TOKEN

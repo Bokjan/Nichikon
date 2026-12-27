@@ -6,11 +6,15 @@ use tracing::info;
 use utoipa::ToSchema;
 
 use super::{
-    access::{self, OwnerAccess},
+    access::{self, OwnerAccess, SiteAccess},
     error::{ApiError, ErrorBody, ErrorCode},
     sites::NOBODY,
 };
-use crate::{SiteId, accounts, server::AppState, weather::PostalCode};
+use crate::{
+    SiteId, accounts,
+    server::AppState,
+    weather::{Cell, Intensity, PostalCode, Precipitation, Sky},
+};
 
 /// Where a home is. Does not implement `Debug`, because only the owner may know.
 #[derive(Serialize, ToSchema)]
@@ -128,4 +132,98 @@ async fn change(
     });
     changed.await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// The present weather at a home. What is not known is `null`, and then nothing should be shown of it: it does not
+/// mean that the sky is clear.
+#[derive(Serialize, ToSchema)]
+pub struct Weather {
+    /// `null` if nothing is known.
+    #[schema(required)]
+    source: Option<WeatherSource>,
+    /// How much of the sky is covered by clouds.
+    #[schema(required, maximum = 100)]
+    cloud_cover_percent: Option<u8>,
+    #[schema(required)]
+    precipitation: Option<Precipitation>,
+    /// `null` also if nothing falls.
+    #[schema(required)]
+    intensity: Option<Intensity>,
+    /// Where the sun and the moon are seen from. `null` if the home has no postal code.
+    #[schema(required)]
+    position: Option<Position>,
+}
+
+/// Where the weather is from. `forecast`: Open-Meteo, for the place of the home. Whoever shows this has to show a link
+/// to https://open-meteo.com/ beside it. `generation`: guessed from what the solar panels generate, so nothing is
+/// known about rain and snow.
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum WeatherSource {
+    Forecast,
+    #[expect(dead_code, reason = "comes with the guess")]
+    Generation,
+}
+
+/// Rounded to whole degrees, which is about 100 km. That is enough for the sun and the moon, and everybody with whom
+/// the home is shared can see it.
+#[derive(Serialize, ToSchema)]
+pub struct Position {
+    /// Degrees to the north.
+    latitude: i32,
+    /// Degrees to the east.
+    longitude: i32,
+}
+
+impl From<Cell> for Position {
+    fn from(cell: Cell) -> Self {
+        let (latitude, longitude) = cell.whole_degrees();
+        Self {
+            latitude,
+            longitude,
+        }
+    }
+}
+
+/// The weather
+///
+/// At this moment. If the home has a postal code, a weather service is asked for it, but only if nobody has done so
+/// within the last 15 minutes. If the service does not answer, its last answer counts for an hour. This can take up to
+/// 3 seconds; an answer that takes longer is there the next time.
+#[utoipa::path(
+    get,
+    path = "/sites/{id}/weather",
+    params(("id" = i64, Path, description = "Number of the site")),
+    responses(
+        (status = 200, description = "What is known of the weather, possibly nothing", body = Weather),
+        (status = 401, description = "`unauthenticated`", body = ErrorBody),
+        (status = 404, description = "`not_found`, also if the user may not see the site", body = ErrorBody),
+        (status = 500, description = "`internal`", body = ErrorBody),
+        (status = 503, description = "`unavailable`", body = ErrorBody),
+    )
+)]
+pub async fn get_weather(
+    State(app): State<AppState>,
+    access: SiteAccess,
+) -> Result<Json<Weather>, ApiError> {
+    let code = accounts::postal_code(&app.pool, access.site).await?;
+    let cell = code.and_then(PostalCode::cell);
+    let forecast = match cell {
+        Some(cell) => app.forecasts.at(cell).await,
+        None => None,
+    };
+    let source = forecast.map(|_| WeatherSource::Forecast);
+    let sky = forecast.unwrap_or_default();
+    let Sky {
+        cloud_cover,
+        precipitation,
+        intensity,
+    } = sky;
+    Ok(Json(Weather {
+        source,
+        cloud_cover_percent: cloud_cover,
+        precipitation,
+        intensity,
+        position: cell.map(Into::into),
+    }))
 }

@@ -866,6 +866,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sites/{id}/weather": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The weather
+         * @description At this moment. If the home has a postal code, a weather service is asked for it, but only if nobody has done so
+         *     within the last 15 minutes. If the service does not answer, its last answer counts for an hour. This can take up to
+         *     3 seconds; an answer that takes longer is there the next time.
+         */
+        get: operations["get_weather"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1230,6 +1252,12 @@ export interface components {
          * @enum {string}
          */
         Grid: "connected" | "islanded";
+        /**
+         * @description How strongly it rains or snows, by the words of the Japan Meteorological Agency. `light` is less than 3 mm
+         *     of rain or 1 cm of snow in an hour, and `heavy` at least 10 mm or 3 cm.
+         * @enum {string}
+         */
+        Intensity: "light" | "moderate" | "heavy";
         /** @description An invitation that can still be used, without its link. */
         Invitation: {
             /** Format: date-time */
@@ -1502,6 +1530,22 @@ export interface components {
         /** @description Says only that the connection works. */
         Ping: Record<string, never>;
         /**
+         * @description Rounded to whole degrees, which is about 100 km. That is enough for the sun and the moon, and everybody with whom
+         *     the home is shared can see it.
+         */
+        Position: {
+            /**
+             * Format: int32
+             * @description Degrees to the north.
+             */
+            latitude: number;
+            /**
+             * Format: int32
+             * @description Degrees to the east.
+             */
+            longitude: number;
+        };
+        /**
          * @description Power and charge at regular steps. The value at index `i` of each array belongs to the time
          *     from `start` + `i` × `step_s` on. It is `null` if nothing was measured.
          */
@@ -1536,6 +1580,11 @@ export interface components {
              */
             step_s: number;
         };
+        /**
+         * @description What falls from the sky. `none`: it is known that nothing does.
+         * @enum {string}
+         */
+        Precipitation: "none" | "rain" | "snow";
         /** @description Which browsers get notifications with this login. */
         PushState: {
             /**
@@ -1812,6 +1861,28 @@ export interface components {
             /** @description In the order of their numbers. */
             users: components["schemas"]["User"][];
         };
+        /**
+         * @description The present weather at a home. What is not known is `null`, and then nothing should be shown of it: it does not
+         *     mean that the sky is clear.
+         */
+        Weather: {
+            /**
+             * Format: int32
+             * @description How much of the sky is covered by clouds.
+             */
+            cloud_cover_percent: number | null;
+            intensity: components["schemas"]["Intensity"] | null;
+            position: components["schemas"]["Position"] | null;
+            precipitation: components["schemas"]["Precipitation"] | null;
+            source: components["schemas"]["WeatherSource"] | null;
+        };
+        /**
+         * @description Where the weather is from. `forecast`: Open-Meteo, for the place of the home. Whoever shows this has to show a link
+         *     to https://open-meteo.com/ beside it. `generation`: guessed from what the solar panels generate, so nothing is
+         *     known about rain and snow.
+         * @enum {string}
+         */
+        WeatherSource: "forecast" | "generation";
     };
     responses: never;
     parameters: never;
@@ -5436,6 +5507,65 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `not_found`, also if the user may not see the site */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `internal` */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unavailable` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_weather: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Number of the site */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What is known of the weather, possibly nothing */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Weather"];
                 };
             };
             /** @description `unauthenticated` */

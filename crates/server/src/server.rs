@@ -39,6 +39,7 @@ use crate::{
     minutes::{self, Finished, Minutes},
     notifier::{Courier, Teller},
     partitions, push, resets, rollup,
+    weather::Forecasts,
 };
 
 /// Time for a client to take the rest of the last answer on its connection.
@@ -87,6 +88,7 @@ pub(crate) struct AppState {
     /// Notifications that users have sent to themselves for a test. All of them count, and as many are allowed
     /// as wrong passwords.
     pub push_tests: Arc<Attempts>,
+    pub forecasts: Arc<Forecasts>,
     pub streams: Arc<Streams>,
     /// Cancelled when the server is to stop.
     pub shutdown: CancellationToken,
@@ -120,6 +122,13 @@ impl AppState {
             refused_push_services: Arc::new(RefusalLog::new("push services")),
             push: None,
             push_tests: Arc::new(Attempts::new(limits)),
+            forecasts: Arc::new(Forecasts::new(
+                &crate::WeatherService::default(),
+                crate::WeatherTiming::default(),
+                Clock::default(),
+                Default::default(),
+                Default::default(),
+            )),
             streams: Arc::new(Streams::new(0)),
             shutdown: Default::default(),
             tasks: Default::default(),
@@ -153,6 +162,14 @@ impl Server {
         let push = config.push_key.clone();
         let push =
             push.map(|key| push::Sender::new(key, config.push_services.clone(), config.clock));
+        let (tasks, shutdown) = (TaskTracker::new(), CancellationToken::new());
+        let forecasts = Forecasts::new(
+            &config.weather_service,
+            config.weather,
+            config.clock,
+            tasks.clone(),
+            shutdown.clone(),
+        );
         let app = AppState {
             pool,
             hub: Hub::new(config.live),
@@ -172,9 +189,10 @@ impl Server {
             refused_push_services: Arc::new(RefusalLog::new("push services")),
             push: push.map(Arc::new),
             push_tests: Arc::new(Attempts::new(config.login)),
+            forecasts: Arc::new(forecasts),
             streams: Arc::new(Streams::new(config.limits.streams_per_user)),
-            shutdown: CancellationToken::new(),
-            tasks: TaskTracker::new(),
+            shutdown,
+            tasks,
             #[cfg(feature = "web")]
             page_version: crate::web::version(crate::web::FILES),
             #[cfg(not(feature = "web"))]

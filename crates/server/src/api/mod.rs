@@ -144,6 +144,7 @@ fn endpoints() -> OpenApiRouter<AppState> {
             weather::put_postal_code,
             weather::delete_postal_code
         ))
+        .routes(routes!(weather::get_weather))
         .routes(routes!(settings::issue_credential))
         .routes(routes!(settings::revoke_credential))
         .routes(routes!(settings::register_device))

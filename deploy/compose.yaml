@@ -19,6 +19,8 @@ services:
       TRUSTED_PROXY: ${TRUSTED_PROXY:-}
       NO_SERVICE_WORKER: ${NO_SERVICE_WORKER:-}
       VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      # On, unless .env has the line. An empty one turns it off too.
+      WEATHER: ${WEATHER-on}
     networks:
       database: {}
     read_only: true

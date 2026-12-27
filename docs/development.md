@@ -25,6 +25,7 @@ This builds and starts the database, a simulated device, the collector, the serv
 | (none) | Vite serves the pages, so a change in `web/src` is seen at once |
 | `--built` | The server serves the built pages, as in production. Only then do the Content-Security-Policy and the service worker apply |
 | `--push` | With a key for notifications, which **then go to the real push services**. Without it, nothing can be sent, also if the environment has a key |
+| `--weather` | Asks the **real Open-Meteo** for the weather of a home that has a postal code. Enter that of a public place, such as `1000001`. Without it, the weather is guessed |
 | `--reset` | Begin with an empty database, for example after a change of a migration |
 | `--history` | The same, with five years of made-up history (about 20 seconds more). It stays until the next `--reset` or `--history` |
 
@@ -84,6 +85,7 @@ The tests create the databases `nichikon_test_1` to `nichikon_test_4` on that se
 
 - **Every behaviour gets a test.** For login and permissions, the calculation of energy, the storage of data, and the recovery after an interruption, also check that the test fails when the behaviour is removed: errors there are not noticed, or cannot be repaired later. Layout and appearance are checked by looking at the screens, at the widths of a phone and a PC.
 - **No test reaches a real push service.** A server in a test knows none unless it is told to (`ServerConfig::push_services`), and then a made-up one on this computer (`tests/integration/push_service.rs`), whose browsers can decrypt. To look at the pages, replace `PushManager.prototype.subscribe` before they load, since a real one registers with the maker of the browser. The worker shows a message with `ServiceWorker.deliverPushMessage` of the DevTools protocol.
+- **No test reaches the real weather service** either (`ServerConfig::weather_service`). The made-up one is the same as for notifications, with another name.
 - **The installation of the collector** has ordinary tests with a made-up system, and `scripts/install-test.sh` for the download. `scripts/collector-service-test.sh` and `.ps1` install, update and remove a real service with a simulated device. They need an administrator, refuse a computer that has a collector, and run in `.github/workflows/collector.yml`, which can also be started by hand.
 - **The scripts in `deploy/`** are tried by `scripts/deploy-test.sh`, with a made-up `docker` and `ssh` and a real PostgreSQL. After a change, run it with `dash` too, which is the shell of most servers.
 - The code of the collector for the other systems is checked from here:

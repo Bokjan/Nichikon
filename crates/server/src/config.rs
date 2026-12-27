@@ -8,6 +8,7 @@ use crate::{
     Network,
     api::TOLERANCE,
     push::{PushServices, VapidKey},
+    weather::WeatherService,
 };
 
 /// Everything that can be set when starting a [`Server`](crate::Server).
@@ -39,6 +40,10 @@ pub struct ServerConfig {
     pub push_services: PushServices,
     /// When notifications are sent.
     pub notifications: NotificationTiming,
+    /// Where the weather comes from. From nowhere unless it is set, as for the notifications.
+    pub weather_service: WeatherService,
+    /// How often the weather is asked for.
+    pub weather: WeatherTiming,
     /// Source of the current time.
     pub clock: Clock,
     /// Time between two runs of the job that stores the average power of the minutes that are over, and
@@ -75,6 +80,8 @@ impl ServerConfig {
             push_key: None,
             push_services: PushServices::default(),
             notifications: NotificationTiming::default(),
+            weather_service: WeatherService::default(),
+            weather: WeatherTiming::default(),
             clock: Clock::default(),
             rollup_interval: Duration::from_secs(5),
             maintenance_interval: Duration::from_secs(60 * 60),
@@ -238,6 +245,41 @@ impl Default for NotificationTiming {
             first_pause: Duration::from_secs(15),
             patience: Duration::from_secs(60 * 60),
             validity: Duration::from_secs(24 * 60 * 60),
+        }
+    }
+}
+
+/// How often the weather service is asked, and how long its answers are used. The times are for each place on its own.
+#[derive(Debug, Clone, Copy)]
+pub struct WeatherTiming {
+    /// Age up to which the service is not asked again. It has new values every 15 minutes.
+    pub fresh: Duration,
+    /// Age up to which weather is used if there is no newer one.
+    pub valid: Duration,
+    /// Longest time that a user waits for the service. It is more than an answer usually takes, and less than what
+    /// anybody would call hanging.
+    pub wait: Duration,
+    /// Pause after a failure. Each one in a row is twice as long as the last.
+    pub first_pause: Duration,
+    /// The longest one.
+    pub longest_pause: Duration,
+    /// Requests for all places together. The service allows 10,000 a day and 300,000 a month without a contract;
+    /// this is less than half of either.
+    pub requests_per_hour: usize,
+    /// Requests at the same time.
+    pub requests_at_once: usize,
+}
+
+impl Default for WeatherTiming {
+    fn default() -> Self {
+        Self {
+            fresh: Duration::from_secs(15 * 60),
+            valid: Duration::from_secs(60 * 60),
+            wait: Duration::from_secs(3),
+            first_pause: Duration::from_secs(5 * 60),
+            longest_pause: Duration::from_secs(60 * 60),
+            requests_per_hour: 200,
+            requests_at_once: 4,
         }
     }
 }

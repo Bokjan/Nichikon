@@ -18,6 +18,7 @@
 //! * [`push`] sends notifications to browsers.
 //! * `subscriptions` keeps where they are sent.
 //! * `notifier` decides what is told about a home, and has it sent.
+//! * `weather` finds out what the weather at a home is.
 //! * `api` is what browsers talk to: login, sessions and the data for the screens.
 //! * `web` serves the pages themselves, if the program has been built with the feature `web`.
 //!
@@ -56,9 +57,11 @@ pub use api::openapi;
 pub use client::Network;
 pub use config::{
     Clock, ConnectionLimits, LiveTiming, LoginLimits, NotificationTiming, Retention, ServerConfig,
+    WeatherTiming,
 };
 pub use server::Server;
 pub use token::{LinkToken, Token};
+pub use weather::WeatherService;
 
 /// Identifies a site.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

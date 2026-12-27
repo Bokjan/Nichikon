@@ -13,7 +13,7 @@ use clap::{Args, Parser, Subcommand};
 use jiff::Timestamp;
 use nichikon_protocol::LIVE_INTERVAL;
 use nichikon_server::{
-    CollectorId, Network, Retention, Server, ServerConfig, SiteId, accounts,
+    CollectorId, Network, Retention, Server, ServerConfig, SiteId, WeatherService, accounts,
     accounts::{list_collectors, list_sites, list_users},
     db, health, openapi,
     push::{PushServices, VapidKey},
@@ -95,6 +95,13 @@ struct ServeArgs {
     /// case that something is wrong with it: users do not have to do anything.
     #[arg(long, env = "NO_SERVICE_WORKER", value_parser = parse_switch)]
     no_service_worker: bool,
+
+    /// Ask Open-Meteo (https://open-meteo.com/) for the weather at homes whose owner has entered the postal code.
+    /// It gets their place with an accuracy of about 5 km, and nothing else. Free only without commercial use.
+    ///
+    /// Without this, the weather of every home is guessed from what its solar panels generate.
+    #[arg(long, env = "WEATHER", value_parser = parse_switch)]
+    weather: bool,
 }
 
 #[derive(Subcommand)]
@@ -265,6 +272,9 @@ fn config(database_url: String, args: ServeArgs) -> ServerConfig {
     config.live.interval = Duration::from_secs(args.reading_interval_secs);
     config.insecure_cookies = args.insecure_cookies;
     config.no_service_worker = args.no_service_worker;
+    if args.weather {
+        config.weather_service = WeatherService::open_meteo();
+    }
     config
 }
 
@@ -472,15 +482,17 @@ mod tests {
     }
 
     #[test]
-    fn insecure_cookies_and_no_service_worker_need_their_flags() {
+    fn what_is_out_of_the_ordinary_needs_its_flag() {
         let flags = |arguments: &[&str]| {
             let program = ["nichikon-server"].iter().chain(arguments);
             let cli = Cli::try_parse_from(program).unwrap();
             let config = config(String::new(), cli.serve);
-            (config.insecure_cookies, config.no_service_worker)
+            let weather = config.weather_service.is_on();
+            (config.insecure_cookies, config.no_service_worker, weather)
         };
-        assert_eq!(flags(&[]), (false, false));
-        assert_eq!(flags(&["--insecure-cookies"]), (true, false));
-        assert_eq!(flags(&["--no-service-worker"]), (false, true));
+        assert_eq!(flags(&[]), (false, false, false));
+        assert_eq!(flags(&["--insecure-cookies"]), (true, false, false));
+        assert_eq!(flags(&["--no-service-worker"]), (false, true, false));
+        assert_eq!(flags(&["--weather"]), (false, false, true));
     }
 }

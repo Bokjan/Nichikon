@@ -9,7 +9,7 @@ Permission is given for each home. There are no groups such as a family.
 | Role | May |
 |---|---|
 | Owner (`owner`) | See the home, change its settings, say where it is, issue and revoke credentials of collectors, register and release the device, invite others and stop sharing |
-| Viewer (`viewer`) | See the present, the history and what has happened, and leave the home |
+| Viewer (`viewer`) | See the present with the weather, the history and what has happened, and leave the home |
 | Administrator | Invite users to the server, list the users, issue links for a new password. **Does not see anybody's home** |
 
 - Every user can add homes and owns them. An owner cannot leave, because nobody would be left to manage the home.
@@ -115,6 +115,10 @@ The owner can enter the postal code, all 7 digits, for the weather and for where
 
 - **Only the owner can read or change it** (`/sites/{id}/postal-code`). It is not part of what is told about a home, not even to its owner, so that no other answer can show it by accident.
 - It is never in logs, errors or addresses. The log says only that it was changed. The types for it and for its place show nothing when they are printed.
+- **The weather service gets the middle of a cell of 0.05°**, which is about 5 km, whenever the server asks. Not the postal code, the home or the user, and no name of this project: the request has no `User-Agent`. It sees the IP address of the server, and [keeps its logs for 90 days](https://open-meteo.com/en/terms).
+- Everybody who sees the home gets its position for the sun and the moon, but only in **whole degrees**, which is about 100 km. The weather itself is that of the cell, so whoever compared it with that of many places for long enough could find out more. That is accepted, because homes are shared with people whom the owner knows.
+- The connection follows the same rules as that for notifications: only the known host, HTTPS with a checked certificate, a public IP address, no redirects, and limits for time and size.
+- Somebody who enters one postal code after the other can use up the requests of an hour. Then the weather of others is guessed for some time, and nothing else happens.
 - The database has only the code, and so do the backups. The place is looked up in a [table that the server has built in](../crates/server/data/SOURCES.md), so nobody is asked for it.
 
 ## Links for invitations and new passwords

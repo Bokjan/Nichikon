@@ -69,6 +69,7 @@ GET     /sites/{id}/extent                       login   hidden     hidden     2
 GET     /sites/{id}/events                       login   hidden     hidden     200             200                 hidden  200
 GET     /sites/{id}/events/unread                login   hidden     hidden     200             200                 hidden  200
 PUT     /sites/{id}/events/seen                  login   hidden     hidden     204             204                 hidden  204
+GET     /sites/{id}/weather                      login   hidden     hidden     200             200                 hidden  200
 GET     /sites/{id}/notifications                login   hidden     hidden     200             200                 hidden  200
 PUT     /sites/{id}/notifications                login   hidden     hidden     204             204                 hidden  204
 DELETE  /sites/{id}/membership                   login   hidden     hidden     204             owner_cannot_leave  hidden  204
@@ -286,6 +287,9 @@ GET /sites/{id}/events
     seen: events_at readings_at
 GET /sites/{id}/events/unread
     has_new
+GET /sites/{id}/weather
+    cloud_cover_percent intensity precipitation source
+    position: latitude longitude
 GET /sites/{id}/notifications
     collector_offline device_not_found fault islanded
 ";
@@ -979,6 +983,7 @@ fn sign_of(what: &str, body: &Value) -> Value {
             json!(codes.collect::<BTreeSet<_>>())
         }
         "unread" => body["has_new"].clone(),
+        "weather" => body["position"].clone(),
         "notifications" => body["fault"].clone(),
         _ => panic!("{what} has readings"),
     }
@@ -1000,6 +1005,11 @@ async fn readings_are_those_of_the_home_that_was_asked_for() {
             ("extent", json!(first_day(alices)), json!(first_day(carols))),
             ("events", json!([0x0A0A]), json!([0x0C0C])),
             ("unread", json!(true), json!(false)),
+            (
+                "weather",
+                json!({"latitude": 36, "longitude": 140}),
+                json!({"latitude": 43, "longitude": 141}),
+            ),
             ("notifications", json!(true), json!(false)),
         ];
         let rows = table();

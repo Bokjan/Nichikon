@@ -38,6 +38,7 @@ flowchart LR
   API <-->|"HTTPS and SSE"| WEB["web (PWA)"]
   JOB -->|"encrypted"| PUSH["Push services of<br/>the browsers' makers"]
   PUSH --> WEB
+  API -->|"middle of a cell of 5 km"| METEO["Open-Meteo"]
 ```
 
 1. The collector reads the device every second and sends the raw values. Once a minute, it sends a reading that is kept and resent until the server has confirmed it. See [collector.md](collector.md).
@@ -68,8 +69,13 @@ The code is one Cargo workspace and one web project in the same repository. [AGE
 
 More decisions that shape the whole:
 
-- **Few libraries in the web app.** Only for routing, fetched data, typed requests and charts. No UI library, no web fonts, and nothing loaded from elsewhere: the app stays small, and no other service learns that it is used, except by notifications.
-- **Notifications are the one thing that needs somebody else**: a browser gets them only through the push service of its maker (Apple, Google, Mozilla, Microsoft). It needs no contract, the content is encrypted, and only who turns them on uses it. What the services learn is in [security.md](security.md#notifications). They are sent with the libraries for TLS that the collector has anyway, since the ready-made ones bring OpenSSL or dozens of others.
+- **Few libraries in the web app.** Only for routing, fetched data, typed requests and charts. No UI library, no web fonts, and nothing loaded from elsewhere: the app stays small, and no other service learns that it is used, except by notifications. The weather is fetched by the server.
+- **Notifications and the weather need somebody else**, each only for those who want it. The server reaches both through one module that connects only to known hosts (`crates/server/src/outgoing.rs`).
+- **Notifications**: a browser gets them only through the push service of its maker (Apple, Google, Mozilla, Microsoft). It needs no contract, the content is encrypted, and only who turns them on uses it. What the services learn is in [security.md](security.md#notifications). They are sent with the libraries for TLS that the collector has anyway, since the ready-made ones bring OpenSSL or dozens of others.
+- **The weather** is that of [Open-Meteo](https://open-meteo.com/), which has the model of the Japan Meteorological Agency, needs no key or contract, and is free without commercial use. The server asks and not the browser, so the service learns nothing about the people who look, and one answer is enough for all of them.
+  - It is asked **only while somebody looks** at a home with a postal code, at most every 15 minutes for each cell of about 5 km. There is no job and no table for it, and a restart forgets everything. The limits are in `WeatherTiming`.
+  - Nobody waits for more than 3 seconds. After a failure, the service is left alone for 5 minutes, and longer each time, up to an hour. Its last answer counts for an hour.
+  - The place comes from a [table of postal codes](../crates/server/data/SOURCES.md) in the program, so no other service is asked where a postal code is.
 - **Permission is per home and person**, not per family or group. See [security.md](security.md).
 - **No e-mail.** It would need an external service and its settings. Invitations and links for a new password are passed on by people.
 - **Homes and accounts cannot be deleted** in the first version. This is why their number is limited.
@@ -83,7 +89,7 @@ How to do it is in [deployment.md](deployment.md).
 
 **On a public server** run containers: the server, PostgreSQL, and Caddy, which fetches the HTTPS certificate. An existing reverse proxy can take the place of Caddy. The image only takes in a program that was [cross-compiled](development.md#release-builds) before, because a small server has too little memory for compiling. It is built on the server itself, so no registry is needed, and has nothing but the program in it.
 
-- PostgreSQL is in a network of its own without a way to the internet. Only the server is also in the network of the proxy, and reaches the push services through it (HTTPS and DNS). Every name there begins with `nichikon-`: a service called `postgres` could be found in the shared network under the same name, and belong to another project.
+- PostgreSQL is in a network of its own without a way to the internet. Only the server is also in the network of the proxy, and reaches the push services and Open-Meteo through it (HTTPS and DNS). Every name there begins with `nichikon-`: a service called `postgres` could be found in the shared network under the same name, and belong to another project.
 - Docker keeps logs without a limit by default, so the compose files set one for each container.
 - The health check asks the running server for something that needs the database. There is no endpoint for this, which strangers could use too.
 

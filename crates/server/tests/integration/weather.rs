@@ -1,11 +1,17 @@
 //! Where a home is, and its weather.
 
-use nichikon_server::SiteId;
+use std::time::{Duration, Instant};
+
+use futures_util::future::join_all;
+use jiff::Timestamp;
+use nichikon_server::{ServerConfig, SiteId, WeatherService, accounts::create_site};
 use serde_json::{Value, json};
+use tokio::time::sleep;
 
 use crate::{
     browser::site_path,
     common::{Answer, Log, TestServer, with_server},
+    push_service::{Behaviour, PushService},
 };
 
 /// The palace in Tokyo.
@@ -24,6 +30,56 @@ impl TestServer {
         answer.assert_common_headers();
         answer.body
     }
+
+    async fn weather(&self, site: SiteId, cookie: &str) -> Value {
+        let answer = self.get(&site_path(site, "weather"), cookie).await;
+        assert_eq!(answer.status, 200, "{:?}", answer.body);
+        answer.assert_common_headers();
+        answer.body
+    }
+}
+
+/// Runs a test with a server that asks a weather service of this computer. What that is for makes no difference
+/// to the one for notifications.
+async fn with_service(
+    configure: impl FnOnce(&mut ServerConfig),
+    test: impl AsyncFnOnce(&TestServer, &PushService),
+) {
+    let service = PushService::start("api.open-meteo.com").await;
+    service.behave(clouds(93));
+    let set_up = |config: &mut ServerConfig| {
+        config.weather_service = WeatherService::made_up(service.address, &service.authority);
+        configure(config);
+    };
+    with_server(set_up, async |server| test(server, &service).await).await;
+}
+
+/// Asks again after every failure.
+fn without_pauses(config: &mut ServerConfig) {
+    config.weather.first_pause = Duration::ZERO;
+}
+
+/// An answer with light rain.
+fn clouds(percent: u8) -> Behaviour {
+    let time = Timestamp::now().as_second();
+    let current = json!({"time": time, "interval": 900, "cloud_cover": percent, "precipitation": 0.4,
+                         "snowfall": 0.0});
+    Behaviour::Answer(200, Vec::new(), json!({"current": current}).to_string())
+}
+
+fn rain_at(position: Value, percent: u8) -> Value {
+    json!({"source": "forecast", "cloud_cover_percent": percent, "precipitation": "rain",
+           "intensity": "light", "position": position})
+}
+
+fn unknown_at(position: Value) -> Value {
+    json!({"source": null, "cloud_cover_percent": null, "precipitation": null, "intensity": null,
+           "position": position})
+}
+
+/// Of the palace, for everybody who sees the home.
+fn tokyo() -> Value {
+    json!({"latitude": 36, "longitude": 140})
 }
 
 #[tokio::test]
@@ -76,4 +132,222 @@ async fn an_owner_can_say_where_the_home_is_and_take_it_back() {
     for code in ["0600001", CODE, "9999999"] {
         assert!(!log.contains(code), "the log has a postal code");
     }
+}
+
+#[tokio::test]
+async fn the_weather_service_learns_only_roughly_where_a_home_is() {
+    let log = Log::capture();
+    with_service(
+        |_| {},
+        async |server, service| {
+            let (home, alice) = server.home("alice", "Asia/Tokyo").await;
+            let bob = server.user("bob").await;
+            server.add_viewer(home.site, bob).await;
+            let bob = server.cookie("bob").await;
+            let nowhere = unknown_at(Value::Null);
+            assert_eq!(server.weather(home.site, &alice).await, nowhere);
+            server.put_code(home.site, &alice, json!(CODE)).await;
+            assert!(service.take().is_empty(), "nobody has asked for it yet");
+
+            for cookie in [&bob, &alice] {
+                let weather = server.weather(home.site, cookie).await;
+                assert_eq!(weather, rain_at(tokyo(), 93));
+            }
+            // Another home nearby.
+            let cabin = create_site(&server.pool, "alice", "Cabin", "Asia/Tokyo").await;
+            let cabin = cabin.unwrap();
+            server.put_code(cabin, &alice, json!("1000002")).await;
+            let weather = server.weather(cabin, &alice).await;
+            assert_eq!(weather, rain_at(tokyo(), 93));
+
+            let [request] = service.take().try_into().ok().expect("one for all of them");
+            assert_eq!(request.method, "GET");
+            assert_eq!(
+                request.target,
+                "/v1/forecast?latitude=35.675&longitude=139.775&models=jma_msm\
+                 &current=cloud_cover,precipitation,snowfall&timeformat=unixtime"
+            );
+            let headers: Vec<_> = request.headers.keys().collect();
+            assert_eq!(headers, ["host"]);
+            assert!(request.body.is_empty());
+
+            let path = site_path(home.site, "postal-code");
+            server.send("DELETE", &path, &alice, None).await;
+            assert_eq!(server.weather(home.site, &bob).await, nowhere);
+            assert!(service.take().is_empty());
+
+            // Also if something goes wrong.
+            service.behave(Behaviour::status(500));
+            server.put_code(home.site, &alice, json!("0600001")).await;
+            server.weather(home.site, &bob).await;
+            assert_eq!(service.take().len(), 1);
+        },
+    )
+    .await;
+    let log = log.text();
+    if !log.is_empty() {
+        assert!(log.contains("no weather from the service"), "{log}");
+        assert!(log.contains("status 500"));
+    }
+    for secret in [CODE, "1000002", "0600001", "latitude", "longitude"] {
+        assert!(!log.contains(secret), "the log says where a home is");
+    }
+}
+
+#[tokio::test]
+async fn a_weather_service_with_a_fault_does_no_harm() {
+    with_service(without_pauses, async |server, service| {
+        let (home, alice) = server.home("alice", "Asia/Tokyo").await;
+        server.put_code(home.site, &alice, json!(CODE)).await;
+        let elsewhere = vec![("location", "https://api.open-meteo.com/other".to_owned())];
+        let answer = |body: &str| Behaviour::Answer(200, Vec::new(), body.to_owned());
+        let Behaviour::Answer(_, _, good) = clouds(93) else {
+            unreachable!()
+        };
+        let long = format!("{good}{}", " ".repeat(20_000));
+        for fault in [
+            Behaviour::Answer(400, Vec::new(), r#"{"error":true,"reason":"x"}"#.to_owned()),
+            Behaviour::Answer(302, elsewhere, good),
+            Behaviour::status(429),
+            Behaviour::status(500),
+            answer(""),
+            answer("<html>"),
+            answer(r#"{"current":{}}"#),
+            answer(&long),
+            Behaviour::Raw(b"220 smtp.example.com\r\n".to_vec()),
+            Behaviour::Raw(Vec::new()),
+        ] {
+            service.behave(fault);
+            let weather = server.weather(home.site, &alice).await;
+            assert_eq!(weather, unknown_at(tokyo()));
+        }
+        // Those that send something that is no HTTP do not count. No redirect was followed.
+        assert_eq!(service.take().len(), 8);
+        service.behave(clouds(40));
+        let weather = server.weather(home.site, &alice).await;
+        assert_eq!(weather, rain_at(tokyo(), 40));
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn after_a_failure_the_service_is_left_alone() {
+    with_service(
+        |_| {},
+        async |server, service| {
+            let (home, alice) = server.home("alice", "Asia/Tokyo").await;
+            server.put_code(home.site, &alice, json!(CODE)).await;
+            service.behave(Behaviour::status(503));
+            for _ in 0..3 {
+                let weather = server.weather(home.site, &alice).await;
+                assert_eq!(weather, unknown_at(tokyo()));
+            }
+            assert_eq!(service.take().len(), 1);
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn nobody_waits_long_for_a_slow_weather_service() {
+    let shorter = |config: &mut ServerConfig| config.weather.wait = Duration::from_millis(300);
+    let mut end = None;
+    with_service(shorter, async |server, service| {
+        let (home, alice) = server.home("alice", "Asia/Tokyo").await;
+        server.put_code(home.site, &alice, json!(CODE)).await;
+        service.behave(Behaviour::Silence);
+        let start = Instant::now();
+        // All of them wait for the same request.
+        let asked = (0..10).map(|_| server.weather(home.site, &alice));
+        for weather in join_all(asked).await {
+            assert_eq!(weather, unknown_at(tokyo()));
+        }
+        assert!(start.elapsed() < Duration::from_secs(3));
+
+        // What comes later is there for the next one.
+        service.behave(clouds(20));
+        while server.weather(home.site, &alice).await != rain_at(tokyo(), 20) {
+            assert!(start.elapsed() < Duration::from_secs(8));
+            sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(service.take().len(), 1);
+
+        // A request that is on its way does not hold up the end of the server.
+        service.behave(Behaviour::Silence);
+        server.put_code(home.site, &alice, json!("0600001")).await;
+        server.weather(home.site, &alice).await;
+        assert_eq!(service.take().len(), 1);
+        end = Some(Instant::now());
+    })
+    .await;
+    assert!(end.is_none_or(|end| end.elapsed() < Duration::from_secs(4)));
+}
+
+#[tokio::test]
+async fn a_request_that_takes_too_long_is_given_up() {
+    let service = PushService::start("api.open-meteo.com").await;
+    let set_up = |config: &mut ServerConfig| {
+        let made_up = WeatherService::made_up(service.address, &service.authority);
+        config.weather_service = made_up.with_timeout(Duration::from_millis(300));
+        without_pauses(config);
+    };
+    with_server(set_up, async |server| {
+        let (home, alice) = server.home("alice", "Asia/Tokyo").await;
+        server.put_code(home.site, &alice, json!(CODE)).await;
+        let start = Instant::now();
+        for hanging in [Behaviour::Silence, Behaviour::HeadOnly(200)] {
+            service.behave(hanging);
+            let weather = server.weather(home.site, &alice).await;
+            assert_eq!(weather, unknown_at(tokyo()));
+        }
+        assert!(start.elapsed() < Duration::from_millis(2500));
+        // So the next one can ask again.
+        service.behave(clouds(93));
+        let weather = server.weather(home.site, &alice).await;
+        assert_eq!(weather, rain_at(tokyo(), 93));
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn the_last_weather_is_used_only_for_some_time() {
+    let set_up = |config: &mut ServerConfig| {
+        without_pauses(config);
+        config.weather.fresh = Duration::ZERO;
+        config.weather.valid = Duration::from_secs(2);
+    };
+    with_service(set_up, async |server, service| {
+        let (home, alice) = server.home("alice", "Asia/Tokyo").await;
+        server.put_code(home.site, &alice, json!(CODE)).await;
+        assert_eq!(
+            server.weather(home.site, &alice).await,
+            rain_at(tokyo(), 93)
+        );
+        service.behave(Behaviour::status(500));
+        assert_eq!(
+            server.weather(home.site, &alice).await,
+            rain_at(tokyo(), 93)
+        );
+        sleep(Duration::from_secs(2)).await;
+        assert_eq!(server.weather(home.site, &alice).await, unknown_at(tokyo()));
+        assert_eq!(service.take().len(), 3);
+    })
+    .await;
+}
+
+/// As in every other test, and in a program that was not told to use one.
+#[tokio::test]
+async fn without_a_weather_service_there_is_still_the_position() {
+    let log = Log::capture();
+    with_server(
+        |_| {},
+        async |server| {
+            let (home, alice) = server.home("alice", "Asia/Tokyo").await;
+            server.put_code(home.site, &alice, json!("0600001")).await;
+            let sapporo = json!({"latitude": 43, "longitude": 141});
+            assert_eq!(server.weather(home.site, &alice).await, unknown_at(sapporo));
+        },
+    )
+    .await;
+    assert!(!log.text().contains("weather from the service"));
 }
