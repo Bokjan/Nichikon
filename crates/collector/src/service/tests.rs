@@ -183,7 +183,7 @@ impl Computer {
 
     /// Two samples that the collector could not send.
     fn leave_unsent(&self) -> PathBuf {
-        let spool = self.paths().data.join("spool");
+        let spool = spool::directory(&self.paths().data);
         fs::create_dir_all(&spool).unwrap();
         let file = spool.join("1.jsonl");
         fs::write(&file, "{\"a\":1}\n{\"a\":2}\n").unwrap();
@@ -714,7 +714,7 @@ fn removing_keeps_what_was_not_sent() {
     for computer in Computer::both() {
         computer.install(to_server(SERVER)).unwrap();
         // Until the end, it is only in the memory of the collector.
-        let unsent = computer.paths().data.join("spool/1.jsonl");
+        let unsent = spool::directory(&computer.paths().data).join("1.jsonl");
         computer.state.spool_file.replace(Some(unsent.clone()));
         computer.uninstall(false).unwrap();
         assert_eq!(read(&unsent).lines().count(), 2);
@@ -736,7 +736,7 @@ fn removing_deletes_everything_if_all_was_sent() {
     for computer in Computer::both() {
         computer.install(to_server(SERVER)).unwrap();
         let data = &computer.paths().data;
-        fs::create_dir_all(data.join("spool")).unwrap();
+        fs::create_dir_all(spool::directory(data)).unwrap();
         fs::write(data.join("device.json"), "{}").unwrap();
         computer.uninstall(false).unwrap();
         assert_eq!(computer.files(), [""; 0]);
@@ -749,7 +749,7 @@ fn readings_that_cannot_be_counted_are_kept() {
     let computer = Computer::linux();
     computer.install(to_server(SERVER)).unwrap();
     // A directory in its place stands for a bad sector.
-    let damaged = computer.paths().data.join("spool/1.jsonl");
+    let damaged = spool::directory(&computer.paths().data).join("1.jsonl");
     fs::create_dir_all(&damaged).unwrap();
     computer.uninstall(false).unwrap();
     assert!(damaged.exists());

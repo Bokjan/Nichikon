@@ -6,12 +6,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::common::{Home, World, check, simulator};
+use nichikon_collector::spool;
 use nichikon_echonet::Epc;
 use nichikon_protocol::DeviceState;
 use nichikon_simulator::{BATTERY, PCS, SOLAR, Simulator, made_up_id};
 
 fn spool_dir(world: &World) -> PathBuf {
-    world.dir.path().join("spool")
+    spool::directory(world.dir.path())
 }
 
 /// Makes it impossible to use the spool, as if the disk had become read-only.

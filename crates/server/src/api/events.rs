@@ -27,6 +27,7 @@ use jiff_sqlx::ToSqlx as _;
 use nichikon_decoder::GridConnection;
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
+use tracing::error;
 use utoipa::ToSchema;
 
 use super::{
@@ -38,7 +39,7 @@ use super::{
     sites::NOBODY,
     tier::{self, Tier},
 };
-use crate::{SiteId, TOLERANCE, UserId, db, rollup::calendar, server::AppState};
+use crate::{SiteId, TOLERANCE, UserId, db, events, rollup::calendar, server::AppState};
 
 const MINUTE: SignedDuration = SignedDuration::from_mins(1);
 
@@ -94,6 +95,15 @@ pub enum EventKind {
     Islanded,
     CollectorOffline,
     DeviceNotFound,
+}
+
+impl From<events::Kind> for EventKind {
+    fn from(kind: events::Kind) -> Self {
+        match kind {
+            events::Kind::CollectorOffline => Self::CollectorOffline,
+            events::Kind::DeviceNotFound => Self::DeviceNotFound,
+        }
+    }
 }
 
 /// `ongoing`: it is still the case. `ended`: it was seen that it was over. `unknown`: neither. The readings
@@ -400,14 +410,18 @@ impl<'a> Home<'a> {
         )
         .fetch_all(self.pool)
         .await?;
-        let events = rows.into_iter().map(|row| {
-            let kind = match row.kind.as_str() {
-                "device_not_found" => EventKind::DeviceNotFound,
-                _ => EventKind::CollectorOffline,
+        let events = rows.into_iter().filter_map(|row| {
+            let Some(kind) = events::Kind::from_column(&row.kind) else {
+                error!(
+                    site = self.site.0,
+                    kind = row.kind,
+                    "an event of an unknown kind is left out"
+                );
+                return None;
             };
             let end = row.ended_at.map(|end| end.to_jiff());
-            Event {
-                kind,
+            Some(Event {
+                kind: kind.into(),
                 start: row.started_at.to_jiff(),
                 end,
                 ending: match end {
@@ -417,7 +431,7 @@ impl<'a> Home<'a> {
                 code: None,
                 step_s: MINUTE.as_secs(),
                 is_new: row.recorded_at.to_jiff() > marks.events_at,
-            }
+            })
         });
         let mut events: Vec<_> = events.collect();
         doubt_missing_device(&mut events);

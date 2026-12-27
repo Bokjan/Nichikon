@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 
 use crate::{
     browser::{request, site_path},
-    common::{Storage, TestServer, Values, at, minutes},
+    common::{Log, Storage, TestServer, Values, at, minutes},
     data::{ask, with_home},
     random::Random,
 };
@@ -231,6 +231,30 @@ async fn a_list_has_what_has_happened_and_how_it_ended() {
         );
         assert_eq!(answer["older_before"], Value::Null);
         assert_eq!(answer["seen"]["readings_at"], json!(noon + minutes(-1)));
+    })
+    .await;
+}
+
+/// It must not be taken for one of the others.
+#[tokio::test]
+async fn an_event_of_an_unknown_kind_is_left_out() {
+    let log = Log::capture();
+    with_home(NOW, "Asia/Tokyo", async |server, _, cookie, home| {
+        // As if a later version of the server had been here.
+        sqlx::query("ALTER TABLE site_events DROP CONSTRAINT site_events_kind_check")
+            .execute(&server.pool)
+            .await
+            .unwrap();
+        let noon = at("2026-12-24T03:00:00Z");
+        for (kind, start) in [("device_not_found", -30), ("battery_on_holiday", -20)] {
+            let (start, end) = (noon + minutes(start), noon + minutes(start + 5));
+            record(server, home.site, kind, start, Some(end)).await;
+        }
+        let answer = list(server, home.site, cookie).await;
+        assert_eq!(texts(&answer, noon), ["device_not_found -30..-25 ended"]);
+        let log = log.text();
+        let error = log.lines().find(|line| line.contains("ERROR"));
+        assert!(error.unwrap().contains("battery_on_holiday"), "{log}");
     })
     .await;
 }

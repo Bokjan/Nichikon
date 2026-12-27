@@ -33,18 +33,27 @@ use crate::{
     server::AppState,
 };
 
+/// What is recorded. The [`notifier`](crate::notifier) has kinds of its own: it also tells what the readings
+/// say, and not everything that is recorded has to be told.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Kind {
+pub(crate) enum Kind {
     CollectorOffline,
     DeviceNotFound,
 }
 
 impl Kind {
+    const ALL: [Self; 2] = [Self::CollectorOffline, Self::DeviceNotFound];
+
     fn column(self) -> &'static str {
         match self {
             Self::CollectorOffline => "collector_offline",
             Self::DeviceNotFound => "device_not_found",
         }
+    }
+
+    /// `None` for one that this server does not know, such as one that a later version has written.
+    pub fn from_column(column: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.column() == column)
     }
 }
 
@@ -460,6 +469,16 @@ mod tests {
 
     fn ts(second: i64) -> Timestamp {
         Timestamp::from_second(START + second).unwrap()
+    }
+
+    #[test]
+    fn kinds_are_read_back_and_others_are_none() {
+        for kind in [CollectorOffline, DeviceNotFound] {
+            assert_eq!(Kind::from_column(kind.column()), Some(kind));
+        }
+        for other in ["", "fault", "Collector_offline"] {
+            assert_eq!(Kind::from_column(other), None, "{other}");
+        }
     }
 
     /// Start and end of an event.

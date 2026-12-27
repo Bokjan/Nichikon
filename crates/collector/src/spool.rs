@@ -64,6 +64,12 @@ struct Segment {
     damaged: bool,
 }
 
+/// Where the spool of a collector with this data directory is. Never to be changed: installed collectors have
+/// samples there.
+pub fn directory(data_dir: &Path) -> PathBuf {
+    data_dir.join("spool")
+}
+
 /// The spool directory. Files are handled oldest first.
 ///
 /// The methods block. They write a few kilobytes once a minute, and only while there is no
@@ -491,6 +497,13 @@ mod tests {
         spool.segments().into_iter().flat_map(read).collect()
     }
 
+    /// The only place in the tests that knows the name. With another one, an update would leave the samples of
+    /// installed collectors behind.
+    #[test]
+    fn the_directory_keeps_its_name() {
+        assert_eq!(directory(Path::new("data")), Path::new("data/spool"));
+    }
+
     #[test]
     fn samples_survive_a_restart_in_order() {
         let dir = tempfile::tempdir().unwrap();
@@ -636,7 +649,7 @@ mod tests {
     #[test]
     fn a_missing_directory_is_reported_and_created_again() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("spool");
+        let path = directory(dir.path());
         // Something that is not a directory is in the way.
         fs::write(&path, "").unwrap();
         let mut spool = Spool::new(&path);

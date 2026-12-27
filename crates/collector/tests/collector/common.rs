@@ -23,6 +23,7 @@ use nichikon_collector::clock::{Clock, ClockStamp, build_time};
 use nichikon_collector::config::Token;
 use nichikon_collector::device::{Device, EchonetDevice, Reach};
 use nichikon_collector::link::{Network, Server};
+use nichikon_collector::spool;
 use nichikon_echonet::{Client, ClientConfig, Eoj, Epc, GetReply, Node, Outcome, UniqueId};
 use nichikon_protocol::{
     Ack, CollectorMessage, Delivery, Hello, Live, MAX_CLOCK_SKEW, MAX_SAMPLES_PER_REPORT,
@@ -557,7 +558,7 @@ impl World {
 
     /// Names and contents of the files with undelivered samples.
     pub fn spool_files(&self) -> Vec<(String, String)> {
-        let Ok(entries) = std::fs::read_dir(self.dir.path().join("spool")) else {
+        let Ok(entries) = std::fs::read_dir(spool::directory(self.dir.path())) else {
             return Vec::new();
         };
         let mut files: Vec<_> = entries

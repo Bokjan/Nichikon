@@ -38,7 +38,7 @@ pub use self::options::Options;
 use self::options::Settings;
 use crate::config::Token;
 use crate::program::{self, PORT_IN_USE, Shutdown};
-use crate::spool::count_waiting;
+use crate::spool::{self, count_waiting};
 use crate::uplink::{CONNECTED, LOST, REFUSED, REJECTED, REPLACED, UNREACHABLE};
 use log_file::LogFile;
 
@@ -142,7 +142,7 @@ impl Paths {
 
     /// Samples on the disk that have not been sent.
     fn unsent(&self) -> io::Result<usize> {
-        count_waiting(&self.data.join("spool"))
+        count_waiting(&spool::directory(&self.data))
     }
 }
 

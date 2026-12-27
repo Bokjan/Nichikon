@@ -88,7 +88,7 @@ pub async fn run<C: Clock, D: Device, N: Network>(
     shutdown: impl Future<Output = ()>,
 ) -> Result<(), StartError> {
     create_data_dir(data_dir)?;
-    let mut spool = Spool::new(data_dir.join("spool"));
+    let mut spool = Spool::new(spool::directory(data_dir));
     if let Err(error) = spool.check() {
         tracing::error!(
             %error,

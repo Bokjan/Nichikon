@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::common::{Collector, World, check};
-use nichikon_collector::spool::Stored;
+use nichikon_collector::spool::{self, Stored};
 use nichikon_echonet::Epc;
 use nichikon_protocol::{
     DeviceState, HexBytes, MAX_OBJECTS_PER_SAMPLE, MAX_RECONNECT_PAUSE, REQUIRED_PROPERTIES,
@@ -172,7 +172,7 @@ async fn a_torn_spool_file_loses_one_sample_only() {
         world.clock.wait_until(5, 5).await;
         collector.kill().await;
         let (name, text) = world.spool_files().remove(0);
-        let path = world.dir.path().join("spool").join(name);
+        let path = spool::directory(world.dir.path()).join(name);
         std::fs::write(path, &text[..text.len() - 30]).unwrap();
 
         let collector = world.start();
@@ -683,7 +683,7 @@ fn write_spool(world: &World, raws: impl IntoIterator<Item = nichikon_protocol::
         .unwrap()
             + "\n"
     });
-    let dir = world.dir.path().join("spool");
+    let dir = spool::directory(world.dir.path());
     std::fs::create_dir(&dir).unwrap();
     std::fs::write(dir.join("0000000001.jsonl"), lines.collect::<String>()).unwrap();
 }
