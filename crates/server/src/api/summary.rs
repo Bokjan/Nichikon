@@ -9,13 +9,13 @@ use utoipa::ToSchema;
 
 use super::{
     access::SiteAccess,
-    energy::{self, EnergyItem},
+    energy::EnergyItem,
     error::{ApiError, ErrorBody, ErrorCode},
     period::{Dates, MAX_YEARS, last_full_minute},
     tier::Tier,
 };
 use crate::{
-    SiteId,
+    SiteId, energy,
     rollup::calendar::{self, Span},
     server::AppState,
 };
@@ -115,14 +115,14 @@ pub async fn get_summary(
     }
     let (pool, site) = (&app.pool, access.site);
     let zone = calendar::zone_of(site, &access.details(&app).await?.timezone);
-    let (start, end) = dates.bounds(&zone)?;
-    let span = Span { start, end };
+    let period = dates.period(&zone)?;
+    let span = period.span;
 
     // All from one moment, even if rollups are being calculated.
     let mut tx = pool
         .begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
         .await?;
-    let (energy, energy_counted_later) = energy::total(&mut tx, site, &dates, span).await?;
+    let (energy, energy_counted_later) = energy::total(&mut tx, site, &period).await?;
     let states = sqlx::query!(
         r#"SELECT min(soc_min) AS soc_min, max(soc_max) AS soc_max,
                   coalesce(sum(empty), 0) AS "empty!"
@@ -140,12 +140,12 @@ pub async fn get_summary(
     let house_power_max = read_peak(&mut tx, site, span, "house").await?;
     tx.commit().await?;
     let efficiency = battery
-        .zip(energy.discharge_capacity_wh)
+        .zip(energy.readings.discharge_capacity_wh)
         .ok_or(NoEfficiency::Unknown)
         .and_then(|(battery, capacity)| battery.efficiency_percent(capacity.into()));
     Ok(Json(Summary {
         expected_samples,
-        is_partial: is_partial(energy.samples, expected_samples),
+        is_partial: is_partial(energy.readings.samples, expected_samples),
         soc_min: states.soc_min,
         soc_max: states.soc_max,
         empty_minutes: states.empty,
@@ -153,7 +153,7 @@ pub async fn get_summary(
         house_power_max,
         efficiency_percent: efficiency.ok(),
         no_efficiency: efficiency.err(),
-        energy,
+        energy: energy.into(),
         energy_counted_later,
     }))
 }

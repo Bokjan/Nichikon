@@ -5,7 +5,7 @@ use jiff::{Span, Timestamp, civil::Date, tz::TimeZone};
 use utoipa::IntoParams;
 
 use super::error::ApiError;
-use crate::{api::error::ErrorCode, rollup::calendar};
+use crate::{api::error::ErrorCode, energy::Days, rollup::calendar};
 
 /// First and last day for which data can be asked. No device has any from before, and what comes
 /// later is out of the range of the types that calculate with it.
@@ -53,6 +53,17 @@ impl Dates {
     pub fn bounds(&self, zone: &TimeZone) -> Result<(Timestamp, Timestamp), ErrorCode> {
         let start = |date| calendar::start_of_day(date, zone).ok_or(ErrorCode::InvalidRequest);
         Ok((start(self.from)?, start(self.to)?))
+    }
+
+    /// The days together with their bounds.
+    pub fn period(&self, zone: &TimeZone) -> Result<Days, ErrorCode> {
+        // Fails for years that have no place in a timestamp.
+        let (start, end) = self.bounds(zone)?;
+        Ok(Days {
+            first: self.from,
+            next: self.to,
+            span: calendar::Span { start, end },
+        })
     }
 }
 

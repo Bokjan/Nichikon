@@ -5,6 +5,7 @@
 //! * [`collector`] is the WebSocket endpoint that collectors connect to.
 //! * [`ingest`] stores samples and marks what has to be summarized again.
 //! * [`rollup`] calculates the 15-minute, hourly and daily summaries.
+//! * `energy` reads the energy of hours, days and longer times from these, and what is known about it.
 //! * [`backfill`] stores a long past at once, for the made-up history of development.
 //! * [`partitions`] creates monthly partitions and drops expired ones.
 //! * [`health`] finds out whether a running server works.
@@ -35,6 +36,7 @@ mod client;
 pub mod collector;
 mod config;
 pub mod db;
+mod energy;
 mod events;
 pub mod health;
 pub mod hub;
