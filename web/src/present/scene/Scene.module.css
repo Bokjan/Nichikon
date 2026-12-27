@@ -27,7 +27,7 @@
   --dawn-cloud: #eee6ee;
   --dawn-grey: #b6b9cb;
 
-  --morning-top: #bbdcf2;
+  --morning-top: #aed7f3;
   --morning-mid: #dfe9f0;
   --morning-low: #fde3c8;
   --morning-ink: #75879c;
@@ -38,9 +38,9 @@
   --morning-cloud: #ffffff;
   --morning-grey: #c3cad1;
 
-  --day-top: #b3dbf5;
-  --day-mid: #c4e3f6;
-  --day-low: #e2f1f5;
+  --day-top: #9dd0f3;
+  --day-mid: #b3daf6;
+  --day-low: #e0f1f9;
   --day-ink: #5f8da1;
   --day-wall: #fffdf8;
   --day-wood: #d0a27b;
@@ -84,7 +84,7 @@
   --sun-edge: #ffb552;
   --shine: #ffa63d;
   --ray: #fffaea;
-  --ray-around: #fffaea;
+  --ray-around: #fffdf6;
   --gleam: #fffaea;
   --moon: #fffdf4;
   --star: #ffffff;
@@ -132,27 +132,27 @@
     --dawn-cloud: #6a6684;
     --dawn-grey: #343a4e;
 
-    --morning-top: #213d5a;
-    --morning-mid: #40586f;
-    --morning-low: #b48b75;
-    --morning-ink: #17222f;
-    --morning-wall: #aca49c;
-    --morning-wood: #7c5b47;
-    --morning-roof: #252b35;
-    --morning-leaf: #41594c;
-    --morning-cloud: #8297a6;
-    --morning-grey: #45515c;
+    --morning-top: #265a96;
+    --morning-mid: #3b6da4;
+    --morning-low: #f3c8a4;
+    --morning-ink: #2a3a48;
+    --morning-wall: #d2c9bf;
+    --morning-wood: #956c52;
+    --morning-roof: #2f3843;
+    --morning-leaf: #527b5c;
+    --morning-cloud: #dce4ec;
+    --morning-grey: #4b5359;
 
-    --day-top: #1c435f;
-    --day-mid: #2b5f7e;
-    --day-low: #6696a8;
-    --day-ink: #102b39;
-    --day-wall: #c1bfb8;
-    --day-wood: #8a674e;
-    --day-roof: #293037;
-    --day-leaf: #4a6e58;
-    --day-cloud: #7fa3b6;
-    --day-grey: #44525d;
+    --day-top: #10569f;
+    --day-mid: #116bb0;
+    --day-low: #9fd5f5;
+    --day-ink: #273f4a;
+    --day-wall: #e2dfd6;
+    --day-wood: #a87b59;
+    --day-roof: #36424e;
+    --day-leaf: #5b9763;
+    --day-cloud: #e9f3fb;
+    --day-grey: #4d555c;
 
     --evening-top: #243453;
     --evening-mid: #6a5068;
@@ -185,14 +185,14 @@
     --old-roof: #32373c;
     --old-leaf: #394045;
     --sun-middle: #fff1d0;
-    --sun-edge: #ffbf74;
+    --sun-edge: #ffc87c;
     --shine: #ff9a4d;
     /*
      * Half of it is the blue of noon. A colour as warm as that of the sun would be brown there, as smoke, and a yellow one
      * greenish. So it is nearly white, and warmer only where it is brightest.
      */
-    --ray: #ffe8c3;
-    --ray-around: #fff3e6;
+    --ray: #fff0d2;
+    --ray-around: #fff8ee;
     --gleam: #ffdcaa;
     --moon: #e6e9f2;
     --star: #dfe7fb;
@@ -226,8 +226,8 @@
   --shaded-low: color-mix(in oklab, var(--moon) var(--shaded), var(--low));
 
   /* Of the ceiling of clouds, from the farthest layer to the nearest. */
-  --grey-far: color-mix(in oklab, var(--cloud) 40%, var(--grey));
-  --grey-near: color-mix(in oklab, var(--cloud) 17%, var(--grey));
+  --grey-far: color-mix(in oklab, var(--cloud) 35%, var(--grey));
+  --grey-near: color-mix(in oklab, var(--cloud) 15%, var(--grey));
   --grey-nearest: color-mix(in oklab, var(--ink) 5%, var(--grey));
 
   position: absolute;
@@ -324,7 +324,7 @@
 }
 
 .haze[data-grey] {
-  opacity: 0.45;
+  opacity: 0.65;
 }
 
 .pole[data-off] {

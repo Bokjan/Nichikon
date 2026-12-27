@@ -15,7 +15,7 @@
     to bottom,
     var(--grey),
     var(--grey) 45%,
-    color-mix(in oklab, var(--grey) 60%, var(--low))
+    color-mix(in oklab, var(--grey) 75%, var(--low))
   );
 }
 
