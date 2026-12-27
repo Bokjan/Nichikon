@@ -43,7 +43,7 @@ export interface Places {
   readonly house: Standing;
   readonly pole: Standing;
   readonly battery: Standing;
-  /** Half an ellipse, on which the sun and the moon go. */
+  /** Half an ellipse from the left to the right, on which the sun and the moon go the other way. */
   readonly way: {
     readonly from: number;
     readonly to: number;
@@ -90,7 +90,7 @@ export function placesOf(room: Room): Places {
   const horizon = ground - (isTall ? 112 : 78) * house.scale;
   const common = { room, scale, house, pole, battery, disc, horizon, isTall };
   if (horizon - texts.bottom > 210) {
-    // Around the texts. It comes up between the pole with its transformer and the house.
+    // Around the texts. It goes down between the pole with its transformer and the house.
     const [from, to] = [pole.x + 19 * pole.scale + disc + 6, width - pad - disc * 0.6];
     // Not much higher than half as wide as the card, or it would seem to stand still at noon.
     const top = Math.max(texts.bottom + 44, horizon - (width / 2 - pad - 14) * 1.75);
@@ -106,9 +106,12 @@ export function placesOf(room: Room): Places {
   return { ...common, way: { from, to, base, top } };
 }
 
-/** Where something is that has gone this part of its way, from 0 to 1. */
+/**
+ * Where something is that has gone this part of its way, from 0 to 1. The house faces south and is seen from there, so
+ * the east is on the right.
+ */
 export function onWay({ way: { from, to, base, top } }: Places, part: number): Point {
-  const angle = Math.PI * (1 - part);
+  const angle = Math.PI * part;
   return {
     x: (from + to) / 2 + ((to - from) / 2) * Math.cos(angle),
     y: base - (base - top) * Math.sin(angle),

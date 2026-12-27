@@ -46,6 +46,13 @@ describe.each(ROOMS)('the places on %s', (_, room) => {
     }
   });
 
+  it('have the east on the right, as seen from the south of the house', () => {
+    const [rise, noon, set] = [onWay(places, 0), onWay(places, 0.5), onWay(places, 1)];
+    expect(rise.x).toBeGreaterThan(noon.x);
+    expect(noon.x).toBeGreaterThan(set.x);
+    expect(noon.y).toBeLessThan(Math.min(rise.y, set.y));
+  });
+
   it('let the light fall on the panels', () => {
     for (const part of [0.05, 0.5, 0.95]) {
       const sun = onWay(places, part);
