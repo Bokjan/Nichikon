@@ -18,11 +18,12 @@ web = []
 anyhow = "1.0.104"
 argon2 = "0.6.0"
 axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "tokio", "ws"] }
+base64 = "0.22.1"
 clap = { version = "4.6.10", features = ["derive", "env"] }
 futures-util = { version = "0.3.34", default-features = false }
 getrandom = "0.4.4"
 hex = "0.4.3"
-hyper = { version = "1.12.0", features = ["http1", "server"] }
+hyper = { version = "1.12.0", features = ["client", "http1", "server"] }
 hyper-util = { version = "0.1.21", features = ["service", "tokio"] }
 # Already part of the program, because of the URLs of sqlx.
 icu_properties = "2.4.0"
@@ -31,23 +32,29 @@ jiff = { version = "1.1.1", features = ["serde", "tzdb-bundle-always"] }
 jiff-sqlx = { version = "1.0.0", features = ["postgres"] }
 nichikon-decoder = { version = "0.1.0", path = "../decoder" }
 nichikon-protocol = { version = "0.1.0", path = "../protocol" }
+ring = "0.17.14"
 rpassword = "7.5.5"
+rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "tls12"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 sha2 = "0.11.3"
 sqlx = { version = "0.9.1", default-features = false, features = ["json", "macros", "migrate", "postgres", "runtime-tokio", "sqlx-toml"] }
 tokio = { version = "1.55.0", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tokio-rustls = { version = "0.26.6", default-features = false }
 tokio-stream = "0.1.19"
 tokio-util = { version = "0.7.20", features = ["rt"] }
 tower-http = { version = "0.7.1", features = ["compression-gzip"] }
 tracing = "0.1.45"
 tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
+# Already part of the program, because of sqlx.
+url = "2.5.9"
 utoipa = { version = "6.0.0", default-features = false, features = ["macros"] }
 utoipa-axum = "0.3.0"
+webpki-roots = "1.0.12"
 
 [dev-dependencies]
 http-body-util = "0.1.5"
-hyper = { version = "1.12.0", features = ["client"] }
 nichikon-history = { path = "../history" }
+rcgen = { version = "0.14", default-features = false, features = ["ring"] }
 tokio = { version = "1.55.0", features = ["test-util"] }
 tokio-tungstenite = "0.30.0"

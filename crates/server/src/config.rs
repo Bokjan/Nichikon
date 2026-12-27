@@ -1,10 +1,14 @@
-use std::{net::SocketAddr, time::Duration};
+use std::{net::SocketAddr, sync::Arc, time::Duration};
 
 use anyhow::ensure;
 use jiff::{SignedDuration, Timestamp};
 use nichikon_protocol::{LIVE_INTERVAL, LIVE_RENEWAL, LIVE_TTL, MAX_BACKFILL, MAX_RECONNECT_PAUSE};
 
-use crate::{Network, api::TOLERANCE};
+use crate::{
+    Network,
+    api::TOLERANCE,
+    push::{PushServices, VapidKey},
+};
 
 /// Everything that can be set when starting a [`Server`](crate::Server).
 ///
@@ -29,6 +33,10 @@ pub struct ServerConfig {
     pub insecure_cookies: bool,
     /// Has browsers remove the service worker that they have, in case something is wrong with it.
     pub no_service_worker: bool,
+    /// Signs notifications. Without it, there are none.
+    pub push_key: Option<Arc<VapidKey>>,
+    /// Where notifications may be sent. Nowhere unless it is set, so that no test can send any by accident.
+    pub push_services: PushServices,
     /// Source of the current time.
     pub clock: Clock,
     /// Time between two runs of the job that stores the average power of the minutes that are over, and
@@ -62,6 +70,8 @@ impl ServerConfig {
             login: LoginLimits::default(),
             insecure_cookies: false,
             no_service_worker: false,
+            push_key: None,
+            push_services: PushServices::default(),
             clock: Clock::default(),
             rollup_interval: Duration::from_secs(5),
             maintenance_interval: Duration::from_secs(60 * 60),

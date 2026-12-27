@@ -14,6 +14,7 @@
 //! * [`accounts`] manages users, sites and collector tokens.
 //! * [`invitations`] manages the links with which others get to see a home, or get an account.
 //! * [`resets`] manages the links with which users set a new password.
+//! * [`push`] sends notifications to browsers.
 //! * `api` is what browsers talk to: login, sessions and the data for the screens.
 //! * `web` serves the pages themselves, if the program has been built with the feature `web`.
 //!
@@ -36,6 +37,7 @@ pub mod ingest;
 pub mod invitations;
 pub mod minutes;
 pub mod partitions;
+pub mod push;
 pub mod resets;
 pub mod rollup;
 mod server;

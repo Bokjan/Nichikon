@@ -1,8 +1,10 @@
 //! Command line of the server.
 
 use std::{
+    ffi::OsString,
     io::{BufRead as _, IsTerminal as _},
     net::SocketAddr,
+    sync::Arc,
     time::Duration,
 };
 
@@ -13,15 +15,22 @@ use nichikon_protocol::LIVE_INTERVAL;
 use nichikon_server::{
     CollectorId, Network, Retention, Server, ServerConfig, SiteId, accounts,
     accounts::{list_collectors, list_sites, list_users},
-    db, health, openapi, resets,
+    db, health, openapi,
+    push::{PushServices, VapidKey},
+    resets,
 };
 use tokio::signal::unix::{SignalKind, signal};
 use tracing_subscriber::EnvFilter;
 
+/// The key for notifications. It has no option, because everybody on the computer can see those of a running
+/// program, and a wrong one would be shown in the error.
+const PUSH_KEY: &str = "VAPID_PRIVATE_KEY";
+
 /// Receives, stores and shows the data of home battery systems.
 ///
 /// Without a command, the server is started. RUST_LOG sets what is logged, for example
-/// "nichikon_server=debug".
+/// "nichikon_server=debug". VAPID_PRIVATE_KEY is the key for notifications, made by "vapid-key"; without it,
+/// there are none.
 #[derive(Parser)]
 #[command(version)]
 struct Cli {
@@ -98,6 +107,10 @@ enum Command {
     /// Find out whether the server that runs with the same settings works, and its database too. Fails if
     /// not. For the health check of a container.
     Healthcheck,
+    /// Make a key for notifications and print it, for VAPID_PRIVATE_KEY. Needs no database.
+    ///
+    /// Keep it: with another one, nobody gets notifications until they have opened the pages again.
+    VapidKey,
 }
 
 #[derive(Subcommand)]
@@ -184,6 +197,24 @@ fn parse_switch(value: &str) -> Result<bool, &'static str> {
     }
 }
 
+/// An empty one counts as not set, see [`parse_switch`].
+fn parse_push_key(value: Option<OsString>) -> anyhow::Result<Option<Arc<VapidKey>>> {
+    let value = value.unwrap_or_default();
+    // Something that is no text is wrong too, and cannot be read as a key.
+    let value = value.to_string_lossy();
+    let value = value.trim();
+    if value.is_empty() {
+        return Ok(None);
+    }
+    let key = VapidKey::parse(value).with_context(|| {
+        format!(
+            "{PUSH_KEY} is wrong. Make one with \"nichikon-server vapid-key\", or leave it empty to have no \
+             notifications"
+        )
+    });
+    key.map(|key| Some(Arc::new(key)))
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     // PostgreSQL sends a notice whenever the migrations find that their table exists.
@@ -202,13 +233,22 @@ async fn main() -> anyhow::Result<()> {
         .database_url
         .context("set DATABASE_URL or --database-url");
     match cli.command {
-        None => serve(config(database_url?, cli.serve)).await,
+        None => {
+            let mut config = config(database_url?, cli.serve);
+            config.push_key = parse_push_key(std::env::var_os(PUSH_KEY))?;
+            config.push_services = PushServices::public();
+            serve(config).await
+        }
         Some(Command::Admin(command)) => admin(&database_url?, command).await,
         Some(Command::Healthcheck) => {
             health::check(cli.serve.listen, cli.serve.insecure_cookies).await
         }
         Some(Command::Openapi) => {
             print!("{}", openapi()?);
+            Ok(())
+        }
+        Some(Command::VapidKey) => {
+            println!("{}", VapidKey::generate()?);
             Ok(())
         }
     }
@@ -410,6 +450,25 @@ mod tests {
             assert_eq!(proxies(none), Some(Vec::new()), "{none:?}");
         }
         assert_eq!(proxies(&["--trusted-proxy=192.0.2.0/24,proxy"]), None);
+    }
+
+    #[test]
+    fn a_key_for_notifications_is_optional_but_not_wrong() {
+        for none in [None, Some(""), Some(" \n")] {
+            assert!(parse_push_key(none.map(OsString::from)).unwrap().is_none());
+        }
+        let text = VapidKey::generate().unwrap();
+        let expected = VapidKey::parse(&text).unwrap().public();
+        for text in [text.clone(), format!("{text}\n")] {
+            let key = parse_push_key(Some(text.into())).unwrap().unwrap();
+            assert_eq!(key.public(), expected);
+        }
+        for wrong in ["secret", &text[1..], &format!("\"{text}\"")] {
+            let error = parse_push_key(Some(wrong.into())).unwrap_err();
+            let error = format!("{error:#} {error:?}");
+            assert!(error.contains("VAPID_PRIVATE_KEY is wrong"), "{error}");
+            assert!(!error.contains(wrong), "{error}");
+        }
     }
 
     #[test]
