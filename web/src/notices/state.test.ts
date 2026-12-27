@@ -76,16 +76,18 @@ const FAULTY: LiveSnapshot = {
 it('counts as told what a notice says', () => {
   const texts = (live: LiveSnapshot, isOld: boolean) =>
     noticesOf(HOME, live, judge(live, isOld), 0).filter(({ text }) => text !== null).length;
-  for (const [live, isOld, kinds] of [
-    [LIVE, false, []],
-    [FAULTY, false, ['fault']],
-    [{ ...LIVE, state: { ...STATE, grid: 'islanded' } }, false, ['islanded']],
-    [withCollector({ connection: 'offline' }), false, ['collector_offline']],
-    [withCollector({ device: 'not_found' }), false, ['device_not_found']],
-  ] as [LiveSnapshot, boolean, Event['kind'][]][]) {
-    expect(told(live, isOld)).toEqual(kinds);
-    expect(texts(live, isOld)).toBe(kinds.length);
+  /** When each kind is the case. Without a notice for it, one would be nowhere on the screen. */
+  const cases: Record<Event['kind'], LiveSnapshot> = {
+    fault: FAULTY,
+    islanded: { ...LIVE, state: { ...STATE, grid: 'islanded' } },
+    collector_offline: withCollector({ connection: 'offline' }),
+    device_not_found: withCollector({ device: 'not_found' }),
+  };
+  for (const [kind, live] of Object.entries(cases)) {
+    expect(told(live)).toEqual([kind]);
+    expect(texts(live, false), kind).toBe(1);
   }
+  expect([told(LIVE), texts(LIVE, false)]).toEqual([[], 0]);
   // Something else is told than what the list has.
   expect(told({ ...LIVE, isLost: true })).toEqual([]);
   expect(told(LIVE, true)).toEqual([]);

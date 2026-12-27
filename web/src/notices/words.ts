@@ -84,9 +84,18 @@ export function inexactText(events: readonly Event[]): string | null {
   return `「～の間」とあるものは、${names.join('または')}ごとの記録しか残っていないため、正確な時刻や、いつまで続いたかは分かりません。`;
 }
 
+/** What is only known since some day. The others follow from the readings, so nothing has to be said about them. */
+const RECORDED: Record<Event['kind'], string | null> = {
+  fault: null,
+  islanded: null,
+  collector_offline: 'コレクターと通信できなかった時間',
+  device_not_found: '蓄電システムが応答しなかった時間',
+};
+
 export function recordedText(since: string, { timezone }: Site, today: string): string {
   const day = dayText(dateIn(since, timezone), today);
-  return `コレクターと通信できなかった時間と、蓄電システムが応答しなかった時間は、${withUnit(day, 'から')}記録しています。それより前にあったかどうかは分かりません。`;
+  const what = Object.values(RECORDED).filter((text) => text !== null);
+  return `${what.join('と、')}は、${withUnit(day, 'から')}記録しています。それより前にあったかどうかは分かりません。`;
 }
 
 /** What was looked for in vain. */

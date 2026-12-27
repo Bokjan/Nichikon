@@ -1,4 +1,4 @@
-import { vi } from 'vitest';
+import { afterEach, expect, vi } from 'vitest';
 import type {
   Account,
   Credential,
@@ -208,6 +208,9 @@ export const weatherOf = (change: Partial<Weather> = {}): Weather => ({
 
 /** Stands in for the server at the level of `fetch`: with users, their homes and one cookie. */
 export class FakeServer {
+  /** What it has been asked for and knows nothing of. A test fails if anything is left here at its end. */
+  static readonly unknown: string[] = [];
+
   users: Record<string, { password: string; sites: Site[] }> = {
     alice: { password: 'secret', sites: [HOME, PARENTS] },
     bob: { password: 'hidden', sites: [{ ...HOME, id: 3, name: '別荘' }] },
@@ -348,9 +351,11 @@ export class FakeServer {
       }
       const isOn = site.role === 'owner';
       const usual = {
-        ...{ fault: isOn, islanded: isOn },
-        ...{ collector_offline: isOn, device_not_found: isOn },
-      };
+        fault: isOn,
+        islanded: isOn,
+        collector_offline: isOn,
+        device_not_found: isOn,
+      } satisfies SiteNotifications;
       return json(this.wishes.get(key) ?? usual);
     }
     if (!path.startsWith('/api/v1/account/push-subscription')) return null;
@@ -601,37 +606,37 @@ export class FakeServer {
       this.others = 0;
       return json({ ended });
     }
-    const id = /^(?:GET|PUT) \/api\/v1\/sites\/(\d+)\/(?:\w+|events\/(?:seen|unread))$/.exec(
-      name,
-    )?.[1];
+    const [, method, id, part] = /^(\w+) \/api\/v1\/sites\/(\d+)\/(.+)$/.exec(name) ?? [];
+    if (id === undefined) return this.#fail(name);
     const site = user.sites.find((site) => String(site.id) === id);
     if (!site) return failure(404, 'not_found');
-    if (what === 'seen') {
+    const wanted = `${method} ${part}`;
+    if (wanted === 'PUT events/seen') {
       this.seen.push(await request.json());
       this.hasNew = false;
       return new Response(null, { status: 204 });
     }
-    if (what === 'unread') return json({ has_new: this.hasNew });
-    if (what === 'events') {
+    if (wanted === 'GET events/unread') return json({ has_new: this.hasNew });
+    if (wanted === 'GET events') {
       return searchParams.has('before')
         ? json({ ...this.happened, events: this.older, older_before: null, seen: null })
         : json(this.happened);
     }
     const now = this.now?.() ?? Date.now();
-    if (what === 'periods') return json(this.events);
-    if (what === 'weather') return json(this.weather);
-    if (what === 'extent') return json(this.extent);
-    if (what === 'power') {
+    if (wanted === 'GET periods') return json(this.events);
+    if (wanted === 'GET weather') return json(this.weather);
+    if (wanted === 'GET extent') return json(this.extent);
+    if (wanted === 'GET power') {
       return json(powerOf(date, { ...this.power, ...this.curves(date, to) }, this.offset, to));
     }
-    if (what === 'summary') {
+    if (wanted === 'GET summary') {
       const energy = energyOf(
         ...[date, { ...this.energy, ...this.totals(date, to) }, this.offset, to],
       );
       const energy_until = this.energy.energy_until ?? knownUntil(energy, now);
       return json(summaryOf({ ...energy, energy_until }, this.summary));
     }
-    if (what === 'energy') {
+    if (wanted === 'GET energy') {
       const items: EnergyItem[] = [];
       for (const [from, end] of this.#spans(unit, date, to)) {
         if (from > now) break;
@@ -646,9 +651,20 @@ export class FakeServer {
       }
       return json({ items });
     }
-    return json({ site, ...STATE, reading: this.reading });
+    if (wanted === 'GET current') return json({ site, ...STATE, reading: this.reading });
+    return this.#fail(name);
+  }
+
+  /** The program takes this for a bad connection and tries again, which a test may not notice. So it is written down. */
+  #fail(name: string): never {
+    FakeServer.unknown.push(name);
+    throw new Error(`the made-up server knows nothing of ${name}`);
   }
 }
+
+afterEach(() => {
+  expect(FakeServer.unknown.splice(0), 'asked of the made-up server without an answer').toEqual([]);
+});
 
 /** An answer that comes when the test wants it to. */
 export function later() {

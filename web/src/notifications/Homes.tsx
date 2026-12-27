@@ -11,33 +11,34 @@ import ui from '../ui/ui.module.css';
 import own from './Notifications.module.css';
 import { useWishes } from './useWishes';
 
-/** The four kinds in the words of 「お知らせ」, and as the notifications themselves begin. */
-const KINDS: readonly {
-  readonly key: keyof SiteNotifications;
+interface Words {
   readonly label: string;
   readonly remark: string;
-}[] = [
-  {
-    key: 'fault',
+}
+
+/**
+ * All kinds, in the order in which they are shown. In the words of 「お知らせ」, and as the notifications themselves
+ * begin.
+ */
+const KINDS: Record<keyof SiteNotifications, Words> = {
+  fault: {
     label: '機器に異常が発生したとき',
     remark: '蓄電システムが異常を報告した場合に通知します',
   },
-  {
-    key: 'islanded',
+  islanded: {
     label: '自立運転に切り替わったとき',
     remark: '停電などのときの、電力会社からの電気を使わない運転です',
   },
-  {
-    key: 'collector_offline',
+  collector_offline: {
     label: 'コレクターと通信できないとき',
     remark: `${withUnit(10, '分以上')}続いた場合に通知します`,
   },
-  {
-    key: 'device_not_found',
+  device_not_found: {
     label: '蓄電システムが応答しないとき',
     remark: `${withUnit(10, '分以上')}続いた場合に通知します`,
   },
-];
+};
+const KEYS = Object.keys(KINDS) as (keyof SiteNotifications)[];
 
 /** Of what the user wants to be notified, for each home that they can see. */
 export function Homes() {
@@ -69,11 +70,10 @@ function Home({ site, sites }: { site: Site; sites: readonly Site[] }) {
         </li>
       )}
       {shown &&
-        KINDS.map(({ key, label, remark }) => (
+        KEYS.map((key) => (
           <li key={key}>
             <Switch
-              label={label}
-              remark={remark}
+              {...KINDS[key]}
               isOn={shown[key]}
               pending={isUnclear ? '確認中' : shown[key] !== saved?.[key] ? '保存中' : undefined}
               isDisabled={isUnclear}

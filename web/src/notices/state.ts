@@ -29,15 +29,16 @@ export function overNow(
   { status, state, reading }: LiveSnapshot,
   { isStale }: Condition,
 ): ReadonlySet<Event['kind']> {
-  const over = new Set<Event['kind']>();
-  if (status !== 'connected' || state?.collector.connection !== 'online') return over;
-  over.add('collector_offline');
-  if (state.collector.device !== 'found') return over;
-  over.add('device_not_found');
-  if (isStale) return over;
-  if (reading?.value.fault === false) over.add('fault');
-  if (state.grid === 'connected') over.add('islanded');
-  return over;
+  // Each of these says something only while the one before it is so.
+  const isOnline = status === 'connected' && state?.collector.connection === 'online';
+  const isFound = isOnline && state.collector.device === 'found';
+  const isPresent = isFound && !isStale;
+  return kindsIn({
+    collector_offline: isOnline,
+    device_not_found: isFound,
+    fault: isPresent && reading?.value.fault === false,
+    islanded: isPresent && state.grid === 'connected',
+  });
 }
 
 /** The kinds that the notices of 「今」 tell of, see `noticesOf`. */
@@ -45,13 +46,17 @@ export function toldNow(
   { state, reading }: LiveSnapshot,
   { notice }: Condition,
 ): ReadonlySet<Event['kind']> {
-  const told = new Set<Event['kind']>();
-  if (notice === 'collector') told.add('collector_offline');
-  if (notice === 'device') told.add('device_not_found');
-  if (reading?.value.fault) told.add('fault');
-  if (state?.grid === 'islanded') told.add('islanded');
-  return told;
+  return kindsIn({
+    collector_offline: notice === 'collector',
+    device_not_found: notice === 'device',
+    fault: reading?.value.fault === true,
+    islanded: state?.grid === 'islanded',
+  });
 }
+
+/** Every kind has to be there, so that none is forgotten. */
+const kindsIn = (all: Record<Event['kind'], boolean>): ReadonlySet<Event['kind']> =>
+  new Set((Object.keys(all) as Event['kind'][]).filter((kind) => all[kind]));
 
 /**
  * Whether an event is on the screen: as a row, or in 「今」 if it goes on. The two parts can differ for some minutes,

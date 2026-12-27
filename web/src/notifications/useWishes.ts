@@ -108,8 +108,6 @@ export function useWishes(id: number) {
   };
 }
 
-const isSame = (one: SiteNotifications, other: SiteNotifications) =>
-  one.fault === other.fault &&
-  one.islanded === other.islanded &&
-  one.collector_offline === other.collector_offline &&
-  one.device_not_found === other.device_not_found;
+/** Whether the server has everything that was sent. */
+const isSame = (present: SiteNotifications, sent: SiteNotifications) =>
+  (Object.keys(sent) as (keyof SiteNotifications)[]).every((key) => present[key] === sent[key]);

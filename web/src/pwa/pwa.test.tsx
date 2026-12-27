@@ -124,6 +124,7 @@ describe('after an update of the server', () => {
   it.each(['/sites/1/settings', '/sites/1/setup', '/account', '/licenses'])(
     'nothing may be lost on %s, neither there nor by going there',
     async (path) => {
+      server.overrides.set('GET /licenses.txt', () => new Response('MIT'));
       vi.useFakeTimers({ shouldAdvanceTime: true });
       const { go } = openApp('/sites/1');
       await heading('自宅');
