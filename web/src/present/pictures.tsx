@@ -82,7 +82,7 @@ export const PICTURES: readonly [Picture, ...Picture[]] = [
   {
     id: 'scene',
     name: '風景',
-    about: '家の風景の中に電力の流れを表します。空の様子は、時刻と天気に合わせた目安です。',
+    about: '家の風景の中に電力の流れを表します。空の様子は、時刻や天気をもとにした目安です。',
     sketch: (
       <>
         <path d="M0 0h64v35H0z" fill="var(--grid)" fillOpacity="0.3" />

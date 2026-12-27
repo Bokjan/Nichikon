@@ -302,10 +302,10 @@ Texts are short, polite (「です・ます」) and explain the technology only 
 | メニューを畳む, メニューを広げる | Only changes the width of the menu | メニューを閉じる, メニューを開く |
 | 図の切り替え, 図を切り替える | The list of the pictures of the flows, and its button | – |
 | 標準, 合流, 風景 | Names of these pictures | – |
-| 天気 | What is in the sky of 「風景」. 「空の様子」 where the hour is meant as well | 気象, 天候 |
-| 雲の量, 推測 | What is guessed from the generated power without a postal code | 雲量, 予測 |
+| 天気 | What is in the sky of 「風景」. 「空の様子」 where the hour is meant as well. 「天気予報」 only to explain where it comes from with a postal code | 気象, 天候 |
+| 雲の量, 推測 | What is guessed from the generated power without a postal code. Not 「推定」, which is for 「直接使った分」 | 雲量, 予測 |
 | 郵便番号 | Of a home. It is 登録, 変更 or 削除, and 「未登録」 without one | 住所, 〒 alone |
-| おおよその場所 | What Open-Meteo gets | 位置情報, 「約5km」, which would promise something |
+| おおよその場所 | Where a postal code is, as far as that is known. Only this goes to Open-Meteo | 位置情報, 「約5km」, which would promise something |
 | データの提供元 | Open-Meteo, 気象庁 and GeoNames, under 「ライセンス」 | – |
 | 合計 | In 「合流」, what comes in altogether | – |
 | aliceさん | A user, wherever they are spoken of. Without 「さん」 only the user name itself: 「ユーザー名」, the lists of users, 「aliceとしてログイン」 | alice alone |

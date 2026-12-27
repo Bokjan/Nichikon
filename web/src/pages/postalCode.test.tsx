@@ -41,14 +41,14 @@ it('says what it is for, and who gets to know what', async () => {
   expect(text()).toMatch(/「風景」.*天気.*日の出・日の入り/);
   expect(text()).toMatch(/共有している相手.*郵便番号は表示されません/);
   expect(text()).toMatch(/Open-Meteoに送るのは、おおよその場所だけです。郵便番号は送りません/);
-  expect(text()).toContain('発電の電力から雲の量を推測します');
+  expect(text()).toContain('日中の発電の状況から雲の量を推測します');
 });
 
 it('is sent as 7 digits, however it was typed, and never as part of an address', async () => {
   const { user, entry } = await open();
   expect(button('郵便番号を削除')).toBeNull();
   await user.type(await field(), '〒１００－０００１{Enter}');
-  await waitFor(() => expect(text()).toContain('郵便番号を100-0001に登録しました。'));
+  await waitFor(() => expect(text()).toContain('郵便番号100-0001を登録しました。'));
   expect(server.changes).toEqual([
     { name: 'PUT /api/v1/sites/1/postal-code', body: { postal_code: '1000001' } },
   ]);
@@ -106,14 +106,32 @@ it('says so if it could not be removed, and does it only once', async () => {
   server.overrides.set(DELETE, answer.wait);
   await user.click(button('郵便番号を削除') as HTMLElement);
   expect(button('削除しています…')?.disabled).toBe(true);
+  await user.click(button('削除しています…') as HTMLElement);
   await act(async () => answer.answer(failure(503, 'unavailable')));
   await waitFor(() => expect(text()).toContain('サーバーが混み合っています'));
+  expect(server.count(DELETE)).toBe(1);
+  expect((await field()).value).toBe('100-0001');
+  // It is about something that is over once a change has worked.
+  await user.clear(await field());
+  await user.type(await field(), '5300001{Enter}');
+  await waitFor(() => expect(text()).toContain('郵便番号を530-0001に変更しました。'));
+  expect(text()).not.toContain('サーバーが混み合っています');
+});
+
+it('shows what is stored if the answer to a change was lost', async () => {
+  const { user } = await open();
+  server.overrides.set(PUT, () => {
+    server.postalCodes.set(1, '1000001');
+    return Promise.reject(new TypeError('no network'));
+  });
+  await user.type(await field(), '1000001{Enter}');
+  await waitFor(() => expect(button('郵便番号を削除')).not.toBeNull());
   expect((await field()).value).toBe('100-0001');
 });
 
 it('does not say that there is none if that is not known', async () => {
   server.overrides.set(GET, () => failure(500, 'internal'));
   openApp(PATH);
-  await screen.findByText(/登録されている郵便番号を確認できません/);
+  await screen.findByText(/郵便番号の登録状況を確認できません/);
   expect(main().queryByRole('textbox')).toBeNull();
 });

@@ -3,6 +3,8 @@ import type { Account, PasswordSet } from './client';
 import { ApiError, type ClientErrorCode, type ErrorCode } from './errors';
 import { PASSWORD_RULE, SHORTEST_PASSWORD } from './passwordRule';
 
+const POSTAL_CODE_LIMIT = `郵便番号の登録と変更は、場所が見つからなかった場合も含めて、${withUnit(24, '時間')}に${withUnit(10, '回')}までです。`;
+
 /** The compiler sees to it that no code of the server is missing. */
 const MESSAGES: Record<ErrorCode | ClientErrorCode, string> = {
   invalid_request: '入力内容を確認してください。',
@@ -30,7 +32,7 @@ const MESSAGES: Record<ErrorCode | ClientErrorCode, string> = {
   invalid_timezone: 'このタイムゾーンは使えません。',
   invalid_postal_code: `郵便番号は、数字${withUnit(7, '桁')}で入力してください。`,
   unknown_postal_code:
-    'この郵便番号の場所が見つかりません。番号を確認するか、近くの郵便番号を入力してください。',
+    'この郵便番号の場所が見つかりません。番号が正しい場合は、近くの地域の郵便番号を入力してください。',
   name_taken: '同じ名前の住まいがすでにあります。別の名前にしてください。',
   too_many_sites: `追加できる住まいは${withUnit(10, 'か所')}までです。`,
   too_many_collectors: `認証情報は、一つの住まいにつき${withUnit(10, '件')}までです。使っていないものを失効させてください。`,
@@ -50,7 +52,7 @@ const MESSAGES: Record<ErrorCode | ClientErrorCode, string> = {
   unknown_push_service: 'このブラウザの通知には対応していません。別のブラウザをお試しください。',
   not_subscribed: 'この端末では、通知がオンになっていません。',
   too_many_tests: 'テスト通知は続けて送れません。しばらくしてからお試しください。',
-  too_many_postal_codes: `郵便番号を登録できるのは、${withUnit(24, '時間')}に${withUnit(10, '回')}までです。しばらくしてからお試しください。`,
+  too_many_postal_codes: `${POSTAL_CODE_LIMIT}しばらくしてからお試しください。`,
   too_many_streams: '開いている画面が多すぎます。使っていないタブやウィンドウを閉じてください。',
   internal: 'サーバーで問題が発生しました。',
   unavailable: 'サーバーが混み合っています。少し待ってからお試しください。',
@@ -73,7 +75,7 @@ export function messageFor(error: unknown): string {
     return `テスト通知は続けて送れません。${waitText(error.retryAfter)}後にお試しください。`;
   }
   if (error.code === 'too_many_postal_codes' && error.retryAfter !== null) {
-    return `郵便番号を登録できるのは、${withUnit(24, '時間')}に${withUnit(10, '回')}までです。${waitText(error.retryAfter)}後にお試しください。`;
+    return `${POSTAL_CODE_LIMIT}${waitText(error.retryAfter)}後にお試しください。`;
   }
   return Object.hasOwn(MESSAGES, error.code)
     ? MESSAGES[error.code as keyof typeof MESSAGES]
