@@ -14,7 +14,37 @@ use nichikon_protocol::{
 };
 
 /// The way back from [`nichikon_decoder::decode`]. A fault is one of the battery.
-pub fn encode(m: &Metrics) -> RawValues {
+pub fn encode(metrics: &Metrics) -> RawValues {
+    // Every field by name, so that the compiler tells if a new one is left out.
+    let Metrics {
+        soc_percent,
+        battery_power_w,
+        pv_power_w,
+        grid_power_w,
+        house_power_w,
+        pv_total_wh,
+        charged_total_wh,
+        discharged_total_wh,
+        bought_total_wh,
+        sold_total_wh,
+        operating_state,
+        fault,
+        fault_code,
+        health_percent,
+        grid_connection,
+        pcs_in_total_wh,
+        pcs_out_total_wh,
+        discharge_capacity_wh,
+        chargeable_wh,
+        dischargeable_wh,
+        operation_mode,
+        mode_schedule,
+        output_restraint,
+        charged_dc_total_wh,
+        discharged_dc_total_wh,
+        pcs_power_w,
+        pv_sold_total_wh,
+    } = *metrics;
     let mut raw = RawValues::new();
     let mut set = |class: ObjectClass, epc: Epc, value: Option<Vec<u8>>| {
         if let Some(value) = value {
@@ -26,72 +56,66 @@ pub fn encode(m: &Metrics) -> RawValues {
     let power = |value: Option<i32>| word(value.map(i32::cast_unsigned));
     let status = |fault: bool| vec![if fault { 0x41 } else { 0x42 }];
 
-    set(BATTERY, FAULT_STATUS, m.fault.map(status));
-    set(SOLAR, FAULT_STATUS, m.fault.map(|_| status(false)));
-    set(PCS, FAULT_STATUS, m.fault.map(|_| status(false)));
-    let code = m.fault_code.unwrap_or(0);
+    set(BATTERY, FAULT_STATUS, fault.map(status));
+    set(SOLAR, FAULT_STATUS, fault.map(|_| status(false)));
+    set(PCS, FAULT_STATUS, fault.map(|_| status(false)));
+    let code = fault_code.unwrap_or(0);
     set(BATTERY, FAULT_CODE, Some(code.to_be_bytes().to_vec()));
     set(
         BATTERY,
         BATTERY_STATE,
-        m.operating_state.map(|state| vec![state.code()]),
+        operating_state.map(|state| vec![state.code()]),
     );
-    set(BATTERY, BATTERY_POWER, power(m.battery_power_w));
+    set(BATTERY, BATTERY_POWER, power(battery_power_w));
     set(
         BATTERY,
         BATTERY_SOC,
-        m.soc_percent.map(|percent| vec![percent]),
+        soc_percent.map(|percent| vec![percent]),
     );
-    set(BATTERY, BATTERY_CHARGED_AC, word(m.charged_total_wh));
-    set(BATTERY, BATTERY_DISCHARGED_AC, word(m.discharged_total_wh));
-    set(BATTERY, BATTERY_CHARGED_DC, word(m.charged_dc_total_wh));
-    set(
-        BATTERY,
-        BATTERY_DISCHARGED_DC,
-        word(m.discharged_dc_total_wh),
-    );
+    set(BATTERY, BATTERY_CHARGED_AC, word(charged_total_wh));
+    set(BATTERY, BATTERY_DISCHARGED_AC, word(discharged_total_wh));
+    set(BATTERY, BATTERY_CHARGED_DC, word(charged_dc_total_wh));
+    set(BATTERY, BATTERY_DISCHARGED_DC, word(discharged_dc_total_wh));
     set(
         BATTERY,
         BATTERY_DISCHARGE_CAPACITY,
-        word(m.discharge_capacity_wh),
+        word(discharge_capacity_wh),
     );
-    set(BATTERY, BATTERY_CHARGEABLE, word(m.chargeable_wh));
-    set(BATTERY, BATTERY_DISCHARGEABLE, word(m.dischargeable_wh));
+    set(BATTERY, BATTERY_CHARGEABLE, word(chargeable_wh));
+    set(BATTERY, BATTERY_DISCHARGEABLE, word(dischargeable_wh));
     set(
         BATTERY,
         BATTERY_HEALTH,
-        m.health_percent.map(|percent| vec![percent]),
+        health_percent.map(|percent| vec![percent]),
     );
     set(
         BATTERY,
         BATTERY_MODE,
-        m.operation_mode.map(|mode| vec![mode.code()]),
+        operation_mode.map(|mode| vec![mode.code()]),
     );
-    let schedule = m.mode_schedule.map(|schedule| schedule.to_bytes().to_vec());
+    let schedule = mode_schedule.map(|schedule| schedule.to_bytes().to_vec());
     set(BATTERY, BATTERY_MODE_SCHEDULE, schedule);
-    let solar = m
-        .pv_power_w
-        .map(|watts| (watts as u16).to_be_bytes().to_vec());
+    let solar = pv_power_w.map(|watts| (watts as u16).to_be_bytes().to_vec());
     set(SOLAR, SOLAR_POWER, solar);
-    set(SOLAR, SOLAR_GENERATED, word(m.pv_total_wh));
-    set(SOLAR, SOLAR_SOLD, word(m.pv_sold_total_wh));
+    set(SOLAR, SOLAR_GENERATED, word(pv_total_wh));
+    set(SOLAR, SOLAR_SOLD, word(pv_sold_total_wh));
     set(
         SOLAR,
         SOLAR_RESTRAINT,
-        m.output_restraint.map(|state| vec![state.code()]),
+        output_restraint.map(|state| vec![state.code()]),
     );
-    set(PCS, PCS_ENERGY_IN, word(m.pcs_in_total_wh));
-    set(PCS, PCS_ENERGY_OUT, word(m.pcs_out_total_wh));
-    set(PCS, PCS_POWER, power(m.pcs_power_w));
-    let connection = m.grid_connection.map(|connection| vec![connection.code()]);
+    set(PCS, PCS_ENERGY_IN, word(pcs_in_total_wh));
+    set(PCS, PCS_ENERGY_OUT, word(pcs_out_total_wh));
+    set(PCS, PCS_POWER, power(pcs_power_w));
+    let connection = grid_connection.map(|connection| vec![connection.code()]);
     set(PCS, PCS_GRID_CONNECTION, connection);
     // The codes for "no data" stand for what is not known.
-    let flow = [m.grid_power_w, m.house_power_w, Some(0), None];
+    let flow = [grid_power_w, house_power_w, Some(0), None];
     let flow = flow.map(|watts| watts.unwrap_or(i32::MAX).to_be_bytes());
     set(PCS, PCS_POWER_FLOW, Some(flow.as_flattened().to_vec()));
     let mut energy = [u32::MAX; 8];
-    energy[0] = m.bought_total_wh.unwrap_or(u32::MAX);
-    energy[1] = m.sold_total_wh.unwrap_or(u32::MAX);
+    energy[0] = bought_total_wh.unwrap_or(u32::MAX);
+    energy[1] = sold_total_wh.unwrap_or(u32::MAX);
     let energy = energy.map(u32::to_be_bytes);
     set(PCS, PCS_GRID_ENERGY, Some(energy.as_flattened().to_vec()));
     raw

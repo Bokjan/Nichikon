@@ -116,7 +116,7 @@ pub struct Range {
 }
 
 /// One row of `rollup_15m`, without its key.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Summary {
     pub samples: i32,
     /// Readings in which the solar output was restrained.
@@ -190,7 +190,15 @@ pub fn summarize(
         mode_last: moments.iter().rev().find_map(|r| r.mode),
         discharge_capacity: moments.iter().filter_map(|r| r.discharge_capacity).max(),
         health_last: moments.iter().rev().find_map(|r| r.health),
-        ..Summary::default()
+        // What the steps between the readings tell is added below.
+        counters_last: PerCounter::default(),
+        energy: PerCounter::default(),
+        house: None,
+        resets: 0,
+        implausible: 0,
+        gap_from: None,
+        energy_until: None,
+        device_replaced: false,
     };
     let (house_before, counters_before) = before.split_last().expect("SERIES is not 0");
     let mut has_steps = false;

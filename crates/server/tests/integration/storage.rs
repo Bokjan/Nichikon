@@ -501,7 +501,38 @@ async fn the_first_reading_of_a_month_closes_the_month_before() {
     .await;
 }
 
-/// The counters all differ, so that no two columns can be mixed up unnoticed.
+/// The powers within a minute, which are calculated and added when it is over.
+const ADDED_LATER: [&str; 13] = [
+    "battery_power_avg",
+    "battery_power_max",
+    "battery_power_min",
+    "grid_power_avg",
+    "grid_power_max",
+    "grid_power_min",
+    "house_power_avg",
+    "house_power_max",
+    "house_power_min",
+    "power_readings",
+    "pv_power_avg",
+    "pv_power_max",
+    "pv_power_min",
+];
+
+/// The names of the columns that are NULL in the only row of a table, in alphabetical order.
+async fn empty_columns(storage: &Storage, table: &str) -> Vec<String> {
+    let query = format!(
+        "SELECT name FROM {table} stored, jsonb_each(to_jsonb(stored)) AS columns (name, value)
+         WHERE value = 'null' ORDER BY name COLLATE \"C\""
+    );
+    sqlx::query_scalar(AssertSqlSafe(query))
+        .fetch_all(&storage.pool)
+        .await
+        .unwrap()
+}
+
+/// The sample has every property that is decoded, so nothing may be missing anywhere: a value that
+/// somebody forgot to decode, to store or to copy would be. The counters all differ, so that no two
+/// columns can be mixed up unnoticed.
 #[tokio::test]
 async fn every_metric_survives_storage() {
     with_database(async |pool| {
@@ -510,11 +541,11 @@ async fn every_metric_survives_storage() {
             r#"{
                 "027D01": {"88": "42", "89": "0000", "CF": "43", "D3": "FFFFFF14", "E4": "22", "A8": "00000064",
                            "A9": "00000065", "D6": "00000066", "D8": "00000067", "A3": "0000006E",
-                           "A4": "0000006F", "A5": "00000070", "F0": "03",
+                           "A4": "0000006F", "A5": "00000070", "E5": "62", "F0": "03",
                            "F8": "010203040506070809"},
                 "027901": {"88": "42", "89": "FFFE", "E0": "0123", "E1": "00000068", "E3": "00000069",
                            "D1": "42"},
-                "02A501": {"88": "42", "E0": "0000006A", "E3": "0000006B", "E7": "FFFFFF00",
+                "02A501": {"88": "42", "89": "0000", "D0": "02", "E0": "0000006A", "E3": "0000006B", "E7": "FFFFFF00",
                            "F5": "FFFFFFE10000010B000000007FFFFFFF",
                            "F6": "0000006C0000006D000000000000000000000000000000000000000000000000"}
             }"#,
@@ -526,15 +557,17 @@ async fn every_metric_survives_storage() {
         };
         let decoded = decode(&sample.raw);
         assert_eq!(decoded.problems, []);
+        let metrics = format!("{:#?}", decoded.metrics);
+        assert!(!metrics.contains("None"), "{metrics}");
         storage.store(std::slice::from_ref(&sample)).await;
+        assert_eq!(empty_columns(&storage, "samples_1m").await, ADDED_LATER);
+        assert_eq!(empty_columns(&storage, "site_latest").await, [""; 0]);
         let latest = nichikon_server::db::latest(&storage.pool, storage.site)
             .await
             .unwrap()
             .unwrap()
             .reading;
         assert_eq!(latest.metrics, decoded.metrics);
-        assert!(latest.metrics.mode_schedule.is_some());
-        assert_eq!(latest.metrics.fault_code, Some(0xFFFE));
         let code: Option<i32> = sqlx::query_scalar("SELECT fault_code FROM samples_1m")
             .fetch_one(&storage.pool)
             .await

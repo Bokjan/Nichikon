@@ -8,6 +8,7 @@
 //! migrations: it has all readings at once, so it needs no marks, no batches and no baselines.
 
 use std::{
+    cell::RefCell,
     collections::{BTreeMap, BTreeSet, HashMap},
     ops::RangeInclusive,
     sync::{Arc, Mutex},
@@ -30,7 +31,7 @@ use nichikon_server::{
     minutes::{self as powers_of_minutes, MinutePower, PowerRange},
     partitions, rollup,
 };
-use sqlx::{AssertSqlSafe, PgPool, Row as _, postgres::PgRow};
+use sqlx::{AssertSqlSafe, Column as _, Decode, PgPool, Postgres, Row as _, Type, postgres::PgRow};
 use tokio_util::sync::CancellationToken;
 
 use crate::common::{Storage, at, minutes, with_database};
@@ -595,6 +596,31 @@ struct Bucket {
     counters: [Option<i32>; 7],
 }
 
+/// Columns of the rollup tables that say which bucket it is. The start is looked at as `key`.
+const NOT_COMPARED: [&str; 5] = ["site_id", "bucket_start", "day", "day_start", "day_end"];
+
+/// A row of a rollup table that knows which of its columns nobody has asked for.
+struct Columns<'r> {
+    row: &'r PgRow,
+    unread: RefCell<BTreeSet<&'r str>>,
+}
+
+impl<'r> Columns<'r> {
+    fn new(row: &'r PgRow) -> Self {
+        let names = row.columns().iter().map(|column| column.name());
+        let unread = names.filter(|name| !NOT_COMPARED.contains(name)).collect();
+        Self {
+            row,
+            unread: RefCell::new(unread),
+        }
+    }
+
+    fn get<T: Decode<'r, Postgres> + Type<Postgres>>(&self, column: &str) -> T {
+        self.unread.borrow_mut().remove(column);
+        self.row.get(column)
+    }
+}
+
 fn is_quarter(table: &str) -> bool {
     table == "rollup_15m"
 }
@@ -673,6 +699,8 @@ impl Site {
         }
     }
 
+    /// Fails if the table has a column that is neither compared nor in [`NOT_COMPARED`]: it would have to be
+    /// added to [`Bucket`].
     async fn actual(&self, table: &str, key: &str) -> BTreeMap<Timestamp, Bucket> {
         let query = format!("SELECT *, {key} AS key FROM {table} WHERE site_id = $1");
         let rows = sqlx::query(AssertSqlSafe(query))
@@ -680,12 +708,13 @@ impl Site {
             .fetch_all(&self.pool())
             .await
             .unwrap();
-        let time = |row: &PgRow, column: &str| {
+        let time = |row: &Columns, column: &str| {
             let ts: Option<jiff_sqlx::Timestamp> = row.get(column);
             ts.map(jiff_sqlx::Timestamp::to_jiff)
         };
         rows.iter()
             .map(|row| {
+                let row = &Columns::new(row);
                 let (min, max): (Option<i16>, _) = (row.get("soc_min"), row.get("soc_max"));
                 let mut bucket = Bucket {
                     samples: row.get("samples"),
@@ -724,7 +753,10 @@ impl Site {
                     bucket.counters =
                         COUNTERS.map(|name| row.get(format!("{name}_total_wh").as_str()));
                 }
-                (time(row, "key").unwrap(), bucket)
+                let start = time(row, "key").unwrap();
+                let unread = row.unread.borrow();
+                assert!(unread.is_empty(), "{table} also has {unread:?}");
+                (start, bucket)
             })
             .collect()
     }
