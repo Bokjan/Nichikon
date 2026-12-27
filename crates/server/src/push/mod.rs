@@ -22,10 +22,12 @@
 
 mod address;
 mod encryption;
+mod notification;
 mod sender;
 mod vapid;
 
 pub use address::{Address, AddressError, PushServices};
 pub use encryption::BrowserKeys;
-pub use sender::{Cause, MAX_TEXT_BYTES, Message, Outcome, Reason, Sender, Subscription};
+pub use notification::Notification;
+pub use sender::{Cause, MAX_TEXT_BYTES, Message, Outcome, Reason, Sender, Subscription, Turn};
 pub use vapid::VapidKey;

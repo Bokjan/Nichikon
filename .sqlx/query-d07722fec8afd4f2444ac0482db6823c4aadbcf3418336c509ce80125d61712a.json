@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO site_members (site_id, user_id, role, notify_fault, notify_islanded,\n                                   notify_collector_offline, notify_device_not_found)\n         VALUES ($1, $2, 'owner', true, true, true, true)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d07722fec8afd4f2444ac0482db6823c4aadbcf3418336c509ce80125d61712a"
+}

@@ -46,6 +46,19 @@ impl BrowserKeys {
         Some(keys)
     }
 
+    /// Reads what [`expose`](Self::expose) has given.
+    pub fn restore(public: &[u8], secret: &[u8]) -> Option<Self> {
+        Some(Self {
+            public: public.try_into().ok()?,
+            secret: secret.try_into().ok()?,
+        })
+    }
+
+    /// The public key and the secret, to store them.
+    pub fn expose(&self) -> (&[u8], &[u8]) {
+        (&self.public, &self.secret)
+    }
+
     fn peer(&self) -> UnparsedPublicKey<&[u8]> {
         UnparsedPublicKey::new(&ECDH_P256, &self.public)
     }

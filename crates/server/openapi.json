@@ -184,6 +184,304 @@
         }
       }
     },
+    "/api/v1/account/push-subscription": {
+      "get": {
+        "summary": "Whether this browser gets notifications",
+        "description": "Also says whether this server sends any.",
+        "operationId": "get_subscription",
+        "responses": {
+          "200": {
+            "description": "What there is",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushState"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`unavailable`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Send notifications to this browser",
+        "description": "For as long as the user is logged in here. Can be repeated, and changes nothing then. If another login has\nthe same address, it gets none any more. A user can have 20 browsers; with more, the oldest is removed.",
+        "operationId": "put_subscription",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewSubscription"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Registered"
+          },
+          "400": {
+            "description": "`invalid_request`, `no_push_service` if the browser gives an address that says so, or `unknown_push_service`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden_origin`, also if `Origin` is missing or is not the `https` address of the page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`notifications_not_set_up`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`request_too_large`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "`unsupported_media_type`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`unavailable`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Send no more notifications to this browser",
+        "description": "Also succeeds if it gets none.",
+        "operationId": "delete_subscription",
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden_origin`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`notifications_not_set_up`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`unavailable`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/account/push-subscription/test": {
+      "post": {
+        "summary": "Send a notification to this browser as a test",
+        "description": "Needs no home. A user can do this 10 times in 15 minutes.",
+        "operationId": "test_subscription",
+        "responses": {
+          "200": {
+            "description": "How it went",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestAnswer"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden_origin`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`not_subscribed` if this browser is not registered, or `notifications_not_set_up`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`too_many_tests`",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                },
+                "description": "Seconds until the next test is possible"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`unavailable`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/account/sessions": {
       "delete": {
         "summary": "Log out all other browsers",
@@ -3132,6 +3430,189 @@
         }
       }
     },
+    "/api/v1/sites/{id}/notifications": {
+      "get": {
+        "summary": "Of what in a home the user wants to be notified",
+        "description": "On all devices of the user. Nobody else learns of it.",
+        "operationId": "get_site_notifications",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Number of the site",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The choice of this user",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SiteNotifications"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`, also if the user may not see the site",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`unavailable`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Choose of what in a home to be notified",
+        "description": "Only for the user who asks. Whoever adds a home has everything on, and whoever is invited has nothing on.",
+        "operationId": "put_site_notifications",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Number of the site",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SiteNotifications"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Changed"
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden_origin`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`, also if the user may not see the site",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`request_too_large`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "`unsupported_media_type`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`unavailable`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/sites/{id}/periods": {
       "get": {
         "summary": "Times of restraint, faults, supply without the grid and missing readings, and of each operation mode",
@@ -4089,6 +4570,11 @@
           "too_many_collectors",
           "device_changed",
           "device_elsewhere",
+          "notifications_not_set_up",
+          "no_push_service",
+          "unknown_push_service",
+          "not_subscribed",
+          "too_many_tests",
           "forbidden_origin",
           "not_found",
           "method_not_allowed",
@@ -4658,6 +5144,36 @@
           }
         }
       },
+      "NewSubscription": {
+        "type": "object",
+        "description": "What the browser has got from its push service.",
+        "required": [
+          "address",
+          "p256dh",
+          "auth",
+          "origin"
+        ],
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "`endpoint`.",
+            "maxLength": 2048
+          },
+          "auth": {
+            "type": "string",
+            "description": "`keys.auth`, base64url without padding."
+          },
+          "origin": {
+            "type": "string",
+            "description": "`location.origin` of the page. The same as `Origin` of the request. A notification leads there.",
+            "maxLength": 300
+          },
+          "p256dh": {
+            "type": "string",
+            "description": "`keys.p256dh`, base64url without padding."
+          }
+        }
+      },
       "NoEfficiency": {
         "type": "string",
         "description": "`too_little_charged`: the charge is only known to a percent, which would weigh too much. `disturbed`: a\ncounter started again or had an impossible value, or the device was replaced. `unknown`: there are no\nreadings from which it could be calculated.",
@@ -4996,6 +5512,26 @@
           }
         }
       },
+      "PushState": {
+        "type": "object",
+        "description": "Whether the browser of this session gets notifications.",
+        "properties": {
+          "address_hash": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "SHA-256 of the registered address, exactly as the browser has sent it, in lower case hex. `null` if the\nbrowser has to register: it never has, or not since the last login, or for another key."
+          },
+          "server_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What the browser needs to subscribe (`applicationServerKey`, base64url). `null` if this server sends no\nnotifications."
+          }
+        }
+      },
       "Reading": {
         "type": "object",
         "description": "One reading. What the device did not say or this server cannot read is `null`.",
@@ -5317,6 +5853,34 @@
           }
         }
       },
+      "SiteNotifications": {
+        "type": "object",
+        "description": "Of what in a home the user wants to be notified, on all of their devices that are registered.",
+        "required": [
+          "fault",
+          "islanded",
+          "collector_offline",
+          "device_not_found"
+        ],
+        "properties": {
+          "collector_offline": {
+            "type": "boolean",
+            "description": "No collector is connected."
+          },
+          "device_not_found": {
+            "type": "boolean",
+            "description": "The device does not answer the collector."
+          },
+          "fault": {
+            "type": "boolean",
+            "description": "The device reports a fault."
+          },
+          "islanded": {
+            "type": "boolean",
+            "description": "The house is supplied without the grid."
+          }
+        }
+      },
       "SiteSettings": {
         "type": "object",
         "description": "What the owner of a home can see besides its readings.",
@@ -5511,6 +6075,29 @@
             "minimum": 0
           }
         }
+      },
+      "TestAnswer": {
+        "type": "object",
+        "description": "What became of a test.",
+        "required": [
+          "result"
+        ],
+        "properties": {
+          "result": {
+            "$ref": "#/components/schemas/TestResult"
+          }
+        }
+      },
+      "TestResult": {
+        "type": "string",
+        "description": "How sending went.\n\n`accepted`: the push service has it. That does not mean that it arrives. `ended`: the push service does not\nknow this browser any more, which has been removed and has to subscribe anew. `busy`: too much is being\nsent at the moment. `refused`: the push service does not take it, for a reason that is in the log.\n`unreachable`: no answer.",
+        "enum": [
+          "accepted",
+          "ended",
+          "busy",
+          "refused",
+          "unreachable"
+        ]
       },
       "Unread": {
         "type": "object",

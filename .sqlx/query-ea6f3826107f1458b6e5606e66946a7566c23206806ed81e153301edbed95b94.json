@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE site_members\n         SET notify_fault = $3, notify_islanded = $4, notify_collector_offline = $5,\n             notify_device_not_found = $6\n         WHERE site_id = $1 AND user_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Bool",
+        "Bool",
+        "Bool",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ea6f3826107f1458b6e5606e66946a7566c23206806ed81e153301edbed95b94"
+}

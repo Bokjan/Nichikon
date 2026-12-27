@@ -1,6 +1,13 @@
 //! Posts one message to a push service, and says what became of it.
 
-use std::{convert::Infallible, fmt, future::pending, sync::Arc, time::Duration};
+use std::{
+    collections::HashMap,
+    convert::Infallible,
+    fmt,
+    future::pending,
+    sync::{Arc, Mutex, PoisonError},
+    time::Duration,
+};
 
 use anyhow::ensure;
 use axum::{
@@ -17,13 +24,13 @@ use jiff::{Timestamp, fmt::rfc2822::DateTimeParser};
 use rustls::{ClientConfig, crypto::CryptoProvider, pki_types::ServerName};
 use tokio::{
     select,
-    sync::Semaphore,
+    sync::{OwnedSemaphorePermit, Semaphore},
     time::{Instant, timeout_at},
 };
 use tokio_rustls::TlsConnector;
 
 use super::{
-    Address, BrowserKeys, PushServices, VapidKey,
+    Address, AddressError, BrowserKeys, PushServices, VapidKey,
     encryption::{self, OVERHEAD},
     vapid::Tokens,
 };
@@ -39,7 +46,7 @@ pub const MAX_TEXT_BYTES: usize = 2048;
 // RFC 8030, section 7.2.
 const _: () = assert!(MAX_TEXT_BYTES + OVERHEAD <= 4096);
 
-/// Messages that are sent at the same time.
+/// Messages that are sent to one push service at the same time. One that hangs does not hold up the others.
 const MAX_CONNECTIONS: usize = 4;
 
 /// The most that is read of the head of an answer, and of its body.
@@ -186,13 +193,21 @@ impl fmt::Display for Reason {
     }
 }
 
+/// The right to send one message to a push service now. It is over when this is dropped.
+#[must_use = "it is over when this is dropped"]
+pub struct Turn {
+    _permit: OwnedSemaphorePermit,
+}
+
 /// Sends messages.
 pub struct Sender {
     key: Arc<VapidKey>,
+    public_key: String,
     services: PushServices,
     tls: TlsConnector,
     tokens: Tokens,
-    turns: Semaphore,
+    /// By service. Never removed, since there are only as many as services, however many hosts they have.
+    turns: Mutex<HashMap<String, Arc<Semaphore>>>,
     clock: Clock,
 }
 
@@ -205,21 +220,57 @@ impl Sender {
             .with_root_certificates(services.roots())
             .with_no_client_auth();
         Self {
+            public_key: key.public(),
             key,
             services,
             tls: Arc::new(tls).into(),
             tokens: Tokens::default(),
-            turns: Semaphore::new(MAX_CONNECTIONS),
+            turns: Mutex::default(),
             clock,
         }
     }
 
-    /// Sends a message on a connection of its own. Waits for its turn first if there are too many already.
+    /// The public half of the key, which a browser needs to subscribe.
+    pub fn public_key(&self) -> &str {
+        &self.public_key
+    }
+
+    /// See [`PushServices::address`].
+    pub fn address(&self, text: &str) -> Result<Address, AddressError> {
+        self.services.address(text)
+    }
+
+    /// Waits until there are not too many messages on their way to the same push service.
+    pub async fn turn(&self, to: &Address) -> Turn {
+        let turns = {
+            let mut turns = self.turns.lock().unwrap_or_else(PoisonError::into_inner);
+            let new = || Arc::new(Semaphore::new(MAX_CONNECTIONS));
+            let service = to.service().to_owned();
+            turns.entry(service).or_insert_with(new).clone()
+        };
+        let permit = turns.acquire_owned().await;
+        Turn {
+            _permit: permit.expect("it is never closed"),
+        }
+    }
+
+    /// Waits for its turn, and then sends a message on a connection of its own, which takes at most 10 seconds.
     ///
     /// `contact` tells the push service who is responsible: the origin of the page that the browser has open,
     /// or another URL with `https:` or `mailto:`.
     pub async fn send(&self, to: &Subscription, contact: &str, message: &Message) -> Outcome {
-        let _turn = self.turns.acquire().await.expect("it is never closed");
+        let turn = self.turn(&to.address).await;
+        self.send_now(turn, to, contact, message).await
+    }
+
+    /// Like [`send`](Self::send), for somebody who has waited for the [`turn`](Self::turn) already.
+    pub async fn send_now(
+        &self,
+        _turn: Turn,
+        to: &Subscription,
+        contact: &str,
+        message: &Message,
+    ) -> Outcome {
         let sent = match self.request(to, contact, message) {
             Ok(request) => self.post(to.address.host(), request).await,
             Err(_) => Err(Cause::Cryptography),

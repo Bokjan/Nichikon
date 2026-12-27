@@ -5,11 +5,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use base64::{Engine as _, prelude::BASE64_URL_SAFE_NO_PAD};
 use hyper::Request;
 use jiff::{Timestamp, ToSpan as _, civil::Date};
 use nichikon_protocol::{CollectorMessage, DeviceState, SerialNumber};
 use nichikon_server::{
-    SiteId, UserId,
+    ServerConfig, SiteId, UserId,
     accounts::{create_collector, create_site, create_user},
     invitations::{self, Scope},
 };
@@ -20,11 +21,14 @@ use crate::{
     browser::{PASSWORD, SITES, change_request, request, site_path},
     common::{
         Answer, Connection, Log, Storage, TestServer, TestSite, Values, device_id, device_status,
-        hello, minutes, with_server,
+        hello, minutes,
     },
+    push_service::{Browser, HOST, new_key, with_push_service},
 };
 
 const API: &str = "/api/v1";
+/// A part of every address at the push service.
+const SECRET_ADDRESS: &str = "made-up-address";
 const DOCUMENT: &str = include_str!("../../openapi.json");
 
 /// What everybody gets: the status of a success, or the code of an error. For short:
@@ -42,6 +46,10 @@ POST    /auth/logout                             204     204        -          -
 GET     /account                                 login   200        -          -               -                   200     -
 POST    /account/password                        login   200        -          -               -                   200     -
 DELETE  /account/sessions                        login   200        -          -               -                   200     -
+GET     /account/push-subscription               login   200        -          -               -                   200     -
+PUT     /account/push-subscription               login   204        -          -               -                   204     -
+DELETE  /account/push-subscription               login   204        -          -               -                   204     -
+POST    /account/push-subscription/test          login   200        -          -               -                   200     -
 POST    /password-resets/lookup                  200     200        -          -               -                   200     -
 POST    /password-resets/complete                200     200        -          -               -                   200     -
 POST    /invitations/lookup                      200     200        -          -               -                   200     -
@@ -60,6 +68,8 @@ GET     /sites/{id}/extent                       login   hidden     hidden     2
 GET     /sites/{id}/events                       login   hidden     hidden     200             200                 hidden  200
 GET     /sites/{id}/events/unread                login   hidden     hidden     200             200                 hidden  200
 PUT     /sites/{id}/events/seen                  login   hidden     hidden     204             204                 hidden  204
+GET     /sites/{id}/notifications                login   hidden     hidden     200             200                 hidden  200
+PUT     /sites/{id}/notifications                login   hidden     hidden     204             204                 hidden  204
 DELETE  /sites/{id}/membership                   login   hidden     hidden     204             owner_cannot_leave  hidden  204
 PATCH   /sites/{id}                              login   hidden     hidden     not_owner       200                 hidden  not_owner
 GET     /sites/{id}/settings                     login   hidden     hidden     not_owner       200                 hidden  not_owner
@@ -211,6 +221,10 @@ POST /account/password
     account: is_admin password_set_at password_set_with_link username
 DELETE /account/sessions
     ended
+GET /account/push-subscription
+    address_hash server_key
+POST /account/push-subscription/test
+    result
 POST /password-resets/lookup
     username
 POST /password-resets/complete
@@ -268,6 +282,8 @@ GET /sites/{id}/events
     seen: events_at readings_at
 GET /sites/{id}/events/unread
     has_new
+GET /sites/{id}/notifications
+    collector_offline device_not_found fault islanded
 ";
 
 /// The endpoints of [`FIELDS_OF_VIEWERS`], with their fields.
@@ -395,6 +411,8 @@ struct World<'a> {
     /// Nobody but the target of what is done to users.
     guest: UserId,
     homes: [Home; 2],
+    /// For which browsers subscribe.
+    server_key: String,
     /// `from` and `to` for a day with readings.
     day: String,
 }
@@ -407,7 +425,7 @@ fn serial(device: u8) -> String {
 }
 
 impl<'a> World<'a> {
-    async fn new(server: &'a TestServer) -> Self {
+    async fn new(server: &'a TestServer, server_key: String) -> Self {
         let mut users = BTreeMap::new();
         for name in &PEOPLE[3..] {
             let is_admin = ["admin", "erin"].contains(name);
@@ -429,6 +447,7 @@ impl<'a> World<'a> {
             users,
             guest,
             homes,
+            server_key,
             day,
         };
         world.restore().await;
@@ -511,7 +530,12 @@ impl<'a> World<'a> {
         home
     }
 
-    async fn request(&self, request: Request<String>) -> Answer {
+    async fn request(&self, mut request: Request<String>) -> Answer {
+        // This one is refused without it.
+        if request.method() == "PUT" && request.uri().path().ends_with("/push-subscription") {
+            let page = self.page().parse().unwrap();
+            request.headers_mut().entry("origin").or_insert(page);
+        }
         let mut connection = self.connection.lock().await;
         if !connection.is_open().await {
             *connection = self.server.open().await;
@@ -556,6 +580,15 @@ impl<'a> World<'a> {
             .await
             .unwrap();
         }
+        // Everybody wants something else of each home.
+        for (home, wants) in self.homes.iter().zip([true, false]) {
+            sqlx::query("UPDATE site_members SET notify_fault = $2 WHERE site_id = $1")
+                .bind(home.of.site.0)
+                .bind(wants)
+                .execute(&self.server.pool)
+                .await
+                .unwrap();
+        }
     }
 
     fn role(&self, person: &str, home: &Home) -> Role {
@@ -580,6 +613,7 @@ impl<'a> World<'a> {
         let user = self.users.get(person).unwrap_or(&self.users["alice"]);
         let token = nichikon_server::LinkToken::generate().unwrap();
         let cookie = self.server.session(*user, token.expose().to_owned()).await;
+        self.subscribe(token.expose()).await;
         let end = match person {
             "expired" => {
                 "UPDATE sessions SET last_used_at = now() - interval '91 days'
@@ -592,6 +626,31 @@ impl<'a> World<'a> {
         let done = done.execute(&self.server.pool).await.unwrap();
         assert_eq!(done.rows_affected(), 1);
         cookie
+    }
+
+    /// Has the browser with this session get notifications.
+    async fn subscribe(&self, session: &str) {
+        let (key, secret) = Browser::new().keys();
+        let decode = |text: &str| BASE64_URL_SAFE_NO_PAD.decode(text).unwrap();
+        sqlx::query(
+            "INSERT INTO push_subscriptions (session_hash, address, address_hash, browser_key, browser_secret,
+                                             origin, server_key, registered_at)
+             VALUES (sha256(convert_to($1, 'UTF8')), $2, sha256(''), $3, $4, $5, $6, now())",
+        )
+        .bind(session)
+        .bind(format!("https://{HOST}/{SECRET_ADDRESS}/{session}"))
+        .bind(decode(&key))
+        .bind(decode(&secret))
+        .bind(self.page())
+        .bind(&self.server_key)
+        .execute(&self.server.pool)
+        .await
+        .unwrap();
+    }
+
+    /// The origin of the pages.
+    fn page(&self) -> String {
+        format!("https://{}", self.server.addr)
     }
 
     async fn invite(&self, scope: Scope, issuer: UserId, note: &str) -> (i64, String) {
@@ -697,6 +756,18 @@ impl<'a> World<'a> {
                 let name = name_of(person);
                 Some(json!({"token": link().await, "username": name, "new_password": null}))
             }
+            (_, "/account/push-subscription") => {
+                let (key, secret) = Browser::new().keys();
+                let address = format!("https://{HOST}/{SECRET_ADDRESS}/{key}");
+                Some(
+                    json!({"address": address, "p256dh": key, "auth": secret, "origin": self.page()}),
+                )
+            }
+            (_, "/account/push-subscription/test") => None,
+            (_, "/sites/{id}/notifications") => Some(
+                json!({"fault": true, "islanded": false, "collector_offline": true,
+                            "device_not_found": false}),
+            ),
             (_, "/sites") => {
                 let count = self
                     .number("SELECT count(*) + $1 FROM sites", SiteId(0))
@@ -807,7 +878,13 @@ impl<'a> World<'a> {
 }
 
 async fn with_world(test: impl AsyncFnOnce(World<'_>)) {
-    with_server(|_| {}, async |server| test(World::new(server).await).await).await;
+    let key = new_key();
+    let public = key.public();
+    let set_up = |config: &mut ServerConfig| config.push_key = Some(key);
+    with_push_service(set_up, async |server, _| {
+        test(World::new(server, public).await).await;
+    })
+    .await;
 }
 
 #[tokio::test]
@@ -882,6 +959,7 @@ fn sign_of(what: &str, body: &Value) -> Value {
             json!(codes.collect::<BTreeSet<_>>())
         }
         "unread" => body["has_new"].clone(),
+        "notifications" => body["fault"].clone(),
         _ => panic!("{what} has readings"),
     }
 }
@@ -902,6 +980,7 @@ async fn readings_are_those_of_the_home_that_was_asked_for() {
             ("extent", json!(first_day(alices)), json!(first_day(carols))),
             ("events", json!([0x0A0A]), json!([0x0C0C])),
             ("unread", json!(true), json!(false)),
+            ("notifications", json!(true), json!(false)),
         ];
         let rows = table();
         let shown = rows.iter().filter(|row| {
@@ -1027,6 +1106,8 @@ async fn answers_contain_only_what_the_reader_may_know() {
         }
         let hashes = sqlx::query_scalar::<_, String>("SELECT password_hash FROM users");
         secrets.extend(hashes.fetch_all(&world.server.pool).await.unwrap());
+
+        secrets.push(SECRET_ADDRESS.to_owned());
 
         let mut seen = BTreeSet::new();
         let mut everything = String::new();

@@ -1,0 +1,65 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT notify_fault AS fault, notify_islanded AS islanded,\n                notify_collector_offline AS collector_offline,\n                notify_device_not_found AS device_not_found\n         FROM site_members WHERE site_id = $1 AND user_id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "fault",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "site_members",
+            "name": "notify_fault"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "islanded",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "site_members",
+            "name": "notify_islanded"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "collector_offline",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "site_members",
+            "name": "notify_collector_offline"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "device_not_found",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "site_members",
+            "name": "notify_device_not_found"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "e30dd5489f2d922b5975c3ea1f1d292eae65d4d6f6c94185795590c24fde6034"
+}

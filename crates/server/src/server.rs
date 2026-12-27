@@ -37,7 +37,7 @@ use crate::{
     hub::Hub,
     invitations,
     minutes::{self, Finished, Minutes},
-    partitions, resets, rollup,
+    partitions, push, resets, rollup,
 };
 
 /// Time for a client to take the rest of the last answer on its connection.
@@ -79,6 +79,13 @@ pub(crate) struct AppState {
     pub trusted_proxies: Arc<TrustedProxies>,
     pub refused_logins: Arc<RefusalLog>,
     pub refused_collectors: Arc<RefusalLog>,
+    /// Addresses of push services that are not known.
+    pub refused_push_services: Arc<RefusalLog>,
+    /// Sends notifications. `None` without a key.
+    pub push: Option<Arc<push::Sender>>,
+    /// Notifications that users have sent to themselves for a test. All of them count, and as many are allowed
+    /// as wrong passwords.
+    pub push_tests: Arc<Attempts>,
     pub streams: Arc<Streams>,
     /// Cancelled when the server is to stop.
     pub shutdown: CancellationToken,
@@ -109,6 +116,9 @@ impl AppState {
             trusted_proxies: Default::default(),
             refused_logins: Arc::new(RefusalLog::new("logins")),
             refused_collectors: Arc::new(RefusalLog::new("collectors")),
+            refused_push_services: Arc::new(RefusalLog::new("push services")),
+            push: None,
+            push_tests: Arc::new(Attempts::new(limits)),
             streams: Arc::new(Streams::new(0)),
             shutdown: Default::default(),
             tasks: Default::default(),
@@ -139,6 +149,9 @@ impl Server {
             .await
             .with_context(|| format!("cannot listen on {}", config.listen))?;
         let jobs = db::for_jobs(&pool);
+        let push = config.push_key.clone();
+        let push =
+            push.map(|key| push::Sender::new(key, config.push_services.clone(), config.clock));
         let app = AppState {
             pool,
             hub: Hub::new(config.live),
@@ -155,6 +168,9 @@ impl Server {
             trusted_proxies: Arc::new(TrustedProxies::new(config.trusted_proxies.clone())),
             refused_logins: Arc::new(RefusalLog::new("logins")),
             refused_collectors: Arc::new(RefusalLog::new("collectors")),
+            refused_push_services: Arc::new(RefusalLog::new("push services")),
+            push: push.map(Arc::new),
+            push_tests: Arc::new(Attempts::new(config.login)),
             streams: Arc::new(Streams::new(config.limits.streams_per_user)),
             shutdown: CancellationToken::new(),
             tasks: TaskTracker::new(),

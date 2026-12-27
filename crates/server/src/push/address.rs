@@ -53,6 +53,8 @@ const ADDRESS_TIMEOUT: Duration = Duration::from_secs(3);
 pub struct Address {
     url: Url,
     host: String,
+    /// The name under which the service is known, for all of its hosts.
+    service: String,
     /// Path and query, for the request.
     target: Uri,
 }
@@ -66,6 +68,10 @@ impl Address {
     /// The push service. Not secret.
     pub fn host(&self) -> &str {
         &self.host
+    }
+
+    pub(super) fn service(&self) -> &str {
+        &self.service
     }
 
     /// Scheme and host of the push service.
@@ -198,24 +204,29 @@ impl PushServices {
         if host == REMOVED {
             return Err(AddressError::NoService);
         }
-        if !self.contains(host) {
+        let Some(service) = self.service_of(host) else {
             return Err(AddressError::Unknown(host.to_owned()));
-        }
+        };
         let target = url[Position::BeforePath..].parse();
         Ok(Address {
             host: host.to_owned(),
+            service: service.to_owned(),
             target: target.map_err(|_| AddressError::Invalid)?,
             url,
         })
     }
 
-    fn contains(&self, host: &str) -> bool {
+    /// The service that a host belongs to. `None` if it is not known.
+    fn service_of(&self, host: &str) -> Option<&str> {
         match &self.place {
-            Place::Nowhere => false,
+            Place::Nowhere => None,
             Place::Internet => {
-                HOSTS.contains(&host) || DOMAINS.iter().any(|domain| host.ends_with(domain))
+                let host_itself = HOSTS.into_iter().find(|name| *name == host);
+                host_itself.or_else(|| DOMAINS.into_iter().find(|domain| host.ends_with(domain)))
             }
-            Place::ThisComputer(services) => services.contains_key(host),
+            Place::ThisComputer(services) => {
+                services.get_key_value(host).map(|(name, _)| name.as_str())
+            }
         }
     }
 
@@ -341,6 +352,7 @@ mod tests {
             let (host, target) = text["https://".len()..].split_once('/').unwrap();
             assert_eq!(address.host(), host);
             assert_eq!(address.origin(), format!("https://{host}"));
+            assert!(host.ends_with(address.service()), "{}", address.service());
             assert_eq!(address.target().to_string(), format!("/{target}"));
         }
     }

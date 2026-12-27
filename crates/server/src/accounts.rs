@@ -533,7 +533,9 @@ pub(crate) async fn add_site(
     .fetch_one(&mut *tx)
     .await?;
     sqlx::query!(
-        "INSERT INTO site_members (site_id, user_id, role) VALUES ($1, $2, 'owner')",
+        "INSERT INTO site_members (site_id, user_id, role, notify_fault, notify_islanded,
+                                   notify_collector_offline, notify_device_not_found)
+         VALUES ($1, $2, 'owner', true, true, true, true)",
         id,
         owner.0
     )

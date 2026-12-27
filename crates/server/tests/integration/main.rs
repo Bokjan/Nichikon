@@ -21,6 +21,7 @@ mod homes;
 mod live;
 mod made_up;
 mod minutes;
+mod notifications;
 mod pages;
 mod password;
 mod periods;

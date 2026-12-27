@@ -42,6 +42,11 @@ const MESSAGES: Record<ErrorCode | ClientErrorCode, string> = {
   unsupported_media_type: 'この操作はできません。画面を再読み込みしてください。',
   too_many_attempts:
     'パスワードの間違いが続いたため、一時的に受け付けを停止しています。しばらくしてからお試しください。',
+  notifications_not_set_up: 'このサーバーでは、通知を使えません。',
+  no_push_service: 'このブラウザでは、通知を使えません。別のブラウザをお試しください。',
+  unknown_push_service: 'このブラウザの通知には対応していません。別のブラウザをお試しください。',
+  not_subscribed: 'この端末では、通知がオンになっていません。',
+  too_many_tests: 'テスト通知は続けて送れません。しばらくしてからお試しください。',
   too_many_streams: '開いている画面が多すぎます。使っていないタブやウィンドウを閉じてください。',
   internal: 'サーバーで問題が発生しました。',
   unavailable: 'サーバーが混み合っています。少し待ってからお試しください。',

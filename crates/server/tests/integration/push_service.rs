@@ -14,7 +14,10 @@ use hyper::{
     service::service_fn,
 };
 use hyper_util::rt::TokioIo;
-use nichikon_server::push::{BrowserKeys, PushServices, Subscription};
+use nichikon_server::{
+    ServerConfig as Config,
+    push::{BrowserKeys, PushServices, Subscription, VapidKey},
+};
 use rcgen::{CertificateParams, Issuer, KeyPair};
 use ring::{
     aead::{AES_128_GCM, Aad, LessSafeKey, Nonce, UnboundKey},
@@ -33,6 +36,29 @@ use tokio::{
     task::JoinSet,
 };
 use tokio_rustls::TlsAcceptor;
+
+use crate::common::{TestServer, with_server};
+
+/// The name of the only push service, if a test needs no other.
+pub const HOST: &str = "push.example.com";
+
+/// Runs a test with a server that has a key and sends to a push service of this computer.
+pub async fn with_push_service(
+    configure: impl FnOnce(&mut Config),
+    test: impl AsyncFnOnce(&TestServer, &PushService),
+) {
+    let service = PushService::start(HOST).await;
+    let set_up = |config: &mut Config| {
+        config.push_key = Some(new_key());
+        config.push_services = service.services(HOST);
+        configure(config);
+    };
+    with_server(set_up, async |server| test(server, &service).await).await;
+}
+
+pub fn new_key() -> Arc<VapidKey> {
+    Arc::new(VapidKey::parse(&VapidKey::generate().unwrap()).unwrap())
+}
 
 /// What a push service was asked for.
 #[derive(Clone)]
@@ -88,7 +114,12 @@ pub struct PushService {
 impl PushService {
     /// Shows a certificate for `name`, and accepts everything.
     pub async fn start(name: &str) -> Self {
-        let (authority, config) = certificate(name);
+        Self::start_as(&[name]).await
+    }
+
+    /// Several push services in one, by these names.
+    pub async fn start_as(names: &[&str]) -> Self {
+        let (authority, config) = certificate(names);
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let (behaviour, watched) = watch::channel(Behaviour::status(201));
@@ -119,7 +150,12 @@ impl PushService {
 
     /// The only push service that there is, by this name.
     pub fn services(&self, name: &str) -> PushServices {
-        PushServices::made_up([(name, self.address)], &self.authority)
+        self.services_as(&[name])
+    }
+
+    pub fn services_as(&self, names: &[&str]) -> PushServices {
+        let services = names.iter().map(|name| (*name, self.address));
+        PushServices::made_up(services, &self.authority)
     }
 
     pub fn behave(&self, behaviour: Behaviour) {
@@ -195,15 +231,21 @@ async fn serve(
         .await;
 }
 
-/// A certificate authority and a certificate for `name` signed by it.
-fn certificate(name: &str) -> (Vec<u8>, ServerConfig) {
+/// A certificate authority and a certificate for `names` signed by it.
+fn certificate(names: &[&str]) -> (Vec<u8>, ServerConfig) {
     let authority_key = KeyPair::generate().unwrap();
     let mut authority = CertificateParams::default();
     authority.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
     let root = authority.self_signed(&authority_key).unwrap();
     let issuer = Issuer::new(authority, authority_key);
     let key = KeyPair::generate().unwrap();
-    let leaf = CertificateParams::new([name.to_owned()]).unwrap();
+    let leaf = CertificateParams::new(
+        names
+            .iter()
+            .map(|name| (*name).to_owned())
+            .collect::<Vec<_>>(),
+    )
+    .unwrap();
     let leaf = leaf.signed_by(&key, &issuer).unwrap();
     #[expect(deprecated, reason = "the same as in the server")]
     let cryptography = rustls::crypto::ring::default_provider();

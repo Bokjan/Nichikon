@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO push_subscriptions AS old\n             (session_hash, address, address_hash, browser_key, browser_secret, origin, server_key,\n              registered_at)\n         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)\n         ON CONFLICT (session_hash) DO UPDATE\n         SET address = excluded.address, address_hash = excluded.address_hash,\n             browser_key = excluded.browser_key, browser_secret = excluded.browser_secret,\n             origin = excluded.origin, server_key = excluded.server_key,\n             registered_at = CASE WHEN old.server_key = excluded.server_key\n                 THEN old.registered_at ELSE excluded.registered_at END",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Text",
+        "Bytea",
+        "Bytea",
+        "Bytea",
+        "Text",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "692baed6fae07f10d03e32bb5ac206d665b86647e7fa093497557a857521140f"
+}

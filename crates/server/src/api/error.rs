@@ -72,6 +72,16 @@ pub enum ErrorCode {
     DeviceChanged,
     /// The device belongs to another home. It is not said to which one.
     DeviceElsewhere,
+    /// This server has no key for notifications, so it sends none.
+    NotificationsNotSetUp,
+    /// The browser says itself that it has no push service.
+    NoPushService,
+    /// The push service of the browser is not one of those that this server sends to.
+    UnknownPushService,
+    /// Notifications are not turned on in this browser, or not since the last login.
+    NotSubscribed,
+    /// The user has sent as many notifications for a test as are allowed for some time.
+    TooManyTests,
     /// The request comes from a different web site.
     ForbiddenOrigin,
     NotFound,
@@ -105,6 +115,8 @@ impl ErrorCode {
             | Self::PasswordInvalidCharacters
             | Self::InvalidName
             | Self::InvalidUsername
+            | Self::NoPushService
+            | Self::UnknownPushService
             | Self::InvalidTimezone => StatusCode::BAD_REQUEST,
             Self::Unauthenticated | Self::InvalidCredentials => StatusCode::UNAUTHORIZED,
             // Not 401, which says that nobody is logged in.
@@ -122,11 +134,15 @@ impl ErrorCode {
             | Self::OtherUser
             | Self::TooManyInvitations
             | Self::TooManyNewUsers
+            | Self::NotificationsNotSetUp
+            | Self::NotSubscribed
             | Self::OwnerCannotLeave => StatusCode::CONFLICT,
             Self::MethodNotAllowed => StatusCode::METHOD_NOT_ALLOWED,
             Self::RequestTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
             Self::UnsupportedMediaType => StatusCode::UNSUPPORTED_MEDIA_TYPE,
-            Self::TooManyAttempts | Self::TooManyStreams => StatusCode::TOO_MANY_REQUESTS,
+            Self::TooManyAttempts | Self::TooManyStreams | Self::TooManyTests => {
+                StatusCode::TOO_MANY_REQUESTS
+            }
             Self::Internal => StatusCode::INTERNAL_SERVER_ERROR,
             Self::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
         }
@@ -173,6 +189,16 @@ pub fn with_code(response: Response) -> Response {
 pub struct ApiError {
     code: ErrorCode,
     retry_after: Option<Duration>,
+}
+
+impl ApiError {
+    /// Too much of something other than wrong passwords.
+    pub fn later(code: ErrorCode, TooMany(retry_after): TooMany) -> Self {
+        Self {
+            code,
+            retry_after: Some(retry_after),
+        }
+    }
 }
 
 impl From<ErrorCode> for ApiError {
@@ -251,11 +277,8 @@ impl From<resets::IssueError> for ApiError {
 }
 
 impl From<TooMany> for ApiError {
-    fn from(TooMany(retry_after): TooMany) -> Self {
-        Self {
-            code: ErrorCode::TooManyAttempts,
-            retry_after: Some(retry_after),
-        }
+    fn from(too_many: TooMany) -> Self {
+        Self::later(ErrorCode::TooManyAttempts, too_many)
     }
 }
 

@@ -5,7 +5,7 @@ use std::time::Duration;
 use jiff::{SignedDuration, Timestamp};
 use jiff_sqlx::ToSqlx as _;
 use nichikon_server::{ServerConfig, UserId, accounts, db, partitions};
-use serde_json::Value;
+use serde_json::{Value, json};
 use sqlx::{Connection as _, PgConnection, PgPool};
 use tokio::time::{sleep, timeout};
 
@@ -341,7 +341,8 @@ async fn events_are_recorded_from_the_upgrade_on() {
                           now() - interval '2 days'
                    FROM sites";
         sqlx::raw_sql(add).execute(&mut before).await.unwrap();
-        let members = "SELECT to_jsonb(m) - 'events_seen_at' - 'readings_seen_at'
+        let members = "SELECT to_jsonb(m) - 'events_seen_at' - 'readings_seen_at' - 'notify_fault'
+                           - 'notify_islanded' - 'notify_collector_offline' - 'notify_device_not_found'
                        FROM site_members m ORDER BY user_id";
         let of_before: Vec<Value> = sqlx::query_scalar(members)
             .fetch_all(&mut before)
@@ -414,4 +415,63 @@ async fn events_are_recorded_from_the_upgrade_on() {
         .await;
     })
     .await;
+}
+
+/// From the version before the events, which runs in production, and from the one after.
+#[tokio::test]
+async fn owners_are_notified_after_the_upgrade_and_viewers_are_not() {
+    for version in [6, 7] {
+        with_database_url(async |url| {
+            let mut before = PgConnection::connect(&url).await.unwrap();
+            migrate_to(version, &mut before).await;
+            let add = "INSERT INTO users (username, password_hash) VALUES ('alice', ''), ('bob', '');
+                       INSERT INTO sites (name) VALUES ('First'), ('Second');
+                       INSERT INTO site_members (site_id, user_id, role, created_at)
+                       SELECT s.id, u.id,
+                              CASE WHEN (username = 'alice') = (name = 'First') THEN 'owner' ELSE 'viewer' END,
+                              now() - interval '9 days'
+                       FROM sites s, users u;
+                       INSERT INTO sessions (token_hash, user_id, created_at, last_used_at)
+                       SELECT sha256(convert_to(repeat(CASE username WHEN 'alice' THEN 'aa' ELSE 'bb' END, 32),
+                                                'UTF8')),
+                              id, now() - interval '3 days', now() - interval '10 minutes'
+                       FROM users;
+                       INSERT INTO collectors (site_id, name, token_hash)
+                       SELECT id, 'Pi', sha256(convert_to(name, 'UTF8')) FROM sites";
+            sqlx::raw_sql(add).execute(&mut before).await.unwrap();
+            let everything = "SELECT to_jsonb(t) FROM (
+                                  SELECT site_id, user_id, role, created_at FROM site_members
+                              ) t
+                              UNION ALL SELECT to_jsonb(s) FROM sessions s
+                              UNION ALL SELECT to_jsonb(c) FROM collectors c
+                              ORDER BY 1";
+            let of_before: Vec<Value> = sqlx::query_scalar(everything)
+                .fetch_all(&mut before)
+                .await
+                .unwrap();
+            assert_eq!(of_before.len(), 8);
+            before.close().await.unwrap();
+
+            run_server(url, |_| {}, async |server| {
+                let of_after: Vec<Value> = sqlx::query_scalar(everything)
+                    .fetch_all(&server.pool)
+                    .await
+                    .unwrap();
+                assert_eq!(of_after, of_before, "from version {version}");
+                for (letter, own) in [("a", 1), ("b", 2)] {
+                    let cookie = format!("__Host-nichikon_session={}", letter.repeat(64));
+                    for site in [1, 2] {
+                        let path = format!("{SITES}/{site}/notifications");
+                        let is_on = site == own;
+                        let expected = json!({"fault": is_on, "islanded": is_on,
+                                              "collector_offline": is_on, "device_not_found": is_on});
+                        let answer = server.get(&path, &cookie).await;
+                        assert_eq!((answer.status, answer.body), (200, expected), "{letter} {site}");
+                    }
+                }
+            })
+            .await;
+        })
+        .await;
+    }
 }

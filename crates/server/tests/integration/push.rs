@@ -2,7 +2,6 @@
 
 use std::{
     process::{Command, Output},
-    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -13,15 +12,13 @@ use nichikon_server::{
 };
 use tokio::net::TcpListener;
 
-use crate::push_service::{Behaviour, Browser, PushService};
+use crate::push_service::{Behaviour, Browser, HOST, PushService, new_key};
 
-const HOST: &str = "push.example.com";
 const ADDRESS: &str = "https://push.example.com/send/abc?token=d%2be";
 const PAGE: &str = "https://battery.example.com";
 
 fn sender(services: &PushServices) -> Sender {
-    let key = VapidKey::parse(&VapidKey::generate().unwrap()).unwrap();
-    Sender::new(Arc::new(key), services.clone(), Clock::default())
+    Sender::new(new_key(), services.clone(), Clock::default())
 }
 
 fn message(text: &str) -> Message {
@@ -229,27 +226,34 @@ async fn the_certificate_of_a_push_service_is_checked() {
     assert_eq!((service.take().len(), other.take().len()), (1, 0));
 }
 
+/// So one that hangs does not hold up the others.
 #[tokio::test]
-async fn only_four_messages_are_sent_at_the_same_time() {
-    let service = PushService::start(HOST).await;
+async fn each_push_service_gets_four_messages_at_the_same_time() {
+    const OTHER: &str = "other.example.com";
+    let service = PushService::start_as(&[HOST, OTHER]).await;
     service.behave(Behaviour::Silence);
-    let services = service.services(HOST);
+    let services = service.services_as(&[HOST, OTHER]);
     let sender = sender(&services);
-    let to = Browser::new().subscription(&services, ADDRESS);
+    let browser = Browser::new();
+    let to =
+        [HOST, OTHER].map(|host| browser.subscription(&services, &format!("https://{host}/a")));
     let text = message("x");
-    let all = join_all((0..10).map(|_| sender.send(&to, PAGE, &text)));
+    let first = join_all((0..10).map(|_| sender.send(&to[0], PAGE, &text)));
+    let second = join_all((0..3).map(|_| sender.send(&to[1], PAGE, &text)));
     let release = async {
-        while service.most_at_once() < 4 {
+        while service.most_at_once() < 7 {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
-        // Time for a fifth, if there was one.
+        // Time for one more, if there was one.
         tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(service.most_at_once(), 7);
         service.behave(Behaviour::status(201));
     };
-    let (outcomes, ()) = tokio::join!(all, release);
-    assert_eq!(outcomes, vec![Outcome::Accepted; 10]);
-    assert_eq!(service.most_at_once(), 4);
-    assert_eq!(service.take().len(), 10);
+    let release = tokio::time::timeout(Duration::from_secs(8), release);
+    let (first, second, released) = tokio::join!(first, second, release);
+    released.expect("the second push service does not wait for the first");
+    assert_eq!([first, second].concat(), vec![Outcome::Accepted; 13]);
+    assert_eq!(service.take().len(), 13);
 }
 
 /// Runs the program without any setting but these.

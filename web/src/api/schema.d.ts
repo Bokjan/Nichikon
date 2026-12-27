@@ -42,6 +42,55 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/account/push-subscription": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Whether this browser gets notifications
+         * @description Also says whether this server sends any.
+         */
+        get: operations["get_subscription"];
+        /**
+         * Send notifications to this browser
+         * @description For as long as the user is logged in here. Can be repeated, and changes nothing then. If another login has
+         *     the same address, it gets none any more. A user can have 20 browsers; with more, the oldest is removed.
+         */
+        put: operations["put_subscription"];
+        post?: never;
+        /**
+         * Send no more notifications to this browser
+         * @description Also succeeds if it gets none.
+         */
+        delete: operations["delete_subscription"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/push-subscription/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send a notification to this browser as a test
+         * @description Needs no home. A user can do this 10 times in 15 minutes.
+         */
+        post: operations["test_subscription"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/account/sessions": {
         parameters: {
             query?: never;
@@ -670,6 +719,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sites/{id}/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Of what in a home the user wants to be notified
+         * @description On all devices of the user. Nobody else learns of it.
+         */
+        get: operations["get_site_notifications"];
+        /**
+         * Choose of what in a home to be notified
+         * @description Only for the user who asks. Whoever adds a home has everything on, and whoever is invited has nothing on.
+         */
+        put: operations["put_site_notifications"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sites/{id}/periods": {
         parameters: {
             query?: never;
@@ -1038,7 +1111,7 @@ export interface components {
          * @description What went wrong, for programs. The codes stay the same, so clients can rely on them.
          * @enum {string}
          */
-        ErrorCode: "invalid_request" | "unauthenticated" | "invalid_credentials" | "wrong_password" | "password_too_short" | "password_too_long" | "password_too_simple" | "password_invalid_characters" | "invalid_link" | "not_owner" | "not_admin" | "invalid_username" | "username_taken" | "already_member" | "other_user" | "too_many_invitations" | "too_many_new_users" | "owner_cannot_leave" | "invalid_name" | "invalid_timezone" | "name_taken" | "too_many_sites" | "too_many_collectors" | "device_changed" | "device_elsewhere" | "forbidden_origin" | "not_found" | "method_not_allowed" | "request_too_large" | "unsupported_media_type" | "too_many_attempts" | "too_many_streams" | "internal" | "unavailable";
+        ErrorCode: "invalid_request" | "unauthenticated" | "invalid_credentials" | "wrong_password" | "password_too_short" | "password_too_long" | "password_too_simple" | "password_invalid_characters" | "invalid_link" | "not_owner" | "not_admin" | "invalid_username" | "username_taken" | "already_member" | "other_user" | "too_many_invitations" | "too_many_new_users" | "owner_cannot_leave" | "invalid_name" | "invalid_timezone" | "name_taken" | "too_many_sites" | "too_many_collectors" | "device_changed" | "device_elsewhere" | "notifications_not_set_up" | "no_push_service" | "unknown_push_service" | "not_subscribed" | "too_many_tests" | "forbidden_origin" | "not_found" | "method_not_allowed" | "request_too_large" | "unsupported_media_type" | "too_many_attempts" | "too_many_streams" | "internal" | "unavailable";
         /** @description When the battery will be empty or full if it goes on as in the last 15 minutes. */
         Estimate: {
             kind: components["schemas"]["EstimateKind"];
@@ -1272,6 +1345,17 @@ export interface components {
              */
             timezone: string;
         };
+        /** @description What the browser has got from its push service. */
+        NewSubscription: {
+            /** @description `endpoint`. */
+            address: string;
+            /** @description `keys.auth`, base64url without padding. */
+            auth: string;
+            /** @description `location.origin` of the page. The same as `Origin` of the request. A notification leads there. */
+            origin: string;
+            /** @description `keys.p256dh`, base64url without padding. */
+            p256dh: string;
+        };
         /**
          * @description `too_little_charged`: the charge is only known to a percent, which would weigh too much. `disturbed`: a
          *     counter started again or had an impossible value, or the device was replaced. `unknown`: there are no
@@ -1408,6 +1492,19 @@ export interface components {
              * @description Seconds from one value to the next: 60, 900 or 3600.
              */
             step_s: number;
+        };
+        /** @description Whether the browser of this session gets notifications. */
+        PushState: {
+            /**
+             * @description SHA-256 of the registered address, exactly as the browser has sent it, in lower case hex. `null` if the
+             *     browser has to register: it never has, or not since the last login, or for another key.
+             */
+            address_hash?: string | null;
+            /**
+             * @description What the browser needs to subscribe (`applicationServerKey`, base64url). `null` if this server sends no
+             *     notifications.
+             */
+            server_key?: string | null;
         };
         /** @description One reading. What the device did not say or this server cannot read is `null`. */
         Reading: {
@@ -1546,6 +1643,17 @@ export interface components {
             /** @description Without the space around it. One line, with something to see. */
             name: string;
         };
+        /** @description Of what in a home the user wants to be notified, on all of their devices that are registered. */
+        SiteNotifications: {
+            /** @description No collector is connected. */
+            collector_offline: boolean;
+            /** @description The device does not answer the collector. */
+            device_not_found: boolean;
+            /** @description The device reports a fault. */
+            fault: boolean;
+            /** @description The house is supplied without the grid. */
+            islanded: boolean;
+        };
         /** @description What the owner of a home can see besides its readings. */
         SiteSettings: {
             /** @description Those that have not been revoked, the oldest first. */
@@ -1613,6 +1721,20 @@ export interface components {
              */
             soc_min: number | null;
         };
+        /** @description What became of a test. */
+        TestAnswer: {
+            result: components["schemas"]["TestResult"];
+        };
+        /**
+         * @description How sending went.
+         *
+         *     `accepted`: the push service has it. That does not mean that it arrives. `ended`: the push service does not
+         *     know this browser any more, which has been removed and has to subscribe anew. `busy`: too much is being
+         *     sent at the moment. `refused`: the push service does not take it, for a reason that is in the log.
+         *     `unreachable`: no answer.
+         * @enum {string}
+         */
+        TestResult: "accepted" | "ended" | "busy" | "refused" | "unreachable";
         /** @description Whether there is something new. */
         Unread: {
             /** @description Whether any event `is_new`, also among the older ones. */
@@ -1762,6 +1884,286 @@ export interface operations {
             429: {
                 headers: {
                     /** @description Seconds until the next attempt is possible */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `internal` */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unavailable` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_subscription: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What there is */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushState"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `internal` */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unavailable` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    put_subscription: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewSubscription"];
+            };
+        };
+        responses: {
+            /** @description Registered */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `invalid_request`, `no_push_service` if the browser gives an address that says so, or `unknown_push_service` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `forbidden_origin`, also if `Origin` is missing or is not the `https` address of the page */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `notifications_not_set_up` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `request_too_large` */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unsupported_media_type` */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `internal` */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unavailable` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    delete_subscription: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `forbidden_origin` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `notifications_not_set_up` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `internal` */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unavailable` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    test_subscription: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description How it went */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TestAnswer"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `forbidden_origin` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `not_subscribed` if this browser is not registered, or `notifications_not_set_up` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `too_many_tests` */
+            429: {
+                headers: {
+                    /** @description Seconds until the next test is possible */
                     "Retry-After"?: number;
                     [name: string]: unknown;
                 };
@@ -4236,6 +4638,162 @@ export interface operations {
             };
             /** @description `owner_cannot_leave` */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `internal` */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unavailable` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_site_notifications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Number of the site */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The choice of this user */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiteNotifications"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `not_found`, also if the user may not see the site */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `internal` */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unavailable` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    put_site_notifications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Number of the site */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SiteNotifications"];
+            };
+        };
+        responses: {
+            /** @description Changed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `forbidden_origin` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `not_found`, also if the user may not see the site */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `request_too_large` */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unsupported_media_type` */
+            415: {
                 headers: {
                     [name: string]: unknown;
                 };

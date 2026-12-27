@@ -32,6 +32,7 @@ mod extent;
 mod invitations;
 mod live;
 mod members;
+mod notifications;
 mod origin;
 mod passwords;
 mod period;
@@ -66,7 +67,9 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 pub(crate) use attempts::Attempts;
 pub(crate) use current::{Combined, ConnectionState, DeviceState, Row as CollectorRow, describe};
 pub(crate) use passwords::Passwords;
-pub(crate) use session::{Cookies, delete_expired as delete_expired_sessions};
+pub(crate) use session::{
+    Cookies, delete_expired as delete_expired_sessions, used_after as sessions_used_after,
+};
 pub(crate) use streams::Streams;
 pub(crate) use tier::TOLERANCE;
 
@@ -122,6 +125,12 @@ fn endpoints() -> OpenApiRouter<AppState> {
         .routes(routes!(account::get_account))
         .routes(routes!(account::change_password))
         .routes(routes!(account::end_other_sessions))
+        .routes(routes!(
+            notifications::get_subscription,
+            notifications::put_subscription,
+            notifications::delete_subscription
+        ))
+        .routes(routes!(notifications::test_subscription))
         .routes(routes!(reset::lookup_reset))
         .routes(routes!(reset::complete_reset))
         .routes(routes!(sites::list_sites, sites::create_site))
@@ -150,6 +159,10 @@ fn endpoints() -> OpenApiRouter<AppState> {
         .routes(routes!(extent::get_extent))
         .routes(routes!(events::get_unread))
         .routes(routes!(events::put_seen))
+        .routes(routes!(
+            notifications::get_site_notifications,
+            notifications::put_site_notifications
+        ))
         .merge(long_answers());
     OpenApiRouter::default().nest("/v1", v1)
 }

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM push_subscriptions WHERE id IN (\n             SELECT p.id FROM push_subscriptions p JOIN sessions s ON s.token_hash = p.session_hash\n             WHERE s.user_id = $1\n             ORDER BY p.session_hash = $2 DESC, p.registered_at DESC, p.id DESC OFFSET $3\n         )",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Bytea",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "86f5ae0f0053254d1f2941e1cca6a4ae54933da44e0dd0306386c2606fe55830"
+}

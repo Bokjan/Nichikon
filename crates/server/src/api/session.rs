@@ -53,6 +53,11 @@ const LIFETIME: SignedDuration = SignedDuration::from_hours(90 * 24);
 /// Time after which another use is written down.
 const RENEWAL: SignedDuration = SignedDuration::from_hours(1);
 
+/// The last use of a session that is valid at this time has to be later than this.
+pub fn used_after(now: Timestamp) -> Timestamp {
+    now - LIFETIME
+}
+
 /// How the cookie is written and read.
 #[derive(Debug, Clone, Copy)]
 pub struct Cookies {
@@ -197,7 +202,7 @@ async fn find(
          FROM sessions s JOIN users u ON u.id = s.user_id
          WHERE s.token_hash = $1 AND s.last_used_at > $2",
         &token.hash(),
-        (now - LIFETIME).to_sqlx()
+        used_after(now).to_sqlx()
     )
     .fetch_optional(connection)
     .await?;
@@ -412,7 +417,7 @@ pub async fn end_others(
                RETURNING last_used_at > $3 AS "was_valid!""#,
             user.0,
             &own.hash(),
-            (now - LIFETIME).to_sqlx()
+            used_after(now).to_sqlx()
         )
         .fetch_all(&mut *tx)
         .await?;
@@ -457,7 +462,7 @@ pub async fn delete_expired(pool: &PgPool, now: Timestamp) -> sqlx::Result<()> {
         "DELETE FROM sessions WHERE token_hash IN (
              SELECT token_hash FROM sessions WHERE last_used_at <= $1 FOR UPDATE SKIP LOCKED
          )",
-        (now - LIFETIME).to_sqlx()
+        used_after(now).to_sqlx()
     )
     .execute(pool)
     .await?;
