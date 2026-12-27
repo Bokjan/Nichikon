@@ -1,4 +1,4 @@
-import { afterEach, expect, vi } from 'vitest';
+import { vi } from 'vitest';
 import type {
   Account,
   Credential,
@@ -22,6 +22,7 @@ import type {
 import { addDays, addMonths } from '../format';
 import { sha256 } from '../notifications/encoding';
 import { STATE } from './eventSource';
+import { unknown } from './unknown';
 
 type Answer = (request: Request) => Response | Promise<Response>;
 
@@ -208,9 +209,6 @@ export const weatherOf = (change: Partial<Weather> = {}): Weather => ({
 
 /** Stands in for the server at the level of `fetch`: with users, their homes and one cookie. */
 export class FakeServer {
-  /** What it has been asked for and knows nothing of. A test fails if anything is left here at its end. */
-  static readonly unknown: string[] = [];
-
   users: Record<string, { password: string; sites: Site[] }> = {
     alice: { password: 'secret', sites: [HOME, PARENTS] },
     bob: { password: 'hidden', sites: [{ ...HOME, id: 3, name: '別荘' }] },
@@ -655,16 +653,11 @@ export class FakeServer {
     return this.#fail(name);
   }
 
-  /** The program takes this for a bad connection and tries again, which a test may not notice. So it is written down. */
   #fail(name: string): never {
-    FakeServer.unknown.push(name);
+    unknown.push(name);
     throw new Error(`the made-up server knows nothing of ${name}`);
   }
 }
-
-afterEach(() => {
-  expect(FakeServer.unknown.splice(0), 'asked of the made-up server without an answer').toEqual([]);
-});
 
 /** An answer that comes when the test wants it to. */
 export function later() {
