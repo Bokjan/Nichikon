@@ -17,7 +17,7 @@ web/                React app; web/build/ has the steps of its build
 scripts/            development: everything together, database, .sqlx; installation of the collector (install.sh, install.ps1)
 deploy/             server in production: image, compose files, deployment, backup, restore
 .github/workflows/  builds and tests the collector on every system, prepares a release
-tools/              read-only Python tool to look at the real device
+tools/              Python: read-only look at the real device, table of postal codes
 docs/               documents, see below
 ```
 
@@ -68,7 +68,7 @@ More about each, and release builds: [docs/development.md](docs/development.md).
 **Code and texts**
 
 - Code comments and documents are in English, commit messages in English or Japanese. The interface is only in Japanese, with the words of the [glossary](docs/ui.md#glossary). No other language in committed files.
-- Do not edit generated files by hand: `.sqlx/`, `crates/server/openapi.json`, `web/src/api/schema.d.ts`, `web/public/*.png`, `web/dist/`.
+- Do not edit generated files by hand: `.sqlx/`, `crates/server/openapi.json`, `crates/server/data/postal_codes.bin`, `web/src/api/schema.d.ts`, `web/public/*.png`, `web/dist/`.
 - Every behaviour has a test. For login and permissions, the calculation of energy, the storage of data and the recovery after an interruption, also make sure that the test fails without the behaviour. Layout and appearance are checked by looking at the screens, at the widths of a phone and a PC.
 - The web app loads nothing from other hosts, and a new library needs a good reason ([decisions](docs/architecture.md#decisions)).
 - Conventional Commits, such as `fix(web): ...`. Do not wrap lines in the body.

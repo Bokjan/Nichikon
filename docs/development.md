@@ -103,6 +103,7 @@ Never edit these by hand. All of them are committed, except for `web/dist/`.
 |---|---|---|
 | `.sqlx/` | SQL in the code, migrations | `DATABASE_URL=... scripts/sqlx-prepare.sh` |
 | `crates/server/openapi.json` | Server code | `cargo run -p nichikon-server -- openapi > crates/server/openapi.json` |
+| `crates/server/data/postal_codes.bin` | Postal codes of GeoNames, which are not in the repository | `python3 tools/postal_codes.py JP.zip`, see [SOURCES.md](../crates/server/data/SOURCES.md) |
 | `web/src/api/schema.d.ts` | `openapi.json` | `pnpm --dir web run api` |
 | `web/public/*.png` | `web/public/icon.svg` (`icon-tab.svg`, the simple one for tabs, is drawn by hand) | `pnpm --dir web icons` |
 | `web/dist/` | `web/` | `pnpm --dir web build` |
@@ -156,4 +157,4 @@ Each archive has the licences of the libraries in it, collected by `cargo-about`
 - **Documents** say what the code cannot: reasons, rules across parts, measured facts. Each thing is said once. Change them together with the code.
 - **Examples** use the ranges for documentation (`192.0.2.0/24`, `example.com`). The repository is public: never commit addresses, identifiers, serial numbers, host names or credentials of anybody.
 - `unsafe` is forbidden in the whole workspace.
-- The licence is MIT. The licences of the libraries in the web app are collected by its build and shown under 「ライセンス」.
+- The licence is MIT, except for `crates/server/data/postal_codes.bin`, which is made from data of [GeoNames](https://www.geonames.org/) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) ([SOURCES.md](../crates/server/data/SOURCES.md)). The licences of the libraries in the web app are collected by its build and shown under 「ライセンス」.
