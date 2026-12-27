@@ -13,9 +13,10 @@ import {
   roomFor,
   type Row as Value,
 } from '../charts/parts';
+import { hasEnergy } from '../energy/columns';
 import { formatDay, formatEnergy, partsOf, withUnit } from '../format';
 import { gapNotes } from '../history/gaps';
-import { hasEnergy, MARKS, type Mark } from '../history/notes';
+import { MARKS, type Mark } from '../history/notes';
 import { PAIR, pairOf, writeKwh } from '../history/pair';
 import { addressOf } from '../history/period';
 import { isMissing, NAMES, type Row } from '../history/rows';

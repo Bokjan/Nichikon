@@ -1,6 +1,6 @@
-import type { EnergyItem } from '../api/client';
 import { formatEnergy, withUnit } from '../format';
 import { JOINER } from '../noBreak';
+import type { Energy } from './columns';
 import { selfConsumption, selfSufficiency } from './shares';
 
 /** A part of an amount of energy. */
@@ -72,7 +72,7 @@ export interface Destinations extends Omit<Split, 'problem'> {
  * Where the generated energy went: used directly, charged, or sold. It takes for granted that only this was
  * charged. The device does not count where the energy in the battery came from.
  */
-export function destinationOf(energy: EnergyItem): Destinations {
+export function destinationOf(energy: Energy): Destinations {
   const { pv_wh, sold_wh, charged_wh } = energy;
   const both = split(pv_wh, sold_wh, selfConsumption(energy));
   if (both.parts === null || pv_wh === null || sold_wh === null) return { ...both, kept: null };
@@ -99,14 +99,13 @@ function divided(own: Part, charged_wh: number, share: number): Destinations['ke
 }
 
 /** Where the used energy came from. */
-export const sourceOf = (energy: EnergyItem): Split =>
+export const sourceOf = (energy: Energy): Split =>
   split(energy.house_wh, energy.bought_wh, selfSufficiency(energy));
 
 /**
  * 「自給率」 and 「自家消費率」 as they are shown. Every screen has them from here, so that nothing is 「99%以上」 in one
  * place and 100% in another. `null` if they are not known, or if nothing was used or generated.
  */
-export const sufficiencyIn = (energy: EnergyItem): Part | null =>
-  sourceOf(energy).parts?.own ?? null;
-export const consumptionIn = (energy: EnergyItem): Part | null =>
+export const sufficiencyIn = (energy: Energy): Part | null => sourceOf(energy).parts?.own ?? null;
+export const consumptionIn = (energy: Energy): Part | null =>
   destinationOf(energy).parts?.own ?? null;

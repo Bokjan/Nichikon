@@ -1,7 +1,8 @@
 import type { EnergyItem } from '../../api/client';
+import { hasEnergy } from '../../energy/columns';
 import { limitsOf } from '../../energy/power';
 import { offsetIn } from '../../format';
-import { hasEnergy, type Mark, marksOf } from '../notes';
+import { type Mark, marksOf } from '../notes';
 import type { Days, Limits } from '../period';
 
 const HOUR_MS = 3_600_000;

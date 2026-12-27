@@ -54,6 +54,12 @@ describe('the notes on the totals', () => {
     ]);
   });
 
+  it('are there as soon as any amount is, also if that is only of the battery', () => {
+    const gap_from = '2026-12-23T14:10:00Z';
+    expect(notes({ charged_wh: 100, gap_from }, complete)).toHaveLength(1);
+    expect(notes({ discharged_wh: 0, resets: 1 }, complete)).toHaveLength(1);
+  });
+
   it('say nothing about totals that are not there', () => {
     expect(notes({ gap_from: '2026-12-22T14:10:00Z', resets: 1 }, complete)).toEqual([]);
   });

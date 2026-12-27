@@ -1,7 +1,7 @@
 import type { EnergyItem } from '../api/client';
 import type { Key } from '../charts/parts';
-import { AMOUNTS } from '../energy/columns';
-import { DOUBTS, type Doubt, doubtsOf } from '../energy/doubts';
+import { AMOUNTS, type Energy, hasEnergy } from '../energy/columns';
+import { DOUBTS, type Doubt, type Doubtful, doubtsOf } from '../energy/doubts';
 import { limitsOf, TOLERANCE_MS } from '../energy/power';
 import { consumptionIn, type Part, piecesOf, sufficiencyIn } from '../energy/split';
 import { SETTLED_AFTER_MS } from '../energy/update';
@@ -15,7 +15,6 @@ import {
   partsOf,
   withUnit,
 } from '../format';
-import { hasEnergy } from './notes';
 import {
   chosenIn,
   type Days,
@@ -173,12 +172,20 @@ export function commonOf(period: Period, other: Period, today: string): Common |
 export const lengthInDays = ({ from, to }: Days) => (Date.parse(to) - Date.parse(from)) / DAY_MS;
 
 /**
+ * What is known of some hours or days as one. Only what can be added up or follows from all of them: what an item has
+ * besides, such as its faults, is not here, or that of a single one would look like that of all.
+ */
+export type Sum = Energy &
+  Doubtful &
+  Pick<EnergyItem, 'start' | 'end' | 'samples' | 'gap_from' | 'energy_until' | 'has_data'>;
+
+/**
  * The energy of some time, and for how long something was so that it is not all of it, or more. In
  * milliseconds. Each of these is about what was missing at that place: what is missing elsewhere changes
  * nothing, since the energy is the difference of counters.
  */
 export interface Side {
-  readonly energy: EnergyItem;
+  readonly energy: Sum;
   /** Whose energy before the start it has as well. */
   readonly before: number;
   /** Before the first record of the home. */
@@ -228,8 +235,7 @@ export function sideOf(items: readonly EnergyItem[], isFirst: boolean): Side | n
   const [begun] = known;
   return {
     energy: {
-      ...last,
-      ...{ start: first.start, samples: count((item) => item.samples) },
+      ...{ start: first.start, end: last.end, samples: count((item) => item.samples) },
       pv_wh: sum((item) => item.pv_wh),
       house_wh: sum((item) => item.house_wh),
       bought_wh: sum((item) => item.bought_wh),
@@ -436,7 +442,7 @@ export function compareSides({ here, there }: Sides, names: Names): Comparison {
 
 interface Share {
   readonly name: string;
-  readonly of: (energy: EnergyItem) => Part | null;
+  readonly of: (energy: Energy) => Part | null;
   /** The amounts from which it follows. */
   readonly from: readonly string[];
 }

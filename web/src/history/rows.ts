@@ -1,9 +1,10 @@
 import type { EnergyItem } from '../api/client';
+import { hasEnergy } from '../energy/columns';
 import type { Doubt } from '../energy/doubts';
 import { limitsOf } from '../energy/power';
 import { formatDay, formatMonth, partsOf, withUnit } from '../format';
 import { type Hour, hoursOfItems } from './hours';
-import { hasEnergy, type Mark, marksOf } from './notes';
+import { type Mark, marksOf } from './notes';
 import {
   BEHIND,
   type Choice,

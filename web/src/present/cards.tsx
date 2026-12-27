@@ -1,11 +1,10 @@
 import { memo } from 'react';
 import type { EnergyItem, Site } from '../api/client';
-import { AMOUNTS } from '../energy/columns';
+import { AMOUNTS, hasEnergy } from '../energy/columns';
 import { piecesOf, type Part as Share, sufficiencyIn } from '../energy/split';
 import type { Part } from '../energy/update';
 import { formatEnergy, formatMinute, NONE, partsOf, withUnit } from '../format';
 import { notesOnSide, type Side, sufficiencyOf } from '../history/compare';
-import { hasEnergy } from '../history/notes';
 import type { LiveSnapshot } from '../live/connection';
 import { useIsOlder } from '../live/useLive';
 import { Notes } from '../ui/Notes';

@@ -1,17 +1,11 @@
 import type { EnergyItem, Power, Summary } from '../api/client';
+import { hasEnergy } from '../energy/columns';
 import { DOUBTS, type Doubt, doubtsOf, SHORT_DOUBTS } from '../energy/doubts';
 import { firstMeasured, isAveraged, limitsOf, TOLERANCE_MS, timeAt } from '../energy/power';
 import { dateIn, formatDay, formatFullDay, formatMinute, partsOf, withUnit } from '../format';
 import { KINDS, type Period } from './period';
 
 const MINUTE_MS = 60_000;
-
-export function hasEnergy(item: EnergyItem): boolean {
-  const { pv_wh, house_wh, bought_wh, sold_wh, charged_wh, discharged_wh } = item;
-  return [pv_wh, house_wh, bought_wh, sold_wh, charged_wh, discharged_wh].some(
-    (value) => value !== null,
-  );
-}
 
 /** 「12月23日（水） 23:10」. With the year if that is another one than that of the period. */
 export function momentText(time: number, timeZone: string, period: Period): string {

@@ -1,12 +1,11 @@
 import type { EnergyItem, Summary } from '../../api/client';
-import { AMOUNTS } from '../../energy/columns';
+import { AMOUNTS, type Energy, hasEnergy } from '../../energy/columns';
 import { TOLERANCE_MS } from '../../energy/power';
 import { shareText, sourceOf, sufficiencyIn } from '../../energy/split';
 import { formatDay, formatEnergy, NONE, partsOf, withUnit } from '../../format';
 import { isWhole, notesOnSide, partialText, type Side, sideOf, sufficiencyOf } from '../compare';
 import { LEAST_DAYS } from '../details/average';
 import { COUNTED, type Unusual } from '../events';
-import { hasEnergy } from '../notes';
 import { beginsIn, type Days, KINDS, type Period } from '../period';
 import type { Row } from '../rows';
 
@@ -45,7 +44,7 @@ export interface Conclusion {
 
 interface Known {
   readonly period: Period;
-  readonly energy: EnergyItem;
+  readonly energy: Energy;
   /** The same from its days, which know what is missing. */
   readonly whole: Side;
   readonly yearAgo: Side | null;

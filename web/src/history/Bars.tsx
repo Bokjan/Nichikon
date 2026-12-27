@@ -16,7 +16,7 @@ import {
   type Row as Value,
 } from '../charts/parts';
 import type { Switches, Visible } from '../charts/switches';
-import { AMOUNTS } from '../energy/columns';
+import { AMOUNTS, hasEnergy } from '../energy/columns';
 import { BOTH_WAYS } from '../energy/curves';
 import type { Part } from '../energy/update';
 import { formatDay, formatEnergy, NONE, partsOf, withUnit } from '../format';
@@ -30,7 +30,7 @@ import { Frame } from './Frame';
 import { fitting, type Weighed } from './fit';
 import { gapNotes } from './gaps';
 import { hoursOfDay } from './hours';
-import { hasEnergy, includesGap, MARKS } from './notes';
+import { includesGap, MARKS } from './notes';
 import { dateOf, KINDS, type Limits, type Period, type Unit } from './period';
 import {
   addressBehind,

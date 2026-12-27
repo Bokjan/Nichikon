@@ -299,7 +299,8 @@ describe('what did not happen', () => {
     if (!whole) throw new Error('without days');
     const rows = rowsIn(NOVEMBER, days, first);
     const all = unusualIn(eventsOf({ periods }, LATER), rows);
-    const summary = summaryOf(whole.energy, { expected_samples: 30 * DAY_MINUTES });
+    const energy = energyOf(NOVEMBER.from, whole.energy);
+    const summary = summaryOf(energy, { expected_samples: 30 * DAY_MINUTES });
     return absentText(all, summary, beginningOf(whole, NOVEMBER, first) !== null);
   };
 

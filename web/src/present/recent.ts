@@ -1,10 +1,10 @@
 import { useMemo } from 'react';
 import type { EnergyItem, Site } from '../api/client';
+import { hasEnergy } from '../energy/columns';
 import { limitsOf } from '../energy/power';
 import { OLD_MS, type Part } from '../energy/update';
 import { addDays, addMonths } from '../format';
 import { lengthInDays, type Side, sideOf } from '../history/compare';
-import { hasEnergy } from '../history/notes';
 import { beginsIn, type Days, type Period, periodOf } from '../history/period';
 import { type Row, rowsOf } from '../history/rows';
 import { useDays, useExtent } from '../history/usePeriod';

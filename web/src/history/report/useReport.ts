@@ -1,9 +1,9 @@
 import { useMemo } from 'react';
 import type { EnergyItem, Periods, Site, Summary } from '../../api/client';
+import { hasEnergy } from '../../energy/columns';
 import type { Part } from '../../energy/update';
 import { useSession } from '../../session/context';
 import { otherOf } from '../compare';
-import { hasEnergy } from '../notes';
 import { type Limits, type Period, periodOf } from '../period';
 import { EVENTS, HOURS, ITEMS, isThere, SUMMARY, usePart, useRenewal } from '../usePeriod';
 import { newReports } from './reportPeriod';

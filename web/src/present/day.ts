@@ -1,4 +1,5 @@
 import type { EnergyItem, Power } from '../api/client';
+import { hasEnergy } from '../energy/columns';
 import { DOUBTS, doubtsOf } from '../energy/doubts';
 import {
   describePower,
@@ -15,12 +16,9 @@ import { addDays, dateIn, formatMinute, formatMoment, sideBySide, withUnit } fro
  * when the first reading was, but may be missing.
  */
 export function notesOn(energy: EnergyItem, power: Power | null, timeZone: string): string[] {
+  if (!hasEnergy(energy)) return [];
   const { start } = limitsOf(energy);
   const notes: string[] = [];
-  const isKnown = [energy.pv_wh, energy.house_wh, energy.bought_wh, energy.sold_wh].some(
-    (value) => value !== null,
-  );
-  if (!isKnown) return [];
   const index = power && firstMeasured(power);
   const first = power && index !== null ? timeAt(power, index) : null;
   if (energy.gap_from !== null) {

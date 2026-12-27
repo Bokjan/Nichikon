@@ -1,12 +1,12 @@
 import { memo } from 'react';
 import type { Site } from '../api/client';
 import { Amounts } from '../energy/Amounts';
-import { AMOUNTS } from '../energy/columns';
+import { AMOUNTS, hasEnergy } from '../energy/columns';
 import type { Doubt } from '../energy/doubts';
 import { limitsOf } from '../energy/power';
 import { consumptionIn, sufficiencyIn } from '../energy/split';
 import { withUnit } from '../format';
-import { hasEnergy, notesOn, shortMomentText } from './notes';
+import { notesOn, shortMomentText } from './notes';
 import { KINDS } from './period';
 import { rowsOf, whereIn } from './rows';
 import { comparesAll, type PeriodData } from './usePeriod';

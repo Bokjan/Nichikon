@@ -17,8 +17,11 @@ export const SHORT_DOUBTS: Record<Doubt, string> = {
   unreliable: '正しく読み取れなかった値があります。',
 };
 
+/** What tells whether there is a doubt. */
+export type Doubtful = Pick<EnergyItem, 'device_replaced' | 'resets' | 'implausible'>;
+
 /** For totals and for each row alike, and the same on every screen. */
-export function doubtsOf({ device_replaced, resets, implausible }: EnergyItem): Doubt[] {
+export function doubtsOf({ device_replaced, resets, implausible }: Doubtful): Doubt[] {
   const doubts: Doubt[] = [];
   if (device_replaced) doubts.push('replaced');
   if (resets > 0) doubts.push('reset');

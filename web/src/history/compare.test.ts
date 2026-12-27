@@ -336,6 +336,16 @@ describe('some hours as one', () => {
     expect(energy).toMatchObject({ device_replaced: true, resets: 2, implausible: 3 });
   });
 
+  it('have nothing that is only that of the last one', () => {
+    const own = {
+      ...{ faulty: 5, fault_code: 7, restrained: 4, islanded: 3 },
+      ...{ soc_last: 50, health_last: 98, discharge_capacity_wh: 12_000 },
+    } satisfies Partial<EnergyItem>;
+    const { energy } = sideWith(3, (hour) => (hour === 2 ? own : {}));
+    for (const name of Object.keys(own)) expect(energy).not.toHaveProperty(name);
+    expect([energy.start, energy.end]).toEqual([at(0), at(3)]);
+  });
+
   it('begin with the first record only if that is among them', () => {
     const begin = (hour: number) => {
       if (hour < 3) return NONE_KNOWN;
