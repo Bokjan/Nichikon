@@ -639,7 +639,9 @@ describe('the licences', () => {
     openApp('/licenses');
     await pass(10_000);
     await heading('ライセンス');
-    expect(screen.getByRole('heading', { name: 'ライセンスを表示できません' })).toBeDefined();
+    expect(
+      screen.getByRole('heading', { name: 'ソフトウェアのライセンスを表示できません' }),
+    ).toBeDefined();
     // Where data is from does not depend on the file.
     expect(screen.getByRole('link', { name: 'GeoNames' })).toBeDefined();
     server.overrides.set(FILE, answer.wait);

@@ -37,7 +37,7 @@ export function LicencesPage() {
           {data}
         </pre>
       ) : error ? (
-        <Section title="ライセンスを表示できません">
+        <Section title="ソフトウェアのライセンスを表示できません">
           <p role="alert">{messageFor(error)}</p>
           <div>
             <button type="button" className={ui.action} onClick={() => void refetch()}>
