@@ -39,6 +39,19 @@ async fn wait_for_blocked(pool: &sqlx::PgPool) {
     }
 }
 
+/// PostgreSQL would do that for the short queries that are made every few seconds, and take half a second for each.
+#[tokio::test]
+async fn queries_are_not_compiled() {
+    with_database(async |pool| {
+        let jit: String = sqlx::query_scalar("SELECT current_setting('jit')")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(jit, "off");
+    })
+    .await;
+}
+
 /// More connections than the pool has wait for a lock on one site that is never released.
 #[tokio::test]
 async fn a_stuck_lock_of_one_site_does_not_affect_another() {

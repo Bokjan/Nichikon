@@ -30,7 +30,12 @@ pub async fn connect(url: &str) -> anyhow::Result<PgPool> {
 /// connection after the other until nobody gets any.
 pub(crate) async fn connect_with(url: &str, step_timeout: Duration) -> anyhow::Result<PgPool> {
     let options: PgConnectOptions = url.parse().context("invalid database URL")?;
-    let options = options.application_name("nichikon-server");
+    // PostgreSQL guesses the size of a table that has hardly any rows, and with several of them in one query it expects
+    // millions. It then compiles the query first, which takes a hundred times as long as the query itself. None here
+    // is long enough to be worth that.
+    let options = options
+        .application_name("nichikon-server")
+        .options([("jit", "off")]);
     // On a connection without these limits: a migration may take long, and a second server that is
     // started at the same time has to wait for the first one.
     let mut connection = options
