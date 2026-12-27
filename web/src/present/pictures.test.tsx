@@ -273,6 +273,11 @@ describe('the light on the charge of the battery', () => {
     ...card().querySelectorAll<HTMLElement | SVGElement>('[data-change] > [class*=_wave_]'),
   ];
 
+  const edges = (rect: Element | null | undefined) => {
+    const y = Number(rect?.getAttribute('y'));
+    return { top: y, bottom: y + Number(rect?.getAttribute('height')) };
+  };
+
   it.each(Object.entries(PLACES))('is never without a wave in %s', async (id, count) => {
     for (const soc_percent of [1, 34, 100]) {
       const { unmount } = await open(id, { battery_power_w: 430, soc_percent }, { large: true });
@@ -300,6 +305,38 @@ describe('the light on the charge of the battery', () => {
       const way = Number.parseFloat(wave.style.getPropertyValue('--way').replace('rotate(', ''));
       expect(length).toBeGreaterThan(0);
       expect(length + way / 3.6).toBeCloseTo(soc_percent);
+    }
+  });
+
+  it.each([1, 34, 100])('stays on the filled part of the bar at %d%%', async (soc_percent) => {
+    await open('merged', { battery_power_w: 430, soc_percent }, { large: true });
+    expect(waves()).not.toHaveLength(0);
+    for (const wave of waves()) {
+      expect(Number.parseFloat(wave.parentElement?.style.width ?? '')).toBeCloseTo(soc_percent);
+      // In percent of the filled part, and how far it goes in percent of its own length.
+      const length = Number.parseFloat(wave.style.width);
+      const way = Number.parseFloat(
+        wave.style.getPropertyValue('--way').replace('translateX(', ''),
+      );
+      expect(length).toBeGreaterThan(0);
+      expect(length * (1 + way / 100)).toBeCloseTo(100);
+    }
+  });
+
+  it('stays on the filled part of the cabinet', async () => {
+    // On a phone, the bar is not in this card. The filled part and its light become higher together.
+    await open('scene', { battery_power_w: 430, soc_percent: 34 });
+    expect(waves()).not.toHaveLength(0);
+    for (const wave of waves()) {
+      const filled = wave.closest('[class*=_level_]')?.querySelector('rect');
+      const { top, bottom } = edges(filled);
+      const light = edges(wave);
+      const way = Number.parseFloat(
+        wave.style.getPropertyValue('--way').replace('translateY(', ''),
+      );
+      expect(light.bottom).toBeCloseTo(bottom);
+      expect(light.top).toBeGreaterThan(top);
+      expect(light.top + way).toBeCloseTo(top);
     }
   });
 });

@@ -73,11 +73,10 @@
   transform: scaleX(-1);
 }
 
-/* As `LENGTH` and `WaveGradient` in `Waves.tsx` have it. */
+/* Its length is from `Waves.tsx`, and the light is as `WaveGradient` there has it. */
 .change > * {
   position: absolute;
   inset: 0 auto 0 0;
-  width: 36%;
   background: linear-gradient(to right, transparent, rgb(255 255 255 / 55%) 75%, transparent);
 }
 

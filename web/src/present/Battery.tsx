@@ -61,9 +61,16 @@ export function Level({ reading, isStale }: Pick<Props, 'reading' | 'isStale'>) 
           data-change={direction}
           style={{ width: `${fillOf(percent) * 100}%` }}
         >
-          {WAVES.map((wave) => (
-            <div key={wave} {...moving(`translateX(${(WAY / LENGTH) * 100}%)`)} />
-          ))}
+          {WAVES.map((wave) => {
+            const { className, style } = moving(`translateX(${(WAY / LENGTH) * 100}%)`);
+            return (
+              <div
+                key={wave}
+                className={className}
+                style={{ ...style, width: `${LENGTH * 100}%` }}
+              />
+            );
+          })}
         </div>
       )}
     </div>
