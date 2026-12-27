@@ -3,11 +3,12 @@ import { ApiError, isTemporary } from '../api/errors';
 import { messageFor } from '../api/messages';
 import { Page } from '../ui/Page';
 import ui from '../ui/ui.module.css';
+import { DataCredits } from './DataCredits';
 import styles from './LicencesPage.module.css';
 import { Message, Waiting } from './Message';
 
 /**
- * Licence texts of the libraries. Not a link to the file itself: a program on the home screen has no button
+ * Where data is from, and the licence texts of the libraries. The texts are not a link to the file itself: a program on the home screen has no button
  * that leads back from there. Only the build writes the file; `pnpm dev` has none.
  */
 export function LicencesPage() {
@@ -28,6 +29,7 @@ export function LicencesPage() {
   if (data !== undefined) {
     return (
       <Page title="ライセンス" back={{ to: '/account', label: 'アカウント' }}>
+        <DataCredits />
         {/* biome-ignore lint/a11y/noNoninteractiveTabindex: it can be wider than the screen, and has to be scrolled */}
         <pre className={`${ui.card} ${styles.text}`} lang="en" tabIndex={0}>
           {data}

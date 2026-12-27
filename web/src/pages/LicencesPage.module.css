@@ -3,3 +3,19 @@
   font-size: var(--type-small);
   white-space: pre-wrap;
 }
+
+.sources {
+  display: grid;
+  gap: 12px;
+}
+
+.sources a {
+  display: inline-block;
+  padding-block: 10px;
+  color: var(--text);
+}
+
+.sources p {
+  color: var(--text-muted);
+  font-size: var(--type-medium);
+}

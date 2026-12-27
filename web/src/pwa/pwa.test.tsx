@@ -610,6 +610,18 @@ describe('the licences', () => {
     await heading('ライセンス');
     expect(path()).toBe('/licenses');
     expect(screen.getByText('MIT License')).toBeDefined();
+    // Where data is from. These open beside the program, and do not say from where.
+    const outside = screen
+      .getAllByRole<HTMLAnchorElement>('link')
+      .filter(({ origin }) => origin !== location.origin);
+    expect(outside.map(({ textContent }) => textContent)).toEqual([
+      ...['Open-Meteo', 'CC BY 4.0'],
+      ...['気象庁', '気象庁ホームページの利用規約'],
+      ...['GeoNames', 'CC BY 4.0'],
+    ]);
+    for (const { target, rel } of outside) {
+      expect([target, rel]).toEqual(['_blank', 'noopener noreferrer']);
+    }
     // They belong to the account.
     for (const link of screen.getAllByRole('link', { name: 'alice アカウント' })) {
       expect(link.getAttribute('aria-current')).toBe('page');

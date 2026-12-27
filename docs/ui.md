@@ -304,6 +304,7 @@ Texts are short, polite (「です・ます」) and explain the technology only 
 | 天気 | What is in the sky of 「風景」. 「空の様子」 where the hour is meant as well | 気象, 天候 |
 | 雲の量, 推測 | What is guessed from the generated power without a postal code | 雲量, 予測 |
 | おおよその場所 | What Open-Meteo gets | 位置情報, 「約5km」, which would promise something |
+| データの提供元 | Open-Meteo, 気象庁 and GeoNames, under 「ライセンス」 | – |
 | 合計 | In 「合流」, what comes in altogether | – |
 | aliceさん | A user, wherever they are spoken of. Without 「さん」 only the user name itself: 「ユーザー名」, the lists of users, 「aliceとしてログイン」 | alice alone |
 | 外観 | Light or dark, with 「自動」, 「ライト」 and 「ダーク」, as in the systems | テーマ |
