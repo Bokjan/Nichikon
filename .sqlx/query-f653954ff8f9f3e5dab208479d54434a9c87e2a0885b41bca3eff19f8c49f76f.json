@@ -1,0 +1,110 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.ts, m.pv_power, m.grid_power, m.soc_percent, m.chargeable_wh, m.output_restraint,\n                  m.grid_connection, m.fault,\n                  (SELECT max(pv_power_avg) FROM rollup_15m\n                   WHERE site_id = $1 AND bucket_start > $2::timestamptz - 21 * interval '24 hours') AS highest\n           FROM generate_series(0, 21) AS day\n           CROSS JOIN LATERAL (\n               SELECT ts, soc_percent, chargeable_wh, output_restraint, grid_connection, fault,\n                      coalesce(pv_power_avg, pv_power_w) AS pv_power,\n                      coalesce(grid_power_avg, grid_power_w) AS grid_power\n               FROM samples_1m\n               WHERE site_id = $1 AND ts >= $2::timestamptz - day * interval '24 hours' - interval '15 minutes'\n                 AND ts <= $2::timestamptz - day * interval '24 hours' + interval '5 minutes'\n           ) AS m",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "ts",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "samples_1m",
+            "name": "ts"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "pv_power",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "grid_power",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "soc_percent",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "samples_1m",
+            "name": "soc_percent"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "chargeable_wh",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "samples_1m",
+            "name": "chargeable_wh"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "output_restraint",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "samples_1m",
+            "name": "output_restraint"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "grid_connection",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "samples_1m",
+            "name": "grid_connection"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "fault",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "samples_1m",
+            "name": "fault"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "highest",
+        "type_info": "Float8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      null,
+      true,
+      true,
+      true,
+      true,
+      true,
+      null
+    ]
+  },
+  "hash": "f653954ff8f9f3e5dab208479d54434a9c87e2a0885b41bca3eff19f8c49f76f"
+}

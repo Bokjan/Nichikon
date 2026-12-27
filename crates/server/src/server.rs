@@ -39,7 +39,7 @@ use crate::{
     minutes::{self, Finished, Minutes},
     notifier::{Courier, Teller},
     partitions, push, resets, rollup,
-    weather::Forecasts,
+    weather::{Forecasts, Guesses},
 };
 
 /// Time for a client to take the rest of the last answer on its connection.
@@ -89,6 +89,7 @@ pub(crate) struct AppState {
     /// as wrong passwords.
     pub push_tests: Arc<Attempts>,
     pub forecasts: Arc<Forecasts>,
+    pub guesses: Arc<Guesses>,
     pub streams: Arc<Streams>,
     /// Cancelled when the server is to stop.
     pub shutdown: CancellationToken,
@@ -129,6 +130,7 @@ impl AppState {
                 Default::default(),
                 Default::default(),
             )),
+            guesses: Default::default(),
             streams: Arc::new(Streams::new(0)),
             shutdown: Default::default(),
             tasks: Default::default(),
@@ -190,6 +192,7 @@ impl Server {
             push: push.map(Arc::new),
             push_tests: Arc::new(Attempts::new(config.login)),
             forecasts: Arc::new(forecasts),
+            guesses: Default::default(),
             streams: Arc::new(Streams::new(config.limits.streams_per_user)),
             shutdown,
             tasks,

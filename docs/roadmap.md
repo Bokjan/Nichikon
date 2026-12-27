@@ -40,6 +40,7 @@ The server is reached through HTTPS now, which was not possible during developme
 |---|---|
 | Stream | Does the proxy hold back events? Does an open page end at once after a logout or the end of sharing? |
 | Vendor's app | Do the values of a day, a month and a year without gaps agree with it, within the rounding? This needs real history: a full month, and the total of full months for a year. It is the last open condition of 「履歴」 |
+| Weather | Does the server reach Open-Meteo, and does the log stay free of `no weather from the service`? Does the [guess](data.md#weather) agree with the sky, for some weeks without a postal code? |
 
 On real phones, which need HTTPS for the installed app:
 
@@ -97,4 +98,4 @@ CSV export, notes on days (such as a new appliance) that appear in the charts, i
 | Controlling the device | The project only reads. Advice stays advice |
 | Native apps | First see whether Web Push is enough |
 | V2H, devices of other vendors | Cannot be tested |
-| Forecast of the generation | Needs weather data from outside, which would tell somebody roughly where the home is |
+| Forecast of the generation | The weather that the server gets is only for the picture on 「現在」, and only for homes with a postal code. A forecast in kWh would also need the direction and slope of the panels, and would be wrong often enough to be blamed for it |

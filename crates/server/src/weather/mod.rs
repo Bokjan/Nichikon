@@ -1,7 +1,7 @@
 //! The weather at a home, for the picture on the page of the present.
 //!
 //! If the owner has entered the postal code, it is that of a weather service, [`Forecasts`]. There is no job for
-//! this: the service is asked only when somebody looks at a home.
+//! this: the service is asked only when somebody looks at a home. Otherwise it is guessed, [`Guesses`].
 //!
 //! # What must not get out
 //!
@@ -11,10 +11,12 @@
 
 mod cache;
 mod forecast;
+mod guess;
 mod place;
 mod service;
 
 pub(crate) use forecast::Forecasts;
+pub(crate) use guess::Guesses;
 pub(crate) use place::{Cell, PostalCode};
 pub use service::WeatherService;
 

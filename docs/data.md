@@ -155,6 +155,34 @@ If the internet of the server itself fails, every home seems offline. A start th
 
 Owners have all four on at first, viewers none. The choice is for each member and home, and counts on all their devices.
 
+## Weather
+
+For the picture on 「現在」, and stored nowhere (`crates/server/src/weather/`).
+
+**With a postal code**, it is what [Open-Meteo](https://open-meteo.com/) says about the cell of 0.05° in which that is ([how it is asked](architecture.md#decisions)). It has the values of the model MSM of the Japan Meteorological Agency, calculated anew every 3 hours and given for every 15 minutes. So this is a forecast for the present and no measurement: a shower can be somewhere else.
+
+- Amounts are converted to an hour. Less than 0.1 mm counts as nothing. The strength goes by the words of the agency: light rain is below 3 mm and heavy rain from 10 mm on, light snow below 1 cm and heavy snow from 3 cm on.
+- If at least half of the water falls as snow, it is snow. Fog and thunder are not known.
+- An answer for a time more than an hour away does not count.
+
+**Without a postal code, or if there is no answer**, the clouds are guessed from the generated power:
+
+> part = average of the last 10 minutes ÷ average of the 20 minutes around the same time on the second-best of the last 21 days
+
+| Part | Sky | Clouds |
+|---|---|---|
+| from 0.7 on | clear | 10 % |
+| from 0.35 on | cloudy | 60 % |
+| from 0.02 on | overcast | 95 % |
+
+- To change the sky, a limit has to be crossed by 0.05 more than that, for an hour after the guess before.
+- The second-best day, because the sun between clouds can give more than a clear sky. A day needs 10 usable readings, and there have to be 5 days.
+- **No guess is better than a wrong one.** There is none with fewer than 5 readings in the last 10 minutes, if the newest is older than 3 minutes, or if a single one of them has a reason other than clouds for little power: restraint, a fault, no grid, or a battery from 95 % on while less than 50 W are sold, because the panels then only give what the house uses. If the charge is not known, it counts as full. Such readings of the days before are left out.
+- There is also none if that second-best day has less than a quarter of the highest 15 minutes of the 21 days. The sun is low then, and sunset has moved by up to half an hour in three weeks. Nor below 0.02: snow on the panels, or they are switched off.
+- Rain and snow cannot be guessed and are `null`.
+
+All of these numbers are first guesses. With 60 days of made-up history from autumn, clear, cloudy and overcast were about as frequent at noon as such days are in it. In the last hour before the guesses end there were too few clear ones. The real sky has not been compared.
+
 ## Estimates and derived values
 
 Totals and main charts only show what follows directly from measurements and counters. Everything that needs an assumption is under 「詳しく」, and is 「－」 if the assumption does not hold. Shares are calculated from the totals of a period, never as an average of days.

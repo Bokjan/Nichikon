@@ -878,6 +878,11 @@ export interface paths {
          * @description At this moment. If the home has a postal code, a weather service is asked for it, but only if nobody has done so
          *     within the last 15 minutes. If the service does not answer, its last answer counts for an hour. This can take up to
          *     3 seconds; an answer that takes longer is there the next time.
+         *
+         *     In all other cases, it is guessed how cloudy it is, by comparing what the solar panels generate with what they did at
+         *     this time on the days before. There is no guess if something else can be the reason for little power: at night and
+         *     with a low sun, with restraint, a fault, without the grid, with a full battery from which nothing is sold, or without
+         *     enough readings.
          */
         get: operations["get_weather"];
         put?: never;

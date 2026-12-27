@@ -10,7 +10,7 @@ use tokio::time::sleep;
 
 use crate::{
     browser::site_path,
-    common::{Answer, Log, TestServer, with_server},
+    common::{Answer, Log, Storage, TestServer, Values, minutes, recent_minute, with_server},
     push_service::{Behaviour, PushService},
 };
 
@@ -350,4 +350,126 @@ async fn without_a_weather_service_there_is_still_the_position() {
     )
     .await;
     assert!(!log.text().contains("weather from the service"));
+}
+
+/// A home whose panels generated 2000 W at this time on each of these days before, and now this.
+async fn sunny_home(server: &TestServer, name: &str, days: i64, now: Values) -> (SiteId, String) {
+    let (home, cookie) = server.home(name, "Asia/Tokyo").await;
+    let storage = Storage::of(server, &home);
+    let start = recent_minute(-9);
+    for day in (1..=days).rev() {
+        let sunny = Values {
+            pv_power: 2000,
+            ..Values::default()
+        };
+        let day = start - minutes(day * 24 * 60);
+        let samples: Vec<_> = (-5..15).map(|m| sunny.at(day + minutes(m))).collect();
+        storage.store(&samples).await;
+    }
+    let samples: Vec<_> = (0..10).map(|m| now.at(start + minutes(m))).collect();
+    storage.store(&samples).await;
+    storage.roll_up().await;
+    (home.site, cookie)
+}
+
+fn guessed_at(position: Value, percent: u8) -> Value {
+    json!({"source": "generation", "cloud_cover_percent": percent, "precipitation": null,
+           "intensity": null, "position": position})
+}
+
+#[tokio::test]
+async fn without_a_postal_code_the_clouds_are_guessed_from_the_generated_power() {
+    let generating = |pv_power| Values {
+        pv_power,
+        ..Values::default()
+    };
+    with_service(
+        |_| {},
+        async |server, service| {
+            for (name, days, now, percent) in [
+                ("clear", 5, generating(1800), Some(10)),
+                ("cloudy", 5, generating(1000), Some(60)),
+                ("overcast", 5, generating(200), Some(95)),
+                ("nothing", 5, generating(0), None),
+                ("new", 4, generating(1800), None),
+                (
+                    "restrained",
+                    5,
+                    Values {
+                        restraint: Some(0x41),
+                        ..generating(200)
+                    },
+                    None,
+                ),
+                (
+                    "islanded",
+                    5,
+                    Values {
+                        grid_connection: Some(1),
+                        ..generating(200)
+                    },
+                    None,
+                ),
+                (
+                    "faulty",
+                    5,
+                    Values {
+                        fault: Some(true),
+                        ..generating(200)
+                    },
+                    None,
+                ),
+                (
+                    "full",
+                    5,
+                    Values {
+                        soc: Some(100),
+                        grid_power: 0,
+                        ..generating(200)
+                    },
+                    None,
+                ),
+                (
+                    "full_and_selling",
+                    5,
+                    Values {
+                        soc: Some(100),
+                        ..generating(200)
+                    },
+                    Some(95),
+                ),
+            ] {
+                let (site, cookie) = sunny_home(server, name, days, now).await;
+                let expected = match percent {
+                    Some(percent) => guessed_at(Value::Null, percent),
+                    None => unknown_at(Value::Null),
+                };
+                assert_eq!(server.weather(site, &cookie).await, expected, "{name}");
+            }
+            assert!(service.take().is_empty());
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn the_clouds_are_guessed_while_the_weather_service_fails() {
+    with_service(without_pauses, async |server, service| {
+        let now = Values {
+            pv_power: 1000,
+            ..Values::default()
+        };
+        let (site, alice) = sunny_home(server, "alice", 5, now).await;
+        server.put_code(site, &alice, json!(CODE)).await;
+        assert_eq!(server.weather(site, &alice).await, rain_at(tokyo(), 93));
+
+        server.put_code(site, &alice, json!("0600001")).await;
+        let sapporo = json!({"latitude": 43, "longitude": 141});
+        service.behave(Behaviour::status(500));
+        let guess = guessed_at(sapporo.clone(), 60);
+        assert_eq!(server.weather(site, &alice).await, guess);
+        service.behave(clouds(20));
+        assert_eq!(server.weather(site, &alice).await, rain_at(sapporo, 20));
+    })
+    .await;
 }

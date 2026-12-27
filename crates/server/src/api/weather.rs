@@ -161,7 +161,6 @@ pub struct Weather {
 #[serde(rename_all = "snake_case")]
 pub enum WeatherSource {
     Forecast,
-    #[expect(dead_code, reason = "comes with the guess")]
     Generation,
 }
 
@@ -190,6 +189,11 @@ impl From<Cell> for Position {
 /// At this moment. If the home has a postal code, a weather service is asked for it, but only if nobody has done so
 /// within the last 15 minutes. If the service does not answer, its last answer counts for an hour. This can take up to
 /// 3 seconds; an answer that takes longer is there the next time.
+///
+/// In all other cases, it is guessed how cloudy it is, by comparing what the solar panels generate with what they did at
+/// this time on the days before. There is no guess if something else can be the reason for little power: at night and
+/// with a low sun, with restraint, a fault, without the grid, with a full battery from which nothing is sold, or without
+/// enough readings.
 #[utoipa::path(
     get,
     path = "/sites/{id}/weather",
@@ -212,8 +216,15 @@ pub async fn get_weather(
         Some(cell) => app.forecasts.at(cell).await,
         None => None,
     };
-    let source = forecast.map(|_| WeatherSource::Forecast);
-    let sky = forecast.unwrap_or_default();
+    let (source, sky) = match forecast {
+        Some(sky) => (Some(WeatherSource::Forecast), sky),
+        None => {
+            let guess = app.guesses.at(&app.pool, access.site, app.clock.now());
+            let guess = guess.await?;
+            let source = guess.map(|_| WeatherSource::Generation);
+            (source, guess.unwrap_or_default())
+        }
+    };
     let Sky {
         cloud_cover,
         precipitation,
