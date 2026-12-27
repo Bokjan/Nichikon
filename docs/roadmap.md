@@ -63,6 +63,10 @@ On real phones, which need HTTPS for the installed app:
 
 A large display stays awake in the full view. Safari and Firefox on a computer have not been tried with the dashboard, the pictures of the flows and the reports at all.
 
+## Before others use it
+
+- Keep samples of what each released collector sends, receives and stores (unsent readings, `device.json`, `clock.json`), made from its tag, beginning with v0.1.0. Tests read them, and nobody edits them. Today, the tests of the messages are written from the present types, so a renamed field would be "corrected" there too. Not needed as long as all collectors can be updated together with the server.
+
 ## Later
 
 Candidates in this order. None is promised.
