@@ -131,6 +131,30 @@ The times can be set (`--retention-1m-days` and so on). `migrations/0003_rollups
 
 **New to a user**: each member of a home has two marks (`site_members`), for what is recorded and for the readings. The second one is the time of a reading and not of the clock, because a time without the grid is often sent hours later. An event is new if it began, or was recorded, after the mark, so it is not new again when it ends. Marks only go forward, and somebody who joins begins at that moment. If the page is opened during the seconds in which a collector sends its backlog, what comes last can be in the list without being new.
 
+## Notifications
+
+What is told is decided from the same facts as the [events](#events), but more carefully, because a message cannot be taken back (`crates/server/src/notifier/`).
+
+| | The start is told | The end is told, after 10 minutes without a break |
+|---|---|---|
+| Fault | after two readings in a row with it | all readings say that there is none, the newest one is present |
+| Without the grid | after one reading | the same |
+| Collector offline | after 10 minutes | a collector has been connected |
+| Device does not answer | after 10 minutes, by a collector that is connected | the device has been found, the same one as before |
+
+- **Only readings of the last 3 minutes count**, so what a collector sends later causes nothing. The 10 minutes are counted only up to when the server knew how the homes were, so its own stop is not told as a disconnection.
+- A fault is told within about two and a half minutes, a time without the grid within about one and a half.
+- **The end waits, and not the next start.** What comes back within the 10 minutes was never over. Otherwise, a phone could say that something is over while it goes on. The text has the time at which it was first seen to be over. A collector that drops out every few minutes therefore never has an end.
+- **An end is told only if it was seen**, and only to those who were told of the start: not for a device that was replaced or released, or a collector that was revoked. Who registers in the middle of something hears of neither.
+- A fault that changes its code is not told again.
+- **Every text has a day and a time**, and speaks of a change and not of how it is, because it can arrive a day later. After that, it is given up. It gives no cause, since the device does not say why it runs without the grid, and no advice.
+
+What was decided is stored in one transaction with a message for each browser (`told_events`, `push_messages`). So a restart neither forgets nor repeats it. After a crash or a lost answer, a message can be sent twice, and the second one takes the place of the first on the screen. A message that was certainly never sent does not count as told. A push service that fails is tried again with growing pauses for an hour.
+
+If the internet of the server itself fails, every home seems offline. A start that has not been sent by then is held back while a collector is there, but one can still go out in the seconds before a collector has come back.
+
+Owners have all four on at first, viewers none. The choice is for each member and home, and counts on all their devices.
+
 ## Estimates and derived values
 
 Totals and main charts only show what follows directly from measurements and counters. Everything that needs an assumption is under 「詳しく」, and is 「－」 if the assumption does not hold. Shares are calculated from the totals of a period, never as an average of days.

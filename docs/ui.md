@@ -211,6 +211,20 @@ The history is for looking things up, a report is for reading: one page about a 
 - Escape and a press beside it close only what is on top: a list first, then the dialog that it is in.
 - **The ranges of container queries for one property must not overlap.** Otherwise, the order of the rules decides, and a rule for narrow places can win in a wide one.
 
+## 「通知」
+
+「アカウント」 → 「通知」, `/account/notifications`: whether this device gets notifications, of what in each home, and a test. What is told and when is in [data.md](data.md#notifications).
+
+- **「オン」 only if three agree**: the browser allows it, it has a subscription for the key of the server, and the server knows exactly that one. Each of them can change alone. Every other state has a text of its own (`web/src/notifications/device.ts`), and if the server does not answer, it is not known.
+- That the server has none comes before everything else, so that nobody adds the app to the Home Screen for nothing.
+- **The permission is asked for only in the press of the switch**, and directly: after anything that takes time, an iPhone would refuse it. Nothing else in the app ever asks or advertises it.
+- What has come apart is put right without a question, after a start, a login, and when the app is shown again after an hour, but only for a user who had turned it on there.
+- 「送りました」 after a test means that the push service has it, not that it has arrived. The text says so.
+- **It is no safety alarm**, and the page says that, and when nothing comes.
+- A switch (`ui/Switch.tsx`) is neutral and has its state in words beside it.
+- **The service worker shows every message**, also one that it cannot read, because browsers take the permission away otherwise. Safari from 18.4 on shows them without it.
+- **A press** leads to 「お知らせ」 of the home. It uses a window that is open only if that shows a screen on which nothing can be lost, which the page decides (`useWorkerOrders.ts`). A new screen with something to type is not in its list, and so is safe by itself.
+
 ## Connection to the server
 
 - **Only 「現在」 and 「お知らせ」 use the stream, and only while they are visible.** A hidden page would use the battery of a phone every second.
@@ -222,11 +236,11 @@ The history is for looking things up, a report is for reading: one page about a 
 
 ## Installed app, offline and updates
 
-- The app can be installed (PWA). Service workers need HTTPS or `localhost`; without them, everything else works.
+- The app can be installed (PWA). Service workers need HTTPS or `localhost`; without them, everything but notifications works.
 - **Only the program is stored, never data.** No answer of the API and no address is kept, so nothing is left for the next user after a logout. Without a connection there is only the name and the reason, not even an old value or the menu.
 - **The page of the server comes first**, and the stored one only if there is no answer within 3 seconds or an error of 400 or more. Otherwise, an old page would use a new API after every update. 401 and 403 are shown, since they may be the login of a reverse proxy.
 - The service worker (`web/src/worker/`) checks version and content of every file before it stores them, and keeps the files of one former version for tabs that are still open.
-- **If the service worker is broken**, start the server with `--no-service-worker`. Browsers then remove it by themselves.
+- **If the service worker is broken**, start the server with `--no-service-worker`. Browsers then remove it by themselves, and their registration for notifications with it.
 
 **Updates.** Every answer of the API says which version of the pages the server has. If it differs:
 
@@ -256,7 +270,10 @@ Texts are short, polite (「です・ます」) and explain the technology only 
 | ログアウトする | One logs out *from* a device: 端末から | 端末をログアウト |
 | 取り消す, 解除する, 失効させる, 外す | For, in this order, an invitation, sharing, a credential, the device. Who sees a shared home does 「共有から抜ける」 | 住まいから抜ける |
 | 確認する, 再起動する, バージョン | Check, restart, version | 確かめる, 起動し直す, 版 |
-| お知らせ | What goes on or has happened, as a screen, and all notices of 「現在」 together on a phone. More than one: 「ほか1件」 | 通知, which is what a system sends |
+| お知らせ | What goes on or has happened, as a screen, and all notices of 「現在」 together on a phone. More than one: 「ほか1件」 | 通知 |
+| 通知, テスト通知 | What the phone or computer shows, and the page where it is turned on | お知らせ |
+| 通知サービス | The push service, only where it is the reason that something failed | プッシュサービス |
+| 登録 | Of a device for a home, and of users. Not of notifications: 「通知をこの端末に送る設定」 | – |
 | 今, これまで | The two parts of 「お知らせ」. A notice does not end, only what it is about | 終わったお知らせ |
 | 新着, 新着あり | Not seen yet, in 「お知らせ」 | 未読 |
 | これより前のお知らせ | The older list | 以前のお知らせ, which means nearly the same as 「これまで」 |

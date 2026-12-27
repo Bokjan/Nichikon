@@ -4,7 +4,7 @@ What is still to be done. As of 2026-12-27.
 
 Done are the reference of the device, collector, server and rollups (stages 0 and 1), login, API and 「現在」 (2a), 「履歴」 (2b), accounts, homes, sharing, administration and the installable app (3), and the [server](deployment.md) with its backup (first part of 4). Since 2026-12-25 the server is in use, with a collector on a Raspberry Pi. The collector is released since 2026-12-27 (v0.1.0).
 
-Added since then are the health of the battery and times without the grid, 「現在」 as a dashboard, comparison with any period, reports of months and years, a choice of pictures for the flows, a menu that can be collapsed, the whole content of the dashboard on a phone, a choice of light or dark, the name 「ひだまり」 with its icon, and the page 「お知らせ」 with a record of disconnections.
+Added since then are the health of the battery and times without the grid, 「現在」 as a dashboard, comparison with any period, reports of months and years, a choice of pictures for the flows, a menu that can be collapsed, the whole content of the dashboard on a phone, a choice of light or dark, the name 「ひだまり」 with its icon, the page 「お知らせ」 with a record of disconnections, and notifications.
 
 ## Installation of the collector
 
@@ -56,6 +56,7 @@ On real phones, which need HTTPS for the installed app:
 | 「現在」 with each picture | Android | Does it move smoothly, and does the phone stay cool? On an iPhone it does |
 | 「現在」 on the first screen | iPhone, Android | Is the card of the battery whole? Does the bar keep clear of the line for going home? Can the line with the notices be read and opened? |
 | 「お知らせ」 | iPhone, Android | Can the bell be pressed easily? Does its dot go on all devices once the page was opened on one? |
+| Notifications | iPhone, Android, Mac | Does the question come with the press? Does a test arrive, soon and with a sound? Does a press lead to the right page, and what happens to something that was being typed? Do they survive an update of the system, and stop after a logout? On an iPhone, are those closed that are still shown at the logout? |
 | Printing a report | iPhone, Android | Is it light and complete? A month should be one page of A4, a year two |
 
 A large display stays awake in the full view. Safari and Firefox on a computer have not been tried with the dashboard, the pictures of the flows and the reports at all.
@@ -64,13 +65,12 @@ A large display stays awake in the full view. Safari and Firefox on a computer h
 
 Candidates in this order. None is promised.
 
-### 1. Notifications
+### 1. More notifications
 
-- For faults of the device, a collector that is disconnected, and a device that does not answer. Short interruptions are left out, and a recovery is told once. If wanted, a summary of the day before in the morning.
-- For whoever allows it on a device. Owners get everything at first, viewers choose.
-- With Web Push, which needs HTTPS and, on an iPhone, the installed app. The messages go through the servers of the browser vendors. That is the one exception to using no external service; it needs no contract, and the content is encrypted. An outage of the server itself cannot be told in this way.
-- They lead to 「お知らせ」, which has the [record](data.md#events) that they need.
+- A summary of the day before in the morning, and that a report of a month or a year is ready. Both off at first.
+- Only after the [first four](data.md#notifications) have been tried on phones for a while. Then it also shows whether the 10 minutes are right.
 - If one reading a minute is too slow for faults, the notifications of the device itself may help (question 8).
+- An outage of the server itself cannot be told in this way. That needs somebody else who watches it.
 
 ### 2. Electricity costs
 

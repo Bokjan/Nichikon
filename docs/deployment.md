@@ -7,6 +7,7 @@ Everything is in `deploy/`. Two or three containers run on the server: `nichikon
 ## What is needed
 
 - **On the server**: Linux on x86_64 or arm64, Docker Engine 25 or later with the plugins compose and buildx, and a user who may use Docker and log in with SSH. The containers take at most 0.9 GB of memory.
+- **For notifications**, a way out for the server's container: DNS and HTTPS on port 443.
 - **A public name** that leads to the server, such as `battery.example.com`. The login works only with HTTPS.
 - **On the computer from which it is deployed**: what [release builds](development.md#release-builds) need.
 
@@ -62,6 +63,16 @@ DOMAIN=battery.example.com
 The network of this Caddy has fixed addresses, which the server trusts without a setting.
 
 **With a shared proxy, `TRUSTED_PROXY` has to be right**, or the [limit of failed logins for each address](security.md#passwords) does not work. The log then says `requests come through a proxy that is not trusted`. If the server itself cannot tell visitors apart, because its Docker network has no IPv6 but its name has an IPv6 address, those visitors only have the limit for each name.
+
+The network of a shared proxy also is the server's way out, which [notifications](#notifications) need. `docker network inspect --format '{{.Internal}}' <name>` has to say `false`.
+
+## Notifications
+
+`start.sh` adds `VAPID_PRIVATE_KEY` to `.env` if there is no such line, with the first version that knows it. The key says to the push services who sends, and each browser is registered for it.
+
+- **Keep it.** With another one, a device gets nothing until the app has been opened on it again. It is not in the backups of the database, so take the line along to a new server.
+- To have no notifications, leave the line empty: `VAPID_PRIVATE_KEY=`. After a change, run `./start.sh <version>`.
+- 「テスト通知を送る」 in 「アカウント」 → 「通知」 shows whether messages get out. If not, the log says which push service has refused them and why, or that it cannot be reached.
 
 ## Updating and going back
 

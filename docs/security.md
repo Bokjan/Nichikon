@@ -15,6 +15,7 @@ Permission is given for each home. There are no groups such as a family.
 - Every user can add homes and owns them. An owner cannot leave, because nobody would be left to manage the home.
 - **Sharing is personal, one way, and is not passed on.** If C shares a home with A, B of the same family does not see it, and C does not see the home of A.
 - What somebody has already seen of 「お知らせ」 is kept for each member, ends with the membership and is told to nobody else.
+- Of what somebody wants to be notified is also only their own matter.
 - Only the owner knows with whom a home is shared. A viewer learns the name of the owner, but not that there are other viewers.
 - **The serial number and other details of the device are only for the owner.** Viewers get only the fields in the list of the permissions test, so a new field needs a decision there.
 - What exists stays hidden: whoever may not see a home gets 404, just as if it did not exist or the ID could not be read. A viewer who uses something for owners gets 403, since they know the home. IDs of credentials, devices, viewers and invitations are always looked up together with the home.
@@ -33,6 +34,8 @@ Homes and accounts cannot be deleted, so nobody may be able to fill the database
 | Open invitations to the server for each administrator | 20 |
 | New accounts through invitations to homes | 20 in 30 days for a user **and everybody whom they have invited, directly or not** |
 | Streams that a user has open | 20 |
+| Browsers of a user that get notifications | 20; with more, the oldest one goes |
+| Test notifications of a user | 10 in 15 minutes |
 
 - The limit for new accounts is counted for the whole chain, since each new account could otherwise invite 20 more. An administrator starts a new chain and has no limit. So one person can use up the share of the others. That is accepted: an administrator can always help, and the message says so.
 - Open invitations count, so whoever has been invited never meets a limit.
@@ -92,6 +95,19 @@ UPDATE users SET username = '<new name>' WHERE username = '<present name>';
 - A login checks in the same transaction as the new session whether the password is still the one that was checked, and invitations and links check whether the session is still valid. Both lock the row of the user first, so nothing slips in beside a change.
 - A wrong present password gives 403. A 401 always means "not logged in".
 - Logging out all other devices needs no password, since it can do no harm. There is no list of sessions: neither browser nor IP address is stored in the database, so nobody could tell them apart.
+
+## Notifications
+
+- **A browser is registered for a login**, and the database deletes it together with the session. So a logout, a new password or 90 days without use end its notifications without any further code. Directly before each message it is asked once more whether the login is valid, the user may see the home and wants to know. Everything that sends has to use `usable_push_subscriptions` (migration `0008`).
+- An address belongs to the login that has registered it last. A login can have several, since Safari on a Mac shares its cookies with its web app in the Dock.
+- **The address and the keys of a browser never go out again**, not in answers, logs or errors: with the address, one can bother a push service, and one of the keys is a secret. A page finds its own by the SHA-256 of the address.
+- **The server goes to an address that a browser has given**, so only the known push services are accepted (`crates/server/src/push/address.rs`), over HTTPS on port 443 and with a public IP address. Redirects are not followed.
+- **What a push service learns**: that this server, which it knows only by its key and its IP address, sends something to a browser, and when. Not what: the text is encrypted for the browser, all messages have the same length, and the field for replacing an earlier one is a hash. As the contact that it asks for, it gets the address of this repository.
+- **The key of the server** (`VAPID_PRIVATE_KEY`) is only in the environment, never in the database or in a backup, and has no option, since everybody on a computer can see those. Without the key, the addresses in a backup are of no use.
+- The origin that the page sends has to be that of the request. It makes the link in the message, which only the same browser gets, so the server still needs no address of its own.
+- **Whoever sees the lock screen sees the name of the home and what has happened.**
+
+The browser keeps who has turned notifications on there, as a salted hash of the name, so that they come back with the next login of the same user, and not for anybody else. A logout also removes the subscription in the browser and closes what is still shown.
 
 ## Links for invitations and new passwords
 

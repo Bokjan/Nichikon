@@ -15,7 +15,7 @@ The names of the parts are `collector`, `server` and `web`. The programs are cal
 ## Not goals
 
 - **Controlling the device.** The collector can only send Get (`0x62`). The code for writing does not exist, so no mistake can change a setting of a battery.
-- Native apps, notifications and electricity costs are not part of the first version. The [roadmap](roadmap.md) says what may come later and what will not.
+- Native apps and electricity costs are not part of the first version. The [roadmap](roadmap.md) says what may come later and what will not.
 
 ## Parts and flow of data
 
@@ -26,7 +26,7 @@ flowchart LR
   end
   subgraph srv["server (one process)"]
     ING["Intake"] --> HUB["Live values<br/>in memory"]
-    JOB["Rollups, retention<br/>and events"]
+    JOB["Rollups, retention,<br/>events and notifications"]
     API["API for browsers"]
     HUB --> API
   end
@@ -36,6 +36,8 @@ flowchart LR
   DB --> API
   COL -->|"WebSocket over TLS"| ING
   API <-->|"HTTPS and SSE"| WEB["web (PWA)"]
+  JOB -->|"encrypted"| PUSH["Push services of<br/>the browsers' makers"]
+  PUSH --> WEB
 ```
 
 1. The collector reads the device every second and sends the raw values. Once a minute, it sends a reading that is kept and resent until the server has confirmed it. See [collector.md](collector.md).
@@ -48,7 +50,7 @@ The code is one Cargo workspace and one web project in the same repository. [AGE
 
 - **The collector stays simple.** It finds the device, reads raw values and delivers them. It sends every property that can be read, except those that identify the device and the property maps, and the server decides what to store and what it means. So a corrected decoder or a new use of a property needs no update of the collectors in people's homes.
 - **The collector opens the connection.** A home needs neither a public address nor an open port.
-- **The server is a single process.** The live state is in its memory, without Redis or a message queue. Everything in memory may be lost in a restart: collectors and pages come back by themselves and say what is needed again. What nobody could say again is written down, such as [when a home was disconnected](data.md#events).
+- **The server is a single process.** The live state is in its memory, without Redis or a message queue. Everything in memory may be lost in a restart: collectors and pages come back by themselves and say what is needed again. What nobody could say again is written down, such as [when a home was disconnected](data.md#events) and [what has to be told](data.md#notifications).
 
 ## Decisions
 
@@ -66,7 +68,8 @@ The code is one Cargo workspace and one web project in the same repository. [AGE
 
 More decisions that shape the whole:
 
-- **Few libraries in the web app.** Only for routing, fetched data, typed requests and charts. No UI library, no web fonts, and nothing loaded from elsewhere: the app stays small, and no other service learns that it is used.
+- **Few libraries in the web app.** Only for routing, fetched data, typed requests and charts. No UI library, no web fonts, and nothing loaded from elsewhere: the app stays small, and no other service learns that it is used, except by notifications.
+- **Notifications are the one thing that needs somebody else**: a browser gets them only through the push service of its maker (Apple, Google, Mozilla, Microsoft). It needs no contract, the content is encrypted, and only who turns them on uses it. What the services learn is in [security.md](security.md#notifications). They are sent with the libraries for TLS that the collector has anyway, since the ready-made ones bring OpenSSL or dozens of others.
 - **Permission is per home and person**, not per family or group. See [security.md](security.md).
 - **No e-mail.** It would need an external service and its settings. Invitations and links for a new password are passed on by people.
 - **Homes and accounts cannot be deleted** in the first version. This is why their number is limited.
@@ -80,7 +83,7 @@ How to do it is in [deployment.md](deployment.md).
 
 **On a public server** run containers: the server, PostgreSQL, and Caddy, which fetches the HTTPS certificate. An existing reverse proxy can take the place of Caddy. The image only takes in a program that was [cross-compiled](development.md#release-builds) before, because a small server has too little memory for compiling. It is built on the server itself, so no registry is needed, and has nothing but the program in it.
 
-- PostgreSQL is in a network of its own without a way to the internet. Only the server is also in the network of the proxy. Every name there begins with `nichikon-`: a service called `postgres` could be found in the shared network under the same name, and belong to another project.
+- PostgreSQL is in a network of its own without a way to the internet. Only the server is also in the network of the proxy, and reaches the push services through it (HTTPS and DNS). Every name there begins with `nichikon-`: a service called `postgres` could be found in the shared network under the same name, and belong to another project.
 - Docker keeps logs without a limit by default, so the compose files set one for each container.
 - The health check asks the running server for something that needs the database. There is no endpoint for this, which strangers could use too.
 
@@ -93,6 +96,6 @@ How to do it is in [deployment.md](deployment.md).
 
 **Pages.** The compressed copies are made when the web app is built. Files with a hash in their name may be kept by browsers for a year, while the page, the service worker, the manifest and the icons are checked every time, so an update is seen at once. Every address of a page gives `index.html`, except below `/api` and `/collector`. A missing file gives 404, never the page: a browser with an old page would otherwise store HTML as a script. What is below `/assets/` or has a dot in its last part counts as a file, so **addresses of pages must not contain dots**.
 
-**Stopping.** The server ends within 8 seconds, less than the 10 seconds after which Docker kills a container by default. What is being stored is finished. What was not confirmed is sent again by the collectors, and rollups continue after the start.
+**Stopping.** The server ends within 8 seconds, less than the 10 seconds after which Docker kills a container by default. What is being stored is finished. What was not confirmed is sent again by the collectors, and rollups and notifications continue after the start.
 
 **At home** there is only the collector, without a database or pages, as a [service of the system](collector.md#installation). What it reads while the connection is down is buffered and sent later. It is built for Linux on arm64 and x64, macOS on arm64 and Windows on x64.
