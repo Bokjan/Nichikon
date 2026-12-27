@@ -102,6 +102,6 @@ How to do it is in [deployment.md](deployment.md).
 
 **Pages.** The compressed copies are made when the web app is built. Files with a hash in their name may be kept by browsers for a year, while the page, the service worker, the manifest and the icons are checked every time, so an update is seen at once. Every address of a page gives `index.html`, except below `/api` and `/collector`. A missing file gives 404, never the page: a browser with an old page would otherwise store HTML as a script. What is below `/assets/` or has a dot in its last part counts as a file, so **addresses of pages must not contain dots**.
 
-**Stopping.** The server ends within 8 seconds, less than the 10 seconds after which Docker kills a container by default. What is being stored is finished. What was not confirmed is sent again by the collectors, and rollups and notifications continue after the start.
+**Stopping.** The server ends within 8 seconds, less than the 10 seconds after which Docker kills a container by default. What is being stored is finished. What was not confirmed is sent again by the collectors, and rollups and notifications continue after the start. If one of the jobs that should run for ever ends by itself, the server stops with an error, and Docker starts it again.
 
 **At home** there is only the collector, without a database or pages, as a [service of the system](collector.md#installation). What it reads while the connection is down is buffered and sent later. It is built for Linux on arm64 and x64, macOS on arm64 and Windows on x64.

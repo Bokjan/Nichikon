@@ -1,11 +1,13 @@
 use std::{
+    collections::HashMap,
     convert::Infallible,
+    future::pending,
     net::{IpAddr, SocketAddr},
     sync::Arc,
     time::Duration,
 };
 
-use anyhow::Context as _;
+use anyhow::{Context as _, anyhow};
 use axum::{Router, http::HeaderValue, routing::any};
 use hyper::{
     Request,
@@ -22,6 +24,7 @@ use sqlx::{PgPool, postgres::PgListener};
 use tokio::{
     net::{TcpListener, TcpStream},
     sync::{Mutex, Notify},
+    task::{Id, JoinSet},
     time::{MissedTickBehavior, interval, sleep, timeout},
 };
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
@@ -142,6 +145,40 @@ impl AppState {
     }
 }
 
+/// The jobs that go on until the server stops, with their names.
+struct EndlessJobs {
+    tasks: TaskTracker,
+    running: JoinSet<()>,
+    names: HashMap<Id, &'static str>,
+}
+
+impl EndlessJobs {
+    /// `tasks` waits for them as well.
+    fn new(tasks: &TaskTracker) -> Self {
+        Self {
+            tasks: tasks.clone(),
+            running: JoinSet::new(),
+            names: HashMap::new(),
+        }
+    }
+
+    fn start(&mut self, name: &'static str, job: impl Future<Output = ()> + Send + 'static) {
+        let started = self.running.spawn(self.tasks.track_future(job));
+        self.names.insert(started.id(), name);
+    }
+
+    /// Waits until one of them ends. Before the server stops, that is always a mistake in the program.
+    async fn failure(&mut self) -> anyhow::Error {
+        let (id, error) = match self.running.join_next_with_id().await {
+            Some(Ok((id, ()))) => (id, anyhow!("it has ended by itself")),
+            Some(Err(error)) => (error.id(), error.into()),
+            None => pending().await,
+        };
+        let name = self.names.get(&id).copied().unwrap_or_default();
+        error.context(format!("the job \"{name}\" does not run any more"))
+    }
+}
+
 /// A server that is ready to run.
 pub struct Server {
     listener: TcpListener,
@@ -228,7 +265,8 @@ impl Server {
         self.app.pool.clone()
     }
 
-    /// Runs until `shutdown` completes, then closes all connections and stops the jobs.
+    /// Runs until `shutdown` completes, then closes all connections and stops the jobs. Does the same, and
+    /// returns an error, if one of the jobs fails for good, since nobody would notice that otherwise.
     pub async fn run(self, shutdown: impl Future<Output = ()>) -> anyhow::Result<()> {
         let Self {
             listener,
@@ -240,26 +278,22 @@ impl Server {
         if config.insecure_cookies {
             warn!("session cookies are also sent over plain HTTP, which is for development only");
         }
-        let tasks = &app.tasks;
-        tasks.spawn(run_rollups(
-            app.clone(),
-            jobs.clone(),
-            config.rollup_interval,
-        ));
-        tasks.spawn(run_maintenance(app.clone(), jobs.clone(), config.clone()));
-        tasks.spawn(run_events(
-            app.clone(),
-            config.event_interval,
-            config.event_tolerance,
-        ));
+        let mut endless = EndlessJobs::new(&app.tasks);
+        let rollups = run_rollups(app.clone(), jobs.clone(), config.rollup_interval);
+        endless.start("rollups", rollups);
+        let maintenance = run_maintenance(app.clone(), jobs.clone(), config.clone());
+        endless.start("maintenance", maintenance);
+        let events = run_events(app.clone(), config.event_interval, config.event_tolerance);
+        endless.start("events", events);
         if let Some(sender) = &app.push {
             let new = Arc::new(Notify::new());
-            tasks.spawn(run_teller(
+            let teller = run_teller(
                 app.clone(),
                 Arc::clone(sender),
                 config.notifications,
                 Arc::clone(&new),
-            ));
+            );
+            endless.start("teller", teller);
             // The rest of the time is for everything else, and for writing down what became of them.
             let farewell = config.shutdown_timeout / 2;
             let courier = Courier::new(
@@ -268,12 +302,10 @@ impl Server {
                 config.notifications,
                 farewell,
             );
-            tasks.spawn(courier.run(new));
+            endless.start("courier", courier.run(new));
         }
-        tasks.spawn(watch_collectors(
-            app.clone(),
-            config.revocation_check_interval,
-        ));
+        let watch = watch_collectors(app.clone(), config.revocation_check_interval);
+        endless.start("watch_collectors", watch);
 
         let router = router(&app);
         #[cfg(feature = "web")]
@@ -281,12 +313,18 @@ impl Server {
             let pages = crate::web::router(crate::web::FILES, !config.no_service_worker);
             router.fallback_service(pages)
         };
-        tokio::select! {
-            () = shutdown => {}
+        // The jobs are only looked at until here, since all of them end below.
+        let result = tokio::select! {
+            biased;
+            () = shutdown => Ok(()),
+            error = endless.failure() => Err(error),
             never = accept(&listener, &router, &app) => match never {},
-        }
+        };
 
-        info!("shutting down");
+        match &result {
+            Ok(()) => info!("shutting down"),
+            Err(error) => error!("shutting down, because {error:#}"),
+        }
         drop(listener);
         app.shutdown.cancel();
         app.tasks.close();
@@ -302,7 +340,7 @@ impl Server {
         if timeout(config.shutdown_timeout, finish).await.is_err() {
             warn!("some connections or jobs did not finish in time");
         }
-        Ok(())
+        result
     }
 }
 
@@ -530,6 +568,46 @@ mod tests {
         let mut paths = routes_of(&router(&app));
         paths.retain(|path, _| path != "/api" && !path.starts_with("/api/"));
         assert_eq!(paths.keys().collect::<Vec<_>>(), [COLLECTOR_PATH]);
+    }
+
+    /// Runs a server without a database, in which the job for the rollups panics at once.
+    async fn run_with_a_broken_job(shutdown: impl Future<Output = ()>) -> anyhow::Result<()> {
+        let mut config = ServerConfig::new("127.0.0.1:0".parse().unwrap(), String::new());
+        // Nothing can be repeated without a pause.
+        config.rollup_interval = Duration::ZERO;
+        config.shutdown_timeout = Duration::from_millis(100);
+        let app = AppState::without_database(LoginLimits::default());
+        let stop = app.shutdown.clone();
+        let server = Server {
+            listener: TcpListener::bind(config.listen).await.unwrap(),
+            jobs: app.pool.clone(),
+            app,
+            config,
+        };
+        let result = timeout(Duration::from_secs(10), server.run(shutdown)).await;
+        assert!(stop.is_cancelled(), "the others are stopped in order");
+        result.expect("the server stops")
+    }
+
+    #[tokio::test]
+    async fn the_server_stops_with_an_error_if_a_job_panics() {
+        let error = run_with_a_broken_job(pending()).await.unwrap_err();
+        let error = format!("{error:#}");
+        assert!(error.contains("\"rollups\""), "{error}");
+        assert!(error.contains("panicked"), "{error}");
+        // Not if it was to stop anyway.
+        run_with_a_broken_job(async {}).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_job_that_ends_by_itself_has_failed_too() {
+        let mut jobs = EndlessJobs::new(&TaskTracker::new());
+        jobs.start("endless", pending());
+        let nothing = timeout(Duration::from_millis(50), jobs.failure()).await;
+        assert!(nothing.is_err());
+        jobs.start("short", async {});
+        let error = format!("{:#}", jobs.failure().await);
+        assert!(error.contains("\"short\""), "{error}");
     }
 
     /// A connection between two sockets that take little before they make the sender wait.
