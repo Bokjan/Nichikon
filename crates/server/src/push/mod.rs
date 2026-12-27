@@ -18,7 +18,8 @@
 //! # Where the server connects to
 //!
 //! The address comes from a browser, so anybody with an account can choose it. [`PushServices`] is the only
-//! way to make one, and accepts only those that are known. Tests have others, on the same computer.
+//! way to make one, and accepts only those that are known. Tests have others, on the same computer. The
+//! connection itself is that of `outgoing`.
 
 mod address;
 mod encryption;
@@ -29,5 +30,7 @@ mod vapid;
 pub use address::{Address, AddressError, PushServices};
 pub use encryption::BrowserKeys;
 pub use notification::Notification;
-pub use sender::{Cause, MAX_TEXT_BYTES, Message, Outcome, Reason, Sender, Subscription, Turn};
+pub use sender::{MAX_TEXT_BYTES, Message, Outcome, Reason, Sender, Subscription, Turn};
 pub use vapid::VapidKey;
+
+pub use crate::outgoing::Cause;

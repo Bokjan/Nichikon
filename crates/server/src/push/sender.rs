@@ -2,40 +2,35 @@
 
 use std::{
     collections::HashMap,
-    convert::Infallible,
     fmt,
-    future::pending,
     sync::{Arc, Mutex, PoisonError},
     time::Duration,
 };
 
 use anyhow::ensure;
 use axum::{
-    body::{Body, to_bytes},
+    body::Body,
     http::{
         HeaderMap, HeaderName, Request, StatusCode,
         header::{AUTHORIZATION, CONTENT_ENCODING, CONTENT_TYPE, HOST, RETRY_AFTER},
-        response::Parts,
     },
 };
-use hyper::{body::Incoming, client::conn::http1};
-use hyper_util::rt::TokioIo;
 use jiff::{Timestamp, fmt::rfc2822::DateTimeParser};
-use rustls::{ClientConfig, crypto::CryptoProvider, pki_types::ServerName};
 use tokio::{
     io::{AsyncRead, AsyncWrite},
-    select,
     sync::{OwnedSemaphorePermit, Semaphore},
-    time::{Instant, timeout_at},
+    time::Instant,
 };
-use tokio_rustls::TlsConnector;
 
 use super::{
     Address, AddressError, BrowserKeys, PushServices, VapidKey,
     encryption::{self, OVERHEAD},
     vapid::Tokens,
 };
-use crate::Clock;
+use crate::{
+    Clock,
+    outgoing::{self, Answer, Cause, Client},
+};
 
 /// The most that a text may have. Each is padded to this, so that a push service cannot tell from its length
 /// what it says.
@@ -50,8 +45,7 @@ const _: () = assert!(MAX_TEXT_BYTES + OVERHEAD <= 4096);
 /// Messages that are sent to one push service at the same time. One that hangs does not hold up the others.
 const MAX_CONNECTIONS: usize = 4;
 
-/// The most that is read of the head of an answer, and of its body.
-const MAX_HEAD_BYTES: usize = 16 * 1024;
+/// The most that is read of the body of an answer.
 const MAX_BODY_BYTES: usize = 4 * 1024;
 
 /// The longest pause that a push service can ask for. Nothing is kept for longer anyway.
@@ -126,58 +120,6 @@ pub enum Outcome {
     Unreachable(Cause),
 }
 
-/// Why there was no answer.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Cause {
-    /// The name of the host was not found.
-    Name,
-    /// The name leads to an address that is not one of the internet.
-    NotPublic,
-    /// Nothing accepted a connection, or it broke before the message was sent.
-    Connection,
-    /// The name, the connection and TLS took too long together, so nothing of the message was sent.
-    ConnectionTimeout,
-    /// TLS failed, for example because of the certificate.
-    Tls,
-    /// The message was sent, and the answer took too long.
-    Timeout,
-    /// The message was sent. Then the connection broke, or what came was no answer.
-    Answer,
-    /// The message could not be encrypted or signed, so it was not sent.
-    Cryptography,
-}
-
-impl Cause {
-    /// Whether the push service can have the message all the same. It certainly has not if nothing of the
-    /// request was sent.
-    pub fn may_have_arrived(self) -> bool {
-        match self {
-            Self::Timeout | Self::Answer => true,
-            Self::Name
-            | Self::NotPublic
-            | Self::Connection
-            | Self::ConnectionTimeout
-            | Self::Tls
-            | Self::Cryptography => false,
-        }
-    }
-}
-
-impl fmt::Display for Cause {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::Name => "the name was not found",
-            Self::NotPublic => "the name has no public address",
-            Self::Connection => "no connection",
-            Self::ConnectionTimeout => "no connection in time",
-            Self::Tls => "no secure connection",
-            Self::Timeout => "no answer in time",
-            Self::Answer => "no valid answer",
-            Self::Cryptography => "the message could not be encrypted or signed",
-        })
-    }
-}
-
 /// What a push service says about an error, such as `BadJwtToken`. Only words of letters are left, so it can
 /// contain neither a token nor anything that confuses a log.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -224,7 +166,7 @@ pub struct Sender {
     key: Arc<VapidKey>,
     public_key: String,
     services: PushServices,
-    tls: TlsConnector,
+    client: Client,
     tokens: Tokens,
     /// By service. Never removed, since there are only as many as services, however many hosts they have.
     turns: Mutex<HashMap<String, Arc<Semaphore>>>,
@@ -234,16 +176,11 @@ pub struct Sender {
 impl Sender {
     /// Connects to nothing yet.
     pub fn new(key: Arc<VapidKey>, services: PushServices, clock: Clock) -> Self {
-        let tls = ClientConfig::builder_with_provider(cryptography())
-            .with_safe_default_protocol_versions()
-            .expect("ring supports the default TLS versions")
-            .with_root_certificates(services.roots())
-            .with_no_client_auth();
         Self {
             public_key: key.public(),
             key,
+            client: Client::new(services.outside.clone()),
             services,
-            tls: Arc::new(tls).into(),
             tokens: Tokens::default(),
             turns: Mutex::default(),
             clock,
@@ -310,15 +247,8 @@ impl Sender {
     }
 
     async fn post(&self, host: &str, request: Request<Body>) -> Result<Outcome, Cause> {
-        let deadline = Instant::now() + self.services.timeout;
-        let connect = async {
-            let stream = self.services.dial(host).await?;
-            let name = ServerName::try_from(host.to_owned()).map_err(|_| Cause::Tls)?;
-            let stream = self.tls.connect(name, stream).await;
-            stream.map_err(|_| Cause::Tls)
-        };
-        let connected = timeout_at(deadline, connect).await;
-        let stream = connected.map_err(|_| Cause::ConnectionTimeout)??;
+        let deadline = self.client.deadline();
+        let stream = self.client.connect(host, deadline).await?;
         self.exchange(stream, request, deadline).await
     }
 
@@ -329,36 +259,11 @@ impl Sender {
         request: Request<Body>,
         deadline: Instant,
     ) -> Result<Outcome, Cause> {
-        // Sends nothing yet.
-        let connection = http1::Builder::new()
-            .max_buf_size(MAX_HEAD_BYTES)
-            .handshake(TokioIo::new(stream))
-            .await;
-        let (mut sender, connection) = connection.map_err(|_| Cause::Connection)?;
-
-        let answer = async {
-            let answer = timeout_at(deadline, sender.try_send_request(request)).await;
-            let answer = answer.map_err(|_| Cause::Timeout)?;
-            // Gives the request back if the connection was lost before anything of it was sent.
-            let answer = answer.map_err(|error| match error.message() {
-                Some(_) => Cause::Connection,
-                None => Cause::Answer,
-            });
-            let (head, body) = answer?.into_parts();
-            Ok(self.outcome(&head, body, deadline).await)
-        };
-        // Nothing is sent or received without this. It can end before the answer has been looked at.
-        let connection = async {
-            let _ = connection.await;
-            pending::<Infallible>().await
-        };
-        select! {
-            outcome = answer => outcome,
-            never = connection => match never {},
-        }
+        let read = async |answer| self.outcome(answer).await;
+        outgoing::exchange(stream, request, deadline, read).await
     }
 
-    async fn outcome(&self, head: &Parts, body: Incoming, deadline: Instant) -> Outcome {
+    async fn outcome(&self, Answer { head, body }: Answer) -> Outcome {
         let status = head.status;
         if status.is_success() {
             return Outcome::Accepted;
@@ -367,8 +272,7 @@ impl Sender {
             return Outcome::Gone;
         }
         // The status is enough. So it does not matter if the rest is too long or takes too long.
-        let body = timeout_at(deadline, to_bytes(Body::new(body), MAX_BODY_BYTES)).await;
-        let body = body.ok().and_then(Result::ok).unwrap_or_default();
+        let body = body.read(MAX_BODY_BYTES).await.unwrap_or_default();
         let reason = reason(&head.headers, &body);
         let status_code = status.as_u16();
         let is_busy = matches!(
@@ -389,16 +293,6 @@ impl Sender {
             }
         }
     }
-}
-
-/// The same as that of the collector. It is named explicitly, because the default is ambiguous when another
-/// crate in the same build enables a second provider.
-#[expect(
-    deprecated,
-    reason = "ring lacks post-quantum key exchange, but it builds for every target without CMake"
-)]
-fn cryptography() -> Arc<CryptoProvider> {
-    Arc::new(rustls::crypto::ring::default_provider())
 }
 
 /// Apple has it in the body, Edge in a header.

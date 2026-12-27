@@ -1,22 +1,11 @@
-//! Which addresses a message may go to, and the connection to them.
+//! Which addresses a message may go to.
 
-use std::{
-    collections::HashMap,
-    fmt,
-    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
-    sync::Arc,
-    time::Duration,
-};
+use std::{fmt, net::SocketAddr, time::Duration};
 
 use axum::http::Uri;
-use rustls::{RootCertStore, pki_types::CertificateDer};
-use tokio::{
-    net::{TcpStream, lookup_host},
-    time::timeout,
-};
 use url::{Host, Position, Url};
 
-use super::Cause;
+use crate::outgoing::{Outside, Place};
 
 /// Services that are one host.
 const HOSTS: [&str; 3] = [
@@ -41,9 +30,6 @@ const REMOVED: &str = "permanently-removed.invalid";
 
 /// Those of today have a few hundred characters.
 const MAX_LENGTH: usize = 2048;
-
-/// Limit for one address of a host, so that a broken IPv6 route does not hide a working IPv4.
-const ADDRESS_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// Where one browser gets its messages. Whoever knows it can send something there, so `Debug` shows only the
 /// host.
@@ -113,41 +99,19 @@ impl fmt::Display for AddressError {
 
 impl std::error::Error for AddressError {}
 
-/// The push services that messages may go to, and how to get there.
+/// The push services that messages may go to.
 ///
 /// By default, there are none.
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct PushServices {
-    place: Place,
-    roots: Vec<CertificateDer<'static>>,
-    /// Limit for one message, from the name of the host to the answer.
-    pub(super) timeout: Duration,
-}
-
-impl Default for PushServices {
-    fn default() -> Self {
-        Self {
-            place: Place::Nowhere,
-            roots: Vec::new(),
-            timeout: Duration::from_secs(10),
-        }
-    }
-}
-
-#[derive(Clone)]
-enum Place {
-    Nowhere,
-    Internet,
-    /// By their names.
-    ThisComputer(Arc<HashMap<String, SocketAddr>>),
+    pub(super) outside: Outside,
 }
 
 impl PushServices {
     /// Those of the browsers. Only for the program itself, never for a test.
     pub fn public() -> Self {
         Self {
-            place: Place::Internet,
-            ..Self::default()
+            outside: Outside::internet(),
         }
     }
 
@@ -161,20 +125,14 @@ impl PushServices {
         services: impl IntoIterator<Item = (&'a str, SocketAddr)>,
         authority: &[u8],
     ) -> Self {
-        let services = services.into_iter().map(|(host, address)| {
-            assert!(address.ip().is_loopback(), "{address} is somewhere else");
-            (host.to_owned(), address)
-        });
         Self {
-            place: Place::ThisComputer(Arc::new(services.collect())),
-            roots: vec![CertificateDer::from(authority.to_vec())],
-            ..Self::default()
+            outside: Outside::this_computer(services, authority),
         }
     }
 
     /// Changes the time that one message may take.
     pub fn with_timeout(mut self, timeout: Duration) -> Self {
-        self.timeout = timeout;
+        self.outside.timeout = timeout;
         self
     }
 
@@ -222,7 +180,7 @@ impl PushServices {
 
     /// The service that a host belongs to. `None` if it is not known.
     fn service_of(&self, host: &str) -> Option<&str> {
-        match &self.place {
+        match &self.outside.place {
             Place::Nowhere => None,
             Place::Internet => {
                 let host_itself = HOSTS.into_iter().find(|name| *name == host);
@@ -233,54 +191,6 @@ impl PushServices {
             }
         }
     }
-
-    /// The authorities whose certificates are accepted.
-    pub(super) fn roots(&self) -> RootCertStore {
-        let mut roots = RootCertStore::empty();
-        if matches!(self.place, Place::Internet) {
-            roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-        }
-        roots.add_parsable_certificates(self.roots.iter().cloned());
-        roots
-    }
-
-    /// Connects to one of the services.
-    pub(super) async fn dial(&self, host: &str) -> Result<TcpStream, Cause> {
-        match &self.place {
-            Place::Nowhere => Err(Cause::Connection),
-            Place::Internet => {
-                if cfg!(test) {
-                    panic!("a test must not reach a real push service");
-                }
-                let found = lookup_host((host, 443)).await.map_err(|_| Cause::Name)?;
-                connect(&public(found)?).await
-            }
-            Place::ThisComputer(services) => {
-                connect(services.get(host).map_or(&[], std::slice::from_ref)).await
-            }
-        }
-    }
-}
-
-/// What of the addresses of a host may be connected to. Exactly these are used then, so the name cannot lead
-/// to somewhere else a moment later.
-fn public(found: impl Iterator<Item = SocketAddr>) -> Result<Vec<SocketAddr>, Cause> {
-    let public: Vec<_> = found.filter(|found| is_public(found.ip())).collect();
-    if public.is_empty() {
-        return Err(Cause::NotPublic);
-    }
-    Ok(public)
-}
-
-async fn connect(addresses: &[SocketAddr]) -> Result<TcpStream, Cause> {
-    for address in addresses {
-        if let Ok(Ok(stream)) = timeout(ADDRESS_TIMEOUT, TcpStream::connect(address)).await {
-            // Everything is written at once, so nothing is gained by waiting for more.
-            let _ = stream.set_nodelay(true);
-            return Ok(stream);
-        }
-    }
-    Err(Cause::Connection)
 }
 
 /// Whether this can be the name of a host. The parser also lets others pass, such as those with an empty
@@ -293,44 +203,6 @@ fn is_host_name(host: &str) -> bool {
                 .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
     };
     host.len() <= 253 && host.split('.').all(is_label)
-}
-
-/// Whether an address belongs to the internet, and not to this computer, its networks or nobody.
-///
-/// The hosts are those of push services, so another address means that somebody has tampered with the names,
-/// or that a filter answers with a made-up one. The check is for the case that something nearby would answer.
-fn is_public(address: IpAddr) -> bool {
-    match address.to_canonical() {
-        IpAddr::V4(address) => is_public_v4(address),
-        IpAddr::V6(address) => is_public_v6(address),
-    }
-}
-
-fn is_public_v4(address: Ipv4Addr) -> bool {
-    let [a, b, c, _] = address.octets();
-    let is_special = match (a, b, c) {
-        // "This network", private, loopback, multicast and reserved.
-        (0 | 10 | 127 | 224..=255, ..) => true,
-        // The inner network of a provider.
-        (100, 64..=127, _) => true,
-        (169, 254, _) | (172, 16..=31, _) | (192, 168, _) => true,
-        // Protocols, documentation and measurements.
-        (192, 0, 0 | 2) | (198, 18 | 19, _) | (198, 51, 100) | (203, 0, 113) => true,
-        _ => false,
-    };
-    !is_special
-}
-
-fn is_public_v6(address: Ipv6Addr) -> bool {
-    match address.segments() {
-        // An IPv4 address behind NAT64, which a server without IPv4 gets for every other name.
-        [0x64, 0xff9b, 0, 0, 0, 0, high, low] => {
-            is_public_v4(Ipv4Addr::from_bits(u32::from(high) << 16 | u32::from(low)))
-        }
-        // Protocols and Teredo, documentation, and IPv4 addresses in disguise (6to4).
-        [0x2001, 0..=0x1ff | 0xdb8, ..] | [0x3fff, 0..=0xfff, ..] | [0x2002, ..] => false,
-        [first, ..] => first & 0xe000 == 0x2000,
-    }
 }
 
 #[cfg(test)]
@@ -484,12 +356,6 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    #[should_panic(expected = "a test must not reach")]
-    async fn a_test_cannot_reach_a_real_service() {
-        let _ = PushServices::public().dial("fcm.googleapis.com").await;
-    }
-
     #[test]
     fn an_address_and_its_errors_show_nothing_secret() {
         let address = read("https://web.push.apple.com/secret?token=secret").unwrap();
@@ -504,76 +370,6 @@ mod tests {
         ] {
             let error = read(text).unwrap_err();
             assert!(!format!("{error} {error:?}").contains("secret"), "{text}");
-        }
-    }
-
-    #[test]
-    fn a_name_that_leads_into_the_own_network_is_not_followed() {
-        let public = |found: &[&str]| public(found.iter().map(|text| text.parse().unwrap()));
-        let found = public(&["10.0.0.1:443", "8.8.8.8:443", "[::1]:443"]);
-        assert_eq!(found, Ok(vec!["8.8.8.8:443".parse().unwrap()]));
-        assert_eq!(
-            public(&["10.0.0.1:443", "[::1]:443"]),
-            Err(Cause::NotPublic)
-        );
-        assert_eq!(public(&[]), Err(Cause::NotPublic));
-    }
-
-    #[test]
-    fn only_addresses_of_the_internet_are_public() {
-        for public in [
-            "8.8.8.8",
-            "17.188.143.34",
-            "100.63.0.1",
-            "100.128.0.1",
-            "172.15.0.1",
-            "172.32.0.1",
-            "192.0.1.1",
-            "223.255.255.255",
-            "2001:4860:4860::8888",
-            "2404:6800:4004::a",
-            "2620:149::1",
-            "::ffff:8.8.8.8",
-            "64:ff9b::8.8.8.8",
-        ] {
-            assert!(is_public(public.parse().unwrap()), "{public}");
-        }
-        for other in [
-            "0.0.0.0",
-            "10.0.0.1",
-            "100.64.0.1",
-            "100.127.255.255",
-            "127.0.0.1",
-            "169.254.169.254",
-            "172.16.0.1",
-            "172.31.255.255",
-            "192.0.0.1",
-            "192.0.2.1",
-            "192.168.1.1",
-            "198.18.0.1",
-            "198.51.100.1",
-            "203.0.113.1",
-            "224.0.0.1",
-            "240.0.0.1",
-            "255.255.255.255",
-            "::",
-            "::1",
-            "::127.0.0.1",
-            "::ffff:127.0.0.1",
-            "::ffff:10.0.0.1",
-            "64:ff9b::10.0.0.1",
-            "64:ff9b:1::1",
-            "2001::1",
-            "2001:db8::1",
-            "2002:7f00:1::1",
-            "3fff::1",
-            "fc00::1",
-            "fd12:3456::1",
-            "fe80::1",
-            "fec0::1",
-            "ff02::1",
-        ] {
-            assert!(!is_public(other.parse().unwrap()), "{other}");
         }
     }
 }

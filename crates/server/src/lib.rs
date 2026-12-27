@@ -14,6 +14,7 @@
 //! * [`accounts`] manages users, sites and collector tokens.
 //! * [`invitations`] manages the links with which others get to see a home, or get an account.
 //! * [`resets`] manages the links with which users set a new password.
+//! * `outgoing` is the only way out, for notifications and the weather.
 //! * [`push`] sends notifications to browsers.
 //! * `subscriptions` keeps where they are sent.
 //! * `notifier` decides what is told about a home, and has it sent.
@@ -39,6 +40,7 @@ pub mod ingest;
 pub mod invitations;
 pub mod minutes;
 mod notifier;
+mod outgoing;
 pub mod partitions;
 pub mod push;
 pub mod resets;
