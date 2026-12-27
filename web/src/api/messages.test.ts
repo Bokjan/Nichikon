@@ -20,3 +20,12 @@ it('says how long to wait, rounded up', () => {
   expect(text(900)).toContain('15分後に');
   expect(text(null)).toContain('しばらくして');
 });
+
+it('says a long wait in hours', () => {
+  const text = (seconds: number | null) =>
+    messageFor(new ApiError('too_many_postal_codes', seconds));
+  expect(text(3600)).toContain('60分後に');
+  expect(text(3601)).toContain('2時間後に');
+  expect(text(86_400)).toContain('24時間後に');
+  expect(text(null)).toContain('しばらくして');
+});

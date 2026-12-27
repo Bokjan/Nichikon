@@ -10,6 +10,11 @@ use tokio::time::Instant;
 
 use crate::{LoginLimits, UserId};
 
+/// How often a user can set a postal code. An answer about the weather is faster if somebody else has just looked at a
+/// home in the same place, so without a limit one could try all places around a home that is shared.
+const POSTAL_CODES: usize = 10;
+const POSTAL_CODE_PERIOD: Duration = Duration::from_secs(24 * 60 * 60);
+
 /// What failures are counted for. Mostly a user name as it was typed, whether it exists or not. Only its
 /// hash is kept, because people type passwords into the wrong field, and because names can be long.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -71,6 +76,15 @@ impl Attempts {
     pub fn of_addresses(limits: LoginLimits) -> Self {
         Self::new(LoginLimits {
             failures: limits.failures_per_address,
+            ..limits
+        })
+    }
+
+    /// Counts how often a user sets a postal code. All of them count, whether they are known or not.
+    pub fn of_postal_codes(limits: LoginLimits) -> Self {
+        Self::new(LoginLimits {
+            failures: POSTAL_CODES,
+            period: POSTAL_CODE_PERIOD,
             ..limits
         })
     }
@@ -201,6 +215,17 @@ mod tests {
         assert_eq!(attempts.begin(alice), Err(TooMany(5 * MINUTE)));
         advance(15 * MINUTE).await;
         fail(&attempts, "alice", 3);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn ten_postal_codes_can_be_set_in_a_day() {
+        let attempts = Attempts::of_postal_codes(LoginLimits::default());
+        fail(&attempts, "alice", 10);
+        advance(23 * 60 * MINUTE).await;
+        let alice = Name::new("alice");
+        assert_eq!(attempts.begin(alice), Err(TooMany(60 * MINUTE)));
+        advance(60 * MINUTE).await;
+        assert_eq!(attempts.begin(alice), Ok(()));
     }
 
     #[tokio::test(start_paused = true)]

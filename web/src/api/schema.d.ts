@@ -785,6 +785,9 @@ export interface paths {
          * Say where a home is
          * @description The weather is that of this place from then on. Nobody but the owner gets to see the postal code, and it
          *     never leaves the server: the weather service only gets the middle of a square of about 5 km.
+         *
+         *     A user can do this 10 times in 24 hours, for all homes together. A code that the server does not know counts too, but
+         *     not what is no code at all.
          */
         put: operations["put_postal_code"];
         post?: never;
@@ -1168,7 +1171,7 @@ export interface components {
          * @description What went wrong, for programs. The codes stay the same, so clients can rely on them.
          * @enum {string}
          */
-        ErrorCode: "invalid_request" | "unauthenticated" | "invalid_credentials" | "wrong_password" | "password_too_short" | "password_too_long" | "password_too_simple" | "password_invalid_characters" | "invalid_link" | "not_owner" | "not_admin" | "invalid_username" | "username_taken" | "already_member" | "other_user" | "too_many_invitations" | "too_many_new_users" | "owner_cannot_leave" | "invalid_name" | "invalid_timezone" | "invalid_postal_code" | "unknown_postal_code" | "name_taken" | "too_many_sites" | "too_many_collectors" | "device_changed" | "device_elsewhere" | "notifications_not_set_up" | "no_push_service" | "unknown_push_service" | "not_subscribed" | "too_many_tests" | "forbidden_origin" | "not_found" | "method_not_allowed" | "request_too_large" | "unsupported_media_type" | "too_many_attempts" | "too_many_streams" | "internal" | "unavailable";
+        ErrorCode: "invalid_request" | "unauthenticated" | "invalid_credentials" | "wrong_password" | "password_too_short" | "password_too_long" | "password_too_simple" | "password_invalid_characters" | "invalid_link" | "not_owner" | "not_admin" | "invalid_username" | "username_taken" | "already_member" | "other_user" | "too_many_invitations" | "too_many_new_users" | "owner_cannot_leave" | "invalid_name" | "invalid_timezone" | "invalid_postal_code" | "unknown_postal_code" | "name_taken" | "too_many_sites" | "too_many_collectors" | "device_changed" | "device_elsewhere" | "notifications_not_set_up" | "no_push_service" | "unknown_push_service" | "not_subscribed" | "too_many_tests" | "too_many_postal_codes" | "forbidden_origin" | "not_found" | "method_not_allowed" | "request_too_large" | "unsupported_media_type" | "too_many_attempts" | "too_many_streams" | "internal" | "unavailable";
         /** @description When the battery will be empty or full if it goes on as in the last 15 minutes. */
         Estimate: {
             kind: components["schemas"]["EstimateKind"];
@@ -5233,6 +5236,15 @@ export interface operations {
             };
             /** @description `unsupported_media_type` */
             415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `too_many_postal_codes`. `Retry-After` says how many seconds to wait */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

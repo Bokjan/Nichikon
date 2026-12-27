@@ -86,6 +86,8 @@ pub enum ErrorCode {
     NotSubscribed,
     /// The user has sent as many notifications for a test as are allowed for some time.
     TooManyTests,
+    /// The user has set as many postal codes as are allowed for some time, for all homes together.
+    TooManyPostalCodes,
     /// The request comes from a different web site.
     ForbiddenOrigin,
     NotFound,
@@ -146,9 +148,10 @@ impl ErrorCode {
             Self::MethodNotAllowed => StatusCode::METHOD_NOT_ALLOWED,
             Self::RequestTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
             Self::UnsupportedMediaType => StatusCode::UNSUPPORTED_MEDIA_TYPE,
-            Self::TooManyAttempts | Self::TooManyStreams | Self::TooManyTests => {
-                StatusCode::TOO_MANY_REQUESTS
-            }
+            Self::TooManyAttempts
+            | Self::TooManyStreams
+            | Self::TooManyTests
+            | Self::TooManyPostalCodes => StatusCode::TOO_MANY_REQUESTS,
             Self::Internal => StatusCode::INTERNAL_SERVER_ERROR,
             Self::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
         }

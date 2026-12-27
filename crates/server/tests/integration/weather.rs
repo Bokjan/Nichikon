@@ -134,6 +134,49 @@ async fn an_owner_can_say_where_the_home_is_and_take_it_back() {
     }
 }
 
+/// Or a viewer could try all places around a home, and see from the time of the answers in which one it is.
+#[tokio::test]
+async fn a_user_can_set_ten_postal_codes_in_a_day() {
+    with_server(
+        |_| {},
+        async |server| {
+            let (home, alice) = server.home("alice", "Asia/Tokyo").await;
+            let cabin = create_site(&server.pool, "alice", "Cabin", "Asia/Tokyo").await;
+            let cabin = cabin.unwrap();
+            let (other, bob) = server.home("bob", "Asia/Tokyo").await;
+            // What is no code does not count.
+            for _ in 0..12 {
+                let answer = server.put_code(home.site, &alice, json!("100")).await;
+                answer.assert_error(400, "invalid_postal_code");
+            }
+            for _ in 0..5 {
+                let answer = server.put_code(home.site, &alice, json!(CODE)).await;
+                assert_eq!(answer.status, 204);
+                let answer = server.put_code(cabin, &alice, json!("0000000")).await;
+                answer.assert_error(400, "unknown_postal_code");
+            }
+            for (site, code) in [(home.site, "0600001"), (cabin, CODE), (cabin, "0000000")] {
+                let answer = server.put_code(site, &alice, json!(code)).await;
+                answer.assert_error(429, "too_many_postal_codes");
+                let wait: u32 = answer.header("retry-after").unwrap().parse().unwrap();
+                assert!((86_000..=86_400).contains(&wait), "{wait}");
+            }
+            assert_eq!(
+                server.code(home.site, &alice).await,
+                json!({"postal_code": CODE})
+            );
+
+            // Nobody else has to wait, and a code can always be removed.
+            let answer = server.put_code(other.site, &bob, json!(CODE)).await;
+            assert_eq!(answer.status, 204);
+            let path = site_path(home.site, "postal-code");
+            let answer = server.send("DELETE", &path, &alice, None).await;
+            assert_eq!(answer.status, 204);
+        },
+    )
+    .await;
+}
+
 #[tokio::test]
 async fn the_weather_service_learns_only_roughly_where_a_home_is() {
     let log = Log::capture();

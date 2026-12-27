@@ -36,6 +36,7 @@ Homes and accounts cannot be deleted, so nobody may be able to fill the database
 | Streams that a user has open | 20 |
 | Browsers of a user that get notifications | 20; with more, the oldest one goes |
 | Test notifications of a user | 10 in 15 minutes |
+| Postal codes that a user sets, for all homes together | 10 in 24 hours; removing one is always possible |
 
 - The limit for new accounts is counted for the whole chain, since each new account could otherwise invite 20 more. An administrator starts a new chain and has no limit. So one person can use up the share of the others. That is accepted: an administrator can always help, and the message says so.
 - Open invitations count, so whoever has been invited never meets a limit.
@@ -116,9 +117,10 @@ The owner can enter the postal code, all 7 digits, for the weather and for where
 - **Only the owner can read or change it** (`/sites/{id}/postal-code`). It is not part of what is told about a home, not even to its owner, so that no other answer can show it by accident.
 - It is never in logs, errors or addresses. The log says only that it was changed. The types for it and for its place show nothing when they are printed.
 - **The weather service gets the middle of a cell of 0.05°**, which is about 5 km, whenever the server asks. Not the postal code, the home or the user, and no name of this project: the request has no `User-Agent`. It sees the IP address of the server, and [keeps its logs for 90 days](https://open-meteo.com/en/terms).
-- Everybody who sees the home gets its position for the sun and the moon, but only in **whole degrees**, which is about 100 km. The weather itself is that of the cell, so whoever compared it with that of many places for long enough could find out more. That is accepted, because homes are shared with people whom the owner knows.
+- Everybody who sees the home gets its position for the sun and the moon in **whole degrees**, a square of about 100 km. **On small islands, that says more**: of the 95 squares with postal codes, 8 have only one or two cells, so there a viewer knows the place to about 5 km.
+- **A viewer who wants to know the cell can find it out.** Its weather can be compared with that of other places. And the answer comes faster if somebody has looked at a home in the same cell within the last 15 minutes: so whoever enters postal codes for a home of their own learns for each of them whether that is so. A square has 61 cells in the median and 373 around Tokyo. Therefore a user can only set 10 postal codes in 24 hours, which makes it a matter of days or weeks instead of minutes. It is faster with several accounts, or if the server is restarted, which forgets the count. The rest is accepted, because homes are shared with people whom the owner knows. Users without a share learn only that somebody has looked at some home in a cell, and not whose it is.
 - The connection follows the same rules as that for notifications: only the known host, HTTPS with a checked certificate, a public IP address, no redirects, and limits for time and size.
-- Somebody who enters one postal code after the other can use up the requests of an hour. Then the weather of others is guessed for some time, and nothing else happens.
+- If the requests of an hour are used up, the weather of all others is guessed for some time, and nothing else happens.
 - The database has only the code, and so do the backups. The place is looked up in a [table that the server has built in](../crates/server/data/SOURCES.md), so nobody is asked for it.
 
 ## Links for invitations and new passwords

@@ -50,6 +50,7 @@ const MESSAGES: Record<ErrorCode | ClientErrorCode, string> = {
   unknown_push_service: 'このブラウザの通知には対応していません。別のブラウザをお試しください。',
   not_subscribed: 'この端末では、通知がオンになっていません。',
   too_many_tests: 'テスト通知は続けて送れません。しばらくしてからお試しください。',
+  too_many_postal_codes: `郵便番号を登録できるのは、${withUnit(24, '時間')}に${withUnit(10, '回')}までです。しばらくしてからお試しください。`,
   too_many_streams: '開いている画面が多すぎます。使っていないタブやウィンドウを閉じてください。',
   internal: 'サーバーで問題が発生しました。',
   unavailable: 'サーバーが混み合っています。少し待ってからお試しください。',
@@ -71,6 +72,9 @@ export function messageFor(error: unknown): string {
   if (error.code === 'too_many_tests' && error.retryAfter !== null) {
     return `テスト通知は続けて送れません。${waitText(error.retryAfter)}後にお試しください。`;
   }
+  if (error.code === 'too_many_postal_codes' && error.retryAfter !== null) {
+    return `郵便番号を登録できるのは、${withUnit(24, '時間')}に${withUnit(10, '回')}までです。${waitText(error.retryAfter)}後にお試しください。`;
+  }
   return Object.hasOwn(MESSAGES, error.code)
     ? MESSAGES[error.code as keyof typeof MESSAGES]
     : GENERAL;
@@ -78,9 +82,9 @@ export function messageFor(error: unknown): string {
 
 /** Rounded up, so that nobody tries too early. */
 function waitText(seconds: number): string {
-  return seconds < 60
-    ? withUnit(Math.max(seconds, 1), '秒')
-    : withUnit(Math.ceil(seconds / 60), '分');
+  if (seconds < 60) return withUnit(Math.max(seconds, 1), '秒');
+  if (seconds <= 60 * 60) return withUnit(Math.ceil(seconds / 60), '分');
+  return withUnit(Math.ceil(seconds / 3600), '時間');
 }
 
 /** What a new password makes useless. The administrator alone issues links of both kinds. */

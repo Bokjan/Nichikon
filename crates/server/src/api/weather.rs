@@ -7,6 +7,7 @@ use utoipa::ToSchema;
 
 use super::{
     access::{self, OwnerAccess, SiteAccess},
+    attempts::Name,
     error::{ApiError, ErrorBody, ErrorCode},
     sites::NOBODY,
 };
@@ -67,6 +68,9 @@ pub async fn get_postal_code(
 ///
 /// The weather is that of this place from then on. Nobody but the owner gets to see the postal code, and it
 /// never leaves the server: the weather service only gets the middle of a square of about 5 km.
+///
+/// A user can do this 10 times in 24 hours, for all homes together. A code that the server does not know counts too, but
+/// not what is no code at all.
 #[utoipa::path(
     put,
     path = "/sites/{id}/postal-code",
@@ -80,6 +84,7 @@ pub async fn get_postal_code(
         (status = 404, description = "`not_found`, also if the user may not see the site", body = ErrorBody),
         (status = 413, description = "`request_too_large`", body = ErrorBody),
         (status = 415, description = "`unsupported_media_type`", body = ErrorBody),
+        (status = 429, description = "`too_many_postal_codes`. `Retry-After` says how many seconds to wait", body = ErrorBody),
         (status = 500, description = "`internal`", body = ErrorBody),
         (status = 503, description = "`unavailable`", body = ErrorBody),
     )
@@ -90,6 +95,8 @@ pub async fn put_postal_code(
     Json(new): Json<NewPostalCode>,
 ) -> Result<StatusCode, ApiError> {
     let code = PostalCode::parse(&new.postal_code).ok_or(ErrorCode::InvalidPostalCode)?;
+    let counted = app.postal_codes.begin(Name::of(access.user.id));
+    counted.map_err(|too_many| ApiError::later(ErrorCode::TooManyPostalCodes, too_many))?;
     code.cell().ok_or(ErrorCode::UnknownPostalCode)?;
     change(&app, access.site, Some(code)).await
 }

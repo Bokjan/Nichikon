@@ -88,6 +88,8 @@ pub(crate) struct AppState {
     /// Notifications that users have sent to themselves for a test. All of them count, and as many are allowed
     /// as wrong passwords.
     pub push_tests: Arc<Attempts>,
+    /// Postal codes that users have set.
+    pub postal_codes: Arc<Attempts>,
     pub forecasts: Arc<Forecasts>,
     pub guesses: Arc<Guesses>,
     pub streams: Arc<Streams>,
@@ -123,6 +125,7 @@ impl AppState {
             refused_push_services: Arc::new(RefusalLog::new("push services")),
             push: None,
             push_tests: Arc::new(Attempts::new(limits)),
+            postal_codes: Arc::new(Attempts::of_postal_codes(limits)),
             forecasts: Arc::new(Forecasts::new(
                 &crate::WeatherService::default(),
                 crate::WeatherTiming::default(),
@@ -191,6 +194,7 @@ impl Server {
             refused_push_services: Arc::new(RefusalLog::new("push services")),
             push: push.map(Arc::new),
             push_tests: Arc::new(Attempts::new(config.login)),
+            postal_codes: Arc::new(Attempts::of_postal_codes(config.login)),
             forecasts: Arc::new(forecasts),
             guesses: Default::default(),
             streams: Arc::new(Streams::new(config.limits.streams_per_user)),

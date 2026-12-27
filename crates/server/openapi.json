@@ -3878,7 +3878,7 @@
       },
       "put": {
         "summary": "Say where a home is",
-        "description": "The weather is that of this place from then on. Nobody but the owner gets to see the postal code, and it\nnever leaves the server: the weather service only gets the middle of a square of about 5 km.",
+        "description": "The weather is that of this place from then on. Nobody but the owner gets to see the postal code, and it\nnever leaves the server: the weather service only gets the middle of a square of about 5 km.\n\nA user can do this 10 times in 24 hours, for all homes together. A code that the server does not know counts too, but\nnot what is no code at all.",
         "operationId": "put_postal_code",
         "parameters": [
           {
@@ -3958,6 +3958,16 @@
           },
           "415": {
             "description": "`unsupported_media_type`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`too_many_postal_codes`. `Retry-After` says how many seconds to wait",
             "content": {
               "application/json": {
                 "schema": {
@@ -4993,6 +5003,7 @@
           "unknown_push_service",
           "not_subscribed",
           "too_many_tests",
+          "too_many_postal_codes",
           "forbidden_origin",
           "not_found",
           "method_not_allowed",
