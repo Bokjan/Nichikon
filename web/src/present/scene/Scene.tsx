@@ -66,7 +66,7 @@ export default function Scene({
         style={{ ...colorsOf(hour), '--height': round(ground + strip) } as CSSProperties}
         aria-hidden="true"
       >
-        <Gradients id={id} />
+        <Gradients id={id} height={ground + strip} />
         <Sky {...{ id, places, hour, sunshine }} />
         <Neighbourhood places={places} />
         <Pole places={places} isOff={isOff} />
@@ -152,7 +152,7 @@ function colorsOf(hour: Hour | null): CSSProperties {
   );
 }
 
-function Gradients({ id }: { id: string }) {
+function Gradients({ id, height }: { id: string; height: number }) {
   const stops = (color: string, all: readonly (readonly [offset: number, opacity: number])[]) =>
     all.map(([offset, opacity]) => (
       <stop key={offset} offset={offset} stopColor={`var(--${color})`} stopOpacity={opacity} />
@@ -171,6 +171,19 @@ function Gradients({ id }: { id: string }) {
           [1, 0],
         ])}
       </radialGradient>
+      {/* The side of the moon without light: like the sky at the same height, only a little brighter. */}
+      <linearGradient
+        id={`${id}shaded`}
+        gradientUnits="userSpaceOnUse"
+        x1="0"
+        y1="0"
+        x2="0"
+        y2={round(height)}
+      >
+        <stop offset="0" stopColor="var(--shaded-top)" />
+        <stop offset="0.55" stopColor="var(--shaded-mid)" />
+        <stop offset="1" stopColor="var(--shaded-low)" />
+      </linearGradient>
       {/* Brightest near their upper end, which is just below the sun. */}
       <radialGradient id={`${id}wide`} fy="0.2">
         {stops('ray', [[0, 0.5]])}

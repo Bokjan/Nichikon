@@ -76,6 +76,7 @@
   --gleam: #fffaea;
   --moon: #fffdf4;
   --star: #ffffff;
+  --shaded: 13%;
   /* Behind the windows, and what of it falls in front of the house. */
   --inside-top: #fff1cf;
   --inside-bottom: #ffb84f;
@@ -165,6 +166,7 @@
     --gleam: #ffdcaa;
     --moon: #e6e9f2;
     --star: #dfe7fb;
+    --shaded: 8%;
     --inside-top: #ffe3b0;
     --inside-bottom: #f0a453;
     --lamp: #ffc073;
@@ -181,6 +183,10 @@
   --hills: color-mix(in oklab, var(--ink) 34%, var(--low));
   --roofs: color-mix(in oklab, var(--ink) 54%, var(--low));
   --near: color-mix(in oklab, var(--ink) 78%, var(--low));
+  /* The side of the moon without light. Not transparent, or a star or the way of the moon would be seen in it. */
+  --shaded-top: color-mix(in oklab, var(--moon) var(--shaded), var(--top));
+  --shaded-mid: color-mix(in oklab, var(--moon) var(--shaded), var(--mid));
+  --shaded-low: color-mix(in oklab, var(--moon) var(--shaded), var(--low));
 
   position: absolute;
   z-index: -1;

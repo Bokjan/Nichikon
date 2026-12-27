@@ -268,13 +268,12 @@ describe('the light on the charge of the battery', () => {
 describe('the scenery', () => {
   const NIGHT = Date.parse('2026-12-24T14:00:00Z');
   const one = (name: string) => card().querySelector(`[class*=_${name}_]`) as SVGElement;
-  /** In the group of the sun, both have the same. */
+  /** Both are in a group that comes and goes. */
   const isUp = (name: 'sun' | 'moon') =>
-    (one(name)?.closest('[opacity]') ?? null)?.getAttribute('opacity') === '1';
+    one(name)?.closest('[opacity]')?.getAttribute('opacity') === '1';
   const line = (of: string) => card().querySelector(`[data-of="${of}"]`) as SVGElement;
   const brightness = (name: string) => Number(one(name).style.getPropertyValue('--bright'));
-  const places = () =>
-    ['sun', 'moon'].map((name) => ['cx', 'cy'].map((key) => one(name).getAttribute(key)).join(' '));
+  const place = () => ['cx', 'cy'].map((key) => one('sun').getAttribute(key)).join(' ');
 
   it('is chosen from the list, and goes to the edges of the card', async () => {
     await open('standard');
@@ -297,6 +296,57 @@ describe('the scenery', () => {
     expect(one('stars')).not.toBeNull();
     expect(brightness('light')).toBe(0);
     expect(brightness('reflection')).toBeGreaterThan(0);
+  });
+
+  it('has the lit side of the moon on the right while it waxes, and on the left while it wanes', async () => {
+    /** On which side of the middle the edge of the lit part goes down, and the border of the shade up again. */
+    const sides = () => {
+      const path = one('moon').getAttribute('d') ?? '';
+      const [edge, shade] = [...path.matchAll(/A\S+ \S+ 0 0 ([01])/g)].map(([, sweep]) => sweep);
+      return [edge === '1' ? 'right' : 'left', shade === '0' ? 'right' : 'left'];
+    };
+    const night = (time: string) => show({}, { minute: Date.parse(`${time}:00+09:00`) });
+    // A crescent has both on one side, and what is more than half has them on two.
+    const { rerender } = await open(
+      'scene',
+      {},
+      { minute: Date.parse('2026-12-13T18:00:00+09:00') },
+    );
+    expect(sides()).toEqual(['right', 'right']);
+    rerender(night('2026-12-21T19:00'));
+    expect(sides()).toEqual(['right', 'left']);
+    rerender(night('2026-12-28T23:30'));
+    expect(sides()).toEqual(['left', 'right']);
+    rerender(night('2026-12-06T05:00'));
+    expect(sides()).toEqual(['left', 'left']);
+  });
+
+  it('has only stars in a night without a moon, and none of them near a moon', async () => {
+    const stars = () =>
+      [...one('stars').innerHTML.matchAll(/M(\S+) (\S+)h0/g)].map(([, x, y]) => [
+        Number(x),
+        Number(y),
+      ]);
+    const { rerender } = await open(
+      'scene',
+      {},
+      { minute: Date.parse('2026-12-09T21:00:00+09:00') },
+    );
+    expect(one('moon')).toBeNull();
+    const all = stars().length;
+    expect(all).toBeGreaterThan(10);
+    // The night of a full moon, which is up in all of it.
+    const counts = Array.from({ length: 40 }, (_, index) => {
+      rerender(show({}, { minute: Date.parse('2026-12-24T19:00:00+09:00') + index * 900_000 }));
+      const disc = one('moon').previousElementSibling as Element;
+      const [x, y, r] = ['cx', 'cy', 'r'].map((key) => Number(disc.getAttribute(key)));
+      for (const [left = 0, top = 0] of stars()) {
+        expect(Math.hypot(left - (x ?? 0), top - (y ?? 0))).toBeGreaterThan(2 * (r ?? 0));
+      }
+      return stars().length;
+    });
+    expect(Math.max(...counts)).toBeLessThanOrEqual(all);
+    expect(Math.min(...counts)).toBeLessThan(all);
   });
 
   it('shines as much as there is power', async () => {
@@ -328,9 +378,9 @@ describe('the scenery', () => {
   it('changes with the minute, and keeps all that is there', async () => {
     const { rerender } = await open('scene');
     const before = [...card().querySelectorAll('*')];
-    const [at, moving] = [places(), one('moving').getAttribute('style')];
+    const [at, moving] = [place(), one('moving').getAttribute('style')];
     rerender(show({}, { minute: NOON + 60_000 * 20 }));
-    expect(places()).not.toEqual(at);
+    expect(place()).not.toBe(at);
     expect([...card().querySelectorAll('*')]).toEqual(before);
     expect(one('moving').getAttribute('style')).toBe(moving);
   });

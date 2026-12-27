@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react';
-import type { Hour } from './hour';
+import type { Hour, Moon } from './hour';
 import { onWay, type Places, round, round3 } from './places';
 import styles from './Scene.module.css';
 
@@ -12,19 +12,19 @@ interface Props {
   sunshine: number;
 }
 
-/** Stars, the way of the sun, and the sun or the moon on it. The colours behind are the background of the picture. */
+/** Stars, the way of the sun and the moon, and what of them is up. The colours behind are the background of the picture. */
 export function Sky({ id, places, hour, sunshine }: Props) {
   const { way, disc } = places;
   const [rx, ry] = [(way.to - way.from) / 2, way.base - way.top];
   const line = `M${round(way.from)} ${round(way.base)}A${round(rx)} ${round(ry)} 0 0 1 ${round(way.to)} ${round(way.base)}`;
-  const [sun, moon] = [onWay(places, hour?.sun ?? 0), onWay(places, hour?.moon ?? 0)];
+  const sun = onWay(places, hour?.sun ?? 0);
   return (
     <>
       {hour && hour.stars > 0 && <Stars places={places} hour={hour} />}
       <path className={styles.way} d={line} data-day={hour?.isDay || undefined} />
       {hour && (
         <>
-          {/* Both of them are always there, so that one goes while the other one comes. */}
+          {/* It is always there, so that it can fade. */}
           <g className={styles.fades} opacity={hour.isDay ? 1 : 0}>
             <circle
               className={styles.halo}
@@ -44,16 +44,40 @@ export function Sky({ id, places, hour, sunshine }: Props) {
               data-none={sunshine === 0 || undefined}
             />
           </g>
-          <circle
-            className={`${styles.moon} ${styles.fades}`}
-            cx={round(moon.x)}
-            cy={round(moon.y)}
-            r={round(disc * 0.84)}
-            opacity={hour.isDay ? 0 : 1}
-          />
+          {hour.moon && <MoonDisc id={id} places={places} moon={hour.moon} />}
         </>
       )}
     </>
+  );
+}
+
+/** Of the moon, in radii of the sun. */
+const MOON = 0.84;
+/** Of its width, in the middle. A thinner crescent would not be recognized on a phone, or on the light sky. */
+const LEAST_LIT = 0.12;
+
+/**
+ * The right side is lit while the moon waxes and the left one while it wanes, as everybody in Japan knows it from looking
+ * up. That is on purpose, although the picture looks to the north, with the sun going down on the left: by that, the lit
+ * side would be the other one, and would only seem to be a mistake.
+ */
+function MoonDisc({ id, places, moon }: { id: string; places: Places; moon: Moon }) {
+  const { x, y } = onWay(places, moon.way);
+  const radius = places.disc * MOON;
+  const lit = Math.max(moon.lit, LEAST_LIT);
+  const [top, bottom] = [`${round(x)} ${round(y - radius)}`, `${round(x)} ${round(y + radius)}`];
+  // Down along the edge, and up along the border of the shade: half an ellipse, on the lit side of the middle or beyond.
+  const down = moon.isWaxing ? 1 : 0;
+  const up = lit > 0.5 ? down : 1 - down;
+  const [edge, shade] = [round3(radius), round3(radius * Math.abs(1 - 2 * lit))];
+  return (
+    <g className={styles.fades} opacity={round3(moon.clear)}>
+      <circle cx={round(x)} cy={round(y)} r={edge} fill={`url(#${id}shaded)`} />
+      <path
+        className={styles.moon}
+        d={`M${top}A${edge} ${edge} 0 0 ${down} ${bottom}A${shade} ${edge} 0 0 ${up} ${top}z`}
+      />
+    </g>
   );
 }
 
@@ -63,7 +87,7 @@ const STARS = 34;
 function Stars({ places, hour }: { places: Places; hour: Hour }) {
   const { room, disc, horizon } = places;
   const { texts, width, pad } = room;
-  const moon = onWay(places, hour.moon);
+  const moon = hour.moon && onWay(places, hour.moon.way);
   const height = Math.max(60, horizon - texts.top - 60);
   const stars = Array.from({ length: STARS }, (_, index) => ({
     x: (index * 137.5 + 31) % width,
@@ -72,7 +96,7 @@ function Stars({ places, hour }: { places: Places; hour: Hour }) {
   })).filter(
     ({ x, y }) =>
       !(x > pad - 4 && x < texts.right + 8 && y < texts.bottom + 10) &&
-      Math.hypot(x - moon.x, y - moon.y) > disc * 2.4,
+      !(moon && Math.hypot(x - moon.x, y - moon.y) < disc * 2.4),
   );
   // Lines without a length, whose round ends are what one sees.
   const draw = (isLarge: boolean) =>
