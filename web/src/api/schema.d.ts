@@ -1262,7 +1262,7 @@ export interface components {
         Grid: "connected" | "islanded";
         /**
          * @description How strongly it rains or snows, by the words of the Japan Meteorological Agency. `light` is less than 3 mm
-         *     of rain or 1 cm of snow in an hour, and `heavy` at least 10 mm or 3 cm.
+         *     of rain or 1 cm of snow in an hour, and `heavy` at least 20 mm or 3 cm.
          * @enum {string}
          */
         Intensity: "light" | "moderate" | "heavy";

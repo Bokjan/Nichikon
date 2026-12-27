@@ -5190,7 +5190,7 @@
       },
       "Intensity": {
         "type": "string",
-        "description": "How strongly it rains or snows, by the words of the Japan Meteorological Agency. `light` is less than 3 mm\nof rain or 1 cm of snow in an hour, and `heavy` at least 10 mm or 3 cm.",
+        "description": "How strongly it rains or snows, by the words of the Japan Meteorological Agency. `light` is less than 3 mm\nof rain or 1 cm of snow in an hour, and `heavy` at least 20 mm or 3 cm.",
         "enum": [
           "light",
           "moderate",

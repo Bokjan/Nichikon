@@ -43,7 +43,7 @@ pub(crate) enum Precipitation {
 }
 
 /// How strongly it rains or snows, by the words of the Japan Meteorological Agency. `light` is less than 3 mm
-/// of rain or 1 cm of snow in an hour, and `heavy` at least 10 mm or 3 cm.
+/// of rain or 1 cm of snow in an hour, and `heavy` at least 20 mm or 3 cm.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Intensity {

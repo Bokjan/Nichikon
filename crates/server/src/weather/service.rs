@@ -181,7 +181,7 @@ fn falling(water: Option<f64>, snow: Option<f64>) -> Option<(Precipitation, Opti
     let (kind, amount, [moderate, heavy]) = if snow / SNOW_CM_PER_MM >= water / 2.0 {
         (Precipitation::Snow, snow, [1.0, 3.0])
     } else {
-        (Precipitation::Rain, water, [3.0, 10.0])
+        (Precipitation::Rain, water, [3.0, 20.0])
     };
     let intensity = if amount >= heavy {
         Intensity::Heavy
@@ -256,8 +256,8 @@ mod tests {
             (0.03, 0.0, 900, Rain, Some(Light)),
             (0.74, 0.0, 900, Rain, Some(Light)),
             (0.75, 0.0, 900, Rain, Some(Moderate)),
-            (2.49, 0.0, 900, Rain, Some(Moderate)),
-            (2.5, 0.0, 900, Rain, Some(Heavy)),
+            (4.99, 0.0, 900, Rain, Some(Moderate)),
+            (5.0, 0.0, 900, Rain, Some(Heavy)),
             (2.5, 0.0, 3600, Rain, Some(Light)),
             (0.1, 0.07, 900, Snow, Some(Light)),
             (0.4, 0.25, 900, Snow, Some(Moderate)),

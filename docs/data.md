@@ -161,7 +161,7 @@ For the picture on 「現在」, and stored nowhere (`crates/server/src/weather/
 
 **With a postal code**, it is what [Open-Meteo](https://open-meteo.com/) says about the cell of 0.05° in which that is ([how it is asked](architecture.md#decisions)). It has the values of the model MSM of the Japan Meteorological Agency, calculated anew every 3 hours and given for every 15 minutes. So this is a forecast for the present and no measurement: a shower can be somewhere else.
 
-- Amounts are converted to an hour. Less than 0.1 mm counts as nothing. The strength goes by the words of the agency: light rain is below 3 mm and heavy rain from 10 mm on, light snow below 1 cm and heavy snow from 3 cm on.
+- Amounts are converted to an hour. Less than 0.1 mm counts as nothing. The strength goes by the words of the agency: light rain is below 3 mm and heavy rain from 20 mm on (「弱い雨」, 「強い雨」), light snow below 1 cm and heavy snow from 3 cm on.
 - If at least half of the water falls as snow, it is snow. Fog and thunder are not known.
 - An answer for a time more than an hour away does not count.
 
