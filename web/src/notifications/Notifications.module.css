@@ -1,0 +1,48 @@
+.part {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--gap);
+}
+
+.title {
+  padding: 0 4px;
+  font-size: var(--type-large);
+}
+
+.part + .part {
+  margin-top: 8px;
+}
+
+/* On the canvas, it begins where the title does. */
+.about {
+  padding: 0 4px;
+}
+
+.explanation {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.explanation > [role="alert"]:empty {
+  position: absolute;
+}
+
+.explanation ol {
+  margin: 0;
+  padding-left: 1.5em;
+}
+
+/* Always there for screen readers, but not to be seen while there is nothing to say. */
+.quiet:not(:has([role="alert"]:not(:empty))) {
+  position: absolute;
+  padding: 0;
+  border: 0;
+}
+
+.limits {
+  display: grid;
+  gap: 8px;
+  padding-left: 1.25em;
+  list-style: disc;
+}

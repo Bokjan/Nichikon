@@ -65,6 +65,9 @@ export function messageFor(error: unknown): string {
   if (error.code === 'too_many_attempts' && error.retryAfter !== null) {
     return `パスワードの間違いが続いたため、一時的に受け付けを停止しています。${waitText(error.retryAfter)}後にお試しください。`;
   }
+  if (error.code === 'too_many_tests' && error.retryAfter !== null) {
+    return `テスト通知は続けて送れません。${waitText(error.retryAfter)}後にお試しください。`;
+  }
   return Object.hasOwn(MESSAGES, error.code)
     ? MESSAGES[error.code as keyof typeof MESSAGES]
     : GENERAL;

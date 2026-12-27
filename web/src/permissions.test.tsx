@@ -74,6 +74,7 @@ const PAGES: [
   ['/account', LOGIN, 'アカウント'],
   ['/account/new-home', LOGIN, '住まいを追加'],
   ['/account/password', LOGIN, 'パスワードの変更'],
+  ['/account/notifications', LOGIN, '通知'],
   [
     '/admin',
     LOGIN,

@@ -1,5 +1,6 @@
 import { type Account, createApi, type PasswordSet, take } from '../api/client';
 import { ApiError } from '../api/errors';
+import { leaveDevice } from '../notifications/device';
 import { Session } from './session';
 
 /** Whether a password has been changed. If it is not certain, the user may have to try both. */
@@ -227,6 +228,8 @@ export class SessionStore {
 
   async #logout(): Promise<void> {
     this.#endSession();
+    // Also if the server cannot be told. The logout does not wait for it.
+    void leaveDevice();
     let newPassword: NewPassword | undefined;
     // This can only be a new password: nobody can log out while logging in.
     if (this.#changing) {

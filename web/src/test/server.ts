@@ -12,11 +12,14 @@ import type {
   Power,
   Reading,
   Site,
+  SiteNotifications,
   SiteSettings,
   Summary,
+  TestResult,
   User,
 } from '../api/client';
 import { addDays, addMonths } from '../format';
+import { sha256 } from '../notifications/encoding';
 import { STATE } from './eventSource';
 
 type Answer = (request: Request) => Response | Promise<Response>;
@@ -246,6 +249,15 @@ export class FakeServer {
   readonly seen: unknown[] = [];
   /** Whether there is something that the user has not seen. */
   hasNew = false;
+  /** What browsers subscribe with. `null` if it sends no notifications. */
+  serverKey: string | null = null;
+  /** The address of the browser of this session. */
+  pushAddress: string | null = null;
+  testResult: TestResult = 'accepted';
+  /** What browsers have sent to be registered, in order. */
+  readonly registered: { address: string; origin: string; p256dh: string; auth: string }[] = [];
+  /** Of what users want to be notified: user and home. An owner has all of it at first, and a viewer nothing. */
+  readonly wishes = new Map<string, SiteNotifications>();
   extent: Extent = { first_day: '2021-12-25', last_day: '2026-12-24' };
   /** Its clock, if that is not the one of the browser. */
   now: (() => number) | null = null;
@@ -294,10 +306,53 @@ export class FakeServer {
     });
   }
 
+  /** Notifications of the browser, and what the user wants to know. */
+  async #notify(name: string, request: Request, sites: Site[]): Promise<Response | null> {
+    const [method, path = ''] = name.split(' ');
+    const done = () => new Response(null, { status: 204 });
+    const id = /^\/api\/v1\/sites\/(\d+)\/notifications$/.exec(path)?.[1];
+    if (id !== undefined) {
+      const site = sites.find((site) => String(site.id) === id);
+      if (!site) return failure(404, 'not_found');
+      const key = `${this.user} ${id}`;
+      if (method === 'PUT') {
+        this.wishes.set(key, await request.json());
+        return done();
+      }
+      const isOn = site.role === 'owner';
+      const usual = {
+        ...{ fault: isOn, islanded: isOn },
+        ...{ collector_offline: isOn, device_not_found: isOn },
+      };
+      return json(this.wishes.get(key) ?? usual);
+    }
+    if (!path.startsWith('/api/v1/account/push-subscription')) return null;
+    if (method === 'GET') {
+      const address = this.pushAddress;
+      const address_hash = address && (await sha256(address));
+      return json({ server_key: this.serverKey, address_hash });
+    }
+    if (this.serverKey === null) return failure(409, 'notifications_not_set_up');
+    if (method === 'PUT') {
+      const body = await request.json();
+      this.registered.push(body);
+      this.pushAddress = body.address;
+      return done();
+    }
+    if (method === 'DELETE') {
+      this.pushAddress = null;
+      return done();
+    }
+    if (this.pushAddress === null) return failure(409, 'not_subscribed');
+    if (this.testResult === 'ended') this.pushAddress = null;
+    return json({ result: this.testResult });
+  }
+
   #setPassword(username: string, password: string, isWithLink: boolean): Response {
     const user = this.users[username];
     if (user) user.password = password;
     this.user = username;
+    this.pushAddress = null;
     this.others = 0;
     this.withLink[isWithLink ? 'add' : 'delete'](username);
     return json(passwordSetOf(this.#account(), ...this.withdrawn));
@@ -468,6 +523,8 @@ export class FakeServer {
       const { username, password } = await request.json();
       if (this.users[username]?.password !== password) return failure(401, 'invalid_credentials');
       this.user = username;
+      // It belongs to the session.
+      this.pushAddress = null;
       return json(this.#account());
     }
     if (name.startsWith('POST /api/v1/password-resets/')) {
@@ -482,6 +539,7 @@ export class FakeServer {
     if (name.startsWith('POST /api/v1/invitations/')) return this.#invite(what, request);
     if (name === 'POST /api/v1/auth/logout') {
       this.user = null;
+      this.pushAddress = null;
       return new Response(null, { status: 204 });
     }
     const user = this.user === null ? undefined : this.users[this.user];
@@ -489,6 +547,8 @@ export class FakeServer {
     if (name === 'GET /api/v1/account') return json(this.#account());
     const shared = await this.#share(name, request, user.sites);
     if (shared) return shared;
+    const notified = await this.#notify(name, request, user.sites);
+    if (notified) return notified;
     const changed = await this.#change(name, request, user.sites);
     if (changed) return changed;
     if (name === 'GET /api/v1/sites') return json({ sites: user.sites });

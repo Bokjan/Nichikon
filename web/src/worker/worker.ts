@@ -1,3 +1,5 @@
+import { addNotifications } from './push';
+
 /** What the build writes into the worker. */
 export interface Build {
   /** Different for each build. The page has it as well. */
@@ -92,6 +94,7 @@ export function run(scope: ServiceWorkerGlobalScope, { version, files }: Build):
     return (await find(PAGE)) ?? network;
   }
 
+  addNotifications(scope);
   scope.addEventListener('install', (event) => {
     event.waitUntil(store().then(() => scope.skipWaiting()));
   });

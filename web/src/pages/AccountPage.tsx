@@ -7,6 +7,7 @@ import { type Appearance, chooseAppearance, useAppearance } from '../appearance'
 import { browserZone, dateIn, formatFullDay, person, withUnit } from '../format';
 import { ReloadIcon } from '../layout/icons';
 import { useSites } from '../layout/Layout';
+import { useDevice } from '../notifications/useDevice';
 import { Notice } from '../present/Notice';
 import { InstallHint } from '../pwa/InstallHint';
 import { isStandalone } from '../pwa/install';
@@ -43,6 +44,7 @@ export function AccountPage() {
       <Group>
         <FactRow label="ユーザー名" value={username} />
         <LinkRow to="/account/password" label="パスワード" value={`${setOn}に設定`} />
+        <NotificationsRow />
       </Group>
       <SharedHomes />
       <Group>
@@ -62,6 +64,20 @@ export function AccountPage() {
       {/* Last, since it can come a moment later than the rest. */}
       <InstallHint />
     </Page>
+  );
+}
+
+/** With how it is on this device, as soon as that is certain. */
+function NotificationsRow() {
+  const { device, isUncertain } = useDevice(false);
+  const isOff = device?.kind === 'off' || device?.kind === 'denied';
+  const value = device?.kind === 'on' ? 'オン' : isOff ? 'オフ' : null;
+  return (
+    <LinkRow
+      to="/account/notifications"
+      label="通知"
+      value={value && !isUncertain && `この端末：${value}`}
+    />
   );
 }
 

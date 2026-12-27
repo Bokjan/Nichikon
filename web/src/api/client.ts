@@ -23,8 +23,10 @@ export type Reading = components['schemas']['Reading'];
 export type SiteSettings = components['schemas']['SiteSettings'];
 export type Credential = components['schemas']['Credential'];
 export type IssuedCredential = components['schemas']['IssuedCredential'];
+export type SiteNotifications = components['schemas']['SiteNotifications'];
 export type Site = components['schemas']['Site'];
 export type Summary = components['schemas']['Summary'];
+export type TestResult = components['schemas']['TestResult'];
 export type User = components['schemas']['User'];
 
 /** The server gives up after 15 seconds and says so. After this, nothing will come any more. */

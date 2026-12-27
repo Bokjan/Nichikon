@@ -3,6 +3,8 @@ import { lazy, Suspense, useEffect } from 'react';
 import { Navigate, Outlet, Route, Routes, useLocation, useMatch } from 'react-router';
 import { Layout } from './layout/Layout';
 import { INVITATION_PAGE, RESET_PAGE } from './links';
+import { keepDevice } from './notifications/device';
+import { useWorkerOrders } from './notifications/useWorkerOrders';
 import { AccountPage } from './pages/AccountPage';
 import { AdminPage } from './pages/AdminPage';
 import { ErrorBoundary } from './pages/ErrorBoundary';
@@ -14,6 +16,7 @@ import { Waiting } from './pages/Message';
 import { NewHomePage } from './pages/NewHomePage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { NoticesPage } from './pages/NoticesPage';
+import { NotificationsPage } from './pages/NotificationsPage';
 import { PasswordPage } from './pages/PasswordPage';
 import { ResetPage } from './pages/ResetPage';
 import { SessionNotice } from './pages/SessionNotice';
@@ -48,6 +51,10 @@ export function App({ store }: { store: SessionStore }) {
 /** As long as it is not known who is logged in, no address leads anywhere. */
 function Screens() {
   const state = useSessionState();
+  const session = state.kind === 'in' ? state.session : null;
+  // At each start, and after each login.
+  useEffect(() => (session ? keepDevice(session) : undefined), [session]);
+  useWorkerOrders();
   // Works without a login. It also has to come before the answer to who is logged in, because it removes
   // the secret in the link from the address.
   const isReset = useMatch(RESET_PAGE) !== null;
@@ -85,6 +92,7 @@ function Screens() {
           <Route path="/account/new-home" element={<NewHomePage />} />
           <Route path="/account" element={<AccountPage />} />
           <Route path="/account/password" element={<PasswordPage />} />
+          <Route path="/account/notifications" element={<NotificationsPage />} />
           <Route path="/admin/:section?" element={<AdminPage />} />
           <Route path="/licenses" element={<LicencesPage />} />
           <Route path="*" element={<NotFoundPage />} />
