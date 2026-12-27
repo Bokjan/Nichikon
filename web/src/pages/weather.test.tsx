@@ -1,5 +1,5 @@
 import { act, render, screen, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, useNavigate } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import type { Weather } from '../api/client';
@@ -22,6 +22,7 @@ const RAIN: Weather = weatherOf({
 });
 
 let server: FakeServer;
+let navigate: ReturnType<typeof useNavigate>;
 
 beforeEach(async () => {
   // Loading it takes real time, for which the tests do not wait.
@@ -59,10 +60,16 @@ async function pass(minutes: number) {
   await settle();
 }
 
+function Navigation() {
+  navigate = useNavigate();
+  return null;
+}
+
 async function open(path = '/sites/1') {
   render(
     <MemoryRouter initialEntries={[path]}>
       <App store={new SessionStore()} />
+      <Navigation />
     </MemoryRouter>,
   );
   await settle();
@@ -194,4 +201,23 @@ it('does not ask again when somebody looks again soon', async () => {
   await settle();
   expect(server.count(ASK)).toBe(1);
   expect(isRaining()).toBe(true);
+});
+
+it('asks at once after the postal code was changed, and shows nothing of the other place', async () => {
+  await openConnected();
+  await act(async () => void navigate('/sites/1/settings/postal-code'));
+  await settle();
+  const field = screen.getByRole<HTMLInputElement>('textbox', { name: '郵便番号' });
+  field.value = '100-0001';
+  await act(async () => field.form?.requestSubmit());
+  await settle();
+  expect(server.postalCodes.get(1)).toBe('1000001');
+  const answer = later();
+  server.overrides.set(ASK, answer.wait);
+  await act(async () => void navigate('/sites/1'));
+  await settle();
+  send();
+  await settle();
+  expect(server.count(ASK)).toBe(2);
+  expect(isRaining()).toBe(false);
 });

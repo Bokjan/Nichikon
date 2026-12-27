@@ -192,6 +192,7 @@ The history is for looking things up, a report is for reading: one page about a 
 - One filled button is for the main action of a screen or a question.
 - What cannot be undone is confirmed with an explanation of what is going to happen. The focus is on the title, not on the button.
 - **A credential or link that was issued** is only in the memory of the page that issued it, and gone when the page is left. If it is revoked or used, the page says so and does not show it any more.
+- **The postal code** has a page of its own, only for the owner. It says what it is for, that viewers see the weather but not the code, and what Open-Meteo gets. It promises no accuracy, because [there is none](../crates/server/data/SOURCES.md). It is taken in every usual way of writing, with 〒, a hyphen or full-width digits. Removing it needs no question, since it can be entered again. The code is never in an address or stored in the browser.
 - **If an answer did not arrive**, the page says that the outcome is not known, and how to find out. Sending again could create a second home that cannot be deleted.
 - **Adding a home**: the steps follow from the state on the server, not from what the page remembers, so they can be continued later or on another device. The time zone is always Japan, where the device is sold. The first device is registered without a question, so the last step asks whether it is the right one. See [collector.md](collector.md#which-device-belongs-to-a-home).
 - A new password is typed twice, because only an administrator can help after a typing error. The rule is visible before typing, pasting is allowed, and nothing is cut off. The fields are marked for password managers, and spelling is not checked, because that can send the text elsewhere.
@@ -280,7 +281,7 @@ Texts are short, polite (「です・ます」) and explain the technology only 
 | お知らせ | What goes on or has happened, as a screen, and all notices of 「現在」 together on a phone. More than one: 「ほか1件」 | 通知 |
 | 通知, テスト通知 | What the phone or computer shows, and the page where it is turned on | お知らせ |
 | 通知サービス | The push service, only where it is the reason that something failed | プッシュサービス |
-| 登録 | Of a device for a home, and of users. Not of notifications: 「通知をこの端末に送る設定」 | – |
+| 登録 | Of a device or a postal code for a home, and of users. Not of notifications: 「通知をこの端末に送る設定」 | – |
 | 今, これまで | The two parts of 「お知らせ」. A notice does not end, only what it is about | 終わったお知らせ |
 | 新着, 新着あり | Not seen yet, in 「お知らせ」 | 未読 |
 | これより前のお知らせ | The older list | 以前のお知らせ, which means nearly the same as 「これまで」 |
@@ -303,6 +304,7 @@ Texts are short, polite (「です・ます」) and explain the technology only 
 | 標準, 合流, 風景 | Names of these pictures | – |
 | 天気 | What is in the sky of 「風景」. 「空の様子」 where the hour is meant as well | 気象, 天候 |
 | 雲の量, 推測 | What is guessed from the generated power without a postal code | 雲量, 予測 |
+| 郵便番号 | Of a home. It is 登録, 変更 or 削除, and 「未登録」 without one | 住所, 〒 alone |
 | おおよその場所 | What Open-Meteo gets | 位置情報, 「約5km」, which would promise something |
 | データの提供元 | Open-Meteo, 気象庁 and GeoNames, under 「ライセンス」 | – |
 | 合計 | In 「合流」, what comes in altogether | – |

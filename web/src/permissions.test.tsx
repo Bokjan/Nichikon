@@ -187,6 +187,20 @@ describe.each(roles)('%s', (role) => {
     if (role !== 'nobody' && !path.includes('/settings')) expect(server.refused).toEqual([]);
   });
 
+  it('finds where the home is only as its owner, also by the address', async () => {
+    server.postalCodes.set(HOME.id, '1000001');
+    openApp('/sites/1/settings/postal-code');
+    const others = role === 'nobody' ? LOGIN : role.includes('viewer') ? NOT_OWNER : NO_SITE;
+    await heading(role === 'owner' ? '郵便番号' : others);
+    await settle();
+    const field = screen.queryByRole<HTMLInputElement>('textbox', { name: '郵便番号' });
+    expect(field?.value ?? null).toBe(role === 'owner' ? '100-0001' : null);
+    if (role !== 'owner') {
+      expect(document.body.textContent).not.toMatch(/郵便番号|100-?0001/);
+      expect(server.count('GET /api/v1/sites/1/postal-code')).toBe(0);
+    }
+  });
+
   // A viewer is not told either that the sharing has ended, because it has not.
   it.each([
     '/sites/99',

@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { type QueryClient, useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo } from 'react';
 import { type Site, take, type Weather } from '../api/client';
 import { elapsedSince, type Moment, now } from '../live/clock';
@@ -66,3 +66,8 @@ const UNKNOWN = {
   precipitation: null,
   intensity: null,
 } as const;
+
+/** The home is elsewhere now, as far as the server knows. An answer that is still on its way does not count either. */
+export function forgetWeather(queries: QueryClient, { id }: Site): void {
+  queries.removeQueries({ queryKey: keyOf(id) });
+}

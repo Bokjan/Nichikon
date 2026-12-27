@@ -1,5 +1,5 @@
 import { useParams } from 'react-router';
-import type { SiteSettings } from '../api/client';
+import type { Site, SiteSettings } from '../api/client';
 import { formatMoment, withUnit } from '../format';
 import { useMinute } from '../live/useMinute';
 import { useVisible } from '../live/useVisible';
@@ -8,10 +8,13 @@ import { useSession } from '../session/context';
 import { Collectors, collectorState } from '../settings/Collectors';
 import { DeviceDetail, deviceState } from '../settings/DeviceDetail';
 import { HomeName } from '../settings/HomeName';
+import { PostalCode } from '../settings/PostalCode';
+import { formatPostalCode } from '../settings/postalCodeText';
 import { deviceProblem, PROBLEMS } from '../settings/progress';
 import { SettingsFrame } from '../settings/SettingsFrame';
 import { Sharing } from '../settings/Sharing';
 import { zoneName } from '../settings/timeZone';
+import { usePostalCode } from '../settings/usePostalCode';
 import { useSharing } from '../settings/useSharing';
 import { Page } from '../ui/Page';
 import { FactRow, Group, LinkRow } from '../ui/Rows';
@@ -45,6 +48,8 @@ function Settings({ section, settings, updatedAt }: Props) {
       return <Overview settings={settings} now={now} />;
     case 'name':
       return <HomeName site={settings.site} />;
+    case 'postal-code':
+      return <PostalCode site={settings.site} />;
     case 'device':
       return <DeviceDetail settings={settings} now={now} />;
     case 'sharing':
@@ -75,6 +80,11 @@ function Overview({ settings, now }: { settings: SiteSettings; now: number }) {
       <Problem settings={settings} now={now} />
       <Group>
         <LinkRow to={`${path}/name`} label="住まいの名前" value={site.name} />
+        <LinkRow
+          to={`${path}/postal-code`}
+          label="郵便番号"
+          value={<PostalCodeState site={site} />}
+        />
         <LinkRow
           to={`${path}/device`}
           label="蓄電システム"
@@ -110,6 +120,12 @@ function Problem({ settings, now }: { settings: SiteSettings; now: number }) {
       asOf={refusal && formatMoment(refusal.at, site.timezone, now)}
     />
   );
+}
+
+function PostalCodeState({ site }: { site: Site }) {
+  const { data: code, error } = usePostalCode(site);
+  if (code === undefined) return error ? '確認できません' : null;
+  return code === null ? '未登録' : formatPostalCode(code);
 }
 
 function SharingState({ settings }: { settings: SiteSettings }) {

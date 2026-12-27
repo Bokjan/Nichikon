@@ -102,6 +102,13 @@
   list-style: disc;
 }
 
+.points {
+  display: grid;
+  gap: 6px;
+  padding-left: 1.25em;
+  list-style: disc;
+}
+
 /* Inside of the device or of a step. */
 .other {
   display: grid;
