@@ -246,8 +246,8 @@ impl Home {
         lasts: impl Fn(Timestamp) -> bool,
         is_over: impl Fn(&Timestamp) -> bool,
     ) -> State {
-        // Without a collector, nobody knows.
-        if self.connection != ConnectionState::Online {
+        // Without a collector, nobody knows. And a home that has no device yet, or has given it up, misses none.
+        if self.connection != ConnectionState::Online || self.device.is_none() {
             return State::Unknown;
         }
         match (self.missing_since, self.device_state) {
@@ -671,6 +671,17 @@ mod tests {
         (home.missing_since, home.device_state) = (Some(ts(NOW - 9000)), NotFound);
         assert_eq!(said(DeviceNotFound, &home, 61), Nothing);
         assert_eq!(said(DeviceNotFound, &home, 60), Start(9000));
+    }
+
+    /// It is recorded as missing all the same.
+    #[test]
+    fn a_home_without_a_device_misses_none() {
+        let mut home = home();
+        home.device = None;
+        (home.missing_since, home.device_state) = (Some(ts(NOW - 9000)), NotFound);
+        assert_eq!(said(DeviceNotFound, &home, 0), Nothing);
+        home.told.push(told(CollectorOffline));
+        assert_eq!(said(CollectorOffline, &home, 0), End(700));
     }
 
     #[test]

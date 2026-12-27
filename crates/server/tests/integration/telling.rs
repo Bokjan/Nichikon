@@ -31,8 +31,8 @@ use tokio::{
 use crate::{
     browser::site_path,
     common::{
-        Client, Log, PATIENCE, Storage, TestServer, TestSite, Values, device_status, minutes,
-        recent_minute, run_server, status, with_database_url,
+        Client, Log, PATIENCE, Storage, TestServer, TestSite, Values, device_status, hello,
+        minutes, recent_minute, run_server, status, with_database_url,
     },
     notifications::{PAGE, address},
     push_service::{Behaviour, Browser, Delivery, HOST, PushService, new_key},
@@ -1749,6 +1749,39 @@ async fn a_missing_device_is_told_and_its_end_only_if_it_answers() {
         server.wait_for_rows("told_events", 0).await;
         client.send(&status(DeviceState::NotFound)).await;
         receive_nothing(service).await;
+    })
+    .await;
+}
+
+/// It is recorded as missing, but nobody has ever had it. What else there is to tell of the home is told.
+#[tokio::test]
+async fn a_device_that_a_home_never_had_is_not_told_as_missing() {
+    let log = Log::capture();
+    with_teller(quick, async |server, service| {
+        let (home, _) = server.home("alice", "Asia/Tokyo").await;
+        let phone = server.phone(UserId(1), "phone").await;
+        let connect = async || {
+            let mut client = server.connect(&home.token).await;
+            client.introduce(&hello(None)).await;
+            client.send(&status(DeviceState::NotFound)).await;
+            client
+        };
+        let client = connect().await;
+        server
+            .wait_for_rows(
+                "site_events WHERE kind = 'device_not_found' AND ended_at IS NULL",
+                1,
+            )
+            .await;
+        // Longer than it takes until a missing device is told.
+        receive_nothing(service).await;
+        drop(client);
+        let shown = phone.read(&receive(service, 1).await);
+        assert_eq!(titles(&shown), [OFFLINE]);
+        let _client = connect().await;
+        let shown = phone.read(&receive(service, 1).await);
+        assert_eq!(titles(&shown), [OFFLINE_OVER]);
+        assert!(!log.text().contains("cannot store what is told"));
     })
     .await;
 }

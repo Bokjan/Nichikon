@@ -147,6 +147,7 @@ What is told is decided from the same facts as the [events](#events), but more c
 - **The end waits, and not the next start.** What comes back within the 10 minutes was never over. Otherwise, a phone could say that something is over while it goes on. The text has the time at which it was first seen to be over. A collector that drops out every few minutes therefore never has an end.
 - **An end is told only if it was seen**, and only to those who were told of the start: not for a device that was replaced or released, or a collector that was revoked. Who registers in the middle of something hears of neither.
 - A fault that changes its code is not told again.
+- **A home without a device is not told that it does not answer**, although that is recorded.
 - **Every text has a day and a time**, and speaks of a change and not of how it is, because it can arrive a day later. After that, it is given up. It gives no cause, since the device does not say why it runs without the grid, and no advice.
 
 What was decided is stored in one transaction with a message for each browser (`told_events`, `push_messages`). So a restart neither forgets nor repeats it. After a crash or a lost answer, a message can be sent twice, and the second one takes the place of the first on the screen. A message that was certainly never sent does not count as told. A push service that fails is tried again with growing pauses for an hour.
