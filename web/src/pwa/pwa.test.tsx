@@ -638,7 +638,10 @@ describe('the licences', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     openApp('/licenses');
     await pass(10_000);
-    await heading('ライセンスを表示できません');
+    await heading('ライセンス');
+    expect(screen.getByRole('heading', { name: 'ライセンスを表示できません' })).toBeDefined();
+    // Where data is from does not depend on the file.
+    expect(screen.getByRole('link', { name: 'GeoNames' })).toBeDefined();
     server.overrides.set(FILE, answer.wait);
     fireEvent.click(screen.getByRole('button', { name: 'もう一度試す' }));
     answer.answer(new Response('ISC', { headers: { 'Content-Type': 'text/plain' } }));

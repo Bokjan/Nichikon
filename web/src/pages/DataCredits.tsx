@@ -1,3 +1,4 @@
+import { JOINER } from '../noBreak';
 import { Section } from '../ui/Section';
 import styles from './LicencesPage.module.css';
 
@@ -9,6 +10,9 @@ interface Source {
   readonly licence: { readonly name: string; readonly address: string };
 }
 
+/** Without an end of the line after the hyphen. */
+const OPEN_METEO = `Open-${JOINER}Meteo`;
+
 const CC_BY = {
   name: 'CC BY 4.0',
   address: 'https://creativecommons.org/licenses/by/4.0/deed.ja',
@@ -18,13 +22,13 @@ const SOURCES: readonly Source[] = [
   {
     name: 'Open-Meteo',
     address: 'https://open-meteo.com/',
-    use: '「風景」に表示する天気。値を、雲の量と、雨や雪の強さの段階に加工しています。',
+    use: '「風景」に表示する天気。雨や雪の強さを段階に分けるなど、加工して使っています。',
     licence: CC_BY,
   },
   {
     name: '気象庁',
     address: 'https://www.jma.go.jp/',
-    use: 'Open-Meteoの天気の元になっている数値予報モデル（MSM）。Open-Meteoと、このアプリで加工しています。',
+    use: `${OPEN_METEO}の天気のもとになっている予報データ（数値予報モデルMSM）。${OPEN_METEO}とこのアプリで加工しています。`,
     licence: {
       name: '気象庁ホームページの利用規約',
       address: 'https://www.jma.go.jp/jma/kishou/info/coment.html',
@@ -33,7 +37,7 @@ const SOURCES: readonly Source[] = [
   {
     name: 'GeoNames',
     address: 'https://www.geonames.org/',
-    use: '郵便番号からおおよその場所を求めるための表。地名を除き、位置を粗くして加工しています。',
+    use: '郵便番号からおおよその場所を求めるための表。地名を除き、位置を大まかにするなど、加工して使っています。',
     licence: CC_BY,
   },
 ];
