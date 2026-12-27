@@ -1,8 +1,8 @@
 import type { Site } from '../api/client';
 import { formatMoment } from '../format';
 import type { LiveSnapshot } from '../live/connection';
+import type { NoticeProps, Text } from '../ui/Notice';
 import { type Condition, noticeText } from './condition';
-import type { NoticeProps, Text } from './Notice';
 
 export const FAULT = {
   title: '機器に異常があります',

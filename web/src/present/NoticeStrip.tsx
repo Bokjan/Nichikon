@@ -2,9 +2,9 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import type { Site } from '../api/client';
 import { withUnit } from '../format';
-import { ChevronRightIcon, WarningIcon } from '../layout/icons';
-import { Sheet } from '../layout/Sheet';
-import { Notice, type NoticeProps, Title } from './Notice';
+import { ChevronRightIcon, WarningIcon } from '../ui/icons';
+import { Notice, type NoticeProps, Title } from '../ui/Notice';
+import { Sheet } from '../ui/Sheet';
 import styles from './NoticeStrip.module.css';
 
 interface Props {

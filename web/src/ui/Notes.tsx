@@ -1,5 +1,5 @@
 import { withUnit } from '../format';
-import { ChevronDownIcon } from '../layout/icons';
+import { ChevronDownIcon } from './icons';
 import styles from './Notes.module.css';
 
 interface Props {

@@ -1,10 +1,10 @@
 import { useLayoutEffect, useRef } from 'react';
 import type { Site } from '../api/client';
 import { APP_NAME } from '../name';
+import { CollapseIcon, ExpandIcon } from '../ui/icons';
 import ui from '../ui/ui.module.css';
 import { AccountLinks } from './AccountLinks';
 import { HomeSwitcher } from './HomeSwitcher';
-import { CollapseIcon, ExpandIcon } from './icons';
 import { collapseMenu, useCollapsed } from './menu';
 import { ScreenLinks } from './ScreenLinks';
 import styles from './Sidebar.module.css';

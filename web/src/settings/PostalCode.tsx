@@ -8,12 +8,12 @@ import { useSession } from '../session/context';
 import { Page } from '../ui/Page';
 import { Section } from '../ui/Section';
 import ui from '../ui/ui.module.css';
+import { useAction } from '../ui/useAction';
 import { useDone } from './Done';
 import { FieldForm } from './FieldForm';
 import { formatPostalCode, readPostalCode } from './postalCodeText';
 import styles from './Settings.module.css';
 import { backTo } from './SettingsFrame';
-import { useAction } from './useAction';
 import { postalCodeKey, usePostalCode } from './usePostalCode';
 
 /* Neither is ever in two lines. */

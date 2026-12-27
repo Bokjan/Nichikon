@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useFullView } from '../layout/fullView';
-import { FullIcon, MenuIcon } from '../layout/icons';
+import { FullIcon, MenuIcon } from '../ui/icons';
 import ui from '../ui/ui.module.css';
 import styles from './FullViewButtons.module.css';
 import { useRoomAlone } from './layout';

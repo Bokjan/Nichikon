@@ -5,13 +5,13 @@ import { isNotFound } from '../api/errors';
 import { formatMoment, withUnit } from '../format';
 import { INVITATION_PAGE } from '../links';
 import { useSession } from '../session/context';
+import styles from '../ui/Entry.module.css';
 import { Group } from '../ui/Rows';
 import { Section } from '../ui/Section';
 import { Confirm } from './Confirm';
 import { useDone } from './Done';
 import { IssuedLink } from './IssuedLink';
 import { NameForm } from './NameForm';
-import styles from './Settings.module.css';
 import { useIssued } from './useIssued';
 
 interface Props {

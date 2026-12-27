@@ -8,8 +8,8 @@ import {
 } from 'react';
 import { useLocation, useMatch, useNavigate } from 'react-router';
 import { useVisible } from '../live/useVisible';
-import { STAY } from '../pages/Heading';
-import { useWide } from './useWide';
+import { STAY } from '../ui/Heading';
+import { useWide } from '../ui/useWide';
 
 /** In the address, so that it survives when the page is loaded again after an update of the server. */
 const [NAME, VALUE] = ['view', 'full'];

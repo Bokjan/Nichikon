@@ -1,9 +1,9 @@
 import { type FormEvent, type ReactNode, useId, useRef, useState } from 'react';
 import { ApiError, type ErrorCode, isTemporary } from '../api/errors';
 import { messageFor } from '../api/messages';
-import styles from '../pages/Form.module.css';
+import styles from '../ui/Form.module.css';
 import ui from '../ui/ui.module.css';
-import { useAction } from './useAction';
+import { useAction } from '../ui/useAction';
 
 export interface FieldFormProps {
   label: string;

@@ -17,9 +17,9 @@ import {
   timeAt,
 } from '../energy/power';
 import { formatMinute, withUnit } from '../format';
-import { useWide } from '../layout/useWide';
-import { ErrorBoundary } from '../pages/ErrorBoundary';
+import { ErrorBoundary } from '../ui/ErrorBoundary';
 import ui from '../ui/ui.module.css';
+import { useWide } from '../ui/useWide';
 import styles from './Curves.module.css';
 import { describeCurves } from './day';
 import type { Today } from './useToday';

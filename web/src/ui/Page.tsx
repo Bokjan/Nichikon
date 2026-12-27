@@ -1,7 +1,7 @@
 import type { MouseEvent, ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
-import { ChevronLeftIcon } from '../layout/icons';
-import { Heading } from '../pages/Heading';
+import { Heading } from './Heading';
+import { ChevronLeftIcon } from './icons';
 import styles from './Page.module.css';
 
 interface Props {

@@ -6,7 +6,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { CheckIcon } from '../layout/icons';
+import { CheckIcon } from './icons';
 import styles from './ListBox.module.css';
 
 export interface Option {

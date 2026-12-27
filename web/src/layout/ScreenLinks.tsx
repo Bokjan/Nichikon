@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react';
 import { NavLink } from 'react-router';
 import type { Site } from '../api/client';
+import { HistoryIcon, NoticesIcon, NowIcon, SettingsIcon } from '../ui/icons';
 import ui from '../ui/ui.module.css';
-import { HistoryIcon, NoticesIcon, NowIcon, SettingsIcon } from './icons';
 import links from './Links.module.css';
 import { NEW, noticesName } from './notices';
 import styles from './Sidebar.module.css';

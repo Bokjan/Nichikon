@@ -10,7 +10,7 @@ import {
 } from 'react';
 import type { Site } from '../api/client';
 import { person } from '../format';
-import { ChooseIcon, HouseIcon } from './icons';
+import { ChooseIcon, HouseIcon } from '../ui/icons';
 import styles from './Sidebar.module.css';
 import { SiteLinks } from './SiteLinks';
 import { isAmbiguous } from './sites';

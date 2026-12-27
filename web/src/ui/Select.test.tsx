@@ -2,8 +2,8 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { Sheet } from '../layout/Sheet';
 import { Select } from './Select';
+import { Sheet } from './Sheet';
 
 const OPTIONS = [
   { value: '', name: 'なし' },

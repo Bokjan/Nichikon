@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import { Notice, type NoticeProps } from '../present/Notice';
+import { Notice, type NoticeProps } from '../ui/Notice';
 import ui from '../ui/ui.module.css';
 import styles from './Notices.module.css';
 

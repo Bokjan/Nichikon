@@ -1,4 +1,4 @@
-import settings from '../settings/Settings.module.css';
+import styles from '../ui/Entry.module.css';
 import { Fold } from '../ui/Fold';
 import { Section } from '../ui/Section';
 import ui from '../ui/ui.module.css';
@@ -22,7 +22,7 @@ export function InstallHint() {
           </Fold>
         </>
       )}
-      <div className={settings.row}>
+      <div className={styles.row}>
         {way === 'button' && (
           <button type="button" className={ui.action} onClick={() => void install()}>
             追加する

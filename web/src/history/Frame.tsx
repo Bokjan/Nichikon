@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import type { Site } from '../api/client';
 import { NoCharts } from '../charts/parts';
 import { withUnit } from '../format';
-import { ErrorBoundary } from '../pages/ErrorBoundary';
+import { ErrorBoundary } from '../ui/ErrorBoundary';
 import ui from '../ui/ui.module.css';
 import styles from './Frame.module.css';
 import { shortMomentText } from './notes';

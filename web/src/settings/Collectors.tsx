@@ -8,9 +8,10 @@ import {
   take,
 } from '../api/client';
 import { dateIn, formatFullDay, formatMoment } from '../format';
-import { Notice } from '../present/Notice';
 import { useSession } from '../session/context';
+import styles from '../ui/Entry.module.css';
 import { Fold } from '../ui/Fold';
+import { Notice } from '../ui/Notice';
 import { Page } from '../ui/Page';
 import { Group } from '../ui/Rows';
 import { Section } from '../ui/Section';
@@ -20,7 +21,6 @@ import { useDone } from './Done';
 import { NameForm } from './NameForm';
 import { PROBLEMS } from './progress';
 import { RunCollector } from './RunCollector';
-import styles from './Settings.module.css';
 import { backTo } from './SettingsFrame';
 import { useIssued } from './useIssued';
 

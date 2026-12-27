@@ -2,10 +2,10 @@ import { useEffect } from 'react';
 import { messageFor } from '../api/messages';
 import { useStore } from '../session/context';
 import type { SessionState } from '../session/store';
+import form from '../ui/Form.module.css';
+import { Message, Waiting } from '../ui/Message';
 import ui from '../ui/ui.module.css';
 import { Card } from './Card';
-import form from './Form.module.css';
-import { Message, Waiting } from './Message';
 
 /** What is shown as long as it is not certain who is logged in. */
 export function SessionNotice({

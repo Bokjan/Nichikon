@@ -1,7 +1,7 @@
 import { Link } from 'react-router';
-import ui from '../ui/ui.module.css';
 import { Heading } from './Heading';
 import styles from './Message.module.css';
+import ui from './ui.module.css';
 
 interface Action {
   label: string;

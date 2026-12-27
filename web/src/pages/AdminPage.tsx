@@ -14,13 +14,13 @@ import { Confirm } from '../settings/Confirm';
 import { useDone } from '../settings/Done';
 import { Invitations } from '../settings/Invitations';
 import { IssuedLink } from '../settings/IssuedLink';
-import styles from '../settings/Settings.module.css';
 import { Badge } from '../ui/Badge';
+import styles from '../ui/Entry.module.css';
+import { Message, Waiting } from '../ui/Message';
 import { Page } from '../ui/Page';
 import { Group, LinkRow } from '../ui/Rows';
 import { Section } from '../ui/Section';
 import ui from '../ui/ui.module.css';
-import { Message, Waiting } from './Message';
 import { NotFoundPage } from './NotFoundPage';
 
 /** Somebody may accept an invitation while an administrator is looking. */

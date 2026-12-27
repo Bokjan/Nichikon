@@ -1,5 +1,5 @@
-import { CheckIcon, PictureIcon } from '../layout/icons';
-import { Sheet } from '../layout/Sheet';
+import { CheckIcon, PictureIcon } from '../ui/icons';
+import { Sheet } from '../ui/Sheet';
 import ui from '../ui/ui.module.css';
 import styles from './PictureChoice.module.css';
 import { PICTURES } from './pictures';

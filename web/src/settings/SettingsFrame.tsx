@@ -6,8 +6,8 @@ import { ApiError, isNotFound } from '../api/errors';
 import { messageFor } from '../api/messages';
 import { useSites } from '../layout/Layout';
 import { findSite, rememberSite } from '../layout/sites';
-import { Message, Waiting } from '../pages/Message';
 import { SiteNotFoundPage } from '../pages/NotFoundPage';
+import { Message, Waiting } from '../ui/Message';
 import styles from './Settings.module.css';
 import { useSettings } from './useSettings';
 

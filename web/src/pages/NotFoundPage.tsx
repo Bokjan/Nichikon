@@ -2,7 +2,7 @@ import { useParams } from 'react-router';
 import { person } from '../format';
 import { findSite } from '../layout/sites';
 import { useSession } from '../session/context';
-import { Message } from './Message';
+import { Message } from '../ui/Message';
 
 export function NotFoundPage() {
   return (

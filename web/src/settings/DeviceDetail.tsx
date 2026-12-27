@@ -1,15 +1,15 @@
 import { useQueryClient } from '@tanstack/react-query';
 import type { SiteSettings } from '../api/client';
 import { dateIn, formatFullDay, formatMoment, withUnit } from '../format';
-import { Notice } from '../present/Notice';
+import styles from '../ui/Entry.module.css';
 import { Fold } from '../ui/Fold';
+import { Notice } from '../ui/Notice';
 import { Page } from '../ui/Page';
 import { Section } from '../ui/Section';
 import { useDone } from './Done';
 import { OtherDevice } from './OtherDevice';
 import { deviceProblem, PROBLEMS } from './progress';
 import { ReleaseDevice } from './ReleaseDevice';
-import styles from './Settings.module.css';
 import { backTo } from './SettingsFrame';
 import { SeveralDevices } from './SeveralDevices';
 

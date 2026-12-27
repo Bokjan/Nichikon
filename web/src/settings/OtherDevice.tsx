@@ -1,6 +1,7 @@
 import { type SiteSettings, take } from '../api/client';
 import { withUnit } from '../format';
 import { useSession } from '../session/context';
+import entry from '../ui/Entry.module.css';
 import { Fold } from '../ui/Fold';
 import { Confirm } from './Confirm';
 import styles from './Settings.module.css';
@@ -38,7 +39,7 @@ export function OtherDevice({ settings, onDone }: Props) {
     await take(api.POST('/api/v1/sites/{id}/devices', { params, body }));
   };
   const facts = (
-    <dl className={styles.facts}>
+    <dl className={entry.facts}>
       <dt>型番</dt>
       <dd>{other.product_code ?? '不明'}</dd>
       <dt>製造番号</dt>
@@ -97,7 +98,7 @@ export function OtherDevice({ settings, onDone }: Props) {
         </div>
       )}
       {other.registration === 'possible' && other.was_registered && !device && (
-        <p className={styles.muted}>
+        <p className={entry.muted}>
           ご自分の機器をつないでいるのに見つからない場合は、コレクターが古い可能性があります。更新してください。手順は、設定の「コレクター」にあります。
         </p>
       )}

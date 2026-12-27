@@ -1,4 +1,4 @@
-import styles from './Form.module.css';
+import styles from '../ui/Form.module.css';
 
 interface Props {
   isShown: boolean;

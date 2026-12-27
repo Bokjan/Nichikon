@@ -1,9 +1,9 @@
 import { useRef } from 'react';
 import type { Site, Weather } from '../api/client';
 import { dateIn } from '../format';
-import { useNear } from '../layout/near';
 import type { LiveSnapshot } from '../live/connection';
-import { ErrorBoundary } from '../pages/ErrorBoundary';
+import { ErrorBoundary } from '../ui/ErrorBoundary';
+import { useNear } from '../ui/near';
 import ui from '../ui/ui.module.css';
 import { Battery } from './Battery';
 import styles from './Columns.module.css';

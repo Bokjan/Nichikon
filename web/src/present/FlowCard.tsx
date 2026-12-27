@@ -2,7 +2,7 @@ import { memo } from 'react';
 import type { Reading, Weather } from '../api/client';
 import { modeText, periodText } from '../energy/streams';
 import { sideBySide } from '../format';
-import { ErrorBoundary } from '../pages/ErrorBoundary';
+import { ErrorBoundary } from '../ui/ErrorBoundary';
 import ui from '../ui/ui.module.css';
 import { Fading } from './Fading';
 import { Flow } from './Flow';

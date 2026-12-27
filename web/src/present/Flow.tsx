@@ -8,8 +8,8 @@ import {
   thickness,
 } from '../energy/streams';
 import { formatPower, isFlowing, usedPower } from '../format';
-import { PLACE_ICONS } from '../layout/icons';
 import { Badge } from '../ui/Badge';
+import { PLACE_ICONS } from '../ui/icons';
 import { BatteryFacts, ChargeRing, MostToday } from './beside';
 import styles from './Flow.module.css';
 import type { PictureProps } from './pictures';

@@ -24,14 +24,14 @@ import { SharedMark } from '../layout/SiteLinks';
 import { findSite, rememberSite } from '../layout/sites';
 import { useMinute } from '../live/useMinute';
 import { useVisible } from '../live/useVisible';
-import { Notice } from '../present/Notice';
 import { useSession } from '../session/context';
+import { ErrorBoundary } from '../ui/ErrorBoundary';
+import { Heading, STAY } from '../ui/Heading';
+import { Message, Waiting } from '../ui/Message';
+import { Notice } from '../ui/Notice';
 import { Segments } from '../ui/Segments';
 import ui from '../ui/ui.module.css';
-import { ErrorBoundary } from './ErrorBoundary';
-import { Heading, STAY } from './Heading';
 import styles from './HistoryPage.module.css';
-import { Message, Waiting } from './Message';
 import { SiteNotFoundPage } from './NotFoundPage';
 
 /** Below everything else, so nobody has to wait for it. */

@@ -260,6 +260,18 @@ The history is for looking things up, a report is for reading: one page about a 
 
 **Scrolling**: the page does not move beyond its ends, since the bars would move with it, except in the browser of a phone, where pulling it down loads it again. On touchscreens, the page has no scrollbar.
 
+## Folders
+
+In `web/src/`, some folders are there for the others and must not know them. `web/build/folders.test.ts` checks this:
+
+- **`ui` has what several screens share, and `charts` draws.** What they show is passed in: they know neither homes nor the session, nor where a value comes from. `charts` knows `ui`, and `ui` no other folder.
+- **`energy` has the rules for power and amounts.** It serves the present and the history, and imports neither.
+- **`history` is also the library of periods** (`period`, `rows`, `notes`, `compare`, `usePeriod`). The present, 「お知らせ」, 「詳しく」 (`history/details`) and the reports (`history/report`) use it, and it never imports them. The reports also use 「詳しく」, but not the other way round.
+
+`pages` has a screen for each address and puts it together from the others. The rest know each other in places, such as `session` and `live`.
+
+`ui/ui.module.css` has to come before every other style sheet of a part, since those say more about the same elements, and with equal weight the later rule wins. The order follows the imports, so `main.tsx` begins with it.
+
 ## Glossary
 
 Texts are short, polite (「です・ます」) and explain the technology only where a decision depends on it. These words are fixed. The last column has words that were decided against.

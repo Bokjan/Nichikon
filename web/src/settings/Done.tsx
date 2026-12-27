@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import styles from './Settings.module.css';
+import styles from '../ui/Entry.module.css';
 
 /**
  * What has just been done. The number makes the same thing done twice a new one, and the word tells it from

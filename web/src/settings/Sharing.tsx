@@ -5,6 +5,7 @@ import { messageFor } from '../api/messages';
 import { dateIn, formatFullDay, person, withUnit } from '../format';
 import { APP_NAME } from '../name';
 import { useSession } from '../session/context';
+import styles from '../ui/Entry.module.css';
 import { Page } from '../ui/Page';
 import { Group } from '../ui/Rows';
 import { Section } from '../ui/Section';
@@ -12,7 +13,6 @@ import ui from '../ui/ui.module.css';
 import { Confirm } from './Confirm';
 import { useDone } from './Done';
 import { Invitations } from './Invitations';
-import styles from './Settings.module.css';
 import { backTo } from './SettingsFrame';
 import { sharingKey, useSharing } from './useSharing';
 

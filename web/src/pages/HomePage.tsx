@@ -1,7 +1,7 @@
 import { Navigate } from 'react-router';
 import { useSites } from '../layout/Layout';
 import { firstSite } from '../layout/sites';
-import { Message } from './Message';
+import { Message } from '../ui/Message';
 
 /** `/` leads to the home that was used last. */
 export function HomePage() {

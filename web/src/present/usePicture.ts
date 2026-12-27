@@ -1,7 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react';
-import { useMedia } from '../layout/useMedia';
-import { usePaper } from '../layout/usePaper';
 import { storedChoice, useStored } from '../stored';
+import { useMedia } from '../ui/useMedia';
+import { usePaper } from '../ui/usePaper';
 import type { CodeState } from './code';
 import { PICTURES, type Picture, pictureOf } from './pictures';
 

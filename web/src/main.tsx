@@ -1,3 +1,5 @@
+// Before everything that has a style sheet of its own, since those say more about the same things.
+import './ui/ui.module.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router';
@@ -10,8 +12,6 @@ import { tidyAddress } from './session/returnTo';
 import { SessionStore } from './session/store';
 import './styles/tokens.css';
 import './styles/base.css';
-// Before the style sheets of the screens, which say more about the same things.
-import './ui/ui.module.css';
 
 followAppearance();
 reloadForMissingParts();

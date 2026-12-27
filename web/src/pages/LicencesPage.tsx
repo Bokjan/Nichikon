@@ -1,12 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
 import { ApiError, isTemporary } from '../api/errors';
 import { messageFor } from '../api/messages';
+import { Waiting } from '../ui/Message';
 import { Page } from '../ui/Page';
 import { Section } from '../ui/Section';
 import ui from '../ui/ui.module.css';
 import { DataCredits } from './DataCredits';
 import styles from './LicencesPage.module.css';
-import { Waiting } from './Message';
 
 /**
  * Where data is from, which is always there, and the licence texts of the libraries. The texts are not a link to the

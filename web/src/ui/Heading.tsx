@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useRef } from 'react';
 import { useLocation } from 'react-router';
 import { APP_NAME } from '../name';
-import { useBefore } from '../ui/visited';
+import { useBefore } from './visited';
 
 interface Props {
   /** Title of the page in the browser, without the name of the program. */

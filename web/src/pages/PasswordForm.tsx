@@ -8,8 +8,8 @@ import {
   PASSWORD_RULES_ATTRIBUTE,
   SHORTEST_PASSWORD,
 } from '../api/passwordRule';
+import styles from '../ui/Form.module.css';
 import ui from '../ui/ui.module.css';
-import styles from './Form.module.css';
 import { passwordField, ShowPasswords } from './ShowPasswords';
 
 declare module 'react' {

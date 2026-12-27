@@ -3,10 +3,10 @@ import { linksOf } from '../api/messages';
 import { browserZone, dateIn, formatFullDay, formatMinute } from '../format';
 import { useSites } from '../layout/Layout';
 import { useSession, useStore } from '../session/context';
-import styles from '../settings/Settings.module.css';
+import styles from '../ui/Entry.module.css';
+import form from '../ui/Form.module.css';
 import { Page } from '../ui/Page';
 import { Section } from '../ui/Section';
-import form from './Form.module.css';
 import { PasswordForm } from './PasswordForm';
 
 /** How the password of the logged-in user was set, and a way to change it. */

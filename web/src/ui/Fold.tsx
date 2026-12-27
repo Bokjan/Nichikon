@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
-import { ChevronDownIcon } from '../layout/icons';
 import styles from './Fold.module.css';
+import { ChevronDownIcon } from './icons';
 import ui from './ui.module.css';
 
 interface Props {

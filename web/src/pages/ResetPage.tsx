@@ -4,10 +4,10 @@ import { createApi, type PasswordSet, take } from '../api/client';
 import { ApiError } from '../api/errors';
 import { messageFor, withdrawnText } from '../api/messages';
 import { useSessionState, useStore } from '../session/context';
+import styles from '../ui/Form.module.css';
+import { Message, Waiting } from '../ui/Message';
 import ui from '../ui/ui.module.css';
 import { Card } from './Card';
-import styles from './Form.module.css';
-import { Message, Waiting } from './Message';
 import { PasswordForm } from './PasswordForm';
 import { useLinkToken } from './useLinkToken';
 

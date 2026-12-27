@@ -2,7 +2,7 @@ import { Link, useLocation, useMatch } from 'react-router';
 import type { Site } from '../api/client';
 import { person } from '../format';
 import { Badge } from '../ui/Badge';
-import { CheckIcon, HouseIcon } from './icons';
+import { CheckIcon, HouseIcon } from '../ui/icons';
 import styles from './Links.module.css';
 import { isAmbiguous } from './sites';
 

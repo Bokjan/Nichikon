@@ -4,8 +4,6 @@ import { Link, Navigate } from 'react-router';
 import { type SiteSettings, take } from '../api/client';
 import { messageFor } from '../api/messages';
 import { withUnit } from '../format';
-import { CheckIcon } from '../layout/icons';
-import { Notice } from '../present/Notice';
 import { useSession } from '../session/context';
 import { useDone } from '../settings/Done';
 import { OtherDevice } from '../settings/OtherDevice';
@@ -15,12 +13,15 @@ import { RunCollector } from '../settings/RunCollector';
 import styles from '../settings/Settings.module.css';
 import { backTo, SettingsFrame } from '../settings/SettingsFrame';
 import { SeveralDevices } from '../settings/SeveralDevices';
-import { useAction } from '../settings/useAction';
 import { useIssued } from '../settings/useIssued';
+import entry from '../ui/Entry.module.css';
 import { Fold } from '../ui/Fold';
+import { CheckIcon } from '../ui/icons';
+import { Notice } from '../ui/Notice';
 import { Page } from '../ui/Page';
 import { Section } from '../ui/Section';
 import ui from '../ui/ui.module.css';
+import { useAction } from '../ui/useAction';
 
 /** Somebody is waiting for the next step. */
 const INTERVAL_MS = 2000;
@@ -152,7 +153,7 @@ function Steps({ settings, updatedAt }: StepsProps) {
     reading: device && (
       <div className={styles.other}>
         <h3>ご自分の機器ですか</h3>
-        <dl className={styles.facts}>
+        <dl className={entry.facts}>
           <dt>型番</dt>
           <dd>{device.product_code ?? '不明'}</dd>
           <dt>製造番号</dt>
@@ -171,7 +172,7 @@ function Steps({ settings, updatedAt }: StepsProps) {
   return (
     <Page title={`${site.name}の準備`} back={backTo(site)}>
       {done}
-      <p role="status" className={styles.quiet}>
+      <p role="status" className={entry.quiet}>
         {step === null
           ? '最初の測定値が届きました。準備は完了です。'
           : // The notice says more.
@@ -183,7 +184,7 @@ function Steps({ settings, updatedAt }: StepsProps) {
           <Link to={`/sites/${site.id}`}>「現在」を開いてください</Link>。
         </p>
       )}
-      <p role="status" className={styles.quiet}>
+      <p role="status" className={entry.quiet}>
         {isRevoked &&
           '先ほど発行した認証情報は失効しました。ほかの画面で発行し直した場合は、そちらを使ってください。'}
       </p>
@@ -220,7 +221,7 @@ function Steps({ settings, updatedAt }: StepsProps) {
           })}
         </ol>
       </Section>
-      <p className={styles.muted}>
+      <p className={entry.muted}>
         この画面は閉じても大丈夫です。続きは「設定」からいつでも開けます。
       </p>
     </Page>

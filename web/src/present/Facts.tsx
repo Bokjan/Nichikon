@@ -1,6 +1,6 @@
 import type { Key } from '../charts/parts';
 import { NONE } from '../format';
-import { PLACE_ICONS } from '../layout/icons';
+import { PLACE_ICONS } from '../ui/icons';
 import styles from './Facts.module.css';
 
 export interface Fact {

@@ -2,11 +2,11 @@ import { memo, useMemo, useRef, useState } from 'react';
 import type { EnergyItem, Site } from '../api/client';
 import { piecesOf } from '../energy/split';
 import { formatFullDay, withUnit } from '../format';
-import { PLACE_ICONS } from '../layout/icons';
-import { Dialog, type DialogHandle } from '../layout/Sheet';
 import { SPACE } from '../noBreak';
+import { PLACE_ICONS } from '../ui/icons';
 import { Notes } from '../ui/Notes';
 import { Select } from '../ui/Select';
+import { Dialog, type DialogHandle } from '../ui/Sheet';
 import ui from '../ui/ui.module.css';
 import styles from './Comparison.module.css';
 import {

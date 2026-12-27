@@ -1,8 +1,8 @@
 import { type ReactNode, type RefObject, useRef } from 'react';
 import { NO_POWERS } from '../energy/streams';
 import { formatPower, isFlowing, NONE } from '../format';
-import { PLACE_ICONS } from '../layout/icons';
 import { Badge } from '../ui/Badge';
+import { PLACE_ICONS } from '../ui/icons';
 import {
   EDGES,
   type End,

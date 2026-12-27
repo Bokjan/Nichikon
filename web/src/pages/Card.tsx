@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react';
 import { APP_NAME } from '../name';
+import { Heading } from '../ui/Heading';
 import ui from '../ui/ui.module.css';
 import styles from './Card.module.css';
-import { Heading } from './Heading';
 
 interface Props {
   title: string;

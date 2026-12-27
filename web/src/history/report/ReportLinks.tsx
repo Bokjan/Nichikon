@@ -1,8 +1,8 @@
 import { Link } from 'react-router';
 import type { Site } from '../../api/client';
-import { ChevronRightIcon, ReportIcon } from '../../layout/icons';
-import { useWide } from '../../layout/useWide';
+import { ChevronRightIcon, ReportIcon } from '../../ui/icons';
 import ui from '../../ui/ui.module.css';
+import { useWide } from '../../ui/useWide';
 import { KINDS, type Limits, type Period } from '../period';
 import { NAMES } from '../rows';
 import type { PeriodData } from '../usePeriod';

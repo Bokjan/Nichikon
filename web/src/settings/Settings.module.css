@@ -1,87 +1,6 @@
-/*
- * Always there, for screen readers to notice what comes, but out of the way while it is empty. A negative margin
- * would not take the gap away: in a grid, a row is never smaller than nothing.
- */
-.quiet:empty {
-  position: absolute;
-}
-
-.muted {
-  color: var(--text-muted);
-  font-size: 0.875rem;
-}
-
 .stale {
   margin-bottom: 16px;
   color: var(--text-error);
-}
-
-/* It gets the focus from the program, to be read out. */
-.done {
-  padding: 12px var(--pad);
-  border: 1px solid var(--border-control);
-  border-radius: var(--radius-card);
-  background: var(--card);
-  font-weight: 600;
-}
-
-.done:focus {
-  outline: none;
-}
-
-.facts {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 4px 16px;
-}
-
-.facts dt {
-  color: var(--text-muted);
-}
-
-/* With large text, the names would leave no room for the values. */
-@media (max-width: 18em) {
-  .facts {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0;
-  }
-
-  .facts dd {
-    margin-bottom: 8px;
-  }
-}
-
-/* One of several, in a row of its own: what it is, and what can be done with it. */
-.entry {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 16px;
-  padding: 12px var(--pad);
-}
-
-.entry > div {
-  flex: 1 1 14em;
-  min-width: 0;
-}
-
-.entry > .result {
-  flex-basis: 100%;
-}
-
-.entry > .result:not(:has(> :not(:empty))) {
-  position: absolute;
-}
-
-.entry h3 {
-  margin: 0;
-  font-size: 1rem;
-}
-
-.entry .facts {
-  margin-top: 4px;
-  font-size: var(--type-medium);
 }
 
 .confirm {
@@ -180,13 +99,6 @@
 
 .troubles dt {
   font-weight: 600;
-}
-
-.row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
 }
 
 .important {

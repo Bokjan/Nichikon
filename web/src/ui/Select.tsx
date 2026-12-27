@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import { ChevronDownIcon } from '../layout/icons';
+import { ChevronDownIcon } from './icons';
 import { ListBox, type Option } from './ListBox';
 import styles from './Select.module.css';
 import ui from './ui.module.css';

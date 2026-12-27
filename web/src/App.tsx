@@ -7,12 +7,10 @@ import { keepDevice } from './notifications/device';
 import { useWorkerOrders } from './notifications/useWorkerOrders';
 import { AccountPage } from './pages/AccountPage';
 import { AdminPage } from './pages/AdminPage';
-import { ErrorBoundary } from './pages/ErrorBoundary';
 import { HomePage } from './pages/HomePage';
 import { InvitationPage } from './pages/InvitationPage';
 import { LicencesPage } from './pages/LicencesPage';
 import { LoginPage } from './pages/LoginPage';
-import { Waiting } from './pages/Message';
 import { NewHomePage } from './pages/NewHomePage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { NoticesPage } from './pages/NoticesPage';
@@ -26,6 +24,8 @@ import { SitePage } from './pages/SitePage';
 import { SessionContext, StoreContext, useSessionState } from './session/context';
 import { loginState } from './session/returnTo';
 import type { SessionStore } from './session/store';
+import { ErrorBoundary } from './ui/ErrorBoundary';
+import { Waiting } from './ui/Message';
 
 /** On its own, so that the program does not start later for a screen that is not needed at first. */
 const HistoryPage = lazy(async () => ({

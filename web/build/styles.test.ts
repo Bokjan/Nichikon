@@ -46,3 +46,9 @@ it('has every class that is used, and none that is not', () => {
   expect({ missing, unused: [...unused] }).toEqual({ missing: [], unused: [] });
   expect(classes.size, 'it has looked at them').toBeGreaterThan(20);
 });
+
+// Those of the screens say more about the same elements, and with equal weight the later rule wins.
+it('has the shared style sheet before all others', () => {
+  const main = readFileSync(join(SOURCES, 'main.tsx'), 'utf8');
+  expect(main.match(/^import .*$/m)?.[0]).toBe("import './ui/ui.module.css';");
+});

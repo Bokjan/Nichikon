@@ -1,10 +1,10 @@
 import { type FormEvent, type ReactNode, useState } from 'react';
 import { useNavigate } from 'react-router';
 import type { Site } from '../api/client';
-import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon } from '../layout/icons';
-import { Sheet } from '../layout/Sheet';
-import { STAY } from '../pages/Heading';
+import { STAY } from '../ui/Heading';
+import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon } from '../ui/icons';
 import { Segments } from '../ui/Segments';
+import { Sheet } from '../ui/Sheet';
 import ui from '../ui/ui.module.css';
 import { useMouse } from '../ui/useMouse';
 import { useAddress } from './address';

@@ -1,7 +1,7 @@
 import { useLayoutEffect, useState } from 'react';
-import { useMedia } from '../layout/useMedia';
-import { usePaper } from '../layout/usePaper';
-import { useWide } from '../layout/useWide';
+import { useMedia } from '../ui/useMedia';
+import { usePaper } from '../ui/usePaper';
+import { useWide } from '../ui/useWide';
 
 /** What is at the side: all of the menu, only its icons, or nothing. */
 type Menu = 'open' | 'collapsed' | 'none';

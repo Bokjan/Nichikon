@@ -1,4 +1,5 @@
 import { useId, useRef, useState } from 'react';
+import entry from '../ui/Entry.module.css';
 import ui from '../ui/ui.module.css';
 import { copyText } from './copy';
 import styles from './Settings.module.css';
@@ -27,7 +28,7 @@ export function CopyBox({ label, text }: Props) {
       <pre className={styles.code}>
         <code ref={code}>{text}</code>
       </pre>
-      <div className={styles.row}>
+      <div className={entry.row}>
         <button type="button" className={ui.action} onClick={() => void copy()}>
           {label}をコピー
         </button>

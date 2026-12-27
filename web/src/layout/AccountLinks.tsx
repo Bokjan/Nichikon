@@ -1,8 +1,8 @@
 import { Link, NavLink, useLocation } from 'react-router';
 import { useSession } from '../session/context';
+import { UsersIcon } from '../ui/icons';
 import { isOfAccount } from './account';
 import { Initial } from './Initial';
-import { UsersIcon } from './icons';
 import styles from './Sidebar.module.css';
 import { Words } from './Words';
 

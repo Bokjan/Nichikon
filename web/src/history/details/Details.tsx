@@ -1,10 +1,10 @@
 import { memo, type ReactNode, useRef } from 'react';
 import type { Site } from '../../api/client';
 import type { Switches } from '../../charts/switches';
-import { ChevronDownIcon } from '../../layout/icons';
-import { useSeen } from '../../layout/near';
-import { useWide } from '../../layout/useWide';
+import { ChevronDownIcon } from '../../ui/icons';
+import { useSeen } from '../../ui/near';
 import ui from '../../ui/ui.module.css';
+import { useWide } from '../../ui/useWide';
 import { KINDS, type Kind, type Limits } from '../period';
 import { otherIn, type PeriodData, useHours } from '../usePeriod';
 import { AverageDay } from './AverageDay';

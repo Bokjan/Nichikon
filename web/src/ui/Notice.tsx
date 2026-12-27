@@ -1,8 +1,8 @@
 import { Link, useLocation } from 'react-router';
 import { withUnit } from '../format';
-import { InfoIcon, WarningIcon } from '../layout/icons';
-import { from } from '../ui/visited';
+import { InfoIcon, WarningIcon } from './icons';
 import styles from './Notice.module.css';
+import { from } from './visited';
 
 export interface Text {
   readonly title: string;

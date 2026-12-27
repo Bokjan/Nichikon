@@ -1,6 +1,7 @@
 import { type ReactNode, useState } from 'react';
 import { linkTo } from '../links';
 import { JOINER } from '../noBreak';
+import entry from '../ui/Entry.module.css';
 import ui from '../ui/ui.module.css';
 import { CopyBox } from './CopyBox';
 import { isLoopback } from './command';
@@ -38,7 +39,7 @@ export function IssuedLink({ label, path, token, message, children }: Props) {
       <CopyBox label={label} text={url} />
       {/* Missing in some browsers, and everywhere over plain HTTP. */}
       {'share' in navigator && (
-        <div className={styles.row}>
+        <div className={entry.row}>
           <button type="button" className={ui.action} onClick={() => void send()}>
             ほかのアプリで送る…
           </button>

@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react';
 import type { Key } from '../charts/parts';
 import { formatEnergy, NONE, withUnit } from '../format';
-import { PLACE_ICONS } from '../layout/icons';
 import { Badge } from '../ui/Badge';
+import { PLACE_ICONS } from '../ui/icons';
 import { Notes } from '../ui/Notes';
 import ui from '../ui/ui.module.css';
 import styles from './Amounts.module.css';

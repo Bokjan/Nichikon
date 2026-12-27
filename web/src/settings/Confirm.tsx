@@ -1,9 +1,9 @@
 import { type ReactNode, useEffect, useRef } from 'react';
 import { messageFor } from '../api/messages';
-import { Sheet } from '../layout/Sheet';
+import { Sheet } from '../ui/Sheet';
 import ui from '../ui/ui.module.css';
+import { useAction } from '../ui/useAction';
 import styles from './Settings.module.css';
-import { useAction } from './useAction';
 
 interface Props {
   title: string;

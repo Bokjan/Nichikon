@@ -1,6 +1,6 @@
 import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
 import { addDays, addMonths, formatFullDay, formatMonth, partsOf } from '../format';
-import { ChevronLeftIcon, ChevronRightIcon } from '../layout/icons';
+import { ChevronLeftIcon, ChevronRightIcon } from '../ui/icons';
 import ui from '../ui/ui.module.css';
 import styles from './Calendar.module.css';
 import { MonthFields, StepButton } from './parts';

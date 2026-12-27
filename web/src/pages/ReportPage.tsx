@@ -14,18 +14,18 @@ import { beside, hasReport, readReport, reportAddress } from '../history/report/
 import { useReport } from '../history/report/useReport';
 import { useExtent } from '../history/usePeriod';
 import { useHeld } from '../history/useShown';
-import { ChevronLeftIcon, ChevronRightIcon, HistoryIcon, PrintIcon } from '../layout/icons';
 import { useSites } from '../layout/Layout';
 import { SharedMark } from '../layout/SiteLinks';
 import { findSite, rememberSite } from '../layout/sites';
 import { useMinute } from '../live/useMinute';
 import { useVisible } from '../live/useVisible';
-import { Notice } from '../present/Notice';
 import { isIos, isStandalone } from '../pwa/install';
 import { useSession } from '../session/context';
+import { Heading, STAY } from '../ui/Heading';
+import { ChevronLeftIcon, ChevronRightIcon, HistoryIcon, PrintIcon } from '../ui/icons';
+import { Message, Waiting } from '../ui/Message';
+import { Notice } from '../ui/Notice';
 import ui from '../ui/ui.module.css';
-import { Heading, STAY } from './Heading';
-import { Message, Waiting } from './Message';
 import { SiteNotFoundPage } from './NotFoundPage';
 
 /** The report of the month or the year in the address, for the home in the address. */

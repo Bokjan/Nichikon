@@ -2,11 +2,11 @@ import { Link, NavLink, useLocation } from 'react-router';
 import type { Site } from '../api/client';
 import { APP_NAME } from '../name';
 import { useSession } from '../session/context';
+import { ChevronDownIcon, NoticesIcon } from '../ui/icons';
+import { Sheet } from '../ui/Sheet';
 import { isOfAccount } from './account';
 import { Initial } from './Initial';
-import { ChevronDownIcon, NoticesIcon } from './icons';
 import { noticesName } from './notices';
-import { Sheet } from './Sheet';
 import { SharedMark, SiteLinks } from './SiteLinks';
 import styles from './TopBar.module.css';
 

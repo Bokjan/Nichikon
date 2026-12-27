@@ -3,7 +3,7 @@ import { messageFor } from '../api/messages';
 import { person, withUnit } from '../format';
 import { useSites } from '../layout/Layout';
 import { isAmbiguous } from '../layout/sites';
-import styles from '../settings/Settings.module.css';
+import styles from '../ui/Entry.module.css';
 import { Group } from '../ui/Rows';
 import { Section } from '../ui/Section';
 import { Switch } from '../ui/Switch';

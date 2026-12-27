@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useRef } from 'react';
 import { Link, useLocation } from 'react-router';
-import { ChevronRightIcon } from '../layout/icons';
+import { ChevronRightIcon } from './icons';
 import styles from './Rows.module.css';
 import ui from './ui.module.css';
 import { from, useBefore } from './visited';
