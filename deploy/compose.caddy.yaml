@@ -13,6 +13,9 @@ services:
     depends_on: [nichikon-server]
     environment:
       DOMAIN: ${DOMAIN:?missing in .env}
+      # Compose does not notice that the content of a file has changed. ./start.sh writes this into .env, and
+      # with another value compose makes the container anew.
+      CADDYFILE_CHECKSUM: ${CADDYFILE_CHECKSUM:-}
     networks:
       entrance: {}
     ports:

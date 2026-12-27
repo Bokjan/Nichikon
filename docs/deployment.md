@@ -105,7 +105,9 @@ The version is the commit. `docker compose ps` shows it as part of the image, an
 2. Start the earlier version, which fails.
 3. Run `./restore.sh --replace backups/keep.dump`.
 
-PostgreSQL gets its corrections with `docker compose pull nichikon-postgres && docker compose up --detach`.
+PostgreSQL gets its corrections with `docker compose pull nichikon-postgres && docker compose up --detach`. A Caddy of its own faces the internet and needs them too: `docker compose pull nichikon-caddy && docker compose up --detach`. Neither `deploy.sh` nor `start.sh` does this.
+
+If `Caddyfile` has changed, `start.sh` has this Caddy start again with it.
 
 **A new major version of PostgreSQL** cannot use the old data, and the image refuses to start as long as it finds any in its volume. So it gets a second volume:
 

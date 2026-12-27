@@ -42,6 +42,7 @@ case "$1 ${2:-}" in
     touch "$state/database"
     case "$*" in *nichikon-postgres) exit ;; esac
     sed -n 's/^NICHIKON_VERSION=//p' .env >"$state/server"
+    sed -n 's/^CADDYFILE_CHECKSUM=//p' .env >"$state/caddy"
     exit "${UP_CODE:-0}"
     ;;
 "compose stop") rm "$state/server" ;;
@@ -222,6 +223,34 @@ expect "another one that does not work" 1 "./start.sh $third" with UP_CODE=1 sta
 expect "no backup" 1 "./start.sh $first --no-backup" with BROKEN=pg_dump with BROKEN_CODE=1 start "$first"
 same "the version after that" "$(sed -n 's/^NICHIKON_VERSION=//p' "$home/.env")" "$second"
 expect "without a backup" 0 "is running" with BROKEN=pg_dump with BROKEN_CODE=1 start "$first" --no-backup
+
+# --- Caddyfile ----------------------------------------------------------------------------------------------
+# Compose makes the container anew if this is another one than before.
+caddy() { cat "$work/state/caddy"; }
+# shellcheck disable=SC2016
+same "the use of the checksum" \
+    "$(grep -c '^      CADDYFILE_CHECKSUM: ${CADDYFILE_CHECKSUM:-}$' "$home/compose.caddy.yaml")" 1
+present=$(caddy)
+case $present in [0-9]*-[0-9]*) ;; *) same "the checksum" "$present" "two numbers" ;; esac
+expect "the same Caddyfile" 0 "is running" start "$second"
+same "the checksum of the same file" "$(caddy)" "$present"
+cp "$home/Caddyfile" "$work/Caddyfile"
+echo "# changed" >>"$home/Caddyfile"
+expect "another Caddyfile" 0 "is running" start "$second"
+[ "$(caddy)" != "$present" ] || same "the checksum of another file" "as before" changed
+# From an .env that was made before there was such a line, whose last one has no end.
+cp "$work/Caddyfile" "$home/Caddyfile"
+printf '%s' "$(grep -v '^CADDYFILE_CHECKSUM=' "$home/.env")" >"$work/env"
+cat "$work/env" >"$home/.env"
+expect "an .env without the checksum" 0 "is running" start "$second"
+same "the added checksum" "$(caddy)" "$present"
+same "the lines with it" "$(grep -c '^CADDYFILE_CHECKSUM=' "$home/.env")" 1
+rm "$home/Caddyfile"
+expect "no Caddyfile" 0 "is running" start "$second"
+says_not "no Caddyfile" "No such file"
+cp "$work/Caddyfile" "$home/Caddyfile"
+expect "the first Caddyfile again" 0 "is running" start "$first"
+same "the checksum of the first one" "$(caddy)" "$present"
 
 # --- Key for notifications ----------------------------------------------------------------------------------
 key() { sed -n 's/^VAPID_PRIVATE_KEY=//p' "$home/.env"; }

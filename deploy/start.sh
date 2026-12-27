@@ -73,12 +73,17 @@ if ! grep -q '^[^#]*VAPID_PRIVATE_KEY' .env; then
     fi
 fi
 
+# Only a Caddy of its own uses this, see compose.caddy.yaml.
+checksum=$(cksum 2>/dev/null <Caddyfile | tr ' ' -) || true
+
 # If any of it fails, .env stays as it was.
 {
-    sed "s/^NICHIKON_VERSION=.*/NICHIKON_VERSION=$version/" .env
+    sed -e "s/^NICHIKON_VERSION=.*/NICHIKON_VERSION=$version/" \
+        -e "s/^CADDYFILE_CHECKSUM=.*/CADDYFILE_CHECKSUM=$checksum/" .env
     # Somebody may have written the last line without an end.
     [ -z "$(tail -c 1 .env)" ] || echo
     grep -q '^NICHIKON_VERSION=' .env || echo "NICHIKON_VERSION=$version"
+    grep -q '^CADDYFILE_CHECKSUM=' .env || echo "CADDYFILE_CHECKSUM=$checksum"
     # Built into the shell, so the key is in no list of processes.
     [ -z "$key" ] || printf 'VAPID_PRIVATE_KEY=%s\n' "$key"
 } >.env.new
