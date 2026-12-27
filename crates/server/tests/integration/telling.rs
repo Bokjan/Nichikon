@@ -150,6 +150,11 @@ impl TestServer {
     async fn phone(&self, user: UserId, name: &str) -> Phone {
         let session = hex::encode(Sha256::digest(name));
         let cookie = self.session(user, session).await;
+        self.browser(cookie, name).await
+    }
+
+    /// Registers one more browser with a login.
+    async fn browser(&self, cookie: String, name: &str) -> Phone {
         let browser = Browser::new();
         let answer = self
             .register_browser(&cookie, &address(name), &browser)
@@ -1108,6 +1113,45 @@ async fn a_browser_that_is_gone_is_removed() {
             server.wait_for_rows("push_subscriptions", 0).await;
             assert_eq!(server.rows("push_messages").await, 0);
             assert_eq!(server.rows("told_events").await, 1);
+            receive_nothing(service).await;
+        },
+    )
+    .await;
+}
+
+/// Safari on a Mac and its web app in the Dock have one login, but each its own notifications on the screen.
+#[tokio::test]
+async fn an_end_goes_only_to_the_browser_that_was_told_of_the_start() {
+    with_teller(
+        |_| {},
+        async |server, service| {
+            let (home, alice) = server.home_of("alice", "Home", "Asia/Tokyo").await;
+            let first = server.phone(alice, "first").await;
+            let second = server.browser(first.cookie.clone(), "second").await;
+            read(&home, faulty()).await;
+            let start = receive(service, 2).await;
+            for phone in [&first, &second] {
+                assert_eq!(titles(&phone.read(&start)), [FAULT], "{}", phone.name);
+            }
+            server
+                .wait_for_rows("push_messages WHERE next_attempt_at IS NULL", 2)
+                .await;
+            // One gets a new address, and still has the start on its screen. Another one comes.
+            let third = server.browser(first.cookie.clone(), "third").await;
+            let cookie = &first.cookie;
+            server
+                .renew_browser(cookie, "second", "renewed", &second.browser)
+                .await;
+            let renewed = Phone {
+                name: "renewed".to_owned(),
+                ..second
+            };
+            read(&home, well()).await;
+            let end = receive(service, 2).await;
+            for phone in [&first, &renewed] {
+                assert_eq!(titles(&phone.read(&end)), [FAULT_OVER], "{}", phone.name);
+            }
+            assert!(third.read(&end).is_empty());
             receive_nothing(service).await;
         },
     )

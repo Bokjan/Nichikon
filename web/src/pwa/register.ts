@@ -1,3 +1,5 @@
+import { limited } from '../limited';
+
 /** Whether the browser has taken the worker, and knows whether there is a newer one. */
 let arrival: Promise<unknown> = Promise.resolve();
 
@@ -11,14 +13,14 @@ const SETTLING_MS = 15_000;
  */
 export function registerWorker(isBuilt = import.meta.env.PROD): void {
   if (!isBuilt || !window.isSecureContext || !('serviceWorker' in navigator)) return;
-  const register = () =>
+  const load = () =>
     navigator.serviceWorker
       .register('/sw.js')
       // The browser looks for a new one by itself, but takes its time. If something is wrong with the one that
       // it has, this is the way out.
-      .then((registration) => registration.update())
-      // Not allowed in some private windows, or no connection.
-      .catch(() => {});
+      .then((registration) => registration.update());
+  // Not allowed in some private windows, or no connection. Notifications wait for this, so it has a limit.
+  const register = () => limited(load(), SETTLING_MS).catch(() => {});
   // It loads everything that is not needed yet, which has to come after what is.
   arrival =
     document.readyState === 'complete'

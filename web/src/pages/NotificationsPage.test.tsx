@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Site } from '../api/client';
+import { sha256 } from '../notifications/encoding';
 import { remember } from '../notifications/memory';
 import { heading, openApp } from '../test/app';
 import { FakeBrowser, SERVER_KEY } from '../test/browser';
@@ -39,7 +40,7 @@ async function open() {
 /** As if it had been turned on before. */
 function setOn() {
   browser.permission = 'granted';
-  server.pushAddress = browser.subscribe();
+  server.pushAddresses = [browser.subscribe()];
 }
 
 const card = () => within(screen.getByRole('region', { name: 'この端末' }));
@@ -63,14 +64,14 @@ describe('this device', () => {
     await waitForText('登録されています');
     expect(isOn(element)).toBe(true);
     expect(element.textContent).toContain('オン');
-    expect(server.pushAddress).toBe(browser.subscription?.address);
+    expect(server.pushAddresses).toEqual([browser.subscription?.address]);
     expect(document.activeElement).toBe(element);
 
     await user.keyboard(' ');
     // The permission stays, so nobody is asked again.
     await waitForText(/^オンにすると、この端末で通知を受け取れます。$/);
     expect(isOn(element)).toBe(false);
-    expect([server.pushAddress, browser.subscription]).toEqual([null, null]);
+    expect([server.pushAddresses, browser.subscription]).toEqual([[], null]);
     expect(document.activeElement).toBe(element);
   });
 
@@ -128,7 +129,7 @@ describe('this device', () => {
     await open();
     await waitForText('登録されています');
     cleanup();
-    server.pushAddress = null;
+    server.pushAddresses = [];
     browser.onSubscribe = () => Promise.reject(new Error('blocked'));
     await open();
     await waitForText('今は通知を受け取れません');
@@ -163,7 +164,7 @@ describe('this device', () => {
     act(() => setVisibility('visible'));
     await waitFor(() => expect(element.textContent).toContain('確認中'), { timeout: 2000 });
     expect(text()).toBe('確認しています…');
-    server.pushAddress = null;
+    server.pushAddresses = [];
     await act(async () => answer.answer(failure(503, 'unavailable')));
     await waitForText('確認できていません');
   });
@@ -222,15 +223,25 @@ describe('a test', () => {
     await waitFor(() => expect(result()).toContain(message));
   });
 
+  it('goes to this browser, and not to another one with the same login', async () => {
+    setOn();
+    const [own = ''] = server.pushAddresses;
+    server.pushAddresses.unshift('https://push.example.com/dock');
+    const { user } = await open();
+    await press(user);
+    const expected = [await sha256(own)];
+    await waitFor(() => expect(server.tested).toEqual(expected));
+  });
+
   it('registers the browser anew if the push service does not know it any more', async () => {
     setOn();
-    const old = server.pushAddress;
+    const [old] = server.pushAddresses;
     server.testResult = 'ended';
     const { user } = await open();
     await press(user);
     await waitFor(() => expect(result()).toContain('登録し直しました'));
-    expect(server.pushAddress).not.toBeNull();
-    expect(server.pushAddress).not.toBe(old);
+    expect(server.pushAddresses).toHaveLength(1);
+    expect(server.pushAddresses).not.toContain(old);
     expect(isOn(await deviceSwitch())).toBe(true);
   });
 

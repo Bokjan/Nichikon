@@ -2,8 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Session } from '../session/session';
 import { SessionStore } from '../session/store';
 import { FakeBrowser, OTHER_KEY, SERVER_KEY } from '../test/browser';
+import { setVisibility } from '../test/page';
 import { accountOf, FakeServer, failure, later } from '../test/server';
 import { checkDevice, keepDevice, turnOff, turnOn } from './device';
+import { sha256 } from './encoding';
 import { forget, isRemembered, MEMORY_KEY, remember } from './memory';
 
 const STATE = 'GET /api/v1/account/push-subscription';
@@ -17,10 +19,24 @@ let alice: Session;
 
 const sessionOf = (name: string) => new Session(accountOf(name), () => {});
 const granted = Promise.resolve<NotificationPermission>('granted');
-const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+const realTimeout = setTimeout;
+/** Lets everything be done that takes no time, also with a clock that stands still. */
+const settle = () => new Promise((resolve) => realTimeout(resolve, 20));
+const stopClock = () => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+async function pass(ms: number) {
+  await settle();
+  await vi.advanceTimersByTimeAsync(ms);
+  await settle();
+}
 const kindOf = async (session = alice) => (await checkDevice(session)).kind;
 const isAgreed = () =>
-  browser.subscription !== null && browser.subscription.address === server.pushAddress;
+  browser.subscription !== null && server.pushAddresses.includes(browser.subscription.address);
+/** As the page does it, which knows the address only if it is on. */
+async function off() {
+  const device = await checkDevice(alice);
+  if (device.kind !== 'on') throw new Error(device.kind);
+  return turnOff(alice, device.address);
+}
 
 /** On, as it is after the user has turned it on. */
 async function setOn() {
@@ -79,6 +95,7 @@ describe('turning it on', () => {
         origin: 'https://battery.example',
         p256dh: 'cDI1NmRo',
         auth: 'YXV0aA',
+        replaces: null,
       },
     ]);
     expect(await kindOf()).toBe('on');
@@ -114,7 +131,7 @@ describe('turning it on', () => {
   it('does not claim to know if the answer is lost, and finds out later', async () => {
     browser.permission = 'granted';
     server.overrides.set(REGISTER, async (request) => {
-      server.pushAddress = (await request.json()).address;
+      server.pushAddresses = [(await request.json()).address];
       throw new TypeError('no network');
     });
     expect((await turnOn(alice, granted)).kind).toBe('unknown');
@@ -136,45 +153,78 @@ describe('turning it off', () => {
   beforeEach(setOn);
 
   it('ends it on both sides, and it does not come back', async () => {
-    expect(await turnOff(alice)).toEqual({ kind: 'off', wasOn: false, asks: false, error: null });
-    expect([browser.subscription, server.pushAddress]).toEqual([null, null]);
+    expect(await off()).toEqual({ kind: 'off', wasOn: false, asks: false, error: null });
+    expect([browser.subscription, server.pushAddresses]).toEqual([null, []]);
     expect(await kindOf()).toBe('off');
     expect(server.registered).toHaveLength(1);
   });
 
   it('works if only one side can do it', async () => {
     server.overrides.set(REMOVE, () => failure(503, 'unavailable'));
-    expect((await turnOff(alice)).kind).toBe('off');
+    expect((await off()).kind).toBe('off');
     expect(browser.subscription).toBeNull();
     server.overrides.clear();
     await setOn();
     browser.onUnsubscribe = () => Promise.reject(new Error('broken'));
-    expect((await turnOff(alice)).kind).toBe('off');
-    expect(server.pushAddress).toBeNull();
+    const own = browser.subscription?.address;
+    expect((await off()).kind).toBe('off');
+    expect(server.pushAddresses).not.toContain(own);
+  });
+
+  it('tells the server at once, and does not wait for ever for a browser that says nothing', async () => {
+    browser.onUnsubscribe = () => new Promise(() => {});
+    stopClock();
+    const result = off();
+    await settle();
+    expect(server.pushAddresses).toEqual([]);
+    // Whoever comes next waits for this one.
+    const next = kindOf();
+    await pass(10_000);
+    expect((await result).kind).toBe('off');
+    expect(await next).toBe('off');
+  });
+
+  it('leaves another browser with the same login alone', async () => {
+    const other = 'https://push.example.com/dock';
+    server.pushAddresses.push(other);
+    expect((await off()).kind).toBe('off');
+    expect(server.pushAddresses).toEqual([other]);
   });
 
   it('fails if neither can', async () => {
     server.overrides.set(REMOVE, () => failure(500, 'internal'));
     browser.onUnsubscribe = () => Promise.reject(new Error('broken'));
-    await expect(turnOff(alice)).rejects.toMatchObject({ code: 'internal' });
+    await expect(off()).rejects.toMatchObject({ code: 'internal' });
     expect(isAgreed()).toBe(true);
   });
 });
 
 describe('how it is', () => {
+  it('is not known if the browser does not say what it has', async () => {
+    await setOn();
+    stopClock();
+    for (const answer of [() => new Promise<void>(() => {}), () => Promise.reject(new Error())]) {
+      browser.onLook = answer;
+      const kind = kindOf();
+      await pass(10_000);
+      expect(await kind).toBe('unknown');
+    }
+    expect(browser.calls).toEqual([]);
+  });
+
   it('is only on if all three agree', async () => {
     const address = browser.subscribe();
-    server.pushAddress = address;
+    server.pushAddresses = [address];
     // The permission is missing.
     expect(await kindOf()).toBe('off');
     browser.permission = 'granted';
     expect(await kindOf()).toBe('on');
     await forget('alice');
-    server.pushAddress = null;
+    server.pushAddresses = [];
     expect(await kindOf()).toBe('off');
-    server.pushAddress = `${address}/other`;
+    server.pushAddresses = [`${address}/other`];
     expect(await kindOf()).toBe('off');
-    server.pushAddress = address;
+    server.pushAddresses = [address];
     browser.subscription = null;
     expect(await kindOf()).toBe('off');
     browser.subscription = { address, key: OTHER_KEY };
@@ -231,7 +281,7 @@ describe('what has come apart', () => {
   beforeEach(setOn);
 
   it.each<[string, () => void]>([
-    ['the login is new', () => (server.pushAddress = null)],
+    ['the login is new', () => (server.pushAddresses = [])],
     ['the server has another key', () => (server.serverKey = OTHER_KEY)],
     ['the browser has lost it', () => (browser.subscription = null)],
     ['the browser has another one', () => void browser.subscribe()],
@@ -244,11 +294,31 @@ describe('what has come apart', () => {
     expect(browser.calls).not.toContain('ask');
   });
 
-  it('gets a new address, since the old one may be dead', async () => {
-    const old = browser.subscription?.address;
-    server.pushAddress = null;
+  it('gets a new address, since the old one may be dead, and says which one that was', async () => {
+    const old = browser.subscription?.address ?? '';
+    server.pushAddresses = [];
     await checkDevice(alice);
     expect(browser.subscription?.address).not.toBe(old);
+    expect(server.registered[1]?.replaces).toBe(await sha256(old));
+  });
+
+  // Safari on a Mac and its web app in the Dock.
+  it('is put right without disturbing another browser with the same login', async () => {
+    const other = 'https://push.example.com/dock';
+    server.pushAddresses = [other];
+    for (let start = 0; start < 3; start++) expect(await kindOf()).toBe('on');
+    expect(server.pushAddresses).toEqual([other, browser.subscription?.address]);
+    expect(server.registered).toHaveLength(2);
+  });
+
+  it('is given up if the browser says nothing about the old address', async () => {
+    server.pushAddresses = [];
+    browser.onUnsubscribe = () => new Promise(() => {});
+    stopClock();
+    const device = checkDevice(alice);
+    await pass(10_000);
+    expect(await device).toMatchObject({ kind: 'off', error: { reason: 'no_service' } });
+    expect(server.count(REGISTER)).toBe(0);
   });
 
   it('stays as it is without the permission, and comes back with it', async () => {
@@ -263,7 +333,7 @@ describe('what has come apart', () => {
 
   it('is left alone for another user', async () => {
     server.user = 'bob';
-    server.pushAddress = null;
+    server.pushAddresses = [];
     expect(await checkDevice(sessionOf('bob'))).toEqual({
       kind: 'off',
       wasOn: false,
@@ -275,7 +345,7 @@ describe('what has come apart', () => {
   });
 
   it('is put right once for several tabs', async () => {
-    server.pushAddress = null;
+    server.pushAddresses = [];
     const kinds = await Promise.all([kindOf(), kindOf(sessionOf('alice')), kindOf()]);
     expect(kinds).toEqual(['on', 'on', 'on']);
     expect(server.registered).toHaveLength(2);
@@ -306,6 +376,12 @@ describe('with the locks of the browser', () => {
 });
 
 describe('at the start', () => {
+  let stop = () => {};
+  const keep = () => {
+    stop = keepDevice(alice);
+  };
+  afterEach(() => stop());
+
   const wait = async () => {
     await vi.advanceTimersByTimeAsync(3000);
     vi.useRealTimers();
@@ -314,9 +390,9 @@ describe('at the start', () => {
 
   it('is compared, but not before the screen is there', async () => {
     await setOn();
-    server.pushAddress = null;
+    server.pushAddresses = [];
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    keepDevice(alice);
+    keep();
     await vi.advanceTimersByTimeAsync(2900);
     expect(server.requests).toEqual([]);
     await wait();
@@ -337,10 +413,69 @@ describe('at the start', () => {
     browser.permission = 'granted';
     await happen();
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    keepDevice(alice);
+    keep();
     await wait();
     expect(server.requests).toEqual([]);
     expect(browser.calls).toEqual([]);
+  });
+
+  describe('and later, while the app stays open', () => {
+    const MINUTE = 60_000;
+    /** Shows the page again after so many minutes, and says how often the server was asked. */
+    const showAfter = async (minutes: number) => {
+      server.requests.length = 0;
+      setVisibility('hidden');
+      vi.setSystemTime(Date.now() + minutes * MINUTE);
+      setVisibility('visible');
+      await pass(3000);
+      return server.count(STATE);
+    };
+
+    beforeEach(async () => {
+      await setOn();
+      stopClock();
+      keep();
+    });
+
+    it('is compared when the page is shown again, but not more than once an hour', async () => {
+      expect(await showAfter(0)).toBe(1);
+      expect(await showAfter(1)).toBe(0);
+      expect(await showAfter(57)).toBe(0);
+      server.pushAddresses = [];
+      expect(await showAfter(3)).toBe(1);
+      expect(isAgreed()).toBe(true);
+      expect(await showAfter(58)).toBe(0);
+    });
+
+    it('is tried again sooner after a failure, but not again and again', async () => {
+      server.pushAddresses = [];
+      server.overrides.set(STATE, () => failure(503, 'unavailable'));
+      expect(await showAfter(0)).toBe(1);
+      expect(await showAfter(0.5)).toBe(0);
+      expect(await showAfter(1)).toBe(1);
+      expect(await showAfter(1)).toBe(0);
+      server.overrides.clear();
+      expect(await showAfter(1)).toBe(1);
+      expect(isAgreed()).toBe(true);
+      expect(await showAfter(30)).toBe(0);
+    });
+
+    it('asks nothing for somebody who has turned it off', async () => {
+      await forget('alice');
+      expect(await showAfter(90)).toBe(0);
+      await remember('alice');
+      browser.setPermission('default');
+      expect(await showAfter(90)).toBe(0);
+      expect(browser.calls).toEqual([]);
+    });
+
+    it('waits until somebody can see the page, and ends with the session', async () => {
+      setVisibility('hidden');
+      await pass(5000);
+      expect(server.requests).toEqual([]);
+      stop();
+      expect(await showAfter(90)).toBe(0);
+    });
   });
 
   it('can be called off', async () => {
@@ -410,8 +545,18 @@ describe('a logout', () => {
     expect(isAgreed()).toBe(true);
   });
 
+  it('does not keep the next user waiting for a browser that says nothing', async () => {
+    browser.onUnsubscribe = () => new Promise(() => {});
+    stopClock();
+    await store.logout();
+    await store.login('bob', 'hidden');
+    const kind = kindOf(session());
+    await pass(10_000);
+    expect(await kind).toBe('off');
+  });
+
   it('is not undone by a registration that was under way', async () => {
-    server.pushAddress = null;
+    server.pushAddresses = [];
     let go = () => {};
     browser.onSubscribe = () =>
       new Promise((resolve) => {
@@ -428,7 +573,7 @@ describe('a logout', () => {
   });
 
   it('is not undone by one that is on its way to the server', async () => {
-    server.pushAddress = null;
+    server.pushAddresses = [];
     server.overrides.set(REGISTER, later().wait);
     const check = checkDevice(session()).catch(() => 'given up');
     await settle();

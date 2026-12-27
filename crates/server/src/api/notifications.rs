@@ -1,7 +1,8 @@
 //! Which browser gets notifications, a test of that, and of what in a home a user wants to be notified.
 //!
 //! The address and the keys of a browser come in here and never go out again, neither in an answer nor in the
-//! log.
+//! log. To say which one is meant, a browser gives the hash of its address, in the body and not in the path, since a
+//! proxy may log that.
 
 use std::time::Duration;
 
@@ -10,6 +11,7 @@ use axum::{
     extract::State,
     http::{HeaderMap, StatusCode, header},
 };
+use hex::FromHex as _;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use tokio::time::timeout;
@@ -27,7 +29,7 @@ use super::{
 use crate::{
     push::{AddressError, BrowserKeys, Message, Notification, Outcome, Sender, Subscription},
     server::AppState,
-    subscriptions::{self, Registered, Registration, Wishes},
+    subscriptions::{self, AddressHash, Registered, Registration, Wishes},
 };
 
 /// A name of a host has at most 253 characters.
@@ -43,15 +45,23 @@ const TEST_TTL: Duration = Duration::from_secs(10 * 60);
 /// Where users see and change all of this.
 const PAGE: &str = "/account/notifications";
 
-/// Whether the browser of this session gets notifications.
+/// Which browsers get notifications with this login.
 #[derive(Serialize, ToSchema)]
 pub struct PushState {
     /// What the browser needs to subscribe (`applicationServerKey`, base64url). `null` if this server sends no
     /// notifications.
     server_key: Option<String>,
-    /// SHA-256 of the registered address, exactly as the browser has sent it, in lower case hex. `null` if the
-    /// browser has to register: it never has, or not since the last login, or for another key.
-    address_hash: Option<String>,
+    /// SHA-256 of each registered address, exactly as the browser has sent it, in lower case hex. Usually at most
+    /// one, but Safari on a Mac and its web app in the Dock can have the same login. A browser that does not find its
+    /// own here has to register: it never has, or not since the last login, or for another key.
+    address_hashes: Vec<String>,
+}
+
+/// Which browser of this login is meant.
+#[derive(Deserialize, ToSchema)]
+pub struct RegisteredAddress {
+    /// SHA-256 of its address, as in `address_hashes`.
+    address_hash: String,
 }
 
 /// What the browser has got from its push service.
@@ -68,6 +78,9 @@ pub struct NewSubscription {
     /// `location.origin` of the page. The same as `Origin` of the request. A notification leads there.
     #[schema(max_length = 300)]
     origin: String,
+    /// SHA-256 of the address that this browser had before, if it has just given that up. It is removed, and what was
+    /// told there counts as told to the new one.
+    replaces: Option<String>,
 }
 
 /// How sending went.
@@ -109,7 +122,7 @@ fn sender(app: &AppState) -> Result<&Sender, ErrorCode> {
     app.push.as_deref().ok_or(ErrorCode::NotificationsNotSetUp)
 }
 
-/// Whether this browser gets notifications
+/// Which browsers of this login get notifications
 ///
 /// Also says whether this server sends any.
 #[utoipa::path(
@@ -129,21 +142,29 @@ pub async fn get_subscription(
     let Some(sender) = app.push.as_deref() else {
         return Ok(Json(PushState {
             server_key: None,
-            address_hash: None,
+            address_hashes: Vec::new(),
         }));
     };
     let now = app.clock.now();
     let own = subscriptions::of_session(&app.pool, sender, &user.session, now).await?;
     Ok(Json(PushState {
         server_key: Some(sender.public_key().to_owned()),
-        address_hash: own.map(|own| hex::encode(own.address_hash)),
+        address_hashes: own
+            .iter()
+            .map(|own| hex::encode(&own.address_hash))
+            .collect(),
     }))
+}
+
+fn parse_hash(text: &str) -> Result<AddressHash, ErrorCode> {
+    AddressHash::from_hex(text).map_err(|_| ErrorCode::InvalidRequest)
 }
 
 /// Send notifications to this browser
 ///
-/// For as long as the user is logged in here. Can be repeated, and changes nothing then. If another login has
-/// the same address, it gets none any more. A user can have 20 browsers; with more, the oldest is removed.
+/// For as long as the user is logged in here. Can be repeated, and changes nothing then. Others with the same login
+/// stay registered. If another login has the same address, it gets none any more. A user can have 20 browsers; with
+/// more, the oldest is removed.
 #[utoipa::path(
     put,
     path = "/account/push-subscription",
@@ -183,9 +204,11 @@ pub async fn put_subscription(
         }
     })?;
     let keys = BrowserKeys::parse(&new.p256dh, &new.auth).ok_or(ErrorCode::InvalidRequest)?;
+    let replaces = new.replaces.as_deref().map(parse_hash).transpose()?;
     let registration = Registration {
         to: Subscription { address, keys },
         address_hash: Sha256::digest(&new.address).into(),
+        replaces,
         origin: new.origin,
     };
     let (pool, now) = (app.pool.clone(), app.clock.now());
@@ -214,15 +237,19 @@ pub async fn put_subscription(
 
 /// Send no more notifications to this browser
 ///
-/// Also succeeds if it gets none.
+/// Also succeeds if it gets none. Others with the same login still get theirs.
 #[utoipa::path(
     delete,
     path = "/account/push-subscription",
+    request_body = RegisteredAddress,
     responses(
         (status = 204, description = "Removed"),
+        (status = 400, description = "`invalid_request`", body = ErrorBody),
         (status = 401, description = "`unauthenticated`", body = ErrorBody),
         (status = 403, description = "`forbidden_origin`", body = ErrorBody),
         (status = 409, description = "`notifications_not_set_up`", body = ErrorBody),
+        (status = 413, description = "`request_too_large`", body = ErrorBody),
+        (status = 415, description = "`unsupported_media_type`", body = ErrorBody),
         (status = 500, description = "`internal`", body = ErrorBody),
         (status = 503, description = "`unavailable`", body = ErrorBody),
     )
@@ -230,11 +257,13 @@ pub async fn put_subscription(
 pub async fn delete_subscription(
     State(app): State<AppState>,
     user: CurrentUser,
+    Json(which): Json<RegisteredAddress>,
 ) -> Result<StatusCode, ApiError> {
     sender(&app)?;
+    let address = parse_hash(&which.address_hash)?;
     let pool = app.pool.clone();
     access::change(&app, async move {
-        if subscriptions::remove(&pool, &user.session).await? {
+        if subscriptions::remove(&pool, &user.session, &address).await? {
             info!(user = user.id.0, "notifications turned off in a browser");
         }
         Ok(((), NOBODY))
@@ -249,11 +278,15 @@ pub async fn delete_subscription(
 #[utoipa::path(
     post,
     path = "/account/push-subscription/test",
+    request_body = RegisteredAddress,
     responses(
         (status = 200, description = "How it went", body = TestAnswer),
+        (status = 400, description = "`invalid_request`", body = ErrorBody),
         (status = 401, description = "`unauthenticated`", body = ErrorBody),
         (status = 403, description = "`forbidden_origin`", body = ErrorBody),
         (status = 409, description = "`not_subscribed` if this browser is not registered, or `notifications_not_set_up`", body = ErrorBody),
+        (status = 413, description = "`request_too_large`", body = ErrorBody),
+        (status = 415, description = "`unsupported_media_type`", body = ErrorBody),
         (status = 429, description = "`too_many_tests`", body = ErrorBody, headers(
             ("Retry-After" = u32, description = "Seconds until the next test is possible")
         )),
@@ -264,10 +297,12 @@ pub async fn delete_subscription(
 pub async fn test_subscription(
     State(app): State<AppState>,
     user: CurrentUser,
+    Json(which): Json<RegisteredAddress>,
 ) -> Result<Json<TestAnswer>, ApiError> {
     let sender = sender(&app)?;
+    let address = parse_hash(&which.address_hash)?;
     let now = app.clock.now();
-    let own = subscriptions::of_session(&app.pool, sender, &user.session, now).await?;
+    let own = subscriptions::find(&app.pool, sender, &user.session, &address, now).await?;
     let own = own.ok_or(ErrorCode::NotSubscribed)?;
     let counted = app.push_tests.begin(Name::of(user.id));
     counted.map_err(|too_many| ApiError::later(ErrorCode::TooManyTests, too_many))?;

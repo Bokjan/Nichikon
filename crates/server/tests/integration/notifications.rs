@@ -25,6 +25,15 @@ pub fn address(name: &str) -> String {
     format!("https://{HOST}/send/{name}?token=made%2bup")
 }
 
+/// How a browser says which address is its own.
+fn hash_of(name: &str) -> String {
+    hex::encode(Sha256::digest(address(name)))
+}
+
+fn which(name: &str) -> Option<Value> {
+    Some(json!({"address_hash": hash_of(name)}))
+}
+
 /// Registers a browser, as a page does.
 fn registration(cookie: &str, address: &str, browser: &Browser) -> Request<String> {
     let (p256dh, auth) = browser.keys();
@@ -34,6 +43,15 @@ fn registration(cookie: &str, address: &str, browser: &Browser) -> Request<Strin
     headers.insert("origin", PAGE.parse().unwrap());
     // The page has another address than the server of the test.
     headers.insert("sec-fetch-site", "same-origin".parse().unwrap());
+    request
+}
+
+/// The same after the browser has given up the address that it had.
+fn renewal(cookie: &str, old: &str, new: &str, browser: &Browser) -> Request<String> {
+    let mut request = registration(cookie, &address(new), browser);
+    let mut body: Value = serde_json::from_str(request.body()).unwrap();
+    body["replaces"] = json!(hash_of(old));
+    *request.body_mut() = body.to_string();
     request
 }
 
@@ -60,14 +78,25 @@ impl TestServer {
         names.fetch_all(&self.pool).await.unwrap()
     }
 
-    async fn is_registered(&self, cookie: &str) -> bool {
-        let answer = self.get(SUBSCRIPTION, cookie).await;
-        assert_eq!(answer.status, 200);
-        answer.body["address_hash"].is_string()
+    pub async fn renew_browser(&self, cookie: &str, old: &str, new: &str, browser: &Browser) {
+        let answer = self.request(renewal(cookie, old, new, browser)).await;
+        assert_eq!(answer.status, 204, "{answer:?}");
     }
 
-    async fn test(&self, cookie: &str) -> Answer {
-        self.send("POST", TEST, cookie, None).await
+    /// Whether a page with this login finds the address of its browser.
+    async fn is_registered(&self, cookie: &str, name: &str) -> bool {
+        let answer = self.get(SUBSCRIPTION, cookie).await;
+        assert_eq!(answer.status, 200);
+        let hashes = answer.body["address_hashes"].as_array().unwrap();
+        hashes.contains(&json!(hash_of(name)))
+    }
+
+    async fn turn_off(&self, cookie: &str, name: &str) -> Answer {
+        self.send("DELETE", SUBSCRIPTION, cookie, which(name)).await
+    }
+
+    async fn test(&self, cookie: &str, name: &str) -> Answer {
+        self.send("POST", TEST, cookie, which(name)).await
     }
 
     async fn run(&self, query: &'static str) {
@@ -85,10 +114,10 @@ async fn a_browser_is_registered_and_gets_a_test() {
             server.user("alice").await;
             let cookie = server.cookie("alice").await;
             let before = server.get(SUBSCRIPTION, &cookie).await.body;
-            assert_eq!(before["address_hash"], Value::Null);
+            assert_eq!(before["address_hashes"], json!([]));
             assert_eq!(before["server_key"].as_str().unwrap().len(), 87);
             server
-                .test(&cookie)
+                .test(&cookie, "abc")
                 .await
                 .assert_error(409, "not_subscribed");
 
@@ -99,10 +128,10 @@ async fn a_browser_is_registered_and_gets_a_test() {
             assert_eq!((answer.status, answer.body), (204, Value::Null));
             let state = server.get(SUBSCRIPTION, &cookie).await.body;
             let hash = hex::encode(Sha256::digest(address("abc")));
-            let expected = json!({"server_key": before["server_key"], "address_hash": hash});
+            let expected = json!({"server_key": before["server_key"], "address_hashes": [hash]});
             assert_eq!(state, expected);
 
-            let answer = server.test(&cookie).await;
+            let answer = server.test(&cookie, "abc").await;
             assert_eq!(
                 (answer.status, answer.body),
                 (200, json!({"result": "accepted"}))
@@ -123,12 +152,12 @@ async fn a_browser_is_registered_and_gets_a_test() {
             assert_eq!(serde_json::from_str::<Value>(&text).unwrap(), expected);
 
             for _ in 0..2 {
-                let answer = server.send("DELETE", SUBSCRIPTION, &cookie, None).await;
+                let answer = server.turn_off(&cookie, "abc").await;
                 assert_eq!(answer.status, 204);
-                assert!(!server.is_registered(&cookie).await);
+                assert!(!server.is_registered(&cookie, "abc").await);
             }
             server
-                .test(&cookie)
+                .test(&cookie, "abc")
                 .await
                 .assert_error(409, "not_subscribed");
 
@@ -175,7 +204,7 @@ async fn registering_again_changes_only_what_is_different() {
             assert_eq!(row().await, first, "nothing is written");
 
             // The browser has another address or other keys. It has been told of everything until now.
-            register("def", &browser).await;
+            server.renew_browser(&cookie, "abc", "def", &browser).await;
             let second = row().await;
             assert_eq!((second.1, second.2), (first.1, true));
             assert_eq!(second.3, address("def"));
@@ -188,14 +217,144 @@ async fn registering_again_changes_only_what_is_different() {
             server
                 .run("UPDATE push_subscriptions SET server_key = 'another'")
                 .await;
-            assert!(!server.is_registered(&cookie).await);
+            assert!(!server.is_registered(&cookie, "def").await);
             server
-                .test(&cookie)
+                .test(&cookie, "def")
                 .await
                 .assert_error(409, "not_subscribed");
             register("def", &other).await;
-            assert!(server.is_registered(&cookie).await);
+            assert!(server.is_registered(&cookie, "def").await);
             assert!(!row().await.2);
+        },
+    )
+    .await;
+}
+
+/// Safari on a Mac and its web app in the Dock, which gets the cookies.
+#[tokio::test]
+async fn two_browsers_with_the_same_login_do_not_disturb_each_other() {
+    with_push_service(
+        |_| {},
+        async |server, service| {
+            server.user("alice").await;
+            let cookie = server.subscribe("alice", "safari").await;
+            let dock = Browser::new();
+            // Each start of one of them asks, and registers only if its own address is missing.
+            for _ in 0..2 {
+                let answer = server
+                    .register_browser(&cookie, &address("dock"), &dock)
+                    .await;
+                assert_eq!(answer.status, 204);
+                assert_eq!(server.registered().await, ["dock", "safari"]);
+                for name in ["dock", "safari"] {
+                    assert!(server.is_registered(&cookie, name).await, "{name}");
+                }
+            }
+            let state = server.get(SUBSCRIPTION, &cookie).await.body.to_string();
+            assert!(
+                !state.contains(HOST) && !state.contains("/send/"),
+                "{state}"
+            );
+
+            let answer = server.test(&cookie, "dock").await;
+            assert_eq!(answer.body, json!({"result": "accepted"}));
+            let [delivery] = service.take().try_into().ok().unwrap();
+            assert!(dock.read(&delivery.body).is_some(), "it is for this one");
+
+            // The push service has given up one of them.
+            service.behave(Behaviour::status(410));
+            assert_eq!(
+                server.test(&cookie, "dock").await.body,
+                json!({"result": "ended"})
+            );
+            assert_eq!(server.registered().await, ["safari"]);
+            let answer = server
+                .register_browser(&cookie, &address("dock"), &dock)
+                .await;
+            assert_eq!(answer.status, 204);
+
+            assert_eq!(server.turn_off(&cookie, "safari").await.status, 204);
+            assert_eq!(server.registered().await, ["dock"]);
+            server
+                .test(&cookie, "safari")
+                .await
+                .assert_error(409, "not_subscribed");
+            let answer = server
+                .register_browser(&cookie, &address("safari"), &Browser::new())
+                .await;
+            assert_eq!(answer.status, 204);
+            // They have one login, so both are logged out.
+            assert_eq!(server.logout(&cookie).await.status, 204);
+            assert!(server.registered().await.is_empty());
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn a_new_address_takes_the_place_of_the_one_that_the_browser_names() {
+    with_push_service(
+        |_| {},
+        async |server, _| {
+            server.user("alice").await;
+            let cookie = server.subscribe("alice", "a1").await;
+            let browser = Browser::new();
+            let register = async |name: &str| {
+                let answer = server
+                    .register_browser(&cookie, &address(name), &browser)
+                    .await;
+                assert_eq!(answer.status, 204);
+            };
+            register("b").await;
+            server.renew_browser(&cookie, "a1", "a2", &browser).await;
+            assert_eq!(server.registered().await, ["a2", "b"]);
+            // The answer was lost, so it says the same again.
+            server.renew_browser(&cookie, "a1", "a2", &browser).await;
+            assert_eq!(server.registered().await, ["a2", "b"]);
+            server.renew_browser(&cookie, "a2", "a2", &browser).await;
+            assert_eq!(server.registered().await, ["a2", "b"]);
+            // The new one is there already.
+            register("a3").await;
+            server.renew_browser(&cookie, "a2", "a3", &browser).await;
+            assert_eq!(server.registered().await, ["a3", "b"]);
+        },
+    )
+    .await;
+}
+
+/// The hash is no secret as the address is, so knowing it must not be enough.
+#[tokio::test]
+async fn nobody_can_do_anything_with_the_address_of_another_login() {
+    with_push_service(
+        |_| {},
+        async |server, service| {
+            for user in ["alice", "bob"] {
+                server.user(user).await;
+            }
+            server.subscribe("alice", "phone").await;
+            for user in ["alice", "bob"] {
+                let other = server.subscribe(user, user).await;
+                assert!(!server.is_registered(&other, "phone").await);
+                server
+                    .test(&other, "phone")
+                    .await
+                    .assert_error(409, "not_subscribed");
+                assert_eq!(server.turn_off(&other, "phone").await.status, 204);
+                let browser = Browser::new();
+                server.renew_browser(&other, "phone", user, &browser).await;
+                assert!(server.registered().await.contains(&"phone".to_owned()));
+                let new = format!("{user}-new");
+                server.renew_browser(&other, "phone", &new, &browser).await;
+                assert!(server.registered().await.contains(&"phone".to_owned()));
+                for wrong in ["", "abc", &"0".repeat(63), &"x".repeat(64), &"0".repeat(66)] {
+                    let body = Some(json!({"address_hash": wrong}));
+                    for (method, path) in [("DELETE", SUBSCRIPTION), ("POST", TEST)] {
+                        let answer = server.send(method, path, &other, body.clone()).await;
+                        answer.assert_error(400, "invalid_request");
+                    }
+                }
+            }
+            assert!(service.take().is_empty());
         },
     )
     .await;
@@ -215,7 +374,10 @@ async fn a_browser_recognises_its_address_however_it_is_written() {
                 .await;
             assert_eq!(answer.status, 204);
             let state = server.get(SUBSCRIPTION, &cookie).await.body;
-            assert_eq!(state["address_hash"], hex::encode(Sha256::digest(&written)));
+            assert_eq!(
+                state["address_hashes"],
+                json!([hex::encode(Sha256::digest(&written))])
+            );
             // The same address, so it is taken over.
             server.subscribe("alice", "abc").await;
             assert_eq!(server.registered().await, ["abc"]);
@@ -239,7 +401,7 @@ async fn whatever_ends_a_session_ends_its_notifications() {
         let assert_left = async |names: &[&str], ended: &str, title: &str| {
             assert_eq!(server.registered().await, names, "{title}");
             server
-                .test(ended)
+                .test(ended, "kept")
                 .await
                 .assert_error(401, "unauthenticated");
         };
@@ -260,7 +422,7 @@ async fn whatever_ends_a_session_ends_its_notifications() {
             assert_eq!(answer.status, 200);
             assert_left(&["kept"], &cookie, "login").await;
             assert!(
-                !server.is_registered(&answer.cookie().0).await,
+                !server.is_registered(&answer.cookie().0, "login").await,
                 "it registers again"
             );
         }
@@ -281,7 +443,7 @@ async fn whatever_ends_a_session_ends_its_notifications() {
         assert_left(&["kept"], &other, "new password").await;
         assert_left(&["kept"], &own, "new password in this browser").await;
         let again = answer.cookie().0;
-        assert!(!server.is_registered(&again).await);
+        assert!(!server.is_registered(&again, "own").await);
         let answer = server
             .register_browser(&again, &address("own"), &Browser::new())
             .await;
@@ -342,7 +504,10 @@ async fn whatever_ends_a_session_ends_its_notifications() {
         assert_left(&["kept"], &cookie, "expired").await;
 
         assert!(service.take().is_empty());
-        assert_eq!(server.test(&kept).await.body, json!({"result": "accepted"}));
+        assert_eq!(
+            server.test(&kept, "kept").await.body,
+            json!({"result": "accepted"})
+        );
         let sessions = "DELETE FROM sessions WHERE user_id = $1";
         sqlx::query(sessions)
             .bind(bob.0)
@@ -401,10 +566,10 @@ async fn a_browser_belongs_to_whoever_has_logged_in_last() {
             for user in ["alice", "bob"] {
                 let second = server.subscribe(user, "same").await;
                 assert_eq!(server.registered().await, ["same"]);
-                assert!(!server.is_registered(&first).await);
-                assert!(server.is_registered(&second).await);
+                assert!(!server.is_registered(&first, "same").await);
+                assert!(server.is_registered(&second, "same").await);
                 server
-                    .test(&first)
+                    .test(&first, "same")
                     .await
                     .assert_error(409, "not_subscribed");
             }
@@ -436,24 +601,24 @@ async fn registrations_at_the_same_time_do_not_fail() {
                 server.cookie("bob").await,
             ];
             let browser = Browser::new();
-            for round in 0..15 {
+            let name = |index: usize, round: usize| match round % 3 {
+                0 => "same".to_owned(),
+                _ => format!("{}", (index + round) % cookies.len()),
+            };
+            for round in 1..16 {
                 // All the same, or each what another one had before.
                 let requests = cookies.iter().enumerate().map(|(index, cookie)| {
-                    let name = match round % 3 {
-                        0 => "same".to_owned(),
-                        _ => format!("{}", (index + round) % cookies.len()),
-                    };
-                    let request = registration(cookie, &address(&name), &browser);
-                    server.request(request)
+                    let (old, new) = (name(index, round - 1), name(index, round));
+                    server.request(renewal(cookie, &old, &new, &browser))
                 });
                 for answer in join_all(requests).await {
                     assert_eq!(answer.status, 204, "round {round}: {:?}", answer.body);
                 }
                 let registered = server.registered().await;
-                if round % 3 == 0 {
-                    assert_eq!(registered, ["same"]);
+                match round % 3 {
+                    0 => assert_eq!(registered, ["same"]),
+                    _ => assert_eq!(registered, ["0", "1", "2", "3"]),
                 }
-                assert!(!registered.is_empty());
             }
             // While all sessions of one of them end.
             let own = [server.cookie("alice").await, server.cookie("alice").await];
@@ -524,7 +689,14 @@ async fn a_user_has_at_most_twenty_browsers() {
                 assert_eq!(answer.status, 204);
                 cookies.push(cookie);
             }
-            let mut expected: Vec<_> = (12..32).map(|number| number.to_string()).collect();
+            // Nobody gets more room with a login that has several.
+            for name in ["32", "33"] {
+                let answer = server
+                    .register_browser(&cookies[21], &address(name), &Browser::new())
+                    .await;
+                assert_eq!(answer.status, 204);
+            }
+            let mut expected: Vec<_> = (14..34).map(|number| number.to_string()).collect();
             expected.push("bob".to_owned());
             assert_eq!(server.registered().await, expected);
             // It can come back, and then the next one goes.
@@ -673,15 +845,15 @@ async fn a_test_says_how_it_went() {
                 (Behaviour::Raw(Vec::new()), "unreachable"),
                 (because(410, "Unregistered"), "ended"),
             ] {
-                assert!(server.is_registered(&cookie).await);
+                assert!(server.is_registered(&cookie, "abc").await);
                 service.behave(behaviour);
-                let answer = server.test(&cookie).await;
+                let answer = server.test(&cookie, "abc").await;
                 assert_eq!(answer.status, 200);
                 assert_eq!(answer.body, json!({"result": expected}));
             }
             assert!(server.registered().await.is_empty());
             server
-                .test(&cookie)
+                .test(&cookie, "abc")
                 .await
                 .assert_error(409, "not_subscribed");
             let log = log.text();
@@ -716,16 +888,17 @@ async fn tests_are_limited_for_each_user() {
             let first = server.subscribe("alice", "first").await;
             let second = server.subscribe("alice", "second").await;
             let bob = server.subscribe("bob", "bob").await;
-            for cookie in [&first, &second] {
-                assert_eq!(server.test(cookie).await.status, 200);
+            let phones = [(&first, "first"), (&second, "second")];
+            for (cookie, name) in phones {
+                assert_eq!(server.test(cookie, name).await.status, 200);
             }
-            for cookie in [&first, &second] {
-                let answer = server.test(cookie).await;
+            for (cookie, name) in phones {
+                let answer = server.test(cookie, name).await;
                 answer.assert_error(429, "too_many_tests");
                 let wait: u64 = answer.header("retry-after").unwrap().parse().unwrap();
                 assert!((800..=900).contains(&wait), "{wait}");
             }
-            assert_eq!(server.test(&bob).await.status, 200);
+            assert_eq!(server.test(&bob, "bob").await.status, 200);
             assert_eq!(service.take().len(), 3);
             // It has nothing to do with passwords.
             let change = change_request(&first, PASSWORD, PASSWORD);
@@ -744,12 +917,12 @@ async fn a_test_does_not_wait_long_for_others() {
             let cookie = server.subscribe("alice", "abc").await;
             service.behave(Behaviour::Silence);
             let start = Instant::now();
-            let mut slow = Box::pin(join_all((0..4).map(|_| server.test(&cookie))));
+            let mut slow = Box::pin(join_all((0..4).map(|_| server.test(&cookie, "abc"))));
             let last = async {
                 while service.most_at_once() < 4 {
                     tokio::time::sleep(Duration::from_millis(5)).await;
                 }
-                let answer = server.test(&cookie).await;
+                let answer = server.test(&cookie, "abc").await;
                 service.behave(Behaviour::status(201));
                 answer
             };
@@ -775,13 +948,13 @@ async fn without_a_key_there_are_no_notifications() {
         async |server| {
             let (home, cookie) = server.home("alice", "Asia/Tokyo").await;
             let state = server.get(SUBSCRIPTION, &cookie).await;
-            let nothing = json!({"server_key": null, "address_hash": null});
+            let nothing = json!({"server_key": null, "address_hashes": []});
             assert_eq!((state.status, state.body), (200, nothing));
             let register = registration(&cookie, &address("abc"), &Browser::new());
             for answer in [
                 server.request(register).await,
-                server.send("DELETE", SUBSCRIPTION, &cookie, None).await,
-                server.test(&cookie).await,
+                server.turn_off(&cookie, "abc").await,
+                server.test(&cookie, "abc").await,
             ] {
                 answer.assert_error(409, "notifications_not_set_up");
             }

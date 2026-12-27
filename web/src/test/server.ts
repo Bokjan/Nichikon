@@ -251,11 +251,19 @@ export class FakeServer {
   hasNew = false;
   /** What browsers subscribe with. `null` if it sends no notifications. */
   serverKey: string | null = null;
-  /** The address of the browser of this session. */
-  pushAddress: string | null = null;
+  /** The addresses of the browsers with this session. */
+  pushAddresses: string[] = [];
   testResult: TestResult = 'accepted';
   /** What browsers have sent to be registered, in order. */
-  readonly registered: { address: string; origin: string; p256dh: string; auth: string }[] = [];
+  readonly registered: {
+    address: string;
+    origin: string;
+    p256dh: string;
+    auth: string;
+    replaces: string | null;
+  }[] = [];
+  /** The hashes of the addresses to which a test has gone. */
+  readonly tested: string[] = [];
   /** Of what users want to be notified: user and home. An owner has all of it at first, and a viewer nothing. */
   readonly wishes = new Map<string, SiteNotifications>();
   extent: Extent = { first_day: '2021-12-25', last_day: '2026-12-24' };
@@ -306,6 +314,11 @@ export class FakeServer {
     });
   }
 
+  async #forget(hash: string | null): Promise<void> {
+    const hashes = await Promise.all(this.pushAddresses.map(sha256));
+    this.pushAddresses = this.pushAddresses.filter((_, index) => hashes[index] !== hash);
+  }
+
   /** Notifications of the browser, and what the user wants to know. */
   async #notify(name: string, request: Request, sites: Site[]): Promise<Response | null> {
     const [method, path = ''] = name.split(' ');
@@ -328,23 +341,25 @@ export class FakeServer {
     }
     if (!path.startsWith('/api/v1/account/push-subscription')) return null;
     if (method === 'GET') {
-      const address = this.pushAddress;
-      const address_hash = address && (await sha256(address));
-      return json({ server_key: this.serverKey, address_hash });
+      const address_hashes = await Promise.all(this.pushAddresses.map(sha256));
+      return json({ server_key: this.serverKey, address_hashes });
     }
     if (this.serverKey === null) return failure(409, 'notifications_not_set_up');
+    const body = await request.json();
     if (method === 'PUT') {
-      const body = await request.json();
       this.registered.push(body);
-      this.pushAddress = body.address;
+      await this.#forget(body.replaces);
+      if (!this.pushAddresses.includes(body.address)) this.pushAddresses.push(body.address);
       return done();
     }
     if (method === 'DELETE') {
-      this.pushAddress = null;
+      await this.#forget(body.address_hash);
       return done();
     }
-    if (this.pushAddress === null) return failure(409, 'not_subscribed');
-    if (this.testResult === 'ended') this.pushAddress = null;
+    const hashes = await Promise.all(this.pushAddresses.map(sha256));
+    if (!hashes.includes(body.address_hash)) return failure(409, 'not_subscribed');
+    this.tested.push(body.address_hash);
+    if (this.testResult === 'ended') await this.#forget(body.address_hash);
     return json({ result: this.testResult });
   }
 
@@ -352,7 +367,7 @@ export class FakeServer {
     const user = this.users[username];
     if (user) user.password = password;
     this.user = username;
-    this.pushAddress = null;
+    this.pushAddresses = [];
     this.others = 0;
     this.withLink[isWithLink ? 'add' : 'delete'](username);
     return json(passwordSetOf(this.#account(), ...this.withdrawn));
@@ -524,7 +539,7 @@ export class FakeServer {
       if (this.users[username]?.password !== password) return failure(401, 'invalid_credentials');
       this.user = username;
       // It belongs to the session.
-      this.pushAddress = null;
+      this.pushAddresses = [];
       return json(this.#account());
     }
     if (name.startsWith('POST /api/v1/password-resets/')) {
@@ -539,7 +554,7 @@ export class FakeServer {
     if (name.startsWith('POST /api/v1/invitations/')) return this.#invite(what, request);
     if (name === 'POST /api/v1/auth/logout') {
       this.user = null;
-      this.pushAddress = null;
+      this.pushAddresses = [];
       return new Response(null, { status: 204 });
     }
     const user = this.user === null ? undefined : this.users[this.user];

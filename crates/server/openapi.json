@@ -186,7 +186,7 @@
     },
     "/api/v1/account/push-subscription": {
       "get": {
-        "summary": "Whether this browser gets notifications",
+        "summary": "Which browsers of this login get notifications",
         "description": "Also says whether this server sends any.",
         "operationId": "get_subscription",
         "responses": {
@@ -234,7 +234,7 @@
       },
       "put": {
         "summary": "Send notifications to this browser",
-        "description": "For as long as the user is logged in here. Can be repeated, and changes nothing then. If another login has\nthe same address, it gets none any more. A user can have 20 browsers; with more, the oldest is removed.",
+        "description": "For as long as the user is logged in here. Can be repeated, and changes nothing then. Others with the same login\nstay registered. If another login has the same address, it gets none any more. A user can have 20 browsers; with\nmore, the oldest is removed.",
         "operationId": "put_subscription",
         "requestBody": {
           "content": {
@@ -334,11 +334,31 @@
       },
       "delete": {
         "summary": "Send no more notifications to this browser",
-        "description": "Also succeeds if it gets none.",
+        "description": "Also succeeds if it gets none. Others with the same login still get theirs.",
         "operationId": "delete_subscription",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisteredAddress"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "204": {
             "description": "Removed"
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           },
           "401": {
             "description": "`unauthenticated`",
@@ -362,6 +382,26 @@
           },
           "409": {
             "description": "`notifications_not_set_up`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`request_too_large`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "`unsupported_media_type`",
             "content": {
               "application/json": {
                 "schema": {
@@ -398,6 +438,16 @@
         "summary": "Send a notification to this browser as a test",
         "description": "Needs no home. A user can do this 10 times in 15 minutes.",
         "operationId": "test_subscription",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisteredAddress"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "description": "How it went",
@@ -405,6 +455,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/TestAnswer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -431,6 +491,26 @@
           },
           "409": {
             "description": "`not_subscribed` if this browser is not registered, or `notifications_not_set_up`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`request_too_large`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "`unsupported_media_type`",
             "content": {
               "application/json": {
                 "schema": {
@@ -5171,6 +5251,13 @@
           "p256dh": {
             "type": "string",
             "description": "`keys.p256dh`, base64url without padding."
+          },
+          "replaces": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "SHA-256 of the address that this browser had before, if it has just given that up. It is removed, and what was\ntold there counts as told to the new one."
           }
         }
       },
@@ -5514,14 +5601,17 @@
       },
       "PushState": {
         "type": "object",
-        "description": "Whether the browser of this session gets notifications.",
+        "description": "Which browsers get notifications with this login.",
+        "required": [
+          "address_hashes"
+        ],
         "properties": {
-          "address_hash": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "SHA-256 of the registered address, exactly as the browser has sent it, in lower case hex. `null` if the\nbrowser has to register: it never has, or not since the last login, or for another key."
+          "address_hashes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "SHA-256 of each registered address, exactly as the browser has sent it, in lower case hex. Usually at most\none, but Safari on a Mac and its web app in the Dock can have the same login. A browser that does not find its\nown here has to register: it never has, or not since the last login, or for another key."
           },
           "server_key": {
             "type": [
@@ -5710,6 +5800,19 @@
           "other_device",
           "other_site"
         ]
+      },
+      "RegisteredAddress": {
+        "type": "object",
+        "description": "Which browser of this login is meant.",
+        "required": [
+          "address_hash"
+        ],
+        "properties": {
+          "address_hash": {
+            "type": "string",
+            "description": "SHA-256 of its address, as in `address_hashes`."
+          }
+        }
       },
       "Registration": {
         "type": "string",

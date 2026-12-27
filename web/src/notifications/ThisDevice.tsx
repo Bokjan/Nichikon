@@ -33,7 +33,8 @@ export function ThisDevice({ device, isUncertain, refetch, show }: ReturnType<ty
       void asked.finally(() => setAsking(false));
     }
     void change.run(async () => {
-      await show(await (asked ? turnOn(session, asked) : turnOff(session)));
+      if (asked) await show(await turnOn(session, asked));
+      else if (device?.kind === 'on') await show(await turnOff(session, device.address));
     });
   };
 
@@ -87,7 +88,7 @@ export function ThisDevice({ device, isUncertain, refetch, show }: ReturnType<ty
           )}
         </li>
       )}
-      {device?.kind === 'on' && <Test onUse={use} show={show} />}
+      {device?.kind === 'on' && <Test address={device.address} onUse={use} show={show} />}
     </Group>
   );
 }
@@ -113,7 +114,14 @@ function useFocusKept(text: RefObject<HTMLElement | null>, kind: Device['kind'] 
   };
 }
 
-function Test({ onUse, show }: { onUse: () => void; show: (device: Device) => Promise<void> }) {
+interface TestProps {
+  /** The hash of that of this browser. */
+  readonly address: string;
+  readonly onUse: () => void;
+  readonly show: (device: Device) => Promise<void>;
+}
+
+function Test({ address, onUse, show }: TestProps) {
   const session = useSession();
   const { run, isPending, error } = useAction();
   const [result, setResult] = useState('');
@@ -127,7 +135,9 @@ function Test({ onUse, show }: { onUse: () => void; show: (device: Device) => Pr
   const test = async () => {
     setResult('');
     try {
-      const { result } = await take(session.api.POST('/api/v1/account/push-subscription/test'));
+      const body = { address_hash: address };
+      const path = '/api/v1/account/push-subscription/test';
+      const { result } = await take(session.api.POST(path, { body }));
       if (result === 'ended') await renew();
       else setResult(TEST_RESULTS[result]);
     } catch (error) {

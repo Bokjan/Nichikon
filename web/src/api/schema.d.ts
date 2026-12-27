@@ -50,20 +50,21 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Whether this browser gets notifications
+         * Which browsers of this login get notifications
          * @description Also says whether this server sends any.
          */
         get: operations["get_subscription"];
         /**
          * Send notifications to this browser
-         * @description For as long as the user is logged in here. Can be repeated, and changes nothing then. If another login has
-         *     the same address, it gets none any more. A user can have 20 browsers; with more, the oldest is removed.
+         * @description For as long as the user is logged in here. Can be repeated, and changes nothing then. Others with the same login
+         *     stay registered. If another login has the same address, it gets none any more. A user can have 20 browsers; with
+         *     more, the oldest is removed.
          */
         put: operations["put_subscription"];
         post?: never;
         /**
          * Send no more notifications to this browser
-         * @description Also succeeds if it gets none.
+         * @description Also succeeds if it gets none. Others with the same login still get theirs.
          */
         delete: operations["delete_subscription"];
         options?: never;
@@ -1355,6 +1356,11 @@ export interface components {
             origin: string;
             /** @description `keys.p256dh`, base64url without padding. */
             p256dh: string;
+            /**
+             * @description SHA-256 of the address that this browser had before, if it has just given that up. It is removed, and what was
+             *     told there counts as told to the new one.
+             */
+            replaces?: string | null;
         };
         /**
          * @description `too_little_charged`: the charge is only known to a percent, which would weigh too much. `disturbed`: a
@@ -1493,13 +1499,14 @@ export interface components {
              */
             step_s: number;
         };
-        /** @description Whether the browser of this session gets notifications. */
+        /** @description Which browsers get notifications with this login. */
         PushState: {
             /**
-             * @description SHA-256 of the registered address, exactly as the browser has sent it, in lower case hex. `null` if the
-             *     browser has to register: it never has, or not since the last login, or for another key.
+             * @description SHA-256 of each registered address, exactly as the browser has sent it, in lower case hex. Usually at most
+             *     one, but Safari on a Mac and its web app in the Dock can have the same login. A browser that does not find its
+             *     own here has to register: it never has, or not since the last login, or for another key.
              */
-            address_hash?: string | null;
+            address_hashes: string[];
             /**
              * @description What the browser needs to subscribe (`applicationServerKey`, base64url). `null` if this server sends no
              *     notifications.
@@ -1574,6 +1581,11 @@ export interface components {
          * @enum {string}
          */
         RefusedDevice: "other_device" | "other_site";
+        /** @description Which browser of this login is meant. */
+        RegisteredAddress: {
+            /** @description SHA-256 of its address, as in `address_hashes`. */
+            address_hash: string;
+        };
         /**
          * @description Whether the owner can have such a device registered in place of the present one.
          * @enum {string}
@@ -2059,7 +2071,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegisteredAddress"];
+            };
+        };
         responses: {
             /** @description Removed */
             204: {
@@ -2067,6 +2083,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
             };
             /** @description `unauthenticated` */
             401: {
@@ -2088,6 +2113,24 @@ export interface operations {
             };
             /** @description `notifications_not_set_up` */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `request_too_large` */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unsupported_media_type` */
+            415: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2122,7 +2165,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegisteredAddress"];
+            };
+        };
         responses: {
             /** @description How it went */
             200: {
@@ -2131,6 +2178,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TestAnswer"];
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
             /** @description `unauthenticated` */
@@ -2153,6 +2209,24 @@ export interface operations {
             };
             /** @description `not_subscribed` if this browser is not registered, or `notifications_not_set_up` */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `request_too_large` */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unsupported_media_type` */
+            415: {
                 headers: {
                     [name: string]: unknown;
                 };

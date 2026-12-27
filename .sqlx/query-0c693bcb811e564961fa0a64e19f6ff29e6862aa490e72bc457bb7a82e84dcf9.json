@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM push_subscriptions\n             WHERE session_hash = $1 AND address_hash = $2 AND address <> $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Bytea",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0c693bcb811e564961fa0a64e19f6ff29e6862aa490e72bc457bb7a82e84dcf9"
+}

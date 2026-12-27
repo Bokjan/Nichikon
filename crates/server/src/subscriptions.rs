@@ -5,6 +5,9 @@
 //! another key of this server: whoever sends anything asks the function `usable_push_subscriptions`
 //! (migration `0008`), as [`of_session`] does.
 //!
+//! A session can have several: Safari on a Mac hands its cookies to the web app that is added to the Dock. A browser
+//! names its own with the [`AddressHash`], since the address never goes out again.
+//!
 //! # Locks
 //!
 //! [`register`] locks the user, then the session, as everything does that ends sessions (`api::session`), and
@@ -29,11 +32,15 @@ const MAX_PER_USER: i64 = 20;
 /// Any number that nothing else in this database uses for a lock.
 const LOCK: i64 = 0x7075_7368;
 
+/// SHA-256 of an address exactly as the browser has written it.
+pub(crate) type AddressHash = [u8; 32];
+
 /// What a browser wants to have registered.
 pub(crate) struct Registration {
     pub to: Subscription,
-    /// Of the address as the browser has written it.
-    pub address_hash: [u8; 32],
+    pub address_hash: AddressHash,
+    /// The one that the same browser had before and has given up.
+    pub replaces: Option<AddressHash>,
     /// Of the page that it has open.
     pub origin: String,
 }
@@ -56,14 +63,14 @@ pub(crate) struct Usable {
     pub origin: String,
 }
 
-/// The one of this session. `None` also if the push service is not accepted any more.
+/// Those of this session, without any whose push service is not accepted any more.
 pub(crate) async fn of_session(
     connection: impl PgExecutor<'_>,
     sender: &Sender,
     session: &SessionToken,
     now: Timestamp,
-) -> sqlx::Result<Option<Usable>> {
-    let row = sqlx::query!(
+) -> sqlx::Result<Vec<Usable>> {
+    let rows = sqlx::query!(
         r#"SELECT id AS "id!", address AS "address!", address_hash AS "address_hash!",
                   browser_key AS "browser_key!", browser_secret AS "browser_secret!", origin AS "origin!"
            FROM usable_push_subscriptions($1, $2) WHERE session_hash = $3"#,
@@ -71,9 +78,9 @@ pub(crate) async fn of_session(
         sessions_used_after(now).to_sqlx(),
         &session.hash()
     )
-    .fetch_optional(connection)
+    .fetch_all(connection)
     .await?;
-    Ok(row.and_then(|row| {
+    let usable = rows.into_iter().filter_map(|row| {
         let to = Subscription {
             address: sender.address(&row.address).ok()?,
             keys: BrowserKeys::restore(&row.browser_key, &row.browser_secret)?,
@@ -84,13 +91,29 @@ pub(crate) async fn of_session(
             address_hash: row.address_hash,
             origin: row.origin,
         })
-    }))
+    });
+    Ok(usable.collect())
 }
 
-/// Registers the browser of a session. If another session has the same address, it loses that: it is the same
+/// The one of this session that has this address.
+pub(crate) async fn find(
+    connection: impl PgExecutor<'_>,
+    sender: &Sender,
+    session: &SessionToken,
+    address: &AddressHash,
+    now: Timestamp,
+) -> sqlx::Result<Option<Usable>> {
+    let own = of_session(connection, sender, session, now).await?;
+    Ok(own.into_iter().find(|own| own.address_hash == address))
+}
+
+/// Registers a browser of a session. If another session has the same address, it loses that: it is the same
 /// browser, in which somebody has logged in anew. If the user has too many, the oldest go.
 ///
-/// Every start of the app does this, so nothing is written if nothing has changed.
+/// One that takes the place of another keeps what that was told, because it is the same browser with the same
+/// notifications on its screen. If several have registered by themselves, each knows only what it was told itself.
+///
+/// Nothing is written if nothing has changed.
 pub(crate) async fn register(
     pool: &PgPool,
     sender: &Sender,
@@ -99,10 +122,10 @@ pub(crate) async fn register(
     new: &Registration,
     now: Timestamp,
 ) -> sqlx::Result<Registered> {
-    let known = of_session(pool, sender, session, now).await?;
-    if known.is_some_and(|known| {
-        known.to == new.to && known.address_hash == new.address_hash && known.origin == new.origin
-    }) {
+    let known = find(pool, sender, session, &new.address_hash, now).await?;
+    let is_known = known.is_some_and(|known| known.to == new.to && known.origin == new.origin);
+    let old = new.replaces.filter(|old| *old != new.address_hash);
+    if is_known && old.is_none() {
         return Ok(Registered::Before);
     }
 
@@ -138,6 +161,29 @@ pub(crate) async fn register(
     )
     .execute(&mut *tx)
     .await?;
+    if let Some(old) = old {
+        sqlx::query!(
+            "UPDATE push_subscriptions SET address = $3, address_hash = $4
+             WHERE session_hash = $1 AND address_hash = $2
+               AND NOT EXISTS (SELECT FROM push_subscriptions WHERE address = $3)",
+            &session.hash(),
+            &old,
+            address,
+            &new.address_hash
+        )
+        .execute(&mut *tx)
+        .await?;
+        // Only if the new one was there already.
+        sqlx::query!(
+            "DELETE FROM push_subscriptions
+             WHERE session_hash = $1 AND address_hash = $2 AND address <> $3",
+            &session.hash(),
+            &old,
+            address
+        )
+        .execute(&mut *tx)
+        .await?;
+    }
     let (key, secret) = new.to.keys.expose();
     // With another key of this server, the browser could not get anything until now.
     sqlx::query!(
@@ -145,8 +191,8 @@ pub(crate) async fn register(
              (session_hash, address, address_hash, browser_key, browser_secret, origin, server_key,
               registered_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-         ON CONFLICT (session_hash) DO UPDATE
-         SET address = excluded.address, address_hash = excluded.address_hash,
+         ON CONFLICT (address) DO UPDATE
+         SET address_hash = excluded.address_hash,
              browser_key = excluded.browser_key, browser_secret = excluded.browser_secret,
              origin = excluded.origin, server_key = excluded.server_key,
              registered_at = CASE WHEN old.server_key = excluded.server_key
@@ -166,10 +212,10 @@ pub(crate) async fn register(
         "DELETE FROM push_subscriptions WHERE id IN (
              SELECT p.id FROM push_subscriptions p JOIN sessions s ON s.token_hash = p.session_hash
              WHERE s.user_id = $1
-             ORDER BY p.session_hash = $2 DESC, p.registered_at DESC, p.id DESC OFFSET $3
+             ORDER BY p.address = $2 DESC, p.registered_at DESC, p.id DESC OFFSET $3
          )",
         user.0,
-        &session.hash(),
+        address,
         MAX_PER_USER
     )
     .execute(&mut *tx)
@@ -178,11 +224,16 @@ pub(crate) async fn register(
     Ok(Registered::Now)
 }
 
-/// Ends the subscription of a session. Returns whether there was one.
-pub(crate) async fn remove(pool: &PgPool, session: &SessionToken) -> sqlx::Result<bool> {
+/// Ends one of a session. Returns whether it was there.
+pub(crate) async fn remove(
+    pool: &PgPool,
+    session: &SessionToken,
+    address: &AddressHash,
+) -> sqlx::Result<bool> {
     let result = sqlx::query!(
-        "DELETE FROM push_subscriptions WHERE session_hash = $1",
-        &session.hash()
+        "DELETE FROM push_subscriptions WHERE session_hash = $1 AND address_hash = $2",
+        &session.hash(),
+        address
     )
     .execute(pool)
     .await?;

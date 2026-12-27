@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE push_subscriptions SET address = $3, address_hash = $4\n             WHERE session_hash = $1 AND address_hash = $2\n               AND NOT EXISTS (SELECT FROM push_subscriptions WHERE address = $3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Bytea",
+        "Text",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a54c5295d70f4023b171de8d65bc2d8d7b9f18aba12342cba862ce32432b5f08"
+}

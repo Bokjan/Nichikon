@@ -1,5 +1,6 @@
 import { take } from '../api/client';
 import { isTemporary } from '../api/errors';
+import { limited } from '../limited';
 import { isIos, isStandalone } from '../pwa/install';
 import { findWorker } from '../pwa/register';
 import type { Session } from '../session/session';
@@ -10,6 +11,9 @@ import { forget, isRemembered, remember } from './memory';
  * Whether this browser gets notifications. Three have to agree on that: the browser, which has the permission of the
  * user, its subscription at its push service, and the server, which has the address of that subscription for this login.
  * Each of them can change without the others.
+ *
+ * The server can have more than one address for a login: Safari on a Mac hands its cookies to the web app that is added
+ * to the Dock. So a browser looks for its own, by its hash, and leaves the others alone.
  */
 
 /** Why this browser can have none, whatever the server says. */
@@ -28,8 +32,8 @@ export type Device =
   | { readonly kind: 'no_worker' }
   /** The browser refuses them, and does not ask any more. */
   | { readonly kind: 'denied' }
-  /** All three agree. */
-  | { readonly kind: 'on' }
+  /** All three agree. `address` is the hash of that of this browser, for the server. */
+  | { readonly kind: 'on'; readonly address: string }
   | {
       readonly kind: 'off';
       /** This user had turned it on here. */
@@ -52,12 +56,18 @@ export class BrowserError extends Error {
   }
 }
 
-/** The browser asks its push service, which it may not reach. It has no limit of its own. */
+/** The browser asks its push service, which it may not reach. */
 const SUBSCRIBE_MS = 30_000;
+/** For everything else that it is asked for. */
+const BROWSER_MS = 10_000;
 /** How long to wait for another tab. */
 const TURN_MS = 20_000;
-/** At the start, everything that is shown comes first. */
+/** At the start, and when the page is shown again, everything that is shown comes first. */
 const START_MS = 3000;
+/** How often it is looked at while the app stays open. */
+const AGAIN_MS = 60 * 60_000;
+/** The same after the first failure. Each one doubles it, since the push service may be asked each time. */
+const RETRY_MS = 60_000;
 
 function obstacle(): Obstacle | null {
   if (!window.isSecureContext) return 'insecure';
@@ -118,23 +128,21 @@ export async function turnOn(
   return inTurn(() => check(session, true));
 }
 
-/** Turns it off. Throws if it is still on. */
-export function turnOff(session: Session): Promise<Device> {
+/** Turns it off for this browser, which has this `address`. Throws if it is still on. */
+export function turnOff(session: Session, address: string): Promise<Device> {
   const { api, signal, account } = session;
   return inTurn(async () => {
     await forget(account.username);
     // One of the two is enough for nothing to arrive any more. The server forgets an address that has gone when it next
-    // sends something there.
-    let failure: unknown = null;
-    await unsubscribe().catch((error) => {
-      failure = error;
-    });
-    await take(api.DELETE('/api/v1/account/push-subscription')).catch((error) => {
-      signal.throwIfAborted();
-      failure = error;
-    });
+    // sends something there. It is told at the same time, and does not wait for a browser that says nothing.
+    const body = { address_hash: address };
+    const results = await Promise.allSettled([
+      take(api.DELETE('/api/v1/account/push-subscription', { body })),
+      unsubscribe(),
+    ]);
+    signal.throwIfAborted();
     const device = await check(session, false);
-    if (device.kind === 'on') throw failure;
+    if (device.kind === 'on') throw results.find((one) => one.status === 'rejected')?.reason;
     return device;
   });
 }
@@ -158,12 +166,18 @@ async function check(session: Session, isWanted: boolean): Promise<Device> {
   if (!worker) return { kind: 'no_worker' };
   const { permission } = Notification;
   if (permission === 'denied') return { kind: 'denied' };
-  const subscription = await worker.pushManager.getSubscription();
+  let subscription: PushSubscription | null;
+  try {
+    subscription = await limited(worker.pushManager.getSubscription(), BROWSER_MS);
+  } catch (error) {
+    return { kind: 'unknown', error };
+  }
   if (permission === 'granted' && subscription) {
-    const isKnown = server.address_hash === (await sha256(subscription.endpoint));
+    const address = await sha256(subscription.endpoint);
+    const isKnown = server.address_hashes.includes(address);
     if (isKnown && isFor(subscription, server.server_key)) {
       await remember(username);
-      return { kind: 'on' };
+      return { kind: 'on', address };
     }
   }
   const wasOn = await isRemembered(username);
@@ -171,15 +185,16 @@ async function check(session: Session, isWanted: boolean): Promise<Device> {
   const off = (error: unknown): Device => ({ kind: 'off', wasOn, asks, error });
   if (asks) return off(isWanted ? new BrowserError('not_allowed') : null);
   if (!wasOn && !isWanted) return off(null);
+  let address: string;
   try {
-    await register(session, worker, server.server_key);
+    address = await register(session, worker, server.server_key, subscription);
   } catch (error) {
     signal.throwIfAborted();
     // It may have worked all the same.
     return isTemporary(error) ? { kind: 'unknown', error } : off(error);
   }
   await remember(username);
-  return { kind: 'on' };
+  return { kind: 'on', address };
 }
 
 /** Old browsers do not say for which key it is. */
@@ -190,20 +205,24 @@ function isFor({ options }: PushSubscription, serverKey: string): boolean {
 
 /**
  * Always with a new subscription. The server may not know the old one because its push service has given it up, which
- * the browser does not notice, and one for another key cannot be used at all.
+ * the browser does not notice, and one for another key cannot be used at all. Returns the hash of the new address.
  */
 async function register(
   { api, signal }: Session,
   { pushManager }: ServiceWorkerRegistration,
   serverKey: string,
-): Promise<void> {
-  const old = await pushManager.getSubscription();
-  await old?.unsubscribe();
-  signal.throwIfAborted();
+  old: PushSubscription | null,
+): Promise<string> {
   const options = { userVisibleOnly: true, applicationServerKey: serverKey };
-  const subscription = await limited(pushManager.subscribe(options)).catch(() => {
+  let subscription: PushSubscription;
+  try {
+    if (old) await limited(old.unsubscribe(), BROWSER_MS);
+    signal.throwIfAborted();
+    subscription = await limited(pushManager.subscribe(options), SUBSCRIBE_MS);
+  } catch {
+    signal.throwIfAborted();
     throw new BrowserError('no_service');
-  });
+  }
   const keyOf = (name: PushEncryptionKeyName) =>
     toBase64Url(subscription.getKey(name) ?? new ArrayBuffer(0));
   const body = {
@@ -211,45 +230,77 @@ async function register(
     p256dh: keyOf('p256dh'),
     auth: keyOf('auth'),
     origin: window.location.origin,
+    // Goes at once then, and not only when the push service says that nobody is there any more.
+    replaces: old && (await sha256(old.endpoint)),
   };
   try {
     // Is not sent if a logout has begun, which then removes the subscription as well.
     await take(api.PUT('/api/v1/account/push-subscription', { body }));
   } catch (error) {
-    if (!isTemporary(error)) await subscription.unsubscribe().catch(() => {});
+    if (!isTemporary(error)) await limited(subscription.unsubscribe(), BROWSER_MS).catch(() => {});
     throw error;
   }
-}
-
-function limited<T>(work: Promise<T>): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('no answer')), SUBSCRIBE_MS);
-    work.then(resolve, reject).finally(() => clearTimeout(timer));
-  });
+  return sha256(subscription.endpoint);
 }
 
 const find = async () =>
   'serviceWorker' in navigator ? navigator.serviceWorker.getRegistration() : undefined;
 
-async function unsubscribe(): Promise<void> {
-  const subscription = await (await find())?.pushManager?.getSubscription();
-  await subscription?.unsubscribe();
+function unsubscribe(): Promise<void> {
+  const run = async () => {
+    const subscription = await (await find())?.pushManager?.getSubscription();
+    await subscription?.unsubscribe();
+  };
+  return limited(run(), BROWSER_MS);
 }
 
+const isHidden = () => document.visibilityState === 'hidden';
+
 /**
- * After a start or a login, puts right what has come apart, without being noticed. Asks nobody anything unless this user
- * has turned it on here and the browser still allows it. Returns a function that calls it off.
+ * Puts right what has come apart, without being noticed: after a start or a login, and again when the page is shown
+ * after an hour, or sooner if that has failed. An app can stay in the memory of a phone for weeks. Asks nobody anything
+ * unless this user has turned it on here and the browser still allows it. Returns a function that calls it off.
  */
 export function keepDevice(session: Session): () => void {
-  if (obstacle() !== null || Notification.permission !== 'granted') return () => {};
-  const timer = setTimeout(async () => {
+  if (obstacle() !== null) return () => {};
+  let isRunning = false;
+  let last: { readonly at: number; readonly pause: number } | null = null;
+  let retryIn = RETRY_MS;
+
+  const look = async () => {
+    if (isRunning || isHidden() || Notification.permission !== 'granted') return;
+    // Negative if the clock has been set back.
+    const passed = last && Date.now() - last.at;
+    if (last && passed !== null && passed >= 0 && passed < last.pause) return;
+    isRunning = true;
+    let isRight = false;
     try {
-      if (await isRemembered(session.account.username)) await checkDevice(session);
+      if (!(await isRemembered(session.account.username))) return;
+      isRight = (await checkDevice(session)).kind === 'on';
     } catch {
       // The session has ended, or something in the browser is broken. The page about notifications says how it is.
+    } finally {
+      isRunning = false;
     }
-  }, START_MS);
-  return () => clearTimeout(timer);
+    last = { at: Date.now(), pause: isRight ? AGAIN_MS : retryIn };
+    retryIn = isRight ? RETRY_MS : Math.min(retryIn * 2, AGAIN_MS);
+  };
+
+  let timer = setTimeout(look, START_MS);
+  const hear = () => {
+    clearTimeout(timer);
+    if (!isHidden()) timer = setTimeout(look, START_MS);
+  };
+  document.addEventListener('visibilitychange', hear);
+  return () => {
+    clearTimeout(timer);
+    document.removeEventListener('visibilitychange', hear);
+  };
+}
+
+async function closeAll(): Promise<void> {
+  const shown = (await (await find())?.getNotifications()) ?? [];
+  for (const notification of shown) notification.close();
 }
 
 /**
@@ -261,8 +312,7 @@ export async function leaveDevice(): Promise<void> {
   if (obstacle() !== null) return;
   try {
     await inTurn(async () => {
-      const shown = (await (await find())?.getNotifications()) ?? [];
-      for (const notification of shown) notification.close();
+      await limited(closeAll(), BROWSER_MS).catch(() => {});
       await unsubscribe();
     });
   } catch {

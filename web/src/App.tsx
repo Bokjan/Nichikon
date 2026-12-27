@@ -52,7 +52,7 @@ export function App({ store }: { store: SessionStore }) {
 function Screens() {
   const state = useSessionState();
   const session = state.kind === 'in' ? state.session : null;
-  // At each start, and after each login.
+  // At each start, after each login, and now and then while the app stays open.
   useEffect(() => (session ? keepDevice(session) : undefined), [session]);
   useWorkerOrders();
   // Works without a login. It also has to come before the answer to who is logged in, because it removes

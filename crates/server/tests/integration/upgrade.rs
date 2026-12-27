@@ -476,6 +476,72 @@ async fn owners_are_notified_after_the_upgrade_and_viewers_are_not() {
     }
 }
 
+/// Who was registered before stays so, with what was told, and another browser with the same login has a place.
+#[tokio::test]
+async fn a_login_can_have_several_browsers_after_the_upgrade() {
+    with_database_url(async |url| {
+        let mut before = PgConnection::connect(&url).await.unwrap();
+        migrate_to(9, &mut before).await;
+        let browser = |name: &str| {
+            format!(
+                "INSERT INTO push_subscriptions (session_hash, address, address_hash, browser_key,
+                                                 browser_secret, origin, server_key, registered_at)
+                 VALUES (sha256(''), 'https://push.example.com/{name}', sha256('{name}'),
+                         decode(repeat('04', 65), 'hex'), decode(repeat('05', 16), 'hex'),
+                         'https://battery.example.com', 'key', now())"
+            )
+        };
+        let add = format!(
+            "INSERT INTO users (username, password_hash) VALUES ('alice', '');
+             INSERT INTO sites (name) VALUES ('Home');
+             INSERT INTO site_members (site_id, user_id, role) VALUES (1, 1, 'owner');
+             INSERT INTO sessions (token_hash, user_id, created_at, last_used_at)
+             VALUES (sha256(''), 1, now(), now());
+             {};
+             INSERT INTO push_messages (site_id, kind, subscription_id, user_id, event_at, decided_at,
+                                        may_have_arrived)
+             VALUES (1, 'fault', 1, 1, now(), now(), true)",
+            browser("a")
+        );
+        let run = async |connection: &mut PgConnection, query: &str| {
+            let query = sqlx::raw_sql(sqlx::AssertSqlSafe(query.to_owned()));
+            query.execute(connection).await.map(|_| ())
+        };
+        run(&mut before, &add).await.unwrap();
+        assert!(run(&mut before, &browser("b")).await.is_err(), "as it was then");
+        let everything = "SELECT to_jsonb(p) FROM push_subscriptions p
+                          UNION ALL SELECT to_jsonb(m) FROM push_messages m";
+        let of_before: Vec<Value> = sqlx::query_scalar(everything)
+            .fetch_all(&mut before)
+            .await
+            .unwrap();
+        assert_eq!(of_before.len(), 2);
+        before.close().await.unwrap();
+
+        let pool = db::connect(&url).await.unwrap();
+        let of_after: Vec<Value> = sqlx::query_scalar(everything)
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+        assert_eq!(of_after, of_before);
+        let mut connection = pool.acquire().await.unwrap();
+        run(&mut connection, &browser("b")).await.unwrap();
+        // An address still belongs to one browser only.
+        assert!(run(&mut connection, &browser("b")).await.is_err());
+        run(&mut connection, "DELETE FROM sessions").await.unwrap();
+        let left: (i64, i64) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM push_subscriptions), (SELECT count(*) FROM push_messages)",
+        )
+        .fetch_one(&mut *connection)
+        .await
+        .unwrap();
+        assert_eq!(left, (0, 0));
+        drop(connection);
+        pool.close().await;
+    })
+    .await;
+}
+
 /// Who was registered before gets what begins after the upgrade. Everything else stays as it was.
 #[tokio::test]
 async fn what_is_told_has_a_place_after_the_upgrade() {

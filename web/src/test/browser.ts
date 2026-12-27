@@ -25,6 +25,8 @@ export class FakeBrowser {
   /** What happens instead of subscribing. */
   onSubscribe: (() => Promise<void>) | null = null;
   onUnsubscribe: (() => Promise<void>) | null = null;
+  /** What happens before it says which subscription it has. */
+  onLook: (() => Promise<void>) | null = null;
   hasWorker = true;
   /** Titles of the notifications that are still shown. */
   shown: string[] = [];
@@ -77,7 +79,10 @@ export class FakeBrowser {
         },
       })),
     pushManager: {
-      getSubscription: async () => this.#present(),
+      getSubscription: async () => {
+        await this.onLook?.();
+        return this.#present();
+      },
       subscribe: async (options: { applicationServerKey: string; userVisibleOnly: boolean }) => {
         this.calls.push('subscribe');
         if (this.permission !== 'granted') throw new DOMException('', 'NotAllowedError');

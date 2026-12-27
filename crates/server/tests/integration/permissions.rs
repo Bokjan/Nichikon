@@ -15,6 +15,7 @@ use nichikon_server::{
     invitations::{self, Scope},
 };
 use serde_json::{Value, json};
+use sha2::{Digest as _, Sha256};
 use tokio::sync::Mutex;
 
 use crate::{
@@ -222,7 +223,7 @@ POST /account/password
 DELETE /account/sessions
     ended
 GET /account/push-subscription
-    address_hash server_key
+    address_hashes server_key
 POST /account/push-subscription/test
     result
 POST /password-resets/lookup
@@ -730,6 +731,10 @@ impl<'a> World<'a> {
             self.invite(scope, home.owner_id, "x").await.1
         };
         let body = match (row.method, row.path) {
+            // As the browser of everybody has it, see `subscribe`.
+            ("DELETE", "/account/push-subscription") | (_, "/account/push-subscription/test") => {
+                Some(json!({"address_hash": hex::encode(Sha256::digest(""))}))
+            }
             ("GET" | "DELETE", _) => None,
             (_, "/auth/logout" | "/admin/users/{id}/password-reset") => None,
             (_, "/auth/login") => Some(json!({"username": "guest", "password": PASSWORD})),
@@ -763,7 +768,6 @@ impl<'a> World<'a> {
                     json!({"address": address, "p256dh": key, "auth": secret, "origin": self.page()}),
                 )
             }
-            (_, "/account/push-subscription/test") => None,
             (_, "/sites/{id}/notifications") => Some(
                 json!({"fault": true, "islanded": false, "collector_offline": true,
                             "device_not_found": false}),

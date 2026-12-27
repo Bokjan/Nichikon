@@ -84,6 +84,20 @@ it('keeps the old one if the new one cannot be installed, and finds none if ther
   }
 });
 
+it('does not wait for ever for a browser that does not say whether there is a newer one', async () => {
+  const active = new FakeWorker('activated');
+  Object.assign(registration ?? {}, { active, update: () => new Promise(() => {}) });
+  vi.useFakeTimers();
+  registerWorker(true);
+  const search = { found: 'waiting' as unknown };
+  void findWorker().then((found) => (search.found = found));
+  await vi.advanceTimersByTimeAsync(14_000);
+  expect(search.found).toBe('waiting');
+  await vi.advanceTimersByTimeAsync(1000);
+  vi.useRealTimers();
+  expect(search.found).toBe(registration);
+});
+
 it('finds none where there is none, or where it is forbidden', async () => {
   registration = undefined;
   expect((await find()).found).toBeNull();
