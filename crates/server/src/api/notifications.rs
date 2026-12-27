@@ -281,7 +281,7 @@ pub async fn test_subscription(
     let message = Message::new(notification.to_text(), "test".to_owned(), TEST_TTL)?;
     let result = match timeout(TURN_PATIENCE, sender.turn(&own.to.address)).await {
         Ok(turn) => {
-            let outcome = sender.send_now(turn, &own.to, &own.origin, &message).await;
+            let outcome = sender.send_now(turn, &own.to, &message).await;
             log_failure(own.to.address.host(), &outcome);
             match outcome {
                 Outcome::Accepted => TestResult::Accepted,

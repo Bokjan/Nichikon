@@ -748,6 +748,46 @@ async fn nobody_is_told_who_may_not_or_does_not_want_to_know_any_more() {
     .await;
 }
 
+/// For example with a full disk. Everything can be read then, so the message is found again and again.
+#[tokio::test]
+async fn a_message_that_cannot_be_written_down_is_not_tried_without_a_pause() {
+    let log = Log::capture();
+    let configure = |config: &mut ServerConfig| {
+        config.notifications.interval = Duration::from_millis(200);
+    };
+    with_teller(configure, async |server, service| {
+        let (home, alice) = server.home_of("alice", "Home", "Asia/Tokyo").await;
+        let phone = server.phone(alice, "phone").await;
+        server
+            .sql(
+                "CREATE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql AS
+                     $$ BEGIN RAISE EXCEPTION 'no space left' USING ERRCODE = '53100'; END $$;
+                 CREATE TRIGGER refuse BEFORE UPDATE ON push_messages
+                     FOR EACH ROW EXECUTE FUNCTION refuse()",
+            )
+            .await;
+        read(&home, faulty()).await;
+        let failures = || log.text().matches("cannot prepare a notification").count();
+        let start = Instant::now();
+        while failures() < 3 {
+            assert!(start.elapsed() < PATIENCE);
+            sleep(Duration::from_millis(5)).await;
+        }
+        // The first one comes at once.
+        assert!(
+            start.elapsed() >= Duration::from_millis(400),
+            "{:?}",
+            start.elapsed()
+        );
+        assert_eq!(failures(), 3);
+        assert_eq!(service.take().len(), 0);
+        server.sql("DROP TRIGGER refuse ON push_messages").await;
+        let deliveries = receive(service, 1).await;
+        assert_eq!(titles(&phone.read(&deliveries)), [FAULT]);
+    })
+    .await;
+}
+
 /// Whoever waits behind others can lose the permission in that time.
 #[tokio::test]
 async fn the_permission_is_asked_for_after_the_turn_has_come() {
@@ -805,6 +845,38 @@ async fn a_start_that_was_not_sent_has_no_end() {
         let end = receive(service, 1).await;
         assert_eq!(titles(&phone.read(&end)), [ISLANDED_OVER]);
         server.wait_for_rows("push_messages", 0).await;
+    })
+    .await;
+}
+
+/// The way out can be blocked without a word, so an attempt can take its whole time without anything being sent.
+#[tokio::test]
+async fn a_start_that_nobody_can_have_got_has_no_end() {
+    with_setting(async |setting| {
+        // Takes connections and never says a word, not even for TLS.
+        let hanging = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let place = [(HOST, hanging.local_addr().unwrap())];
+        let configure = |config: &mut ServerConfig| {
+            config.push_services = PushServices::made_up(place, &setting.service.authority)
+                .with_timeout(Duration::from_millis(100));
+            config.notifications.first_pause = LATER;
+        };
+        setting
+            .run(configure, async |server| {
+                let (home, alice) = server.home_of("alice", "Home", "Asia/Tokyo").await;
+                server.phone(alice, "phone").await;
+                read(&home, faulty()).await;
+                server
+                    .wait_for_rows(
+                        "push_messages WHERE attempts = 1 AND NOT may_have_arrived",
+                        1,
+                    )
+                    .await;
+                read(&home, well()).await;
+                server.wait_for_rows("told_events", 0).await;
+                assert_eq!(server.rows("push_messages").await, 0);
+            })
+            .await;
     })
     .await;
 }
@@ -1311,6 +1383,117 @@ async fn a_collector_that_is_offline_is_told_and_so_is_that_it_is_back() {
                 let _client = online(server, &home, 1).await;
                 let shown = phone.read(&receive(service, 1).await);
                 assert_eq!(titles(&shown), [OFFLINE_OVER]);
+                receive_nothing(service).await;
+            })
+            .await;
+    })
+    .await;
+}
+
+/// If the internet of the server itself fails, every home looks as if it were offline, and nothing can be sent. When
+/// it is back, so are the collectors.
+#[tokio::test]
+async fn it_is_not_told_that_a_collector_is_offline_while_it_is_there() {
+    let configure = |config: &mut ServerConfig| {
+        quick(config);
+        config.notifications.over_for = NEVER;
+    };
+    with_teller(configure, async |server, service| {
+        let (home, _) = server.home("alice", "Asia/Tokyo").await;
+        let phone = server.phone(UserId(1), "phone").await;
+        service.behave(Behaviour::status(503));
+        drop(online(server, &home, 1).await);
+        server
+            .wait_for_rows("push_messages WHERE attempts > 0", 1)
+            .await;
+        let mut client = online(server, &home, 1).await;
+        server
+            .sql("UPDATE devices SET bound_at = now() - interval '1 day'")
+            .await;
+        // Only what was on its way when it came back.
+        server
+            .wait_for_rows("push_messages WHERE NOT may_have_arrived", 1)
+            .await;
+        sleep(LONG).await;
+        service.take();
+        service.behave(Behaviour::status(201));
+        receive_nothing(service).await;
+        assert_eq!(server.rows("told_events").await, 1);
+        // The same browser gets everything else.
+        client.store(vec![islanded().at(recent_minute(0))]).await;
+        let shown = phone.read(&receive(service, 1).await);
+        assert_eq!(titles(&shown), [ISLANDED]);
+        receive_nothing(service).await;
+
+        // It is away again, so it was never over.
+        drop(client);
+        let shown = phone.read(&receive(service, 1).await);
+        assert_eq!(titles(&shown), [OFFLINE]);
+        server
+            .wait_for_rows("push_messages WHERE next_attempt_at IS NULL", 2)
+            .await;
+    })
+    .await;
+}
+
+/// It can come back while a message waits behind others.
+#[tokio::test]
+async fn whether_a_collector_is_there_is_asked_after_the_turn_has_come() {
+    let configure = |config: &mut ServerConfig| {
+        quick(config);
+        config.notifications.over_for = NEVER;
+    };
+    with_teller(configure, async |server, service| {
+        let (home, _) = server.home("alice", "Asia/Tokyo").await;
+        for number in 0..5 {
+            server.phone(UserId(1), &format!("{number}")).await;
+        }
+        service.behave(Behaviour::Silence);
+        drop(online(server, &home, 1).await);
+        receive(service, 4).await;
+        let _client = online(server, &home, 1).await;
+        service.behave(Behaviour::status(201));
+        server
+            .wait_for_rows("push_messages WHERE next_attempt_at IS NULL", 4)
+            .await;
+        receive_nothing(service).await;
+        assert_eq!(server.rows("push_messages WHERE attempts = 0").await, 1);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn an_offline_collector_that_was_not_told_of_and_stays_is_told_of_to_nobody() {
+    with_setting(async |setting| {
+        let service = &setting.service;
+        let mut home = None;
+        service.behave(Behaviour::status(503));
+        setting
+            .run(quick, async |server| {
+                let (new, _) = server.home("alice", "Asia/Tokyo").await;
+                server.phone(UserId(1), "phone").await;
+                drop(online(server, &new, 1).await);
+                server
+                    .wait_for_rows("push_messages WHERE attempts > 0", 1)
+                    .await;
+                home = Some(new);
+            })
+            .await;
+        service.take();
+        service.behave(Behaviour::status(201));
+        setting
+            .run(patient, async |server| {
+                // Expected back after a start.
+                receive_nothing(service).await;
+                assert_eq!(
+                    server
+                        .rows("push_messages WHERE next_attempt_at <= now()")
+                        .await,
+                    1
+                );
+                let _client = online(server, &home.unwrap(), 1).await;
+                server.wait_for_rows("told_events", 0).await;
+                assert_eq!(server.rows("push_messages").await, 0);
                 receive_nothing(service).await;
             })
             .await;

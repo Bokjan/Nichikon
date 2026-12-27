@@ -15,7 +15,6 @@ use tokio::net::TcpListener;
 use crate::push_service::{Behaviour, Browser, HOST, PushService, new_key};
 
 const ADDRESS: &str = "https://push.example.com/send/abc?token=d%2be";
-const PAGE: &str = "https://battery.example.com";
 
 fn sender(services: &PushServices) -> Sender {
     Sender::new(new_key(), services.clone(), Clock::default())
@@ -48,7 +47,7 @@ async fn send_shortly(service: &PushService, behaviour: Behaviour) -> Outcome {
 async fn send_with(service: &PushService, services: PushServices, behaviour: Behaviour) -> Outcome {
     service.behave(behaviour);
     let browser = Browser::new().subscription(&services, ADDRESS);
-    sender(&services).send(&browser, PAGE, &message("x")).await
+    sender(&services).send(&browser, &message("x")).await
 }
 
 #[tokio::test]
@@ -60,10 +59,7 @@ async fn a_browser_can_read_what_was_sent_to_it() {
     let to = browser.subscription(&services, ADDRESS);
     let long = "あ".repeat(600);
     for text in ["{\"title\":\"太陽光\"}", &long] {
-        assert_eq!(
-            sender.send(&to, PAGE, &message(text)).await,
-            Outcome::Accepted
-        );
+        assert_eq!(sender.send(&to, &message(text)).await, Outcome::Accepted);
     }
 
     let [first, second] = service.take().try_into().ok().unwrap();
@@ -193,10 +189,10 @@ async fn a_service_that_does_not_answer_is_given_up() {
     let services = PushServices::made_up([(HOST, address)], &service.authority);
     let services = services.with_timeout(SHORT);
     let to = Browser::new().subscription(&services, ADDRESS);
-    let outcome = sender(&services).send(&to, PAGE, &message("x")).await;
-    assert_eq!(outcome, unreachable(Cause::Timeout));
+    let outcome = sender(&services).send(&to, &message("x")).await;
+    assert_eq!(outcome, unreachable(Cause::ConnectionTimeout));
     drop(free);
-    let outcome = sender(&services).send(&to, PAGE, &message("x")).await;
+    let outcome = sender(&services).send(&to, &message("x")).await;
     assert_eq!(outcome, unreachable(Cause::Connection));
 }
 
@@ -220,7 +216,7 @@ async fn the_certificate_of_a_push_service_is_checked() {
         ),
     ] {
         let to = Browser::new().subscription(&services, ADDRESS);
-        let outcome = sender(&services).send(&to, PAGE, &message("x")).await;
+        let outcome = sender(&services).send(&to, &message("x")).await;
         assert_eq!(outcome, expected);
     }
     assert_eq!((service.take().len(), other.take().len()), (1, 0));
@@ -238,8 +234,8 @@ async fn each_push_service_gets_four_messages_at_the_same_time() {
     let to =
         [HOST, OTHER].map(|host| browser.subscription(&services, &format!("https://{host}/a")));
     let text = message("x");
-    let first = join_all((0..10).map(|_| sender.send(&to[0], PAGE, &text)));
-    let second = join_all((0..3).map(|_| sender.send(&to[1], PAGE, &text)));
+    let first = join_all((0..10).map(|_| sender.send(&to[0], &text)));
+    let second = join_all((0..3).map(|_| sender.send(&to[1], &text)));
     let release = async {
         while service.most_at_once() < 7 {
             tokio::time::sleep(Duration::from_millis(5)).await;

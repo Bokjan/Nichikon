@@ -23,6 +23,7 @@ use hyper_util::rt::TokioIo;
 use jiff::{Timestamp, fmt::rfc2822::DateTimeParser};
 use rustls::{ClientConfig, crypto::CryptoProvider, pki_types::ServerName};
 use tokio::{
+    io::{AsyncRead, AsyncWrite},
     select,
     sync::{OwnedSemaphorePermit, Semaphore},
     time::{Instant, timeout_at},
@@ -120,8 +121,8 @@ pub enum Outcome {
         /// What it says about it.
         reason: Option<Reason>,
     },
-    /// There was no answer. In rare cases the push service has the message nevertheless, so the browser can
-    /// get it twice if it is sent again.
+    /// There was no answer. If the message [may have arrived](Cause::may_have_arrived) nevertheless, the
+    /// browser can get it twice when it is sent again.
     Unreachable(Cause),
 }
 
@@ -132,16 +133,34 @@ pub enum Cause {
     Name,
     /// The name leads to an address that is not one of the internet.
     NotPublic,
-    /// Nothing accepted a connection.
+    /// Nothing accepted a connection, or it broke before the message was sent.
     Connection,
+    /// The name, the connection and TLS took too long together, so nothing of the message was sent.
+    ConnectionTimeout,
     /// TLS failed, for example because of the certificate.
     Tls,
-    /// It took too long.
+    /// The message was sent, and the answer took too long.
     Timeout,
-    /// The connection broke, or what came was no answer.
+    /// The message was sent. Then the connection broke, or what came was no answer.
     Answer,
     /// The message could not be encrypted or signed, so it was not sent.
     Cryptography,
+}
+
+impl Cause {
+    /// Whether the push service can have the message all the same. It certainly has not if nothing of the
+    /// request was sent.
+    pub fn may_have_arrived(self) -> bool {
+        match self {
+            Self::Timeout | Self::Answer => true,
+            Self::Name
+            | Self::NotPublic
+            | Self::Connection
+            | Self::ConnectionTimeout
+            | Self::Tls
+            | Self::Cryptography => false,
+        }
+    }
 }
 
 impl fmt::Display for Cause {
@@ -150,6 +169,7 @@ impl fmt::Display for Cause {
             Self::Name => "the name was not found",
             Self::NotPublic => "the name has no public address",
             Self::Connection => "no connection",
+            Self::ConnectionTimeout => "no connection in time",
             Self::Tls => "no secure connection",
             Self::Timeout => "no answer in time",
             Self::Answer => "no valid answer",
@@ -255,38 +275,24 @@ impl Sender {
     }
 
     /// Waits for its turn, and then sends a message on a connection of its own, which takes at most 10 seconds.
-    ///
-    /// `contact` tells the push service who is responsible: the origin of the page that the browser has open,
-    /// or another URL with `https:` or `mailto:`.
-    pub async fn send(&self, to: &Subscription, contact: &str, message: &Message) -> Outcome {
+    pub async fn send(&self, to: &Subscription, message: &Message) -> Outcome {
         let turn = self.turn(&to.address).await;
-        self.send_now(turn, to, contact, message).await
+        self.send_now(turn, to, message).await
     }
 
     /// Like [`send`](Self::send), for somebody who has waited for the [`turn`](Self::turn) already.
-    pub async fn send_now(
-        &self,
-        _turn: Turn,
-        to: &Subscription,
-        contact: &str,
-        message: &Message,
-    ) -> Outcome {
-        let sent = match self.request(to, contact, message) {
+    pub async fn send_now(&self, _turn: Turn, to: &Subscription, message: &Message) -> Outcome {
+        let sent = match self.request(to, message) {
             Ok(request) => self.post(to.address.host(), request).await,
             Err(_) => Err(Cause::Cryptography),
         };
         sent.unwrap_or_else(Outcome::Unreachable)
     }
 
-    fn request(
-        &self,
-        to: &Subscription,
-        contact: &str,
-        message: &Message,
-    ) -> anyhow::Result<Request<Body>> {
+    fn request(&self, to: &Subscription, message: &Message) -> anyhow::Result<Request<Body>> {
         let now = self.clock.now();
         let origin = to.address.origin();
-        let authorization = self.tokens.get(&self.key, origin, contact, now)?;
+        let authorization = self.tokens.get(&self.key, origin, now)?;
         let text = message.text.as_bytes();
         let body = encryption::encrypt(text, MAX_TEXT_BYTES, &to.keys)
             .map_err(|_| anyhow::anyhow!("cannot encrypt"))?;
@@ -309,20 +315,36 @@ impl Sender {
             let stream = self.services.dial(host).await?;
             let name = ServerName::try_from(host.to_owned()).map_err(|_| Cause::Tls)?;
             let stream = self.tls.connect(name, stream).await;
-            let stream = TokioIo::new(stream.map_err(|_| Cause::Tls)?);
-            let connection = http1::Builder::new()
-                .max_buf_size(MAX_HEAD_BYTES)
-                .handshake(stream)
-                .await;
-            connection.map_err(|_| Cause::Answer)
+            stream.map_err(|_| Cause::Tls)
         };
         let connected = timeout_at(deadline, connect).await;
-        let (mut sender, connection) = connected.map_err(|_| Cause::Timeout)??;
+        let stream = connected.map_err(|_| Cause::ConnectionTimeout)??;
+        self.exchange(stream, request, deadline).await
+    }
+
+    /// Sends the request on a new connection, and waits for the answer.
+    async fn exchange(
+        &self,
+        stream: impl AsyncRead + AsyncWrite + Unpin,
+        request: Request<Body>,
+        deadline: Instant,
+    ) -> Result<Outcome, Cause> {
+        // Sends nothing yet.
+        let connection = http1::Builder::new()
+            .max_buf_size(MAX_HEAD_BYTES)
+            .handshake(TokioIo::new(stream))
+            .await;
+        let (mut sender, connection) = connection.map_err(|_| Cause::Connection)?;
 
         let answer = async {
-            let answer = timeout_at(deadline, sender.send_request(request)).await;
+            let answer = timeout_at(deadline, sender.try_send_request(request)).await;
             let answer = answer.map_err(|_| Cause::Timeout)?;
-            let (head, body) = answer.map_err(|_| Cause::Answer)?.into_parts();
+            // Gives the request back if the connection was lost before anything of it was sent.
+            let answer = answer.map_err(|error| match error.message() {
+                Some(_) => Cause::Connection,
+                None => Cause::Answer,
+            });
+            let (head, body) = answer?.into_parts();
             Ok(self.outcome(&head, body, deadline).await)
         };
         // Nothing is sent or received without this. It can end before the answer has been looked at.
@@ -407,6 +429,8 @@ fn pause(headers: &HeaderMap, now: Timestamp) -> Option<Duration> {
 
 #[cfg(test)]
 mod tests {
+    use tokio::io::{AsyncReadExt as _, duplex};
+
     use super::*;
 
     #[test]
@@ -434,6 +458,35 @@ mod tests {
             assert_eq!(pause(text), expected, "{text}");
         }
         assert_eq!(super::pause(&HeaderMap::new(), now), None);
+    }
+
+    /// Whoever gets nothing of a start is not told of the end.
+    #[tokio::test]
+    async fn it_is_known_whether_anything_was_sent_when_a_connection_breaks() {
+        let key = VapidKey::parse(&VapidKey::generate().unwrap()).unwrap();
+        let sender = Sender::new(Arc::new(key), PushServices::default(), Clock::default());
+        let send = async |stream| {
+            let request = Request::post("/a").body(Body::empty()).unwrap();
+            let deadline = Instant::now() + Duration::from_secs(5);
+            sender.exchange(stream, request, deadline).await
+        };
+        let (own, other) = duplex(1024);
+        drop(other);
+        let before = send(own).await.unwrap_err();
+        assert_eq!(
+            (before, before.may_have_arrived()),
+            (Cause::Connection, false)
+        );
+
+        let (own, mut other) = duplex(1024);
+        let break_off = async move {
+            let mut first = [0; 4];
+            other.read_exact(&mut first).await.unwrap();
+            assert_eq!(&first, b"POST");
+        };
+        let (after, ()) = tokio::join!(send(own), break_off);
+        let after = after.unwrap_err();
+        assert_eq!((after, after.may_have_arrived()), (Cause::Answer, true));
     }
 
     #[test]

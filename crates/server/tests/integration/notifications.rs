@@ -617,6 +617,11 @@ async fn an_address_that_is_refused_has_a_code_and_is_not_logged() {
                 ("https://push.example.com:8443/hidden", "invalid_request"),
                 ("https://user:hidden@push.example.com/", "invalid_request"),
                 ("hidden", "invalid_request"),
+                // Too long only once it is parsed.
+                (
+                    &format!("https://{HOST}/hidden{}", "\"".repeat(1900)),
+                    "invalid_request",
+                ),
             ] {
                 let answer = server.register_browser(&cookie, address, &browser).await;
                 answer.assert_error(400, code);

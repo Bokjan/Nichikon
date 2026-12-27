@@ -464,7 +464,7 @@ pub struct Combined {
 }
 
 /// The collector as viewers see it.
-async fn collector(app: &AppState, site: SiteId) -> sqlx::Result<Combined> {
+pub async fn collector(app: &AppState, site: SiteId) -> sqlx::Result<Combined> {
     let rows = sqlx::query!(
         "SELECT id, last_seen_at, device_state, device_state_at FROM collectors
          WHERE site_id = $1 AND revoked_at IS NULL",

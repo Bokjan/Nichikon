@@ -5,6 +5,7 @@
 //!   them together use one connection to the database, so that those for the collectors stay free.
 //! * That a message may have arrived is written down before it is sent, and what became of it afterwards. If the
 //!   program ends in between, it is sent again after the next start.
+//! * That a collector is offline is not said while one is there, see [`Courier::is_held_back`].
 
 use std::{
     collections::{HashMap, HashSet},
@@ -17,7 +18,7 @@ use jiff_sqlx::ToSqlx as _;
 use tokio::{
     select,
     sync::{Mutex, Notify},
-    task::{Id, JoinSet},
+    task::{Id, JoinError, JoinSet},
     time::{sleep, timeout},
 };
 use tracing::{error, info, warn};
@@ -28,8 +29,8 @@ use super::{
 };
 use crate::{
     NotificationTiming, SiteId,
-    api::sessions_used_after,
-    push::{Address, BrowserKeys, Cause, Message, Notification, Outcome, Sender, Subscription},
+    api::{self, ConnectionState, sessions_used_after},
+    push::{Address, BrowserKeys, Message, Notification, Outcome, Sender, Subscription},
     rollup::calendar,
     server::AppState,
     subscriptions,
@@ -64,8 +65,16 @@ struct Due {
 /// A message that may be sent, and all that it takes.
 struct Permitted {
     to: Subscription,
-    origin: String,
     message: Message,
+}
+
+/// What an attempt has left behind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Attempt {
+    /// It is written down what became of the message, so it is not due now, or it is gone.
+    Over,
+    /// Nothing is written down, so the message is still due.
+    Nothing,
 }
 
 /// What is done with a message after an attempt.
@@ -110,7 +119,7 @@ impl Courier {
                         let subscription = due.subscription;
                         if taken.insert(subscription) {
                             let courier = Arc::clone(&courier);
-                            let task = running.spawn(async move { courier.deliver(due).await });
+                            let task = running.spawn(async move { courier.attempt(due).await });
                             busy.insert(task.id(), subscription);
                         }
                     }
@@ -122,17 +131,42 @@ impl Courier {
                 () = new.notified() => {}
                 () = sleep(courier.timing.interval) => {}
                 Some(ended) = running.join_next_with_id() => {
-                    busy.remove(&id_of(ended));
+                    courier.free(&mut running, &mut busy, ended);
                 }
             }
             while let Some(ended) = running.try_join_next_with_id() {
-                busy.remove(&id_of(ended));
+                courier.free(&mut running, &mut busy, ended);
             }
         }
         // Whatever is sent and not written down is sent again. What waits for its turn ends by itself.
         let rest = async { while running.join_next().await.is_some() {} };
         if timeout(courier.farewell, rest).await.is_err() {
             info!("some notifications are sent again after the next start");
+        }
+    }
+
+    /// The browser of an attempt that has ended can get the next message.
+    ///
+    /// If the attempt has written nothing, for whatever reason, the message is still due and would be tried again
+    /// at once, and so on without a pause. So the browser stays busy for a while then.
+    fn free(
+        self: &Arc<Self>,
+        running: &mut JoinSet<Attempt>,
+        busy: &mut HashMap<Id, i64>,
+        ended: Result<(Id, Attempt), JoinError>,
+    ) {
+        let (id, attempt) = ended.unwrap_or_else(|error| (error.id(), Attempt::Nothing));
+        let Some(subscription) = busy.remove(&id) else {
+            return;
+        };
+        if attempt == Attempt::Nothing {
+            let courier = Arc::clone(self);
+            let pause = running.spawn(async move {
+                let pause = sleep(courier.timing.interval);
+                courier.app.shutdown.run_until_cancelled(pause).await;
+                Attempt::Over
+            });
+            busy.insert(pause.id(), subscription);
         }
     }
 
@@ -151,7 +185,7 @@ impl Courier {
         )
         .fetch_all(&self.app.pool)
         .await?;
-        let due = rows.into_iter().filter_map(|row| {
+        let all = rows.into_iter().filter_map(|row| {
             Some(Due {
                 id: row.id,
                 subscription: row.subscription_id,
@@ -165,11 +199,32 @@ impl Courier {
                 address: row.address,
             })
         });
-        Ok(due.collect())
+        // What is held back must not keep the same browser from getting something else.
+        let mut due = Vec::new();
+        for one in all {
+            if !self.is_held_back(&one).await? {
+                due.push(one);
+            }
+        }
+        Ok(due)
+    }
+
+    /// Whether a message says that a collector is offline although one is connected or expected back. If the
+    /// internet of the server itself had failed, every home would be reported otherwise, once it is back.
+    ///
+    /// It waits until the collector is offline again, or until it is decided that this is over, which removes it.
+    /// One that may have arrived is not held back, because its end is told as well.
+    async fn is_held_back(&self, due: &Due) -> sqlx::Result<bool> {
+        if due.kind != Kind::CollectorOffline || due.is_end || due.may_have_arrived {
+            return Ok(false);
+        }
+        let _turn = self.database.lock().await;
+        let known = api::collector(&self.app, due.site).await?;
+        Ok(known.collector.connection != ConnectionState::Offline)
     }
 
     /// Makes one attempt.
-    async fn deliver(&self, due: Due) {
+    async fn attempt(&self, due: Due) -> Attempt {
         let given_up = Next::Done {
             may_have_arrived: due.may_have_arrived,
         };
@@ -182,7 +237,7 @@ impl Courier {
         // It can be a long time until then, so everything else comes after it.
         let turn = select! {
             biased;
-            () = self.app.shutdown.cancelled() => return,
+            () = self.app.shutdown.cancelled() => return Attempt::Nothing,
             turn = self.sender.turn(&address) => turn,
         };
         let now = self.app.clock.now();
@@ -190,6 +245,14 @@ impl Courier {
             due.warn("a notification is given up, because it is too old");
             return self.settle(&due, given_up).await;
         };
+        match self.is_held_back(&due).await {
+            Ok(false) => {}
+            Ok(true) => return Attempt::Nothing,
+            Err(error) => {
+                error!(id = due.id, %error, "cannot find out whether a collector is back");
+                return Attempt::Nothing;
+            }
+        }
         let permitted = match self.permit(&due, now, ttl).await {
             Ok(Some(Ok(permitted))) => permitted,
             Ok(Some(Err(error))) => {
@@ -197,30 +260,26 @@ impl Courier {
                 error!(id, site, %error, "a notification is given up, because it cannot be made");
                 return self.settle(&due, given_up).await;
             }
-            Ok(None) => return,
+            Ok(None) => return Attempt::Over,
             Err(error) => {
                 error!(id = due.id, %error, "cannot prepare a notification");
-                return;
+                return Attempt::Nothing;
             }
         };
-        let Permitted {
-            to,
-            origin,
-            message,
-        } = permitted;
-        let outcome = self.sender.send_now(turn, &to, &origin, &message).await;
+        let Permitted { to, message } = permitted;
+        let outcome = self.sender.send_now(turn, &to, &message).await;
         due.log(to.address.host(), &outcome);
         if outcome == Outcome::Gone {
             // The messages go with it. If the browser has just registered another address, they go there.
-            self.write(|| self.remove(due.subscription, &to.address))
+            return self
+                .write(|| self.remove(due.subscription, &to.address))
                 .await;
-            return;
         }
         let next = next(&self.timing, &due, self.app.clock.now(), &outcome);
         if matches!(next, Next::Done { .. }) && outcome != Outcome::Accepted {
             due.warn("a notification is given up");
         }
-        self.settle(&due, next).await;
+        self.settle(&due, next).await
     }
 
     /// Asks whether the message may still be sent, and writes down that it is. If it may not, it is removed.
@@ -293,14 +352,13 @@ impl Courier {
                     keys: keys.ok_or_else(|| anyhow::anyhow!("the keys cannot be read"))?,
                 },
                 message: Message::new(notification.to_text(), tag.clone(), ttl)?,
-                origin: row.origin.clone(),
             })
         };
         Ok(Some(make()))
     }
 
-    async fn settle(&self, due: &Due, next: Next) {
-        self.write(|| self.try_settle(due, next)).await;
+    async fn settle(&self, due: &Due, next: Next) -> Attempt {
+        self.write(|| self.try_settle(due, next)).await
     }
 
     /// Does nothing if the end has taken the place of the start in the meantime.
@@ -333,7 +391,7 @@ impl Courier {
 
     /// Writes down what became of a message. If that fails, it is tried until the server stops, since the
     /// message would be sent again otherwise.
-    async fn write<F: Future<Output = sqlx::Result<()>>>(&self, write: impl Fn() -> F) {
+    async fn write<F: Future<Output = sqlx::Result<()>>>(&self, write: impl Fn() -> F) -> Attempt {
         let mut has_failed = false;
         loop {
             let result = {
@@ -341,7 +399,7 @@ impl Courier {
                 write().await
             };
             let Err(error) = result else {
-                return;
+                return Attempt::Over;
             };
             if !has_failed {
                 error!(%error, "cannot write down what became of a notification");
@@ -349,7 +407,7 @@ impl Courier {
             has_failed = true;
             let pause = sleep(self.timing.interval);
             if self.app.shutdown.run_until_cancelled(pause).await.is_none() {
-                return;
+                return Attempt::Nothing;
             }
         }
     }
@@ -397,21 +455,15 @@ impl Due {
     }
 }
 
-fn id_of<T>(ended: Result<(Id, T), tokio::task::JoinError>) -> Id {
-    match ended {
-        Ok((id, _)) => id,
-        Err(error) => error.id(),
-    }
-}
-
 /// What to do after an attempt that has ended at `now`.
 fn next(timing: &NotificationTiming, due: &Due, now: Timestamp, outcome: &Outcome) -> Next {
-    // These are the ones after which nobody knows. The others say that the message was not taken.
-    let is_unclear = matches!(
-        outcome,
-        Outcome::Accepted | Outcome::Unreachable(Cause::Timeout | Cause::Answer)
-    );
-    let may_have_arrived = due.may_have_arrived || is_unclear;
+    // An answer with an error says that the message was not taken.
+    let is_maybe_there = match outcome {
+        Outcome::Accepted => true,
+        Outcome::Unreachable(cause) => cause.may_have_arrived(),
+        Outcome::Gone | Outcome::Later { .. } | Outcome::Refused { .. } => false,
+    };
+    let may_have_arrived = due.may_have_arrived || is_maybe_there;
     let asked = match outcome {
         Outcome::Later { after, .. } => after.unwrap_or_default(),
         Outcome::Unreachable(_) => Duration::ZERO,
@@ -457,6 +509,10 @@ fn before(now: Timestamp, time: Duration) -> Timestamp {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{
+        LoginLimits,
+        push::{Cause, PushServices, VapidKey},
+    };
 
     fn ts(second: i64) -> Timestamp {
         Timestamp::from_second(1_800_000_000 + second).unwrap()
@@ -536,7 +592,12 @@ mod tests {
             (Outcome::Accepted, true),
             (Outcome::Unreachable(Cause::Timeout), true),
             (Outcome::Unreachable(Cause::Answer), true),
+            // Nothing of the message was sent.
+            (Outcome::Unreachable(Cause::Name), false),
+            (Outcome::Unreachable(Cause::NotPublic), false),
             (Outcome::Unreachable(Cause::Connection), false),
+            (Outcome::Unreachable(Cause::ConnectionTimeout), false),
+            (Outcome::Unreachable(Cause::Tls), false),
             (Outcome::Unreachable(Cause::Cryptography), false),
             (later(None), false),
         ] {
@@ -550,6 +611,36 @@ mod tests {
                 assert_eq!(may_have_arrived, expected || before, "{outcome:?}");
             }
         }
+    }
+
+    /// Whatever the reason is, even one that nobody has thought of.
+    #[tokio::test(start_paused = true)]
+    async fn a_browser_waits_after_an_attempt_that_has_written_nothing() {
+        let app = AppState::without_database(LoginLimits::default());
+        let key = VapidKey::parse(&VapidKey::generate().unwrap()).unwrap();
+        let sender = Sender::new(Arc::new(key), PushServices::default(), app.clock);
+        let timing = NotificationTiming::default();
+        let courier = Arc::new(Courier::new(app, Arc::new(sender), timing, Duration::ZERO));
+        let (mut running, mut busy) = (JoinSet::new(), HashMap::new());
+        let over = running.spawn(async { Attempt::Over }).id();
+        let nothing = running.spawn(async { Attempt::Nothing }).id();
+        let broken = running.spawn(async { panic!("on purpose") }).id();
+        busy.extend([(over, 1), (nothing, 2), (broken, 3)]);
+        let start = tokio::time::Instant::now();
+        for _ in 0..3 {
+            let ended = running.join_next_with_id().await.unwrap();
+            courier.free(&mut running, &mut busy, ended);
+        }
+        assert_eq!(
+            busy.values().copied().collect::<HashSet<_>>(),
+            [2, 3].into()
+        );
+        assert_eq!(start.elapsed(), Duration::ZERO);
+        while let Some(ended) = running.join_next_with_id().await {
+            courier.free(&mut running, &mut busy, ended);
+        }
+        assert!(busy.is_empty());
+        assert!((timing.interval..timing.interval * 2).contains(&start.elapsed()));
     }
 
     #[test]

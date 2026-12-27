@@ -65,7 +65,9 @@ use utoipa::{
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 pub(crate) use attempts::Attempts;
-pub(crate) use current::{Combined, ConnectionState, DeviceState, Row as CollectorRow, describe};
+pub(crate) use current::{
+    Combined, ConnectionState, DeviceState, Row as CollectorRow, collector, describe,
+};
 pub(crate) use passwords::Passwords;
 pub(crate) use session::{
     Cookies, delete_expired as delete_expired_sessions, used_after as sessions_used_after,

@@ -41,7 +41,8 @@ pub(super) struct Home {
     pub device_state: DeviceState,
     /// Whether any of its collectors has ever been connected. One that was revoked does not count.
     pub has_collector: bool,
-    /// Whether a collector is connected that was not at the last look, or there was none.
+    /// Whether a collector is connected and none was at the last look, or there was no last look. One that comes
+    /// back beside another is not noticed. What it sends later is old, and does not count as present.
     pub has_just_come_back: bool,
     pub seen: Seen,
     /// Since when it is recorded as offline, and its device as missing.

@@ -188,6 +188,10 @@ impl PushServices {
             return Err(AddressError::Invalid);
         }
         let url = Url::parse(text).map_err(|_| AddressError::Invalid)?;
+        // The parser writes some characters with three. This is what is stored.
+        if url.as_str().len() > MAX_LENGTH {
+            return Err(AddressError::Invalid);
+        }
         let Some(Host::Domain(host)) = url.host() else {
             return Err(AddressError::Invalid);
         };
@@ -375,7 +379,11 @@ mod tests {
     #[test]
     fn everything_that_is_no_plain_address_of_a_host_is_refused() {
         let long = format!("https://fcm.googleapis.com/{}", "a".repeat(MAX_LENGTH));
+        // Each of these becomes three.
+        let grows = format!("https://fcm.googleapis.com/{}", "\"".repeat(MAX_LENGTH / 3));
+        assert!(grows.len() < MAX_LENGTH);
         for text in [
+            &grows,
             "",
             "fcm.googleapis.com",
             "//fcm.googleapis.com/a",
