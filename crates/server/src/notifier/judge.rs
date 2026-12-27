@@ -19,7 +19,10 @@
 use jiff::{SignedDuration, Timestamp};
 
 use super::Kind;
-use crate::api::{ConnectionState, DeviceState, TOLERANCE};
+use crate::{
+    TOLERANCE,
+    presence::{ConnectionState, DeviceState},
+};
 
 /// The times after which something is told.
 #[derive(Debug, Clone, Copy)]

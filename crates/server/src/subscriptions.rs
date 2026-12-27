@@ -20,9 +20,8 @@ use sqlx::{PgExecutor, PgPool};
 
 use crate::{
     SiteId, UserId,
-    api::sessions_used_after,
     push::{Address, BrowserKeys, Sender, Subscription},
-    token::SessionToken,
+    token::{SessionToken, sessions_used_after},
 };
 
 /// Subscriptions of one user. More than anybody has devices; those that are not used any more can stay for

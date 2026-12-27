@@ -29,11 +29,12 @@ use super::{
 };
 use crate::{
     NotificationTiming, SiteId,
-    api::{self, ConnectionState, sessions_used_after},
+    presence::{self, ConnectionState},
     push::{Address, BrowserKeys, Message, Notification, Outcome, Sender, Subscription},
     rollup::calendar,
     server::AppState,
     subscriptions,
+    token::sessions_used_after,
 };
 
 /// Sends what the [`Teller`](super::Teller) has written down.
@@ -219,7 +220,7 @@ impl Courier {
             return Ok(false);
         }
         let _turn = self.database.lock().await;
-        let known = api::collector(&self.app, due.site).await?;
+        let known = presence::collector(&self.app, due.site).await?;
         Ok(known.collector.connection != ConnectionState::Offline)
     }
 

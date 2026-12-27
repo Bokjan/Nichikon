@@ -27,13 +27,14 @@ use utoipa::ToSchema;
 
 use super::{
     access::SiteAccess,
-    current::{Collector, Condition, Reading, Snapshot, snapshot},
+    current::{Condition, Reading, Snapshot, snapshot},
     error::{ApiError, ErrorBody, ErrorCode},
     estimate::Estimate,
 };
 use crate::{
     SiteId, UserId,
     hub::{AccessChanges, Hub, Readings, TimedReading},
+    presence::Collector,
     server::{AppState, ConnectionEnd},
 };
 
@@ -377,10 +378,11 @@ mod tests {
     use crate::{
         LiveTiming,
         api::{
-            current::{ConnectionState, DeviceState, Grid},
+            current::Grid,
             estimate::{Estimate, EstimateKind},
         },
         hub::ClockReference,
+        presence::{ConnectionState, DeviceState},
     };
 
     use ConnectionState::{Connecting, Offline, Online};

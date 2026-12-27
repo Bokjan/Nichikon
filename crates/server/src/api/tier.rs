@@ -9,10 +9,6 @@ use crate::{
     partitions::{self, ROLLUP_15M, SAMPLES_1M},
 };
 
-/// So much time without readings is not worth mentioning. It is enough for those that are lost when a
-/// collector is started again or the network fails for a moment.
-pub const TOLERANCE: SignedDuration = SignedDuration::from_mins(3);
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tier {
     Minute,

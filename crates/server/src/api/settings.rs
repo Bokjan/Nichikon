@@ -9,7 +9,7 @@ use utoipa::ToSchema;
 
 use super::{
     access::{self, LastNumber, OwnerAccess},
-    current::{self, ConnectionState, DeviceState},
+    current,
     error::{ApiError, ErrorBody, ErrorCode},
     sites::NOBODY,
 };
@@ -18,6 +18,7 @@ use crate::{
     accounts::{self, Site},
     collector::device::{self, Switched},
     hub::{self, Refusal, SeenDevice, TimedReading},
+    presence::{ConnectionState, DeviceState},
     server::AppState,
 };
 

@@ -28,8 +28,8 @@ use tracing::info;
 
 use crate::{
     CollectorId, SiteId,
-    api::{CollectorRow, Combined, ConnectionState, DeviceState, describe},
     hub::Hub,
+    presence::{CollectorRow, Combined, ConnectionState, DeviceState, describe},
     server::AppState,
 };
 

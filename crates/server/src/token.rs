@@ -1,5 +1,6 @@
 use std::fmt;
 
+use jiff::{SignedDuration, Timestamp};
 use sha2::{Digest, Sha256};
 
 /// Lets people and secret scanners recognize a token.
@@ -38,6 +39,14 @@ impl fmt::Debug for Token {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("Token(hidden)")
     }
+}
+
+/// Time without use after which a session ends.
+pub(crate) const SESSION_LIFETIME: SignedDuration = SignedDuration::from_hours(90 * 24);
+
+/// The last use of a session that is valid at this time has to be later than this.
+pub(crate) fn sessions_used_after(now: Timestamp) -> Timestamp {
+    now - SESSION_LIFETIME
 }
 
 /// The credential of a logged-in browser: 256 random bits in hex.

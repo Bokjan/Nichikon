@@ -9,6 +9,7 @@
 //! * [`partitions`] creates monthly partitions and drops expired ones.
 //! * [`health`] finds out whether a running server works.
 //! * [`hub`] keeps the live state in memory: the newest readings, and which collectors are connected.
+//! * `presence` tells how the collectors of a home are, for the screens, the events and the notifications.
 //! * `events` records when a home was offline or its device missing, which later readings would hide.
 //! * [`minutes`] calculates average and extremes of the power within each minute.
 //! * [`accounts`] manages users, sites and collector tokens.
@@ -43,6 +44,7 @@ pub mod minutes;
 mod notifier;
 mod outgoing;
 pub mod partitions;
+mod presence;
 pub mod push;
 pub mod resets;
 pub mod rollup;
@@ -62,6 +64,11 @@ pub use config::{
 pub use server::Server;
 pub use token::{LinkToken, Token};
 pub use weather::WeatherService;
+
+/// So much time without readings is not worth mentioning. It is enough for those that are lost when a
+/// collector is started again or the network fails for a moment. What is older says nothing about the
+/// present.
+pub(crate) const TOLERANCE: jiff::SignedDuration = jiff::SignedDuration::from_mins(3);
 
 /// Identifies a site.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

@@ -5,8 +5,7 @@ use jiff::{SignedDuration, Timestamp};
 use nichikon_protocol::{LIVE_INTERVAL, LIVE_RENEWAL, LIVE_TTL, MAX_BACKFILL, MAX_RECONNECT_PAUSE};
 
 use crate::{
-    Network,
-    api::TOLERANCE,
+    Network, TOLERANCE,
     push::{PushServices, VapidKey},
     weather::WeatherService,
 };

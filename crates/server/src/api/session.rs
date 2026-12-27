@@ -40,7 +40,11 @@ use super::{
     attempts::Name,
     error::{ApiError, ErrorCode},
 };
-use crate::{LinkToken, UserId, invitations, resets, server::AppState, token::SessionToken};
+use crate::{
+    LinkToken, UserId, invitations, resets,
+    server::AppState,
+    token::{SESSION_LIFETIME, SessionToken, sessions_used_after},
+};
 
 /// Name of the cookie. The prefix makes browsers insist on `Secure`, on `Path=/` and on having no
 /// `Domain`, so that no other host of the same domain can set it.
@@ -48,15 +52,8 @@ pub const COOKIE: &str = "__Host-nichikon_session";
 /// Browsers refuse the prefix without `Secure`.
 const INSECURE_COOKIE: &str = "nichikon_session";
 
-/// Time without use after which a session ends.
-const LIFETIME: SignedDuration = SignedDuration::from_hours(90 * 24);
 /// Time after which another use is written down.
 const RENEWAL: SignedDuration = SignedDuration::from_hours(1);
-
-/// The last use of a session that is valid at this time has to be later than this.
-pub fn used_after(now: Timestamp) -> Timestamp {
-    now - LIFETIME
-}
 
 /// How the cookie is written and read.
 #[derive(Debug, Clone, Copy)]
@@ -68,7 +65,7 @@ pub struct Cookies {
 impl Cookies {
     /// The value of `Set-Cookie` for a session that is used now.
     pub fn set(self, token: &SessionToken) -> HeaderValue {
-        self.header(token.expose(), LIFETIME)
+        self.header(token.expose(), SESSION_LIFETIME)
     }
 
     /// The value of `Set-Cookie` that makes the browser forget the session.
@@ -202,7 +199,7 @@ async fn find(
          FROM sessions s JOIN users u ON u.id = s.user_id
          WHERE s.token_hash = $1 AND s.last_used_at > $2",
         &token.hash(),
-        used_after(now).to_sqlx()
+        sessions_used_after(now).to_sqlx()
     )
     .fetch_optional(connection)
     .await?;
@@ -417,7 +414,7 @@ pub async fn end_others(
                RETURNING last_used_at > $3 AS "was_valid!""#,
             user.0,
             &own.hash(),
-            used_after(now).to_sqlx()
+            sessions_used_after(now).to_sqlx()
         )
         .fetch_all(&mut *tx)
         .await?;
@@ -462,7 +459,7 @@ pub async fn delete_expired(pool: &PgPool, now: Timestamp) -> sqlx::Result<()> {
         "DELETE FROM sessions WHERE token_hash IN (
              SELECT token_hash FROM sessions WHERE last_used_at <= $1 FOR UPDATE SKIP LOCKED
          )",
-        used_after(now).to_sqlx()
+        sessions_used_after(now).to_sqlx()
     )
     .execute(pool)
     .await?;

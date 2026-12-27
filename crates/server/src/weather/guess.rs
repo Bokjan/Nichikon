@@ -17,7 +17,7 @@ use sqlx::PgPool;
 use tokio::time::Instant;
 
 use super::Sky;
-use crate::{SiteId, api::TOLERANCE, db::column};
+use crate::{SiteId, TOLERANCE, db::column};
 
 /// Days that are looked back. The sun moves little in this time.
 ///

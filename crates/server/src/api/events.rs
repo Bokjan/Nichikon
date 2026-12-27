@@ -36,9 +36,9 @@ use super::{
     period::{Dates, last_full_minute, parameter, parse_date},
     periods::{self, MAX_DAYS_BY_MINUTE, MAX_PER_KIND, Run, Section, keep_newest},
     sites::NOBODY,
-    tier::{self, TOLERANCE, Tier},
+    tier::{self, Tier},
 };
-use crate::{SiteId, UserId, db, rollup::calendar, server::AppState};
+use crate::{SiteId, TOLERANCE, UserId, db, rollup::calendar, server::AppState};
 
 const MINUTE: SignedDuration = SignedDuration::from_mins(1);
 

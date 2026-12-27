@@ -6,7 +6,7 @@ use nichikon_decoder::Metrics;
 use serde::Serialize;
 use utoipa::ToSchema;
 
-use super::current::DeviceState;
+use crate::{TOLERANCE, presence::DeviceState};
 
 /// Time over which the power of the battery is averaged.
 pub const PERIOD: Duration = Duration::from_secs(15 * 60);
@@ -23,9 +23,6 @@ const MAX_DEVIATION: f64 = 0.5;
 /// Farthest that charging is looked ahead. The sun may have set by then.
 const MAX_MINUTES_TO_FULL: f64 = 3.0 * 60.0;
 const MAX_MINUTES_TO_EMPTY: f64 = 24.0 * 60.0;
-
-/// Age from which on a reading says nothing about the present.
-const MAX_AGE: Duration = Duration::from_secs(3 * 60);
 
 /// When the battery will be empty or full if it goes on as in the last 15 minutes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
@@ -72,7 +69,8 @@ pub fn estimate(situation: Situation) -> Option<Estimate> {
         device,
         DeviceState::NotFound | DeviceState::OtherDeviceFound
     );
-    if !online || is_missing || age > MAX_AGE || powers.len() < MIN_READINGS {
+    let is_old = age > TOLERANCE.unsigned_abs();
+    if !online || is_missing || is_old || powers.len() < MIN_READINGS {
         return None;
     }
     let count = powers.len() as f64;

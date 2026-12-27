@@ -14,12 +14,13 @@ use super::{
     judge::{Decision, Device, Home, Reading, Rules, Seen, Told, What, decide},
 };
 use crate::{
-    CollectorId, NotificationTiming, SiteId,
-    api::{CollectorRow, TOLERANCE, describe, sessions_used_after},
+    CollectorId, NotificationTiming, SiteId, TOLERANCE,
     db::column,
     hub::Hub,
+    presence::{CollectorRow, describe},
     push::Sender,
     server::AppState,
+    token::sessions_used_after,
 };
 
 /// Clocks of collectors can differ by a minute from that of the server. The other one is for delays.
