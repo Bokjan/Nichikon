@@ -67,10 +67,9 @@ A large display stays awake in the full view. Safari and Firefox on a computer h
 
 Candidates in this order. None is promised.
 
-### 1. More notifications
+### 1. Notifications
 
-- A summary of the day before in the morning, and that a report of a month or a year is ready. Both off at first.
-- Only after the [first four](data.md#notifications) have been tried on phones for a while. Then it also shows whether the 10 minutes are right.
+- Whether the 10 minutes of the [four notifications](data.md#notifications) are right shows only after they have been used on phones for a while.
 - If one reading a minute is too slow for faults, the notifications of the device itself may help (question 8).
 - An outage of the server itself cannot be told in this way. That needs somebody else who watches it.
 
@@ -97,6 +96,7 @@ CSV export, notes on days (such as a new appliance) that appear in the charts, i
 | What | Why |
 |---|---|
 | Controlling the device | The project only reads. Advice stays advice |
+| Notifications with a summary of the day before, or that a report is ready | Notifications are for what somebody has to know. Both can be looked up at any time and ask for nothing, and 「現在」 already names new reports in the first 7 days of a month. One every morning could lead people to turn off all of them, also those about faults |
 | Native apps | First see whether Web Push is enough |
 | V2H, devices of other vendors | Cannot be tested |
 | Forecast of the generation | The weather that the server gets is only for the picture on 「現在」, and only for homes with a postal code. A forecast in kWh would also need the direction and slope of the panels, and would be wrong often enough to be blamed for it |
