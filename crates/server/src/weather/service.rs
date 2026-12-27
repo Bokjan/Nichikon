@@ -81,6 +81,18 @@ pub(super) enum Failure {
     Unreadable,
 }
 
+impl Failure {
+    /// Whether it would be the same for every place: the service is not there, does not want to be asked so often or
+    /// at all, or is broken. Only a request that it finds wrong and an answer without weather can depend on the place.
+    pub fn is_of_service(self) -> bool {
+        match self {
+            Self::Unreachable(_) => true,
+            Self::Refused(status) => status != StatusCode::BAD_REQUEST,
+            Self::Unreadable => false,
+        }
+    }
+}
+
 impl fmt::Display for Failure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -312,6 +324,23 @@ mod tests {
         for text in ["", "null", "<html>"] {
             assert_eq!(parse(text.as_bytes(), now), None);
         }
+    }
+
+    #[test]
+    fn most_failures_are_those_of_the_service() {
+        for (status, expected) in [
+            (302, true),
+            (400, false),
+            (403, true),
+            (429, true),
+            (500, true),
+            (503, true),
+        ] {
+            let failure = Failure::Refused(StatusCode::from_u16(status).unwrap());
+            assert_eq!(failure.is_of_service(), expected, "{status}");
+        }
+        assert!(Failure::Unreachable(Cause::Timeout).is_of_service());
+        assert!(!Failure::Unreadable.is_of_service());
     }
 
     #[test]

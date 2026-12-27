@@ -80,7 +80,7 @@ For homes whose owner has entered the postal code, the server asks [Open-Meteo](
 
 - To turn this off, add `WEATHER=off` to `.env` and run `./start.sh <version>`. The weather is then guessed for every home.
 - **It is free only without commercial use** ([terms](https://open-meteo.com/en/terms)), up to 10,000 requests a day. The server makes at most 200 an hour for all homes together, which is enough for 50 places that are watched all the time.
-- If the service cannot be reached, the log says `no weather from the service` and why, and the weather is guessed.
+- If the service cannot be reached, the log says `no weather from the service` and why, once for each attempt after a pause of 5 minutes to an hour. Until then, the weather is guessed.
 
 ## Updating and going back
 

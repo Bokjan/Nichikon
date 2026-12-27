@@ -60,10 +60,18 @@ impl Forecasts {
                 let clock = self.clock;
                 let request = async move {
                     let _permit = turns.acquire().await;
+                    if !turn.may_ask() {
+                        return turn.give_back();
+                    }
                     match service::fetch(&client, turn.cell(), clock.now()).await {
                         Ok(sky) => turn.success(sky),
-                        // Never where.
-                        Err(failure) => warn!(%failure, "no weather from the service"),
+                        // Never where. With the pause for all, one line stands for all of them.
+                        Err(failure) if failure.is_of_service() => {
+                            if turn.failure_of_service() {
+                                warn!(%failure, "no weather from the service");
+                            }
+                        }
+                        Err(failure) => warn!(%failure, "no weather from the service for a place"),
                     }
                 };
                 let shutdown = self.shutdown.clone();

@@ -249,7 +249,8 @@ impl Default for NotificationTiming {
     }
 }
 
-/// How often the weather service is asked, and how long its answers are used. The times are for each place on its own.
+/// How often the weather service is asked, and how long its answers are used. Except for the pauses, the times are for each place on
+/// its own.
 #[derive(Debug, Clone, Copy)]
 pub struct WeatherTiming {
     /// Age up to which the service is not asked again. It has new values every 15 minutes.
@@ -259,7 +260,8 @@ pub struct WeatherTiming {
     /// Longest time that a user waits for the service. It is more than an answer usually takes, and less than what
     /// anybody would call hanging.
     pub wait: Duration,
-    /// Pause after a failure. Each one in a row is twice as long as the last.
+    /// Pause after a failure. Each one in a row is twice as long as the last. It is for all places if the failure is not
+    /// about one of them.
     pub first_pause: Duration,
     /// The longest one.
     pub longest_pause: Duration,

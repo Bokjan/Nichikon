@@ -26,6 +26,8 @@ struct Contents {
     cells: HashMap<Cell, Entry>,
     /// When the last requests began, the oldest first.
     requests: VecDeque<Instant>,
+    /// After failures that are not about a cell.
+    service: Pause,
     /// Whether the log says already that there have been too many.
     is_limit_logged: bool,
 }
@@ -34,11 +36,39 @@ struct Contents {
 struct Entry {
     /// The last weather, and when it was received.
     known: Option<(Instant, Sky)>,
-    /// How often it has failed since then.
-    failures: u32,
-    paused_until: Option<Instant>,
+    /// After failures that are only about this cell.
+    pause: Pause,
     /// Ends when the request that is on its way is over.
     running: Option<watch::Receiver<()>>,
+}
+
+/// The time after failures in which nobody asks.
+#[derive(Default)]
+struct Pause {
+    /// How many there have been in a row.
+    failures: u32,
+    until: Option<Instant>,
+}
+
+impl Pause {
+    fn is_on(&self, now: Instant) -> bool {
+        self.until.is_some_and(|until| now < until)
+    }
+
+    fn extend(&mut self, now: Instant, timing: &WeatherTiming) {
+        let times = 2_u32.saturating_pow(self.failures);
+        let pause = timing.first_pause.saturating_mul(times);
+        self.until = Some(now + pause.min(timing.longest_pause));
+        self.failures += 1;
+    }
+}
+
+/// What has become of a [`Turn`].
+enum End {
+    Success(Sky),
+    FailureOfCell,
+    FailureOfService,
+    NotAsked,
 }
 
 /// What to do for somebody who wants to know the weather.
@@ -68,17 +98,19 @@ impl Cache {
                 return Step::Wait(running.clone());
             }
             let is_fresh = |(received, _): &(Instant, Sky)| now < *received + self.timing.fresh;
-            let is_paused = entry.paused_until.is_some_and(|until| now < until);
-            if entry.known.as_ref().is_some_and(is_fresh) || is_paused {
+            if entry.known.as_ref().is_some_and(is_fresh) || entry.pause.is_on(now) {
                 return Step::Take;
             }
+        }
+        if contents.service.is_on(now) {
+            return Step::Take;
         }
         if !contents.has_room(now, self.timing.requests_per_hour) {
             return Step::Take;
         }
         let forgotten = self.timing.valid.max(2 * self.timing.longest_pause);
         contents.cells.retain(|_, entry| {
-            let last = entry.paused_until.max(entry.known.map(|(at, _)| at));
+            let last = entry.pause.until.max(entry.known.map(|(at, _)| at));
             entry.running.is_some() || last.is_some_and(|last| now < last + forgotten)
         });
         let (over, running) = watch::channel(());
@@ -98,23 +130,32 @@ impl Cache {
         (Instant::now() < received + self.timing.valid).then_some(sky)
     }
 
-    /// `None` stands for a failure.
-    fn finish(&self, cell: Cell, sky: Option<Sky>) {
+    /// Returns whether a new pause for the service has begun.
+    fn finish(&self, cell: Cell, end: End) -> bool {
         let now = Instant::now();
         let mut contents = self.lock();
-        let entry = contents.cells.entry(cell).or_default();
+        let Contents { cells, service, .. } = &mut *contents;
+        let entry = cells.entry(cell).or_default();
         entry.running = None;
-        if let Some(sky) = sky {
-            *entry = Entry {
-                known: Some((now, sky)),
-                ..Entry::default()
-            };
-        } else {
-            let times = 2_u32.saturating_pow(entry.failures);
-            let pause = self.timing.first_pause.saturating_mul(times);
-            entry.paused_until = Some(now + pause.min(self.timing.longest_pause));
-            entry.failures += 1;
+        match end {
+            End::Success(sky) => {
+                *entry = Entry {
+                    known: Some((now, sky)),
+                    ..Entry::default()
+                };
+                // Not by one that began before the pause and was only slower than the one that failed.
+                if !service.is_on(now) {
+                    *service = Pause::default();
+                }
+            }
+            End::FailureOfCell => entry.pause.extend(now, &self.timing),
+            End::FailureOfService if !service.is_on(now) => {
+                service.extend(now, &self.timing);
+                return true;
+            }
+            End::FailureOfService | End::NotAsked => {}
         }
+        false
     }
 
     fn lock(&self) -> MutexGuard<'_, Contents> {
@@ -140,7 +181,7 @@ impl Contents {
 }
 
 /// The right to ask for the weather of one cell. Nobody else does so until it is dropped, which counts as a failure
-/// if there was no [`success`](Self::success). So a request that is broken off blocks nothing.
+/// of this cell if nothing else has been said. So a request that is broken off blocks nothing.
 pub(super) struct Turn {
     cache: Arc<Cache>,
     cell: Cell,
@@ -159,16 +200,37 @@ impl Turn {
         self.over.subscribe()
     }
 
-    pub fn success(mut self, sky: Sky) {
+    /// Whether the service may still be asked. To be looked at after waiting, since another request may have failed
+    /// meanwhile.
+    pub fn may_ask(&self) -> bool {
+        !self.cache.lock().service.is_on(Instant::now())
+    }
+
+    pub fn success(self, sky: Sky) {
+        self.close(End::Success(sky));
+    }
+
+    /// Nobody asks for any cell for some time. Returns whether that is new: of several requests at the same time,
+    /// only the first one that fails counts.
+    pub fn failure_of_service(self) -> bool {
+        self.close(End::FailureOfService)
+    }
+
+    /// The service has not been asked, so nothing is known about it or the cell.
+    pub fn give_back(self) {
+        self.close(End::NotAsked);
+    }
+
+    fn close(mut self, end: End) -> bool {
         self.is_over = true;
-        self.cache.finish(self.cell, Some(sky));
+        self.cache.finish(self.cell, end)
     }
 }
 
 impl Drop for Turn {
     fn drop(&mut self) {
         if !self.is_over {
-            self.cache.finish(self.cell, None);
+            self.cache.finish(self.cell, End::FailureOfCell);
         }
     }
 }
@@ -252,6 +314,44 @@ mod tests {
         ask(&cache, tokyo).unwrap().success(cloudy(10));
         advance(15 * MINUTE).await;
         fail(5).await;
+        assert!(ask(&cache, tokyo).is_some());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_failure_of_the_service_pauses_all_cells() {
+        let cache = cache(|_| {});
+        let [tokyo, sapporo, osaka] = ["1000001", "0600001", "5300001"].map(cell);
+        ask(&cache, osaka).unwrap().success(cloudy(10));
+        advance(15 * MINUTE).await;
+        for minutes in [5, 10, 20, 40, 60, 60] {
+            // Three at the same time. The others began before it was known.
+            let turns = [tokyo, sapporo, osaka].map(|cell| ask(&cache, cell).unwrap());
+            let [first, second, third] = turns;
+            assert!(first.may_ask());
+            assert!(first.failure_of_service());
+            assert!(!second.may_ask() && !second.failure_of_service());
+            third.give_back();
+            advance(minutes * MINUTE - Duration::from_millis(1)).await;
+            for cell in [tokyo, sapporo, osaka, cell("9000001")] {
+                assert!(ask(&cache, cell).is_none(), "{minutes}");
+            }
+            advance(Duration::from_millis(1)).await;
+        }
+        // One that failed only for itself pauses no other.
+        drop(ask(&cache, tokyo).unwrap());
+        assert!(ask(&cache, tokyo).is_none());
+
+        // A success ends it, but not while there is a pause.
+        let (slow, failing) = (ask(&cache, sapporo).unwrap(), ask(&cache, osaka).unwrap());
+        assert!(failing.failure_of_service());
+        slow.success(cloudy(20));
+        assert_eq!(cache.usable(sapporo), Some(cloudy(20)));
+        advance(60 * MINUTE - Duration::from_millis(1)).await;
+        assert!(ask(&cache, osaka).is_none());
+        advance(Duration::from_millis(1)).await;
+        ask(&cache, osaka).unwrap().success(cloudy(30));
+        assert!(ask(&cache, tokyo).unwrap().failure_of_service());
+        advance(5 * MINUTE).await;
         assert!(ask(&cache, tokyo).is_some());
     }
 

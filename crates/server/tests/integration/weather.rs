@@ -275,6 +275,7 @@ async fn a_weather_service_with_a_fault_does_no_harm() {
 
 #[tokio::test]
 async fn after_a_failure_the_service_is_left_alone() {
+    let log = Log::capture();
     with_service(
         |_| {},
         async |server, service| {
@@ -286,8 +287,72 @@ async fn after_a_failure_the_service_is_left_alone() {
                 assert_eq!(weather, unknown_at(tokyo()));
             }
             assert_eq!(service.take().len(), 1);
+            // Also for other places.
+            for code in ["0600001", "5300001"] {
+                server.put_code(home.site, &alice, json!(code)).await;
+                server.weather(home.site, &alice).await;
+            }
+            assert!(service.take().is_empty());
         },
     )
+    .await;
+    let log = log.text();
+    let warnings = log.matches("no weather from the service").count();
+    assert!(log.is_empty() || warnings == 1, "{warnings}");
+}
+
+#[tokio::test]
+async fn a_failure_for_one_place_is_not_one_for_the_others() {
+    with_service(
+        |_| {},
+        async |server, service| {
+            let (home, alice) = server.home("alice", "Asia/Tokyo").await;
+            server.put_code(home.site, &alice, json!(CODE)).await;
+            service.behave(Behaviour::status(400));
+            for _ in 0..2 {
+                server.weather(home.site, &alice).await;
+            }
+            assert_eq!(service.take().len(), 1);
+            service.behave(clouds(93));
+            server.put_code(home.site, &alice, json!("0600001")).await;
+            let sapporo = json!({"latitude": 43, "longitude": 141});
+            let weather = server.weather(home.site, &alice).await;
+            assert_eq!(weather, rain_at(sapporo, 93));
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn the_service_gets_only_four_requests_at_the_same_time() {
+    let shorter = |config: &mut ServerConfig| config.weather.wait = Duration::from_millis(500);
+    with_service(shorter, async |server, service| {
+        let (home, alice) = server.home("alice", "Asia/Tokyo").await;
+        let codes = [
+            CODE, "0600001", "5300001", "4600001", "9000001", "1002101", "9070001",
+        ];
+        let mut sites = vec![home.site];
+        for number in 1..codes.len() {
+            let name = format!("Home {number}");
+            let site = create_site(&server.pool, "alice", &name, "Asia/Tokyo").await;
+            sites.push(site.unwrap());
+        }
+        for (site, code) in sites.iter().zip(codes) {
+            server.put_code(*site, &alice, json!(code)).await;
+        }
+        service.behave(Behaviour::Silence);
+        join_all(sites.iter().map(|site| server.weather(*site, &alice))).await;
+        assert_eq!(service.most_at_once(), 4);
+        assert_eq!(service.take().len(), 4);
+
+        // The others get their turn afterwards.
+        service.behave(clouds(20));
+        for site in &sites {
+            assert_eq!(server.weather(*site, &alice).await["source"], "forecast");
+        }
+        assert_eq!(service.most_at_once(), 4);
+        assert_eq!(service.take().len(), 3);
+    })
     .await;
 }
 
