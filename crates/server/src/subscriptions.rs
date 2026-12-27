@@ -18,7 +18,7 @@ use sqlx::{PgExecutor, PgPool};
 use crate::{
     SiteId, UserId,
     api::sessions_used_after,
-    push::{BrowserKeys, Sender, Subscription},
+    push::{Address, BrowserKeys, Sender, Subscription},
     token::SessionToken,
 };
 
@@ -191,11 +191,11 @@ pub(crate) async fn remove(pool: &PgPool, session: &SessionToken) -> sqlx::Resul
 
 /// Ends one that the push service does not know any more, unless the browser has registered another address in
 /// the meantime.
-pub(crate) async fn remove_gone(pool: &PgPool, gone: &Usable) -> sqlx::Result<()> {
+pub(crate) async fn remove_gone(pool: &PgPool, id: i64, address: &Address) -> sqlx::Result<()> {
     sqlx::query!(
         "DELETE FROM push_subscriptions WHERE id = $1 AND address = $2",
-        gone.id,
-        gone.to.address.expose()
+        id,
+        address.expose()
     )
     .execute(pool)
     .await?;

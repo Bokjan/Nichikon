@@ -1,0 +1,15 @@
+{
+  "beginnings": {
+    "fault": "機器に異常が",
+    "islanded": "自立運転",
+    "collector_offline": "コレクターと通信でき",
+    "device_not_found": "蓄電システムが応答し"
+  },
+  "code": { "code": 101, "text": "（コード101）" },
+  "moments": [
+    { "time": "2026-12-27T06:20:59Z", "zone": "Asia/Tokyo", "text": "12月27日（日） 15:20" },
+    { "time": "2026-12-27T15:05:00Z", "zone": "Asia/Tokyo", "text": "12月28日（月） 0:05" },
+    { "time": "2026-07-03T12:00:00Z", "zone": "Europe/Berlin", "text": "7月3日（金） 14:00" },
+    { "time": "2026-01-01T09:07:00Z", "zone": "UTC", "text": "1月1日（木） 9:07" }
+  ]
+}

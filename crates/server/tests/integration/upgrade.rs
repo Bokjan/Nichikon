@@ -475,3 +475,90 @@ async fn owners_are_notified_after_the_upgrade_and_viewers_are_not() {
         .await;
     }
 }
+
+/// Who was registered before gets what begins after the upgrade. Everything else stays as it was.
+#[tokio::test]
+async fn what_is_told_has_a_place_after_the_upgrade() {
+    with_database_url(async |url| {
+        let mut before = PgConnection::connect(&url).await.unwrap();
+        migrate_to(8, &mut before).await;
+        let add = "INSERT INTO users (username, password_hash) VALUES ('alice', '');
+                   INSERT INTO sites (name) VALUES ('Home');
+                   INSERT INTO site_members (site_id, user_id, role, notify_fault, notify_islanded,
+                                             notify_collector_offline, notify_device_not_found)
+                   VALUES (1, 1, 'owner', true, false, true, false);
+                   INSERT INTO sessions (token_hash, user_id, created_at, last_used_at)
+                   VALUES (sha256(''), 1, now(), now());
+                   INSERT INTO push_subscriptions (session_hash, address, address_hash, browser_key,
+                                                   browser_secret, origin, server_key, registered_at)
+                   VALUES (sha256(''), 'https://push.example.com/a', sha256(''),
+                           decode(repeat('04', 65), 'hex'), decode(repeat('05', 16), 'hex'),
+                           'https://battery.example.com', 'key', now());
+                   INSERT INTO devices (site_id, unique_id, bound_at) VALUES (1, 'x', now());
+                   INSERT INTO site_events (site_id, kind, started_at, recorded_at)
+                   VALUES (1, 'collector_offline', now() - interval '1 day', now())";
+        sqlx::raw_sql(add).execute(&mut before).await.unwrap();
+        let everything = "SELECT to_jsonb(m) FROM site_members m
+                          UNION ALL SELECT to_jsonb(p) FROM push_subscriptions p
+                          UNION ALL SELECT to_jsonb(e) FROM site_events e
+                          UNION ALL SELECT to_jsonb(d) FROM devices d";
+        let of_before: Vec<Value> = sqlx::query_scalar(everything)
+            .fetch_all(&mut before)
+            .await
+            .unwrap();
+        before.close().await.unwrap();
+
+        let pool = db::connect(&url).await.unwrap();
+        let of_after: Vec<Value> = sqlx::query_scalar(everything)
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+        assert_eq!(of_after, of_before);
+        let wanted = "SELECT array_agg(wants_notification(m, kind) ORDER BY number)
+                      FROM site_members m,
+                           unnest(ARRAY['fault', 'islanded', 'collector_offline', 'device_not_found',
+                                        'other']) WITH ORDINALITY AS kinds (kind, number)";
+        let wanted: Vec<bool> = sqlx::query_scalar(wanted).fetch_one(&pool).await.unwrap();
+        assert_eq!(wanted, [true, false, true, false, false]);
+
+        let message = "INSERT INTO push_messages (site_id, kind, subscription_id, user_id, event_at,
+                                                  decided_at)
+                       VALUES (1, 'fault', 1, 1, now(), now())";
+        for refused in [
+            "INSERT INTO told_events (site_id, kind, device_id, told_at) VALUES (1, 'other', 1, now())",
+            "INSERT INTO told_events (site_id, kind, told_at) VALUES (1, 'fault', now())",
+            "INSERT INTO told_events (site_id, kind, device_id, told_at)
+             VALUES (1, 'collector_offline', 1, now())",
+            "INSERT INTO push_messages (site_id, kind, subscription_id, user_id, event_at, decided_at)
+             VALUES (1, 'other', 1, 1, now(), now())",
+            // Not a member.
+            "INSERT INTO push_messages (site_id, kind, subscription_id, user_id, event_at, decided_at)
+             VALUES (1, 'fault', 1, 2, now(), now())",
+        ] {
+            let result = sqlx::raw_sql(refused).execute(&pool).await;
+            assert!(result.is_err(), "{refused}");
+        }
+        // What it depends on takes it along.
+        for (ending, is_told) in [
+            ("DELETE FROM sessions", true),
+            ("DELETE FROM site_members", true),
+            ("DELETE FROM sites", false),
+        ] {
+            let mut tx = pool.begin().await.unwrap();
+            let told = "INSERT INTO told_events (site_id, kind, device_id, told_at)
+                        VALUES (1, 'fault', 1, now())";
+            for query in [told, message, ending] {
+                sqlx::raw_sql(query).execute(&mut *tx).await.unwrap();
+            }
+            let left: (i64, i64) = sqlx::query_as(
+                "SELECT (SELECT count(*) FROM told_events), (SELECT count(*) FROM push_messages)",
+            )
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+            assert_eq!(left, (is_told.into(), 0), "{ending}");
+        }
+        pool.close().await;
+    })
+    .await;
+}

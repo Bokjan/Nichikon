@@ -1,0 +1,96 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE push_messages message\n               SET may_have_arrived = true, attempts = attempts + 1,\n                   first_attempt_at = coalesce(first_attempt_at, $4), next_attempt_at = $5\n               FROM usable_push_subscriptions($2, $3) browser, site_members member, sites site\n               WHERE message.id = $1 AND next_attempt_at IS NOT NULL\n                 AND browser.id = message.subscription_id AND browser.user_id = message.user_id\n                 AND member.site_id = message.site_id AND member.user_id = message.user_id\n                 AND wants_notification(member, message.kind)\n                 AND site.id = message.site_id\n               RETURNING message.event_at, message.fault_code, site.name, site.timezone,\n                         browser.address AS \"address!\", browser.browser_key AS \"browser_key!\",\n                         browser.browser_secret AS \"browser_secret!\", browser.origin AS \"origin!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "event_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "push_messages",
+            "name": "event_at"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "fault_code",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "push_messages",
+            "name": "fault_code"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sites",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "timezone",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sites",
+            "name": "timezone"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "address!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "browser_key!",
+        "type_info": "Bytea",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "browser_secret!",
+        "type_info": "Bytea",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "origin!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Timestamptz",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      false,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "fe16e48bc2fe72e838fc10146b075472a5c3b624aac714a67896d16dddf27b1f"
+}

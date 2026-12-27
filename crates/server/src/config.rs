@@ -37,6 +37,8 @@ pub struct ServerConfig {
     pub push_key: Option<Arc<VapidKey>>,
     /// Where notifications may be sent. Nowhere unless it is set, so that no test can send any by accident.
     pub push_services: PushServices,
+    /// When notifications are sent.
+    pub notifications: NotificationTiming,
     /// Source of the current time.
     pub clock: Clock,
     /// Time between two runs of the job that stores the average power of the minutes that are over, and
@@ -72,6 +74,7 @@ impl ServerConfig {
             no_service_worker: false,
             push_key: None,
             push_services: PushServices::default(),
+            notifications: NotificationTiming::default(),
             clock: Clock::default(),
             rollup_interval: Duration::from_secs(5),
             maintenance_interval: Duration::from_secs(60 * 60),
@@ -204,6 +207,37 @@ impl Default for LiveTiming {
             stream_ping: Duration::from_secs(15),
             lost_grace: Duration::from_secs(10),
             start_grace: MAX_RECONNECT_PAUSE + Duration::from_secs(15),
+        }
+    }
+}
+
+/// When something in a home is told with a notification, and how long it is tried to send that.
+#[derive(Debug, Clone, Copy)]
+pub struct NotificationTiming {
+    /// Time between two looks at all homes, and at what is to be sent.
+    pub interval: Duration,
+    /// Time for which a collector has to be offline or a device missing.
+    pub offline_for: Duration,
+    /// Time for which something has to be over, without a break, before that is told. Until then, it counts as
+    /// going on, so what comes and goes is told once.
+    pub over_for: Duration,
+    /// Pause after the first attempt that has failed. Each one is twice as long as the last.
+    pub first_pause: Duration,
+    /// Time since the first attempt after which it is given up.
+    pub patience: Duration,
+    /// Time after which a message is of no use any more, also at the push service.
+    pub validity: Duration,
+}
+
+impl Default for NotificationTiming {
+    fn default() -> Self {
+        Self {
+            interval: Duration::from_secs(5),
+            offline_for: Duration::from_secs(10 * 60),
+            over_for: Duration::from_secs(10 * 60),
+            first_pause: Duration::from_secs(15),
+            patience: Duration::from_secs(60 * 60),
+            validity: Duration::from_secs(24 * 60 * 60),
         }
     }
 }

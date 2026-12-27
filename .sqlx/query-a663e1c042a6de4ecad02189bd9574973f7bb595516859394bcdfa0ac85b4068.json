@@ -1,0 +1,74 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.id, device.id AS \"device?\", device.bound_at AS \"bound_at?\",\n                  offline.started_at AS \"offline_since?\", missing.started_at AS \"missing_since?\"\n           FROM sites s\n           LEFT JOIN devices device ON device.site_id = s.id AND device.released_at IS NULL\n           LEFT JOIN site_events offline ON offline.site_id = s.id AND offline.ended_at IS NULL\n               AND offline.kind = 'collector_offline'\n           LEFT JOIN site_events missing ON missing.site_id = s.id AND missing.ended_at IS NULL\n               AND missing.kind = 'device_not_found'\n           ORDER BY s.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "sites",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "device?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "devices",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "bound_at?",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "devices",
+            "name": "bound_at"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "offline_since?",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "site_events",
+            "name": "started_at"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "missing_since?",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "site_events",
+            "name": "started_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "a663e1c042a6de4ecad02189bd9574973f7bb595516859394bcdfa0ac85b4068"
+}

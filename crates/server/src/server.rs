@@ -21,14 +21,14 @@ use nichikon_protocol::COLLECTOR_PATH;
 use sqlx::{PgPool, postgres::PgListener};
 use tokio::{
     net::{TcpListener, TcpStream},
-    sync::Mutex,
+    sync::{Mutex, Notify},
     time::{MissedTickBehavior, interval, sleep, timeout},
 };
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
 use tracing::{debug, error, info, warn};
 
 use crate::{
-    Clock, ConnectionLimits, ServerConfig, SiteId,
+    Clock, ConnectionLimits, NotificationTiming, ServerConfig, SiteId,
     accounts::{self, CHANGED_CHANNEL},
     api::{self, Attempts, Cookies, Passwords, Streams},
     client::{Peer, RefusalLog, TrustedProxies},
@@ -37,6 +37,7 @@ use crate::{
     hub::Hub,
     invitations,
     minutes::{self, Finished, Minutes},
+    notifier::{Courier, Teller},
     partitions, push, resets, rollup,
 };
 
@@ -226,6 +227,24 @@ impl Server {
             config.event_interval,
             config.event_tolerance,
         ));
+        if let Some(sender) = &app.push {
+            let new = Arc::new(Notify::new());
+            tasks.spawn(run_teller(
+                app.clone(),
+                Arc::clone(sender),
+                config.notifications,
+                Arc::clone(&new),
+            ));
+            // The rest of the time is for everything else, and for writing down what became of them.
+            let farewell = config.shutdown_timeout / 2;
+            let courier = Courier::new(
+                app.clone(),
+                Arc::clone(sender),
+                config.notifications,
+                farewell,
+            );
+            tasks.spawn(courier.run(new));
+        }
         tasks.spawn(watch_collectors(
             app.clone(),
             config.revocation_check_interval,
@@ -365,6 +384,25 @@ async fn run_events(app: AppState, period: Duration, tolerance: Duration) {
     repeat(&app, period, || async {
         if let Err(error) = recorder.lock().await.run(&app).await {
             error!(%error, "cannot record which homes are offline");
+        }
+    })
+    .await;
+}
+
+/// Decides what users are told, and says so to whoever sends it.
+async fn run_teller(
+    app: AppState,
+    sender: Arc<push::Sender>,
+    timing: NotificationTiming,
+    new: Arc<Notify>,
+) {
+    // As for the events.
+    let teller = Mutex::new(Teller::new(&timing, &app.hub));
+    repeat(&app, timing.interval, || async {
+        match teller.lock().await.run(&app, &sender).await {
+            Ok(true) => new.notify_one(),
+            Ok(false) => {}
+            Err(error) => error!(%error, "cannot look for what is to be told"),
         }
     })
     .await;

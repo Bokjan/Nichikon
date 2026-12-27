@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO push_messages (site_id, kind, subscription_id, user_id, event_at, fault_code,\n                                    decided_at, next_attempt_at)\n         SELECT member.site_id, $2, browser.id, member.user_id, $3, $4, $5, $5\n         FROM usable_push_subscriptions($6, $7) browser\n         JOIN site_members member ON member.user_id = browser.user_id\n         WHERE member.site_id = $1 AND wants_notification(member, $2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Timestamptz",
+        "Int4",
+        "Timestamptz",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5f6b08130037c1d43a1979b9f7e8dab5b602e09eb3568c3e72eab774c0291f7a"
+}

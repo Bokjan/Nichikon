@@ -1,4 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import same from '../../../crates/server/tests/notices.json';
+import { dateIn, formatDay, formatMinute, sideBySide } from '../format';
+import { codeText } from '../history/events';
+import { noticeText } from '../present/condition';
+import { FAULT, ISLANDED, PAST_FAULT, PAST_ISLANDED } from '../present/notices';
 import { HOME } from '../test/server';
 import type { Event } from './useEvents';
 import { inexactText, isKnown, nothingText, recordedText, timeText, titleOf } from './words';
@@ -94,4 +99,34 @@ it('says from when on it knows, by the day at the home, and never that there was
     'これまでのお知らせは、11月24日（火）以降には見つかりませんでした。',
   );
   expect(nothingText(null, '2026-12-24')).toBe('これまでのお知らせは見つかりませんでした。');
+});
+
+/** A notification leads here, so both have to speak of the same thing. The server compares its texts with this file. */
+describe('the words are those of the notifications', () => {
+  it('for what they are about', () => {
+    const titles: Record<Event['kind'], string[]> = {
+      fault: [FAULT.title, PAST_FAULT.title],
+      islanded: [ISLANDED.title, PAST_ISLANDED.title],
+      collector_offline: [noticeText('collector', 'owner').title],
+      device_not_found: [noticeText('device', 'owner').title],
+    };
+    const kinds = Object.keys(titles) as Event['kind'][];
+    expect(kinds.sort()).toEqual(Object.keys(same.beginnings).sort());
+    for (const kind of kinds) {
+      for (const title of [...titles[kind], titleOf(event({ kind }))]) {
+        expect(title.startsWith(same.beginnings[kind]), title).toBe(true);
+      }
+    }
+  });
+
+  it('for the code of a fault', () => {
+    expect(codeText(same.code.code)).toBe(same.code.text);
+  });
+
+  it('for a day and a time', () => {
+    for (const { time, zone, text } of same.moments) {
+      const day = formatDay(dateIn(time, zone));
+      expect(sideBySide(day, formatMinute(time, zone))).toBe(text);
+    }
+  });
 });

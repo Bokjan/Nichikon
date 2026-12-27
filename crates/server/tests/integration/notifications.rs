@@ -18,10 +18,10 @@ use crate::{
 
 const SUBSCRIPTION: &str = "/api/v1/account/push-subscription";
 const TEST: &str = "/api/v1/account/push-subscription/test";
-const PAGE: &str = "https://battery.example.com";
+pub const PAGE: &str = "https://battery.example.com";
 
 /// The address that a browser has at the push service.
-fn address(name: &str) -> String {
+pub fn address(name: &str) -> String {
     format!("https://{HOST}/send/{name}?token=made%2bup")
 }
 
@@ -38,7 +38,7 @@ fn registration(cookie: &str, address: &str, browser: &Browser) -> Request<Strin
 }
 
 impl TestServer {
-    async fn register_browser(&self, cookie: &str, address: &str, browser: &Browser) -> Answer {
+    pub async fn register_browser(&self, cookie: &str, address: &str, browser: &Browser) -> Answer {
         self.request(registration(cookie, address, browser)).await
     }
 

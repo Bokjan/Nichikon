@@ -16,6 +16,7 @@
 //! * [`resets`] manages the links with which users set a new password.
 //! * [`push`] sends notifications to browsers.
 //! * `subscriptions` keeps where they are sent.
+//! * `notifier` decides what is told about a home, and has it sent.
 //! * `api` is what browsers talk to: login, sessions and the data for the screens.
 //! * `web` serves the pages themselves, if the program has been built with the feature `web`.
 //!
@@ -37,6 +38,7 @@ pub mod hub;
 pub mod ingest;
 pub mod invitations;
 pub mod minutes;
+mod notifier;
 pub mod partitions;
 pub mod push;
 pub mod resets;
@@ -49,7 +51,9 @@ mod web;
 
 pub use api::openapi;
 pub use client::Network;
-pub use config::{Clock, ConnectionLimits, LiveTiming, LoginLimits, Retention, ServerConfig};
+pub use config::{
+    Clock, ConnectionLimits, LiveTiming, LoginLimits, NotificationTiming, Retention, ServerConfig,
+};
 pub use server::Server;
 pub use token::{LinkToken, Token};
 

@@ -286,7 +286,7 @@ pub async fn test_subscription(
             match outcome {
                 Outcome::Accepted => TestResult::Accepted,
                 Outcome::Gone => {
-                    subscriptions::remove_gone(&app.pool, &own).await?;
+                    subscriptions::remove_gone(&app.pool, own.id, &own.to.address).await?;
                     TestResult::Ended
                 }
                 Outcome::Later { .. } => TestResult::Busy,

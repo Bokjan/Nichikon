@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE push_messages\n         SET id = DEFAULT, is_end = true, event_at = $3, fault_code = NULL, decided_at = $4,\n             next_attempt_at = $4, first_attempt_at = NULL, attempts = 0, may_have_arrived = false\n         WHERE site_id = $1 AND kind = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f93c44d435219e084db1141df3018359d62521aa8dfd8f7b664d632eca220e38"
+}

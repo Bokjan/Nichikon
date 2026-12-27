@@ -149,7 +149,8 @@ async fn clear_database(admin: &mut PgConnection, name: &str, url: &str) {
     connection.close().await.unwrap();
 }
 
-/// Runs a test with a server. The jobs for rollups and events run only once at the start.
+/// Runs a test with a server. The jobs for rollups, events and notifications run only once at the
+/// start.
 pub async fn with_server(
     configure: impl FnOnce(&mut ServerConfig),
     test: impl AsyncFnOnce(&TestServer),
@@ -167,6 +168,7 @@ pub async fn run_server(
     let mut config = ServerConfig::new("127.0.0.1:0".parse().unwrap(), url);
     config.rollup_interval = Duration::from_secs(3600);
     config.event_interval = Duration::from_secs(3600);
+    config.notifications.interval = Duration::from_secs(3600);
     configure(&mut config);
     let server = Server::bind(config).await.unwrap();
     let (stop, stopped) = oneshot::channel::<()>();

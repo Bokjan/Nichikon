@@ -1,0 +1,84 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT reading.site_id, reading.ts,\n                  latest.taken_at - (latest.ts - reading.ts) AS \"taken_at!\",\n                  reading.fault, reading.fault_code, reading.grid_connection\n           FROM site_latest latest\n           JOIN samples_1m reading ON reading.site_id = latest.site_id AND reading.ts <= latest.ts\n           WHERE reading.ts > $1 AND ($2::bigint IS NULL OR latest.site_id = $2)\n           ORDER BY reading.site_id, reading.ts DESC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "site_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "samples_1m",
+            "name": "site_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "ts",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "samples_1m",
+            "name": "ts"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "taken_at!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "fault",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "samples_1m",
+            "name": "fault"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "fault_code",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "samples_1m",
+            "name": "fault_code"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "grid_connection",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "samples_1m",
+            "name": "grid_connection"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Timestamptz",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "5183b0e31eb2d76309d9b4535a48a2723d1d7e0a385cc3f44d19c1a5ae099ff3"
+}

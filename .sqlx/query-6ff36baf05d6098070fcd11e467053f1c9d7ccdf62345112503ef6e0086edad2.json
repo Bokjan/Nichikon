@@ -1,0 +1,137 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT message.id, subscription_id, site_id, kind, is_end, decided_at, first_attempt_at,\n                    attempts, may_have_arrived, browser.address\n             FROM push_messages message\n             JOIN push_subscriptions browser ON browser.id = message.subscription_id\n             WHERE next_attempt_at IS NOT NULL AND (next_attempt_at <= $1 OR decided_at <= $2)\n             ORDER BY message.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "push_messages",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "subscription_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "push_messages",
+            "name": "subscription_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "site_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "push_messages",
+            "name": "site_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "push_messages",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "is_end",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "push_messages",
+            "name": "is_end"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "decided_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "push_messages",
+            "name": "decided_at"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "first_attempt_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "push_messages",
+            "name": "first_attempt_at"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "attempts",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "push_messages",
+            "name": "attempts"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "may_have_arrived",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "push_messages",
+            "name": "may_have_arrived"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "address",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "push_subscriptions",
+            "name": "address"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "6ff36baf05d6098070fcd11e467053f1c9d7ccdf62345112503ef6e0086edad2"
+}

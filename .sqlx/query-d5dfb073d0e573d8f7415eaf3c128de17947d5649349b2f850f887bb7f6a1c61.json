@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE push_messages SET next_attempt_at = NULL, may_have_arrived = true WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d5dfb073d0e573d8f7415eaf3c128de17947d5649349b2f850f887bb7f6a1c61"
+}
