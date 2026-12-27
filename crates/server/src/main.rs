@@ -398,6 +398,8 @@ fn read_password() -> anyhow::Result<String> {
 
 #[cfg(test)]
 mod tests {
+    use clap::CommandFactory as _;
+
     use super::*;
 
     #[test]
@@ -436,6 +438,33 @@ mod tests {
                 "{text}"
             );
         }
+    }
+
+    /// A line in .env would have no effect otherwise, and without one, another default would count.
+    #[test]
+    fn every_setting_gets_into_the_container_with_its_default() {
+        // The address is in the image, and the other one is not for production.
+        const NOT_PASSED_ON: [&str; 2] = ["LISTEN_ADDR", "INSECURE_COOKIES"];
+        let compose = include_str!("../../../deploy/compose.yaml");
+        let command = Cli::command();
+        let mut compared = 0;
+        for setting in command.get_arguments() {
+            let Some(name) = setting.get_env().and_then(|name| name.to_str()) else {
+                continue;
+            };
+            if NOT_PASSED_ON.contains(&name) {
+                continue;
+            }
+            let start = format!("      {name}: ");
+            let value = compose.lines().find_map(|line| line.strip_prefix(&start));
+            let value = value.unwrap_or_else(|| panic!("{name} is not in compose.yaml"));
+            if let [default] = setting.get_default_values() {
+                let default = default.to_str().unwrap();
+                assert_eq!(value, format!("${{{name}:-{default}}}"));
+                compared += 1;
+            }
+        }
+        assert_eq!(compared, 4);
     }
 
     #[test]

@@ -248,7 +248,7 @@ The history is for looking things up, a report is for reading: one page about a 
 - **Only the program is stored, never data.** No answer of the API and no address is kept, so nothing is left for the next user after a logout. Without a connection there is only the name and the reason, not even an old value or the menu.
 - **The page of the server comes first**, and the stored one only if there is no answer within 3 seconds or an error of 400 or more. Otherwise, an old page would use a new API after every update. 401 and 403 are shown, since they may be the login of a reverse proxy.
 - The service worker (`web/src/worker/`) checks version and content of every file before it stores them, and keeps the files of one former version for tabs that are still open.
-- **If the service worker is broken**, start the server with `--no-service-worker`. Browsers then remove it by themselves, and their registration for notifications with it.
+- **If the service worker is broken**, start the server with `--no-service-worker`, or `NO_SERVICE_WORKER=on` in the [`.env` of the deployment](deployment.md#settings). Browsers then remove it by themselves, and their registration for notifications with it.
 
 **Updates.** Every answer of the API says which version of the pages the server has. If it differs:
 

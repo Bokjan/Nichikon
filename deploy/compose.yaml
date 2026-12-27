@@ -17,6 +17,12 @@ services:
     environment:
       DATABASE_URL: postgres://nichikon:${POSTGRES_PASSWORD:?missing in .env}@nichikon-postgres/nichikon
       TRUSTED_PROXY: ${TRUSTED_PROXY:-}
+      # The defaults are those of the server, which a test in crates/server/src/main.rs compares. An empty
+      # line in .env counts as none.
+      READING_INTERVAL_SECS: ${READING_INTERVAL_SECS:-1}
+      RETENTION_1M_DAYS: ${RETENTION_1M_DAYS:-90}
+      RETENTION_RAW_DAYS: ${RETENTION_RAW_DAYS:-30}
+      RETENTION_15M_DAYS: ${RETENTION_15M_DAYS:-1098}
       NO_SERVICE_WORKER: ${NO_SERVICE_WORKER:-}
       VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
       # On, unless .env has the line. An empty one turns it off too.

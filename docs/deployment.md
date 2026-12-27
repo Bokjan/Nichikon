@@ -66,6 +66,12 @@ The network of this Caddy has fixed addresses, which the server trusts without a
 
 The network of a shared proxy also is the server's way out, which [notifications](#notifications) and the [weather](#weather) need. `docker network inspect --format '{{.Internal}}' <name>` has to say `false`.
 
+## Settings
+
+`.env.example`, which each deployment brings along, explains what can be set. To change one, write the line into `.env` and run `./start.sh <version>` with the version that is running. `docker compose restart` is not enough.
+
+**Shorter times for keeping data delete what is older for good**, at once and by whole months.
+
 ## Notifications
 
 `start.sh` adds `VAPID_PRIVATE_KEY` to `.env` if there is no such line, with the first version that knows it. The key says to the push services who sends, and each browser is registered for it.
