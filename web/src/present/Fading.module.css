@@ -1,0 +1,16 @@
+.fading[data-gone] {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .fading {
+    transition: opacity 4s ease-in-out;
+  }
+
+  /* Browsers that do not know this show it at once. */
+  @starting-style {
+    .fading {
+      opacity: 0;
+    }
+  }
+}

@@ -1,7 +1,8 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Reading } from '../api/client';
+import type { Reading, Weather } from '../api/client';
 import { reading } from '../test/eventSource';
+import { weatherOf } from '../test/server';
 import { FlowCard } from './FlowCard';
 import type { Highest } from './highest';
 import { type Large, PICTURES, pictureOf } from './pictures';
@@ -32,9 +33,11 @@ interface Look {
   isIslanded?: boolean;
   large?: boolean;
   minute?: number;
+  weather?: Weather | null;
 }
 function show(change: Shown = {}, look: Look = {}) {
   const { isStale = false, isIslanded = false, large = false, minute = NOON } = look;
+  const { weather = null } = look;
   return (
     <FlowCard
       reading={change && reading(change)}
@@ -43,6 +46,7 @@ function show(change: Shown = {}, look: Look = {}) {
       minute={minute}
       timeZone="Asia/Tokyo"
       highest={HIGHEST}
+      weather={weather}
       {...(large && { large: LARGE })}
     />
   );
@@ -483,6 +487,155 @@ describe('the scenery', () => {
     const ids = [...document.querySelectorAll('[class*=_scenery_] [id]')].map(({ id }) => id);
     expect(ids.length).toBeGreaterThan(10);
     expect(new Set(ids).size).toBe(ids.length);
+  });
+});
+
+describe('the weather in the scenery', () => {
+  const FORECAST = weatherOf({
+    ...{ source: 'forecast', cloud_cover_percent: 60, precipitation: 'none' },
+    position: { latitude: 35, longitude: 140 },
+  });
+  const NIGHT = Date.parse('2026-12-24T14:00:00Z');
+  const count = (selector: string) => card().querySelectorAll(selector).length;
+  const falls = (what: string) => count(`[data-what="${what}"] [data-layer]`);
+  /** Everything that there is only because of the weather. */
+  const seen = () => ({
+    clouds: count('[class*=_cloud_]'),
+    ceiling: count('[class*=_layer_]'),
+    rain: falls('rain'),
+    snow: falls('snow'),
+  });
+  const NOTHING = { clouds: 0, ceiling: 0, rain: 0, snow: 0 };
+  const credit = () => screen.queryByRole<HTMLAnchorElement>('link');
+  const known = (change: Partial<Weather>) => ({ weather: { ...FORECAST, ...change } });
+
+  it('is not there if nothing is known, with or without an answer', async () => {
+    const { rerender } = await open('scene');
+    const before = card().innerHTML;
+    expect(seen()).toEqual(NOTHING);
+    rerender(show({}, { weather: weatherOf() }));
+    expect(card().innerHTML).toBe(before);
+    expect(credit()).toBeNull();
+  });
+
+  it('differs for each kind of weather and strength', async () => {
+    const { rerender, unmount } = await open('scene', {}, known({ cloud_cover_percent: 0 }));
+    expect(seen()).toEqual(NOTHING);
+    rerender(show({}, known({ cloud_cover_percent: 20 })));
+    const few = seen();
+    expect(few.clouds).toBeGreaterThan(0);
+    rerender(show({}, known({ cloud_cover_percent: 60 })));
+    expect(seen().clouds).toBeGreaterThan(few.clouds);
+    expect(seen().ceiling).toBe(0);
+    unmount();
+    const { rerender: change } = await open('scene', {}, known({ cloud_cover_percent: 95 }));
+    expect(seen()).toEqual({ ...NOTHING, ceiling: 3 });
+    for (const what of ['rain', 'snow'] as const) {
+      const layers = (['light', 'moderate', 'heavy'] as const).map((intensity) => {
+        change(show({}, known({ precipitation: what, intensity })));
+        return falls(what);
+      });
+      expect(layers).toEqual([1, 2, 3]);
+    }
+  });
+
+  it('goes slowly, and is not there any more after that', async () => {
+    const { rerender } = await open('scene', {}, known({ precipitation: 'rain' }));
+    vi.useFakeTimers();
+    rerender(show());
+    expect(falls('rain')).toBe(1);
+    expect(count('[data-gone]')).toBeGreaterThan(0);
+    expect(credit()).not.toBeNull();
+    act(() => vi.advanceTimersByTime(5000));
+    expect(seen()).toEqual(NOTHING);
+    expect(credit()).toBeNull();
+  });
+
+  it('is gone at once with old values', async () => {
+    const { rerender } = await open('scene', {}, known({ precipitation: 'snow' }));
+    expect(seen()).toMatchObject({ ceiling: 3, snow: 1 });
+    rerender(show({}, { ...known({ precipitation: 'snow' }), isStale: true }));
+    expect(seen()).toEqual(NOTHING);
+    expect(credit()).toBeNull();
+  });
+
+  it('never says how bright it is: that is what the power does', async () => {
+    const bright = () =>
+      ['light', 'reflection'].map((name) =>
+        card().querySelector<SVGElement>(`[class*=_${name}_]`)?.style.getPropertyValue('--bright'),
+      );
+    const { rerender } = await open('scene', { pv_power_w: 5000 });
+    const clear = bright();
+    rerender(show({ pv_power_w: 5000 }, known({ cloud_cover_percent: 100 })));
+    expect(bright()).toEqual(clear);
+  });
+
+  it('lets the sun through the clouds if much is generated, and only by day', async () => {
+    const through = () =>
+      Number(
+        card().querySelector<SVGElement>('[class*=_glow_]')?.style.getPropertyValue('--through'),
+      );
+    const grey = known({ cloud_cover_percent: 100 });
+    const { rerender } = await open('scene', { pv_power_w: 5000 }, grey);
+    expect(through()).toBeGreaterThan(0.8);
+    rerender(show({ pv_power_w: 200 }, grey));
+    expect(through()).toBe(0);
+    rerender(show({ pv_power_w: 5000 }, { ...grey, minute: NIGHT }));
+    expect(through()).toBe(0);
+  });
+
+  it('has the sun where it is at the home, also without weather', async () => {
+    const place = () => card().querySelector('[class*=_sun_]')?.getAttribute('cx');
+    const { rerender } = await open('scene');
+    const usual = place();
+    const at = (longitude: number) =>
+      show({}, { weather: weatherOf({ position: { latitude: 35, longitude } }) });
+    rerender(at(130));
+    const west = place();
+    rerender(at(145));
+    // It comes up on the right, and in the east it is later in the day.
+    expect(Number(west)).toBeGreaterThan(Number(usual));
+    expect(Number(place())).toBeLessThan(Number(usual));
+  });
+
+  it('says who it is from only if it is from there and shown', async () => {
+    const { rerender, unmount } = await open('scene', {}, { weather: FORECAST });
+    const link = credit();
+    expect(link?.textContent).toBe('天気：Open-Meteo');
+    expect(link?.href).toBe('https://open-meteo.com/');
+    expect(link?.target).toBe('_blank');
+    expect(link?.rel.split(' ').sort()).toEqual(['noopener', 'noreferrer']);
+    rerender(show({}, known({ cloud_cover_percent: 0 })));
+    expect(credit()).not.toBeNull();
+    unmount();
+    for (const weather of [
+      { ...FORECAST, source: 'generation' as const },
+      { ...FORECAST, cloud_cover_percent: null, precipitation: null },
+    ]) {
+      const { unmount } = await open('scene', {}, { weather });
+      expect(credit()).toBeNull();
+      unmount();
+    }
+    await open('merged', {}, { weather: FORECAST });
+    expect(credit()).toBeNull();
+  });
+
+  it('is nothing for a screen reader but that link', async () => {
+    const { rerender } = await open('scene');
+    const words = spoken();
+    rerender(show({}, { weather: { ...FORECAST, source: 'generation' } }));
+    expect(spoken()).toBe(words);
+    rerender(show({}, known({ precipitation: 'rain' })));
+    expect(spoken().replace('天気：Open-Meteo', '')).toBe(words);
+  });
+
+  it('makes nothing anew for the values of each second', async () => {
+    const { rerender } = await open('scene', {}, known({ precipitation: 'rain' }));
+    const before = [...card().querySelectorAll('*')];
+    rerender(show({ pv_power_w: 90 }, known({ precipitation: 'rain' })));
+    const after = [...card().querySelectorAll('*')];
+    expect(after).toHaveLength(before.length);
+    expect(after.every((element, index) => element === before[index])).toBe(true);
   });
 });
 

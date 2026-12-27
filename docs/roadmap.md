@@ -4,7 +4,7 @@ What is still to be done. As of 2026-12-27.
 
 Done are the reference of the device, collector, server and rollups (stages 0 and 1), login, API and 「現在」 (2a), 「履歴」 (2b), accounts, homes, sharing, administration and the installable app (3), and the [server](deployment.md) with its backup (first part of 4). Since 2026-12-25 the server is in use, with a collector on a Raspberry Pi. The collector is released since 2026-12-27 (v0.1.0).
 
-Added since then are the health of the battery and times without the grid, 「現在」 as a dashboard, comparison with any period, reports of months and years, a choice of pictures for the flows, a menu that can be collapsed, the whole content of the dashboard on a phone, a choice of light or dark, the name 「ひだまり」 with its icon, the page 「お知らせ」 with a record of disconnections, and notifications.
+Added since then are the health of the battery and times without the grid, 「現在」 as a dashboard, comparison with any period, reports of months and years, a choice of pictures for the flows, a menu that can be collapsed, the whole content of the dashboard on a phone, a choice of light or dark, the name 「ひだまり」 with its icon, the page 「お知らせ」 with a record of disconnections, notifications, and the real moon and the weather in 「風景」.
 
 ## Installation of the collector
 
@@ -55,6 +55,7 @@ On real phones, which need HTTPS for the installed app:
 | 「ライセンス」 | iPhone | Can one return from there? |
 | Choosing a period to compare with | iPhone, Android | Does the calendar open after the list of the system, and can it be closed? |
 | 「現在」 with each picture | Android | Does it move smoothly, and does the phone stay cool? On an iPhone it does |
+| 「風景」 while it rains or snows | iPhone, Android, a display on a wall | The same. Does 「天気：Open-Meteo」 open beside the installed app, with a way back? |
 | 「現在」 on the first screen | iPhone, Android | Is the card of the battery whole? Does the bar keep clear of the line for going home? Can the line with the notices be read and opened? |
 | 「お知らせ」 | iPhone, Android | Can the bell be pressed easily? Does its dot go on all devices once the page was opened on one? |
 | Notifications | iPhone, Android, Mac | Does the question come with the press? Does a test arrive, soon and with a sound? Does a press lead to the right page, and what happens to something that was being typed? Do they survive an update of the system, and stop after a logout? On an iPhone, are those closed that are still shown at the logout? |

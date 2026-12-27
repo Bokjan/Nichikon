@@ -28,6 +28,7 @@ import { Notice } from '../present/Notice';
 import { NoticeStrip } from '../present/NoticeStrip';
 import { isReason, lastReadingOf, noticesOf } from '../present/notices';
 import { useToday } from '../present/useToday';
+import { useWeather } from '../present/useWeather';
 import { useSession } from '../session/context';
 import { ErrorBoundary } from './ErrorBoundary';
 import { Heading } from './Heading';
@@ -72,6 +73,8 @@ function Screen({ site, live }: { site: Site; live: LiveSnapshot }) {
   const reading = live.reading?.value ?? null;
   // Here, so that it stays when the layout changes.
   const highest = useHighest(today.power.value, isStale ? null : reading);
+  // Old values are shown without any.
+  const weather = useWeather(site, minute, canFetch && !isStale);
   const { isFull } = useFullView();
   const notices = noticesOf(site, live, condition, minute);
   const hasBand = notices.some(({ text }) => text !== null);
@@ -82,7 +85,7 @@ function Screen({ site, live }: { site: Site; live: LiveSnapshot }) {
   const { date } = useHomeDate(site, minute, canFetch);
   const reports = <NewReports site={site} reports={useNewReports(site, date, canFetch)} />;
   const lastReading = lastReadingOf(live, site, minute);
-  const shown = { site, live, today, minute, isStale, highest, canFetch };
+  const shown = { site, live, today, minute, isStale, highest, weather, canFetch };
   // Before there are any values, the notice is what the screen is about. Paper has no bar at the bottom.
   const isStrip = layout === 'narrow' && !isPaper && !isReason(condition);
   const columns = <Columns {...shown} date={date} hasStrip={isStrip && hasBand} />;

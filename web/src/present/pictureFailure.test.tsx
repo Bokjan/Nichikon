@@ -21,7 +21,7 @@ const READING = reading();
 const HIGHEST = { day: '2026-12-24', solar: 4380, house: 3020 };
 const show = (isStale = false, minute = NOON) => (
   <FlowCard
-    {...{ isStale, minute, highest: HIGHEST }}
+    {...{ isStale, minute, highest: HIGHEST, weather: null }}
     reading={READING}
     isIslanded={false}
     timeZone="Asia/Tokyo"

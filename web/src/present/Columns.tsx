@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import type { Site } from '../api/client';
+import type { Site, Weather } from '../api/client';
 import { dateIn } from '../format';
 import { useNear } from '../layout/near';
 import type { LiveSnapshot } from '../live/connection';
@@ -27,6 +27,8 @@ export interface PresentProps {
   isStale: boolean;
   /** Of today. */
   highest: Highest;
+  /** `null` as long as nothing is known. */
+  weather: Weather | null;
   /** Somebody is looking, and the server can be reached. */
   canFetch: boolean;
 }
@@ -43,7 +45,7 @@ interface Props extends Omit<PresentProps, 'date'> {
  * matters most comes first, and what is far below is only fetched when somebody comes near it.
  */
 export function Columns(props: Props) {
-  const { site, live, today, date, minute, isStale, highest, canFetch, hasStrip } = props;
+  const { site, live, today, date, minute, isStale, highest, weather, canFetch, hasStrip } = props;
   const reading = live.reading?.value ?? null;
   // Everything has its place before anything is known, and a guess is good enough for that.
   const day = date ?? dateIn(minute, site.timezone);
@@ -63,6 +65,7 @@ export function Columns(props: Props) {
           minute={minute}
           timeZone={site.timezone}
           highest={highest}
+          weather={weather}
           className={styles.flow}
         />
         <Battery reading={reading} estimate={live.state?.estimate ?? null} isStale={isStale} />

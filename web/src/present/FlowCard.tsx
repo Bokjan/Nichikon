@@ -1,13 +1,15 @@
 import { memo } from 'react';
-import type { Reading } from '../api/client';
+import type { Reading, Weather } from '../api/client';
 import { modeText, periodText } from '../energy/streams';
 import { sideBySide } from '../format';
 import { ErrorBoundary } from '../pages/ErrorBoundary';
 import ui from '../ui/ui.module.css';
+import { Fading } from './Fading';
 import { Flow } from './Flow';
 import styles from './FlowCard.module.css';
 import { PictureChoice } from './PictureChoice';
 import type { PictureProps } from './pictures';
+import { coverOf } from './scene/cover';
 import { usePicture } from './usePicture';
 
 /** 「電力の流れ」 as the picture that was chosen, with the mode of the device above it. */
@@ -18,7 +20,7 @@ export const FlowCard = memo(function FlowCard(
   },
 ) {
   const { className, ...rest } = props;
-  const { reading, isStale, large } = rest;
+  const { reading, isStale, weather, large } = rest;
   // Also when values come again, as after the connection was lost, and at the latest a minute later.
   const picture = usePicture(`${isStale} ${rest.minute}`);
   const { shown, Show } = picture;
@@ -34,6 +36,7 @@ export const FlowCard = memo(function FlowCard(
           電力の流れ
         </h2>
         <Mode reading={reading} />
+        {shown.hasWeather && !isStale && <Credit weather={weather} />}
         <PictureChoice {...picture} />
       </div>
       {/* If it has a mistake, there is still the first one. */}
@@ -43,6 +46,18 @@ export const FlowCard = memo(function FlowCard(
     </section>
   );
 });
+
+/** Who the weather is from, if it is from others. They ask for a link beside it. */
+function Credit({ weather }: { weather: Weather | null }) {
+  const isTheirs = weather?.source === 'forecast' && coverOf(weather) !== null;
+  return (
+    <Fading isShown={isTheirs} className={styles.credit}>
+      <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">
+        天気：Open-Meteo
+      </a>
+    </Fading>
+  );
+}
 
 function Mode({ reading }: { reading: Reading | null }) {
   const { operation_mode = null, schedule = null } = reading ?? {};

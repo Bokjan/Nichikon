@@ -17,6 +17,7 @@ import type {
   Summary,
   TestResult,
   User,
+  Weather,
 } from '../api/client';
 import { addDays, addMonths } from '../format';
 import { sha256 } from '../notifications/encoding';
@@ -195,6 +196,16 @@ export const settingsOf = (change: Partial<SiteSettings> = {}): SiteSettings => 
   ...change,
 });
 
+/** That of a home of which nothing is known. */
+export const weatherOf = (change: Partial<Weather> = {}): Weather => ({
+  source: null,
+  cloud_cover_percent: null,
+  precipitation: null,
+  intensity: null,
+  position: null,
+  ...change,
+});
+
 /** Stands in for the server at the level of `fetch`: with users, their homes and one cookie. */
 export class FakeServer {
   users: Record<string, { password: string; sites: Site[] }> = {
@@ -223,6 +234,9 @@ export class FakeServer {
   reading: Reading | null = null;
   /** What the owner of a home sees. The home itself is that of the list. */
   settings: Partial<SiteSettings> = {};
+  /** Where the homes are, by their number. */
+  readonly postalCodes = new Map<number, string>();
+  weather: Weather = weatherOf();
   /** What has been sent to change homes, in order. */
   readonly changes: { name: string; body: unknown }[] = [];
   /** What was measured on each day. */
@@ -462,10 +476,13 @@ export class FakeServer {
   async #change(name: string, request: Request, sites: Site[]): Promise<Response | null> {
     const [method, path = ''] = name.split(' ');
     const [isSite, id, what, part] =
-      /^\/api\/v1\/sites(?:\/(\d+)(?:\/(settings|collectors|devices)(?:\/(\d+))?)?)?$/.exec(path) ??
-      [];
-    if (isSite === undefined || (method === 'GET' && what !== 'settings')) return null;
-    const body = method === 'POST' || method === 'PATCH' ? await request.json() : null;
+      /^\/api\/v1\/sites(?:\/(\d+)(?:\/(settings|collectors|devices|postal-code)(?:\/(\d+))?)?)?$/.exec(
+        path,
+      ) ?? [];
+    if (isSite === undefined || (method === 'GET' && what !== 'settings' && what !== 'postal-code'))
+      return null;
+    const hasBody = ['POST', 'PATCH', 'PUT'].includes(method ?? '');
+    const body = hasBody ? await request.json() : null;
     if (method !== 'GET') this.changes.push({ name, body });
     if (id === undefined) {
       if (sites.some((site) => site.name === body.name)) return failure(409, 'name_taken');
@@ -480,6 +497,12 @@ export class FakeServer {
     if (method === 'PATCH') {
       sites[index] = { ...site, name: body.name };
       return json(sites[index]);
+    }
+    if (what === 'postal-code') {
+      if (method === 'GET') return json({ postal_code: this.postalCodes.get(site.id) ?? null });
+      if (method === 'PUT') this.postalCodes.set(site.id, body.postal_code);
+      else this.postalCodes.delete(site.id);
+      return new Response(null, { status: 204 });
     }
     if (method === 'GET') return json(settingsOf({ ...this.settings, site }));
     const credentials = this.settings.credentials ?? [];
@@ -596,6 +619,7 @@ export class FakeServer {
     }
     const now = this.now?.() ?? Date.now();
     if (what === 'periods') return json(this.events);
+    if (what === 'weather') return json(this.weather);
     if (what === 'extent') return json(this.extent);
     if (what === 'power') {
       return json(powerOf(date, { ...this.power, ...this.curves(date, to) }, this.offset, to));

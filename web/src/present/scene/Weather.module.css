@@ -1,0 +1,171 @@
+/*
+ * Clouds, rain and snow in 「風景」. Their colours are those of the hour, from `Scene.module.css`. Only `transform` and
+ * `opacity` move, and nothing has a filter or a shadow, because this can be on a wall all day.
+ */
+
+.all {
+  position: absolute;
+  inset: 0;
+}
+
+.veil {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    to bottom,
+    var(--grey),
+    var(--grey) 45%,
+    color-mix(in oklab, var(--grey) 60%, var(--low))
+  );
+}
+
+.cloud,
+.layer,
+.glow {
+  position: absolute;
+  top: calc(var(--y) * var(--px));
+  left: calc(var(--x) * var(--px));
+  width: calc(var(--w) * var(--px));
+  height: calc(var(--h) * var(--px));
+}
+
+.cloud {
+  fill: var(--cloud);
+}
+
+/* What is farther away is lighter, as the hills are. */
+.layer[data-layer="0"] {
+  fill: var(--grey-far);
+}
+
+.layer[data-layer="1"] {
+  fill: var(--grey-near);
+}
+
+.layer[data-layer="2"] {
+  fill: var(--grey-nearest);
+}
+
+.glow {
+  opacity: var(--through);
+}
+
+/*
+ * It comes out of the clouds below the texts, and beside them a little higher. So no line and no flake is ever behind
+ * a text.
+ */
+.fall {
+  --soft: linear-gradient(to bottom, transparent, #000 calc(28 * var(--px)));
+
+  position: absolute;
+  top: calc(var(--y) * var(--px));
+  left: 0;
+  width: 100%;
+  height: calc(var(--h) * var(--px));
+  overflow: hidden;
+  mask:
+    var(--soft) 0 calc(var(--beside) * var(--px)) / calc(var(--left) * var(--px)) 100% no-repeat,
+    var(--soft) calc(var(--left) * var(--px)) 0 / 100% 100% no-repeat;
+}
+
+.fall:empty {
+  display: none;
+}
+
+.slant {
+  position: absolute;
+  inset: 0;
+}
+
+.fall[data-what="rain"] .slant {
+  transform: skewX(-9deg);
+  transform-origin: 0 100%;
+}
+
+.pattern {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: calc(var(--w) * var(--px));
+  height: calc(var(--h) * var(--px));
+  fill: none;
+  stroke-linecap: round;
+}
+
+.fall[data-what="rain"] .pattern {
+  stroke: var(--rain);
+}
+
+.fall[data-what="snow"] .pattern {
+  stroke: var(--snow);
+}
+
+/* What is farther away is paler. */
+.fall[data-what="rain"] .pattern[data-layer="1"] {
+  opacity: 0.8;
+}
+
+.fall[data-what="rain"] .pattern[data-layer="2"] {
+  opacity: 0.9;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .glow {
+    transition: opacity 1s linear;
+  }
+
+  .cloud,
+  .layer {
+    animation: drift calc(38s + 9s * var(--nth)) ease-in-out calc(-13s * var(--nth)) infinite
+      alternate;
+  }
+
+  .pattern {
+    --time: 0.8s;
+
+    animation: fall var(--time) linear infinite;
+  }
+
+  .fall[data-what="snow"] .pattern {
+    --time: 11s;
+  }
+
+  .fall[data-what="snow"] .pattern[data-layer="2"] {
+    --time: 8.5s;
+  }
+
+  .fall[data-what="snow"] .pattern[data-layer="3"] {
+    --time: 6.5s;
+  }
+
+  .fall[data-what="snow"] .slant {
+    animation: sway 5s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes drift {
+  from {
+    transform: translateX(calc(-9 * var(--px)));
+  }
+
+  to {
+    transform: translateX(calc(9 * var(--px)));
+  }
+}
+
+/* By the height of the pattern, after which it looks as at the beginning. */
+@keyframes fall {
+  to {
+    transform: translateY(calc(var(--high) * var(--px)));
+  }
+}
+
+@keyframes sway {
+  from {
+    transform: translateX(calc(-6 * var(--px)));
+  }
+
+  to {
+    transform: translateX(calc(6 * var(--px)));
+  }
+}

@@ -13,6 +13,7 @@ import { Badge } from '../../ui/Badge';
 import { BatteryFacts, MostToday } from '../beside';
 import { PictureWords } from '../PictureWords';
 import type { PictureProps } from '../pictures';
+import { coverOf, isOvercast } from './cover';
 import { BatteryUnit, Garden, House } from './House';
 import { type Hour, hourAt } from './hour';
 import { Lines } from './Lines';
@@ -23,6 +24,7 @@ import { depthsOf, onWay, placesOf, type Room, round, USUAL_ROOM } from './place
 import styles from './Scene.module.css';
 import { Sky } from './Sky';
 import { Sunlight } from './Sunlight';
+import { Clouds, Fall } from './Weather';
 
 /**
  * The home below the sky of its hour. The power of the sun is light, that of the house is in its windows, and what
@@ -39,6 +41,7 @@ export default function Scene({
   minute,
   timeZone,
   highest,
+  weather,
   large,
 }: PictureProps) {
   const id = useId();
@@ -46,44 +49,60 @@ export default function Scene({
   const depth = useRef<HTMLDivElement>(null);
   const room = useRoom(solar, depth);
   const places = useMemo(() => placesOf(room), [room]);
-  const now = useMemo(() => hourAt(minute, timeZone), [minute, timeZone]);
+  const position = weather?.position ?? undefined;
+  const now = useMemo(() => hourAt(minute, timeZone, position), [minute, timeZone, position]);
   // Old values are of another time, and so the picture has none.
   const hour = isStale ? null : now;
+  const cover = useMemo(() => coverOf(weather), [weather]);
   const powers = reading ?? NO_POWERS;
   const used = usedPower(powers.house_power_w);
   const lamps = isStale ? 0 : lampsOf(used);
   const sunshine = isStale ? 0 : sunshineOf(powers.pv_power_w);
+  const isGrey = cover !== null && isOvercast(cover.clouds);
   const sun = onWay(places, now.sun);
   const isOff = isIslanded && !isStale;
   const { ground, width } = room;
   const { strip } = depthsOf(places);
+  const view = `0 0 ${round(width)} ${round(ground + strip)}`;
   return (
     <div className={styles.whole} data-stale={isStale || undefined}>
       <PictureWords reading={reading} highest={highest} />
-      <svg
+      <div
         className={styles.scenery}
-        viewBox={`0 0 ${round(width)} ${round(ground + strip)}`}
         style={{ ...colorsOf(hour), '--height': round(ground + strip) } as CSSProperties}
-        aria-hidden="true"
       >
-        <Gradients id={id} height={ground + strip} />
-        <Sky {...{ id, places, hour, sunshine }} />
-        <Neighbourhood places={places} />
-        <Pole places={places} isOff={isOff} />
-        <House
-          {...{ id, places, lamps, sunshine }}
-          isNight={hour?.isDay === false}
-          sunSide={sun.x < places.house.x ? 'left' : 'right'}
-        />
-        <Garden places={places} />
-        <BatteryUnit
-          places={places}
-          percent={reading?.soc_percent ?? null}
-          change={isStale ? 'none' : batteryStream(reading?.battery_power_w ?? null).direction}
-        />
-        <Sunlight {...{ id, places, sun }} sunshine={hour?.isDay ? sunshine : 0} />
-        <path className={styles.earth} d={`M0 ${round(ground)}h${round(width)}v${strip}H0z`} />
-      </svg>
+        <svg className={styles.drawing} viewBox={view} aria-hidden="true">
+          <Gradients id={id} height={ground + strip} />
+          <Sky {...{ id, places, hour, sunshine }} />
+        </svg>
+        {/* They have the colours of an hour. */}
+        {hour && <Clouds {...{ id, places, cover, sun }} sunshine={hour.isDay ? sunshine : 0} />}
+        <svg className={styles.drawing} viewBox={view} aria-hidden="true">
+          <Neighbourhood places={places} />
+          {hour && (
+            <path
+              className={styles.haze}
+              d={`M0 0h${round(width)}v${round(ground)}H0z`}
+              data-grey={isGrey || undefined}
+            />
+          )}
+          <Pole places={places} isOff={isOff} />
+          <House
+            {...{ id, places, lamps, sunshine }}
+            isNight={hour?.isDay === false}
+            sunSide={sun.x < places.house.x ? 'left' : 'right'}
+          />
+          <Garden places={places} />
+          <BatteryUnit
+            places={places}
+            percent={reading?.soc_percent ?? null}
+            change={isStale ? 'none' : batteryStream(reading?.battery_power_w ?? null).direction}
+          />
+          <Sunlight {...{ id, places, sun }} sunshine={hour?.isDay ? sunshine : 0} />
+          <path className={styles.earth} d={`M0 ${round(ground)}h${round(width)}v${strip}H0z`} />
+        </svg>
+        {hour && <Fall places={places} falling={cover?.falling ?? null} />}
+      </div>
       <div ref={solar} className={styles.solar} aria-hidden="true">
         <div className={styles.heading}>
           <p className={styles.name}>発電</p>
@@ -136,7 +155,7 @@ function Amount({ watts }: { watts: number | null }) {
 }
 
 /** What the style sheet has for each phase. */
-const COLORS = ['top', 'mid', 'low', 'ink', 'wall', 'wood', 'roof', 'leaf'];
+const COLORS = ['top', 'mid', 'low', 'ink', 'wall', 'wood', 'roof', 'leaf', 'cloud', 'grey'];
 
 /** The colours of an hour, mixed from those of the two phases that it lies between. */
 function colorsOf(hour: Hour | null): CSSProperties {

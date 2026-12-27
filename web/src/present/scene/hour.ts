@@ -124,8 +124,8 @@ function moonAt(time: number, down: number, observer: Observer): Moon | null {
 }
 
 /**
- * What the sky of a home looks like, by its clock. It is decoration: where the home is and what the weather is like
- * are not known.
+ * What the sky of a home looks like, by its clock, without the weather. It is decoration: where the home is, is known
+ * roughly or not at all.
  */
 export function hourAt(time: number, timeZone: string, observer: Observer = MIDDLE_OF_JAPAN): Hour {
   const offset = knowsZone(timeZone) ? offsetIn(timeZone)(time) : USUAL_OFFSET_MS;

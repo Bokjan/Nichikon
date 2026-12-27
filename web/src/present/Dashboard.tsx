@@ -13,7 +13,7 @@ import { useYesterday } from './yesterday';
 
 /** Everything about the present at once, for a large screen that is looked at from some distance. */
 export function Dashboard(props: PresentProps) {
-  const { site, live, today, date, minute, isStale, highest, canFetch } = props;
+  const { site, live, today, date, minute, isStale, highest, weather, canFetch } = props;
   const reading = live.reading?.value ?? null;
   const estimate = live.state?.estimate ?? null;
   const firstDay = useFirstDay(site, date, canFetch);
@@ -29,6 +29,7 @@ export function Dashboard(props: PresentProps) {
         minute={minute}
         timeZone={site.timezone}
         highest={highest}
+        weather={weather}
         large={large}
       />
       <div className={styles.column}>

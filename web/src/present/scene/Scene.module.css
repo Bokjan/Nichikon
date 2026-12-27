@@ -13,6 +13,8 @@
   --night-wood: #85798c;
   --night-roof: #4b5475;
   --night-leaf: #667c8c;
+  --night-cloud: #d3d8ea;
+  --night-grey: #a9b0c6;
 
   --dawn-top: #b4c1e2;
   --dawn-mid: #d9cee2;
@@ -22,6 +24,8 @@
   --dawn-wood: #a58780;
   --dawn-roof: #555a78;
   --dawn-leaf: #7a9196;
+  --dawn-cloud: #eee6ee;
+  --dawn-grey: #b6b9cb;
 
   --morning-top: #bbdcf2;
   --morning-mid: #dfe9f0;
@@ -31,6 +35,8 @@
   --morning-wood: #c89b76;
   --morning-roof: #57616f;
   --morning-leaf: #86a88e;
+  --morning-cloud: #ffffff;
+  --morning-grey: #c3cad1;
 
   --day-top: #b3dbf5;
   --day-mid: #c4e3f6;
@@ -40,6 +46,8 @@
   --day-wood: #d0a27b;
   --day-roof: #535f6c;
   --day-leaf: #7dab87;
+  --day-cloud: #ffffff;
+  --day-grey: #c0cad2;
 
   --evening-top: #c0cfe9;
   --evening-mid: #efd3cb;
@@ -49,6 +57,8 @@
   --evening-wood: #c58d68;
   --evening-roof: #5a5a6e;
   --evening-leaf: #8c9f80;
+  --evening-cloud: #fff1e8;
+  --evening-grey: #c5c0c8;
 
   --dusk-top: #aab2d8;
   --dusk-mid: #cbbedb;
@@ -58,6 +68,8 @@
   --dusk-wood: #96798a;
   --dusk-roof: #4f5375;
   --dusk-leaf: #708595;
+  --dusk-cloud: #e0d9ea;
+  --dusk-grey: #afb1c8;
 
   --old-top: #e9ecef;
   --old-mid: #eef0f3;
@@ -76,6 +88,10 @@
   --gleam: #fffaea;
   --moon: #fffdf4;
   --star: #ffffff;
+  /* The sun behind thin clouds, and what falls from them. */
+  --glow: #fff6dd;
+  --rain: #5f7488;
+  --snow: #ffffff;
   --shaded: 13%;
   /* Behind the windows, and what of it falls in front of the house. */
   --inside-top: #fff1cf;
@@ -100,6 +116,8 @@
     --night-wood: #43383a;
     --night-roof: #151a26;
     --night-leaf: #1d332f;
+    --night-cloud: #3c4a69;
+    --night-grey: #1f2838;
 
     --dawn-top: #151f3a;
     --dawn-mid: #35375c;
@@ -109,6 +127,8 @@
     --dawn-wood: #57423d;
     --dawn-roof: #191d29;
     --dawn-leaf: #2a3f39;
+    --dawn-cloud: #6a6684;
+    --dawn-grey: #343a4e;
 
     --morning-top: #213d5a;
     --morning-mid: #40586f;
@@ -118,6 +138,8 @@
     --morning-wood: #7c5b47;
     --morning-roof: #252b35;
     --morning-leaf: #41594c;
+    --morning-cloud: #8297a6;
+    --morning-grey: #45515c;
 
     --day-top: #1c435f;
     --day-mid: #2b5f7e;
@@ -127,6 +149,8 @@
     --day-wood: #8a674e;
     --day-roof: #293037;
     --day-leaf: #4a6e58;
+    --day-cloud: #7fa3b6;
+    --day-grey: #44525d;
 
     --evening-top: #243453;
     --evening-mid: #6a5068;
@@ -136,6 +160,8 @@
     --evening-wood: #7b533e;
     --evening-roof: #27282f;
     --evening-leaf: #465541;
+    --evening-cloud: #9b8290;
+    --evening-grey: #4d4954;
 
     --dusk-top: #131a35;
     --dusk-mid: #322f56;
@@ -145,6 +171,8 @@
     --dusk-wood: #4d3c3e;
     --dusk-roof: #171a27;
     --dusk-leaf: #243833;
+    --dusk-cloud: #524d72;
+    --dusk-grey: #292d43;
 
     --old-top: #202427;
     --old-mid: #23272a;
@@ -166,6 +194,9 @@
     --gleam: #ffdcaa;
     --moon: #e6e9f2;
     --star: #dfe7fb;
+    --glow: #ffe2b4;
+    --rain: #9fb6c8;
+    --snow: #dde6ef;
     --shaded: 8%;
     --inside-top: #ffe3b0;
     --inside-bottom: #f0a453;
@@ -191,13 +222,24 @@
   --shaded-mid: color-mix(in oklab, var(--moon) var(--shaded), var(--mid));
   --shaded-low: color-mix(in oklab, var(--moon) var(--shaded), var(--low));
 
+  /* Of the ceiling of clouds, from the farthest layer to the nearest. */
+  --grey-far: color-mix(in oklab, var(--cloud) 40%, var(--grey));
+  --grey-near: color-mix(in oklab, var(--cloud) 17%, var(--grey));
+  --grey-nearest: color-mix(in oklab, var(--ink) 5%, var(--grey));
+
   position: absolute;
   z-index: -1;
   inset: 0 0 auto;
-  width: 100%;
   height: calc(var(--height) * var(--px));
   background: linear-gradient(to bottom, var(--top), var(--mid) 55%, var(--low));
   print-color-adjust: exact;
+}
+
+/* One behind the clouds, and one in front of them. */
+.drawing {
+  position: absolute;
+  width: 100%;
+  height: 100%;
 }
 
 .earth,
@@ -270,6 +312,16 @@
 
 .town {
   fill: var(--roofs);
+}
+
+/* Below a grey sky, the hills have less of the colour of the day. It is always there, so that it can fade. */
+.haze {
+  fill: var(--grey);
+  opacity: 0;
+}
+
+.haze[data-grey] {
+  opacity: 0.45;
 }
 
 .pole[data-off] {
@@ -669,6 +721,11 @@
     transition:
       opacity 1s linear,
       transform 1s linear;
+  }
+
+  /* As the clouds, in `Fading.module.css`. */
+  .haze {
+    transition: opacity 4s ease-in-out;
   }
 
   .twinkling {

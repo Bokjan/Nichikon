@@ -82,6 +82,58 @@
   text-align: start;
 }
 
+/*
+ * On the sky, left of the button and as high as that, where nothing has to move when it comes. Its area is larger than it
+ * looks.
+ */
+.credit {
+  grid-area: 1 / 2;
+  justify-self: end;
+  font-size: var(--type-tiny);
+  line-height: 1.75rem;
+  white-space: nowrap;
+}
+
+.credit > a {
+  position: relative;
+  display: block;
+  border-radius: var(--radius-small);
+  color: var(--on-sky);
+  text-decoration-color: color-mix(in srgb, currentcolor 45%, transparent);
+  text-underline-offset: 0.25em;
+}
+
+.credit > a::after {
+  position: absolute;
+  inset: min((100% - var(--target)) / 2, 0px) calc(-4 * var(--px))
+    min((100% - var(--target)) / 2, 0px) calc(-8 * var(--px));
+  content: "";
+}
+
+@media (hover: hover) {
+  .credit > a:hover {
+    color: var(--text);
+    text-decoration-color: currentcolor;
+  }
+}
+
+/* With large text, or beside the name and the mode, there is no room for it. */
+@container (max-width: 16.49rem) {
+  .card > .head > .credit {
+    grid-area: 3 / 1 / auto / -1;
+    justify-self: start;
+  }
+}
+
+@media (min-width: 60em) {
+  @container (max-width: 22.99rem) {
+    .card > .head > .credit {
+      grid-area: 3 / 1 / auto / -1;
+      justify-self: start;
+    }
+  }
+}
+
 /* Together in one line below the name, where there is one and they have room. */
 @media (min-width: 60em) {
   @container (min-width: 23rem) {

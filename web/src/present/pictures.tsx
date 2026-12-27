@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import type { LiveState, Reading } from '../api/client';
+import type { LiveState, Reading, Weather } from '../api/client';
 import { type Code, laterCode, presentCode } from './code';
 import { Flow } from './Flow';
 import type { Highest } from './highest';
@@ -16,6 +16,8 @@ export interface PictureProps {
   timeZone: string;
   /** Of today. The same object as long as nothing changes in it, as the next one. */
   highest: Highest;
+  /** `null` as long as nothing is known. Only the scenery shows it. */
+  weather: Weather | null;
   /** On a dashboard. */
   large?: Large;
 }
@@ -36,6 +38,8 @@ export interface Picture {
   readonly sketch: ReactNode;
   /** It goes to the edges of the card, behind the title and the button. */
   readonly isBehindTitle?: boolean;
+  /** It shows the weather, which is only asked for then. */
+  readonly hasWeather?: boolean;
   /** Not much is left of it where the system chooses the colours. */
   readonly needsColors?: boolean;
   readonly code: Code;
@@ -78,8 +82,7 @@ export const PICTURES: readonly [Picture, ...Picture[]] = [
   {
     id: 'scene',
     name: '風景',
-    about:
-      '家の風景の中に電力の流れを表します。空の色と太陽の位置は時刻による目安で、天気は反映しません。',
+    about: '家の風景の中に電力の流れを表します。空の様子は、時刻と天気に合わせた目安です。',
     sketch: (
       <>
         <path d="M0 0h64v35H0z" fill="var(--grid)" fillOpacity="0.3" />
@@ -93,6 +96,7 @@ export const PICTURES: readonly [Picture, ...Picture[]] = [
       </>
     ),
     isBehindTitle: true,
+    hasWeather: true,
     needsColors: true,
     code: laterCode(() => import('./scene/Scene')),
   },

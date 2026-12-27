@@ -28,6 +28,7 @@ export type Site = components['schemas']['Site'];
 export type Summary = components['schemas']['Summary'];
 export type TestResult = components['schemas']['TestResult'];
 export type User = components['schemas']['User'];
+export type Weather = components['schemas']['Weather'];
 
 /** The server gives up after 15 seconds and says so. After this, nothing will come any more. */
 const TIMEOUT_MS = 20_000;
