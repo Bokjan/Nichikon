@@ -230,6 +230,8 @@ pub struct NotificationTiming {
     pub over_for: Duration,
     /// Pause after the first attempt that has failed. Each one is twice as long as the last.
     pub first_pause: Duration,
+    /// The longest one, unless the push service asks for more.
+    pub longest_pause: Duration,
     /// Time since the first attempt after which it is given up.
     pub patience: Duration,
     /// Time after which a message is of no use any more, also at the push service.
@@ -243,6 +245,7 @@ impl Default for NotificationTiming {
             offline_for: Duration::from_secs(10 * 60),
             over_for: Duration::from_secs(10 * 60),
             first_pause: Duration::from_secs(15),
+            longest_pause: Duration::from_secs(10 * 60),
             patience: Duration::from_secs(60 * 60),
             validity: Duration::from_secs(24 * 60 * 60),
         }

@@ -486,7 +486,8 @@ fn next(timing: &NotificationTiming, due: &Due, now: Timestamp, outcome: &Outcom
 /// The pause after an attempt, when there were so many before it.
 fn pause(timing: &NotificationTiming, attempts: i32) -> Duration {
     let factor = 2_u32.saturating_pow(attempts.max(0).cast_unsigned());
-    timing.first_pause.saturating_mul(factor)
+    let pause = timing.first_pause.saturating_mul(factor);
+    pause.min(timing.longest_pause)
 }
 
 /// What is left at `now` of a time that began at `since`. `None` if nothing is. If the clock was set back, all of
@@ -557,12 +558,18 @@ mod tests {
             (2, 45, None, Some(105)),
             (0, 0, Some(5), Some(15)),
             (0, 0, Some(600), Some(600)),
-            (7, 1905, None, None),
+            (5, 465, None, Some(945)),
+            // From here on, they are all as long.
+            (6, 945, None, Some(1545)),
+            (7, 1545, None, Some(2145)),
+            (9, 2745, None, Some(3345)),
+            (10, 3345, None, None),
+            (7, 1545, Some(900), Some(2445)),
             // An hour is over, or would be.
             (3, 3500, None, None),
             (0, 0, Some(3599), Some(3599)),
             (0, 0, Some(3600), None),
-            (1000, 0, None, None),
+            (1000, 0, None, Some(600)),
         ] {
             let due = due(attempts, Some(0), false);
             assert_eq!(
