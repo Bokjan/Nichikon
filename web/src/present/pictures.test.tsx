@@ -605,6 +605,27 @@ describe('the weather in the scenery', () => {
     expect(through()).toBe(0);
   });
 
+  it('lets hardly any ray through a closed ceiling with a few hundred watts', async () => {
+    const rays = () =>
+      Number(
+        card().querySelector<SVGElement>('[class*=_through_]')?.style.getPropertyValue('--through'),
+      );
+    const { rerender } = await open('scene', { pv_power_w: 300 });
+    expect(rays()).toBe(1);
+    rerender(show({ pv_power_w: 300 }, known({ cloud_cover_percent: 70 })));
+    expect(rays()).toBe(1);
+    for (const change of [
+      { cloud_cover_percent: 100 },
+      { precipitation: 'rain' as const },
+      { precipitation: 'snow' as const },
+    ]) {
+      rerender(show({ pv_power_w: 300 }, known(change)));
+      expect(rays()).toBeLessThan(0.05);
+      rerender(show({ pv_power_w: 5000 }, known(change)));
+      expect(rays()).toBe(1);
+    }
+  });
+
   it('has the sun where it is at the home, also without weather', async () => {
     const place = () => card().querySelector('[class*=_sun_]')?.getAttribute('cx');
     const { rerender } = await open('scene');

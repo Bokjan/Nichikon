@@ -54,9 +54,9 @@ const RAIN = {
 } as const;
 
 const SNOW = {
-  1: { count: 16, sizes: [4, 5.6] },
-  2: { count: 26, sizes: [3.4, 4.8] },
-  3: { count: 42, sizes: [3, 6.4] },
+  1: { count: 25, sizes: [5.4, 8.2] },
+  2: { count: 28, sizes: [3.6, 5.4] },
+  3: { count: 46, sizes: [3, 6.4] },
 } as const;
 
 /** What falls in one layer: lines of rain in one width, or flakes in two sizes. */

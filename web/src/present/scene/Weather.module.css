@@ -19,6 +19,12 @@
   );
 }
 
+.snowy {
+  position: absolute;
+  inset: 0;
+  background: var(--snowy);
+}
+
 .cloud,
 .layer,
 .glow {

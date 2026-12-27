@@ -98,7 +98,7 @@ export default function Scene({
             percent={reading?.soc_percent ?? null}
             change={isStale ? 'none' : batteryStream(reading?.battery_power_w ?? null).direction}
           />
-          <Sunlight {...{ id, places, sun }} sunshine={hour?.isDay ? sunshine : 0} />
+          <Sunlight {...{ id, places, sun, isGrey }} sunshine={hour?.isDay ? sunshine : 0} />
           <path className={styles.earth} d={`M0 ${round(ground)}h${round(width)}v${strip}H0z`} />
         </svg>
         {hour && <Fall places={places} falling={cover?.falling ?? null} />}

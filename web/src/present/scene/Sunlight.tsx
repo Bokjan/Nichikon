@@ -1,4 +1,5 @@
 import type { CSSProperties } from 'react';
+import { raysThrough } from './light';
 import { lightOf, type Places, type Point, round, round3 } from './places';
 import styles from './Scene.module.css';
 
@@ -19,6 +20,8 @@ interface Props {
   sun: Point;
   /** From 0 to 1. None if the sun is not up. */
   sunshine: number;
+  /** Whether a closed ceiling of clouds is above it. */
+  isGrey: boolean;
 }
 
 /**
@@ -26,40 +29,43 @@ interface Props {
  * the other as if a thin haze went by. They come from the sun, are brightest just below it and fade towards the roof:
  * the other way round, it would be steam that rises from there. That it arrives can be seen on the panels.
  */
-export function Sunlight({ id, places, sun, sunshine }: Props) {
+export function Sunlight({ id, places, sun, sunshine, isGrey }: Props) {
   const { x, y, dx, dy, half } = lightOf(places, sun);
   const { disc } = places;
+  const through = isGrey ? raysThrough(sunshine) : 1;
   return (
-    <g
-      className={styles.light}
-      style={{ '--bright': sunshine > 0 ? round3(0.16 + 0.84 * sunshine) : 0 } as CSSProperties}
-      data-none={sunshine === 0 || undefined}
-    >
-      {RAYS.map(({ from, to, width, reach, full, light }, index) => {
-        const start = { x: sun.x - dy * from * disc, y: sun.y + dx * from * disc };
-        const end = { x: x - dy * to * half, y: y + dx * to * half };
-        const [cx, cy] = [round((start.x + end.x) / 2), round((start.y + end.y) / 2)];
-        const turn = (Math.atan2(end.y - start.y, end.x - start.x) * 180) / Math.PI - 90;
-        return (
-          <ellipse
-            key={to}
-            className={styles.ray}
-            cx={cx}
-            cy={cy}
-            rx={round(half * width)}
-            ry={round((Math.hypot(end.x - start.x, end.y - start.y) / 2) * reach)}
-            transform={`rotate(${round(turn)} ${cx} ${cy})`}
-            fill={`url(#${id}${light})`}
-            style={
-              {
-                '--full': full,
-                '--time': `${7 + index * 1.6}s`,
-                '--delay': `${-index * 2.3}s`,
-              } as CSSProperties
-            }
-          />
-        );
-      })}
+    <g className={styles.through} style={{ '--through': round3(through) } as CSSProperties}>
+      <g
+        className={styles.light}
+        style={{ '--bright': sunshine > 0 ? round3(0.16 + 0.84 * sunshine) : 0 } as CSSProperties}
+        data-none={sunshine === 0 || through === 0 || undefined}
+      >
+        {RAYS.map(({ from, to, width, reach, full, light }, index) => {
+          const start = { x: sun.x - dy * from * disc, y: sun.y + dx * from * disc };
+          const end = { x: x - dy * to * half, y: y + dx * to * half };
+          const [cx, cy] = [round((start.x + end.x) / 2), round((start.y + end.y) / 2)];
+          const turn = (Math.atan2(end.y - start.y, end.x - start.x) * 180) / Math.PI - 90;
+          return (
+            <ellipse
+              key={to}
+              className={styles.ray}
+              cx={cx}
+              cy={cy}
+              rx={round(half * width)}
+              ry={round((Math.hypot(end.x - start.x, end.y - start.y) / 2) * reach)}
+              transform={`rotate(${round(turn)} ${cx} ${cy})`}
+              fill={`url(#${id}${light})`}
+              style={
+                {
+                  '--full': full,
+                  '--time': `${7 + index * 1.6}s`,
+                  '--delay': `${-index * 2.3}s`,
+                } as CSSProperties
+              }
+            />
+          );
+        })}
+      </g>
     </g>
   );
 }

@@ -92,6 +92,8 @@
   --glow: #fff6dd;
   --rain: #5f7488;
   --snow: #ffffff;
+  /* A sky with snow is darker than one without, or the flakes would not be seen. Not darker than the texts can bear. */
+  --snowy: rgb(157 171 184 / 0.8);
   --shaded: 13%;
   /* Behind the windows, and what of it falls in front of the house. */
   --inside-top: #fff1cf;
@@ -197,6 +199,7 @@
     --glow: #ffe2b4;
     --rain: #9fb6c8;
     --snow: #dde6ef;
+    --snowy: transparent;
     --shaded: 8%;
     --inside-top: #ffe3b0;
     --inside-bottom: #f0a453;
@@ -403,6 +406,11 @@
 .reflection,
 .light {
   opacity: var(--bright);
+}
+
+/* Of the rays, below a closed ceiling of clouds. */
+.through {
+  opacity: var(--through);
 }
 
 .shining {
@@ -724,7 +732,8 @@
   }
 
   /* As the clouds, in `Fading.module.css`. */
-  .haze {
+  .haze,
+  .through {
     transition: opacity 4s ease-in-out;
   }
 

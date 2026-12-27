@@ -3,6 +3,7 @@ import { Fading } from '../Fading';
 import { type Cloud, ceilingOf, cloudsOf, DRIFT, rainFrom } from './clouds';
 import { type Cover, type Falling, isOvercast } from './cover';
 import { highOf, LAYERS, type Layer, strokesOf, WIDE } from './falling';
+import { discThrough } from './light';
 import { type Places, type Point, round, round3 } from './places';
 import styles from './Weather.module.css';
 
@@ -39,6 +40,11 @@ export function Clouds({ id, places, cover, sun, sunshine }: CloudsProps) {
       <Scattered places={places} clouds={isGrey ? 0 : clouds} />
       <Fade isShown={isGrey}>
         <Ceiling places={places} />
+      </Fade>
+      <Fade isShown={cover?.falling?.what === 'snow'}>
+        <div className={styles.snowy} />
+      </Fade>
+      <Fade isShown={isGrey}>
         <Glow {...{ id, places, sun, sunshine }} />
       </Fade>
     </>
@@ -102,16 +108,8 @@ const Ceiling = memo(function Ceiling({ places }: { places: Places }) {
   ));
 });
 
-/** From here on, the sun can be seen through the clouds, up to where it is as clear as it gets. */
-const THROUGH = { from: 0.35, to: 0.7 };
-
-/**
- * The clouds are thin where the sun is if much is generated. The forecast is for some square kilometres and the power is
- * from here, so both can be right.
- */
+/** The sun behind the clouds, which are thin there if much is generated. */
 function Glow({ id, places, sun, sunshine }: Omit<CloudsProps, 'cover'>) {
-  const { from, to } = THROUGH;
-  const through = Math.min(Math.max((sunshine - from) / (to - from), 0), 1);
   const radius = places.disc * 6;
   return (
     <svg
@@ -120,7 +118,7 @@ function Glow({ id, places, sun, sunshine }: Omit<CloudsProps, 'cover'>) {
       style={
         {
           ...box(sun.x - radius, sun.y - radius, 2 * radius, 2 * radius),
-          '--through': round3(through),
+          '--through': round3(discThrough(sunshine)),
         } as CSSProperties
       }
       aria-hidden="true"
