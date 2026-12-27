@@ -94,6 +94,7 @@ export default function Scene({
           />
           <Garden places={places} />
           <BatteryUnit
+            id={id}
             places={places}
             percent={reading?.soc_percent ?? null}
             change={isStale ? 'none' : batteryStream(reading?.battery_power_w ?? null).direction}

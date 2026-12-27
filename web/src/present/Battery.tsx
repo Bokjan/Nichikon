@@ -4,6 +4,7 @@ import { batteryStream, batteryText, estimateText, fillOf, storedEnergy } from '
 import { formatPercent, withUnit } from '../format';
 import ui from '../ui/ui.module.css';
 import styles from './Battery.module.css';
+import { LENGTH, moving, WAVES, WAY } from './Waves';
 
 interface Props {
   /** `null` before the first one. */
@@ -42,7 +43,7 @@ export const Battery = memo(function Battery({ reading, estimate, isStale }: Pro
   );
 });
 
-/** The charge as a bar. While it changes, a light goes along it: to the right if it grows, to the left if it shrinks. */
+/** The charge as a bar. While it changes, light flows along it: to the right if it grows, to the left if it shrinks. */
 export function Level({ reading, isStale }: Pick<Props, 'reading' | 'isStale'>) {
   const percent = reading?.soc_percent ?? null;
   const { direction } = batteryStream(reading?.battery_power_w ?? null);
@@ -59,7 +60,11 @@ export function Level({ reading, isStale }: Pick<Props, 'reading' | 'isStale'>) 
           className={styles.change}
           data-change={direction}
           style={{ width: `${fillOf(percent) * 100}%` }}
-        />
+        >
+          {WAVES.map((wave) => (
+            <div key={wave} {...moving(`translateX(${(WAY / LENGTH) * 100}%)`)} />
+          ))}
+        </div>
       )}
     </div>
   );

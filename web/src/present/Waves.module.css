@@ -1,0 +1,28 @@
+/* Only seen while it moves. */
+.wave {
+  opacity: 0;
+}
+
+/* Not on paper: standing still, it would look like two amounts. */
+@media screen and (prefers-reduced-motion: no-preference) {
+  .wave {
+    animation: flow 2s linear infinite;
+  }
+
+  /* Half of the time later, so that one is at its brightest while the other goes and comes back. */
+  .wave + .wave {
+    animation-delay: -1s;
+  }
+}
+
+/* It comes and goes within the filled part, so that both ends of that always have their own colour. */
+@keyframes flow {
+  25%,
+  75% {
+    opacity: 1;
+  }
+
+  to {
+    transform: var(--way);
+  }
+}

@@ -1,5 +1,6 @@
 import { type CSSProperties, memo } from 'react';
 import { type Direction, fillOf } from '../../energy/streams';
+import { LENGTH, moving, WAVES, WAY, WaveGradient } from '../Waves';
 import { type Places, round, round3, stand } from './places';
 import styles from './Scene.module.css';
 
@@ -162,7 +163,11 @@ const GAUGE_HATCHING = Array.from({ length: 7 }, (_, index) => `M-7 ${-43 + inde
   '',
 );
 
+/** The height of the charge if the battery is full. */
+const FULL = 40;
+
 interface BatteryUnitProps {
+  id: string;
   places: Places;
   percent: number | null;
   /** Whether it is being charged or discharged. */
@@ -170,7 +175,7 @@ interface BatteryUnitProps {
 }
 
 /** The battery as the makers build it: a slim cabinet on feet beside the wall, with its charge in a window. */
-export function BatteryUnit({ places, percent, change }: BatteryUnitProps) {
+export function BatteryUnit({ id, places, percent, change }: BatteryUnitProps) {
   const part = fillOf(percent);
   return (
     <g transform={stand(places, places.battery)}>
@@ -190,16 +195,25 @@ export function BatteryUnit({ places, percent, change }: BatteryUnitProps) {
           className={styles.level}
           style={{ transform: `scaleY(${part > 0 ? round(Math.max(part, 0.04) * 100) / 100 : 0})` }}
         >
-          <rect x="-7" y="-52" width="9" height="40" rx="1" />
+          <rect x="-7" y={-12 - FULL} width="9" height={FULL} rx="1" />
           {part > 0 && change !== 'none' && (
-            <rect
-              className={styles.rising}
+            <g
               data-change={change}
-              x="-7"
-              y="-52"
-              width="9"
-              height="9"
-            />
+              transform={change === 'to_house' ? `matrix(1 0 0 -1 0 ${-24 - FULL})` : undefined}
+            >
+              <WaveGradient id={`${id}wave`} from={[0, 1]} to={[0, 0]} />
+              {WAVES.map((wave) => (
+                <rect
+                  key={wave}
+                  {...moving(`translateY(${-WAY * FULL}px)`)}
+                  x="-7"
+                  y={-12 - LENGTH * FULL}
+                  width="9"
+                  height={LENGTH * FULL}
+                  fill={`url(#${id}wave)`}
+                />
+              ))}
+            </g>
           )}
         </g>
       )}

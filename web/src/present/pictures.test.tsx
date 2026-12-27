@@ -268,6 +268,40 @@ describe('the light on the charge of the battery', () => {
       expect(lights()).toEqual([]);
     }
   });
+
+  const waves = () => [
+    ...card().querySelectorAll<HTMLElement | SVGElement>('[data-change] > [class*=_wave_]'),
+  ];
+
+  it.each(Object.entries(PLACES))('is never without a wave in %s', async (id, count) => {
+    for (const soc_percent of [1, 34, 100]) {
+      const { unmount } = await open(id, { battery_power_w: 430, soc_percent }, { large: true });
+      expect(waves()).toHaveLength(count * 2);
+      unmount();
+    }
+  });
+
+  it.each(Object.keys(PLACES))('goes on when values change in %s', async (id) => {
+    const { rerender } = await open(id, { battery_power_w: 430, soc_percent: 34 }, { large: true });
+    const before = waves();
+    rerender(show({ battery_power_w: -430, soc_percent: 33 }, { large: true }));
+    // Other elements would begin again.
+    const after = waves();
+    expect(after).toHaveLength(before.length);
+    after.forEach((wave, index) => {
+      expect(wave).toBe(before[index]);
+    });
+  });
+
+  it.each([1, 34, 100])('stays on the filled part of the ring at %d%%', async (soc_percent) => {
+    await open('standard', { battery_power_w: 430, soc_percent }, { large: true });
+    for (const wave of waves()) {
+      const length = Number.parseFloat(wave.getAttribute('stroke-dasharray') ?? '');
+      const way = Number.parseFloat(wave.style.getPropertyValue('--way').replace('rotate(', ''));
+      expect(length).toBeGreaterThan(0);
+      expect(length + way / 3.6).toBeCloseTo(soc_percent);
+    }
+  });
 });
 
 describe('the scenery', () => {

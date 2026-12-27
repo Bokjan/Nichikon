@@ -448,12 +448,6 @@
   transform-origin: bottom;
 }
 
-/* Only seen while it moves. */
-.rising {
-  fill: #ffffff;
-  opacity: 0;
-}
-
 .unknown {
   fill: none;
   stroke: var(--border-control);
@@ -757,14 +751,6 @@
   .moving {
     animation: go var(--time) linear var(--delay) infinite;
   }
-
-  .rising {
-    animation: rise 2.8s ease-in-out infinite;
-  }
-
-  .rising[data-change="to_house"] {
-    animation-direction: reverse;
-  }
 }
 
 @keyframes twinkle {
@@ -804,23 +790,5 @@
   to {
     opacity: 0;
     transform: translateX(var(--way));
-  }
-}
-
-/* From the bottom of the charge to its top. */
-@keyframes rise {
-  from {
-    opacity: 0;
-    transform: translateY(31px);
-  }
-
-  25%,
-  70% {
-    opacity: 0.6;
-  }
-
-  to {
-    opacity: 0;
-    transform: none;
   }
 }
