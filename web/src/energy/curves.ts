@@ -21,19 +21,25 @@ export function inKw(values: readonly (number | null)[]): (number | null)[] {
   return values.map((value) => value && Math.max(value, 0) / 1000);
 }
 
-/** In kW, of what goes both ways. */
+/** In kW, of what goes both ways, see {@link BOTH_WAYS}. */
 export function inSignedKw(values: readonly (number | null)[]): (number | null)[] {
   return values.map((value) => value && value / 1000);
 }
 
-/** What goes both ways, on the two sides of 0: how its charts name and colour it, for lines and for bars. */
+/**
+ * What goes both ways, on the two sides of 0: how its charts name and colour it, for lines and for bars. What
+ * comes in is above, and what goes out below. `of` has the values for a line, in W. Everywhere else, what is
+ * sold is positive, so nothing but this turns the sign.
+ */
 export const BOTH_WAYS = {
   grid: {
     keys: [
-      { place: 'sold', name: '上が売電', side: 'up' },
-      { place: 'grid', name: '下が買電', side: 'down' },
+      { place: 'grid', name: '上が買電', side: 'up' },
+      { place: 'sold', name: '下が売電', side: 'down' },
     ],
-    colors: { color: '--grid', above: '--sold' },
+    colors: { color: '--grid', below: '--sold' },
+    // Not of 0, which would get a sign.
+    of: ({ grid_power_w }) => grid_power_w.map((watts) => watts && -watts),
   },
   battery: {
     keys: [
@@ -41,10 +47,15 @@ export const BOTH_WAYS = {
       { place: 'discharged', name: '下が放電', side: 'down' },
     ],
     colors: { color: '--battery', below: '--discharged' },
+    of: ({ battery_power_w }) => battery_power_w,
   },
 } as const satisfies Record<
   string,
-  { keys: readonly Key[]; colors: Pick<Series, 'color' | 'above' | 'below'> }
+  {
+    keys: readonly Key[];
+    colors: Pick<Series, 'color' | 'above' | 'below'>;
+    of: (power: Power) => readonly (number | null)[];
+  }
 >;
 
 /** From here on, the highest power within a minute is worth mentioning beside its average. */

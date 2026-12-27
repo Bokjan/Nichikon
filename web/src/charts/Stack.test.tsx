@@ -105,18 +105,18 @@ describe('the keys of a legend', () => {
   /** Bought in the first ten minutes, sold in the others. */
   const GRID: Chart = {
     keys: [
-      { place: 'sold', name: '売電', side: 'up' },
-      { place: 'grid', name: '買電', side: 'down' },
+      { place: 'grid', name: '買電', side: 'up' },
+      { place: 'sold', name: '売電', side: 'down' },
     ],
     unit: 'kW',
     height: 9,
     series: [
       {
-        ...{ color: '--grid', above: '--sold' },
-        values: Array.from({ length: 20 }, (_, index) => (index < 10 ? -3 : 1)),
+        ...{ color: '--grid', below: '--sold' },
+        values: Array.from({ length: 20 }, (_, index) => (index < 10 ? 3 : -1)),
       },
     ],
-    scaleOf: (_from, _to, { side }) => signedPowerScale([-3000, 1000], side),
+    scaleOf: (_from, _to, { side }) => signedPowerScale([3000, -1000], side),
   };
   const key = (name: string) => screen.getByRole('button', { name: `${name}を表示` });
   const dots = () =>
@@ -140,7 +140,7 @@ describe('the keys of a legend', () => {
     await shown();
     const keys = screen.getAllByRole('button').filter((button) => button.ariaPressed !== null);
     expect(keys.map((button) => button.getAttribute('aria-label'))).toEqual([
-      ...['発電を表示', '消費を表示', '売電を表示', '買電を表示'],
+      ...['発電を表示', '消費を表示', '買電を表示', '売電を表示'],
     ]);
     expect(keys.every((button) => button.closest('[role=slider], [aria-hidden]') === null)).toBe(
       true,
@@ -177,7 +177,7 @@ describe('the keys of a legend', () => {
     fireEvent.click(key('売電'));
     // Nothing becomes 0. The line on the other side is outside of the plot.
     expect(drawn.map(({ series, scale }) => [series, scale.min, scale.max])).toEqual([
-      [GRID.series.map((one) => ({ ...one, above: '--grid', below: '--grid' })), -3, 0],
+      [GRID.series.map((one) => ({ ...one, above: '--grid', below: '--grid' })), 0, 3],
     ]);
     // It was sold there.
     expect(dots()).toEqual(['var(--solar)', 'var(--house)']);

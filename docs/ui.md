@@ -125,7 +125,7 @@ What goes on in a home, and what has happened: `/sites/1/notices`, for owners an
 
 ### Charts
 
-- Quantities with different units never share a chart with two axes. Charts below each other share the time axis. Opposites, such as sold and bought, are above and below the same zero line, without a minus sign and each in its own colour. A line along 0 has that of the grid or the battery, or that of the only direction that is shown.
+- Quantities with different units never share a chart with two axes. Charts below each other share the time axis. Opposites share a zero line, without a minus sign and each in its own colour: **above is what comes in (買電, 充電), below what goes out (売電, 放電)**, for lines and for bars. That is only drawn so; in the API and in calculations, what is sold is positive. A line along 0 has that of the grid or the battery, or that of the only direction that is shown.
 - Averages of 15 minutes and of hours are drawn as steps. A slanted line would show changes that were not measured. The charge is drawn at the end of its step, because it is the last value.
 - **Highest values**: the line is the average. For minutes, the highest value is added if it is at least 200 W and 10 % above the average; otherwise a kettle would seem small. For longer steps it is nearly always higher, so only the summary for screen readers has it.
 - **The charge** has its energy (`A5`) beside the percentage in the bubble, as measured and not calculated from the percentage. Beside another period there is no room for it.

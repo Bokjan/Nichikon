@@ -493,13 +493,13 @@ describe('what is shown', () => {
         ['--solar', [0, 1.5, null, 2]],
         ['--house', [0.5, 0.4, null, 0]],
       ],
-      [['--grid', [-0.5, 1, null, -2.5]]],
+      [['--grid', [0.5, -1, null, 2.5]]],
       [['--battery', [0, 0.8, null, -1.5]]],
       [['--battery', [40, 41, null, 42]]],
     ]);
     expect(drawn.map(({ scale }) => [scale.min ?? 0, scale.max])).toEqual([
       [0, 2],
-      [-3, 1],
+      [-1, 3],
       [-1.5, 1],
       [0, 100],
     ]);
@@ -513,8 +513,8 @@ describe('what is shown', () => {
     expect(dots.map(({ style }) => Number(/([\d.]+)%/.exec(style.top)?.[1] ?? 0))).toEqual([
       0,
       100,
-      // 2.5 kW below 0, of 1 above and 3 below it.
-      (100 * 3.5) / 4,
+      // 2.5 kW above 0, of 3 above and 1 below it.
+      (100 * 0.5) / 4,
       100,
       58,
     ]);
@@ -543,7 +543,7 @@ describe('what is shown', () => {
     server.power = { ...POWER, grid_power_w: [-500, 1000], battery_power_w: [-800, 800] };
     server.power = { ...server.power, pv_power_w: [0, 0], house_power_w: [0, 0] };
     await open();
-    expect(course()).toMatch(/上が売電下が買電（kW）.*上が充電下が放電（kW）/);
+    expect(course()).toMatch(/上が買電下が売電（kW）.*上が充電下が放電（kW）/);
     // What is above 0 in the charts, and what is below.
     expect(value()).toContain('売電 1.00 kW、充電 0.80 kW');
     fireEvent.keyDown(screen.getByRole('slider'), { key: 'Home' });
@@ -785,8 +785,8 @@ describe('longer periods', () => {
         ['--house', undefined, 0],
       ],
       [
-        ['--sold', 'up', 3.085],
-        ['--grid', 'down', 2.5],
+        ['--grid', 'up', 2.5],
+        ['--sold', 'down', 3.085],
       ],
       [
         ['--battery', 'up', 4],
@@ -936,12 +936,12 @@ describe('longer periods', () => {
       ]);
       expect(numbers()).toEqual([
         ['68.1', 'up'],
-        ['20.0', 'down'],
+        ['20.0', 'up'],
       ]);
       // They have room in the charts, but only where there are any.
       expect(bars.map(({ top, bottom }) => [top, bottom])).toEqual([
         [1.25, 0.5],
-        [0.5, 1.25],
+        [1.25, 0.5],
         [0.5, 0.5],
       ]);
       expect(rows()[5]?.slice(1, 5)).toEqual(['68.1', '9.0', '20.0', '1.0']);
@@ -1391,7 +1391,7 @@ describe('zooming', () => {
     };
     expect(scales()).toEqual([
       [0, 6],
-      [-6, 2],
+      [-2, 6],
       [-1.5, 1],
       [0, 100],
     ]);
@@ -1776,7 +1776,7 @@ describe('the energy of a day and a week', () => {
     expect(bars.map(({ series }) => series.map(({ color }) => color))).toEqual([
       ...[
         ['--solar', '--house'],
-        ['--sold', '--grid'],
+        ['--grid', '--sold'],
         ['--battery', '--discharged'],
       ],
     ]);
@@ -2023,11 +2023,11 @@ describe('the keys of the legends', () => {
     expect(drawn).toHaveLength(5);
     expect(drawn.at(-1)?.series.map(({ color }) => color)).toEqual(['--solar']);
     expect(value()).toBe(said);
-    await turn('上が売電');
+    await turn('下が売電');
     const grid = drawn.at(-1);
-    // The highest of what was bought, and nothing above 0.
-    expect([grid?.scale.min, grid?.scale.max]).toEqual([-2.5, 0]);
-    expect(grid?.series[0]?.values).toEqual([-0.5, 1, null, -2.5]);
+    // The highest of what was bought, and nothing below 0.
+    expect([grid?.scale.min, grid?.scale.max]).toEqual([0, 2.5]);
+    expect(grid?.series[0]?.values).toEqual([0.5, -1, null, 2.5]);
     // The state of charge is alone in its chart.
     expect(screen.queryByRole('button', { name: /残量/ })).toBeNull();
   });
@@ -2446,10 +2446,10 @@ describe('comparing', () => {
         ['--house', undefined, true],
       ],
       [
-        ['--sold', 'up', false],
-        ['--grid', 'down', false],
-        ['--sold', 'up', true],
-        ['--grid', 'down', true],
+        ['--grid', 'up', false],
+        ['--sold', 'down', false],
+        ['--grid', 'up', true],
+        ['--sold', 'down', true],
       ],
       [
         ['--battery', 'up', false],

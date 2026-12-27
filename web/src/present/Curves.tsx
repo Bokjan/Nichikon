@@ -43,7 +43,7 @@ interface Props {
 }
 
 /**
- * The course of the day: what was generated and used, what was sold and bought, and the charge of the battery. The
+ * The course of the day: what was generated and used, what was bought and sold, and the charge of the battery. The
  * power of the battery is only among the values of a moment: the charge already shows when it goes up and down.
  */
 export const Curves = memo(function Curves(props: Props) {
@@ -127,7 +127,8 @@ function Charts(props: ChartsProps) {
     return visibleTicks(start, end, timeZone, view, [], isFilling ? DASHBOARD_TICKS : undefined);
   }, [start, end, timeZone, zoom.span, length, isFilling]);
   const charts = useMemo((): Chart[] => {
-    const { pv_power_w, house_power_w, grid_power_w, soc_percent } = power;
+    const { pv_power_w, house_power_w, soc_percent } = power;
+    const grid = BOTH_WAYS.grid.of(power);
     const meaning = meaningsOf(power);
     return [
       {
@@ -155,10 +156,10 @@ function Charts(props: ChartsProps) {
         series: [
           {
             ...BOTH_WAYS.grid.colors,
-            ...{ values: inSignedKw(grid_power_w), isArea: true, meaning: meaning.power },
+            ...{ values: inSignedKw(grid), isArea: true, meaning: meaning.power },
           },
         ],
-        scaleOf: (from, to, { side }) => signedPowerScale(grid_power_w.slice(from, to), side),
+        scaleOf: (from, to, { side }) => signedPowerScale(grid.slice(from, to), side),
       },
       {
         keys: [{ place: 'battery', name: '蓄電池の残量' }],

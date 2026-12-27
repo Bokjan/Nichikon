@@ -368,7 +368,7 @@ const FLOWS = [
   },
   {
     ...{ place: 'grid', ...BOTH_WAYS.grid, height: 8.5 },
-    ...{ up: (item) => item.sold_wh, down: (item) => item.bought_wh },
+    ...{ up: (item) => item.bought_wh, down: (item) => item.sold_wh },
   },
   {
     ...{ place: 'battery', ...BOTH_WAYS.battery, height: 8.5 },

@@ -326,11 +326,11 @@ const COMPARED = [
   },
   {
     ...{ place: 'grid', ...BOTH_WAYS.grid, isSigned: true },
-    ...{ height: 8.5, of: (power) => power.grid_power_w },
+    ...{ height: 8.5 },
   },
   {
     ...{ place: 'battery', ...BOTH_WAYS.battery, isSigned: true },
-    ...{ height: 8.5, of: (power) => power.battery_power_w },
+    ...{ height: 8.5 },
   },
 ] as const satisfies readonly {
   /** That of the other period. */
@@ -422,7 +422,8 @@ function chargeOf(power: Power): Chart {
 
 function chartsOf(power: Power): Chart[] {
   const meaning = meaningsOf(power);
-  const { pv_power_w, house_power_w, grid_power_w, battery_power_w } = power;
+  const { pv_power_w, house_power_w } = power;
+  const [grid, battery] = [BOTH_WAYS.grid.of(power), BOTH_WAYS.battery.of(power)];
   const shape = { isArea: true, meaning: meaning.power };
   return [
     {
@@ -447,15 +448,15 @@ function chartsOf(power: Power): Chart[] {
       keys: BOTH_WAYS.grid.keys,
       unit: 'kW',
       height: 8.5,
-      series: [{ ...BOTH_WAYS.grid.colors, values: inSignedKw(grid_power_w), ...shape }],
-      scaleOf: (from, to, { side }) => signedPowerScale(grid_power_w.slice(from, to), side),
+      series: [{ ...BOTH_WAYS.grid.colors, values: inSignedKw(grid), ...shape }],
+      scaleOf: (from, to, { side }) => signedPowerScale(grid.slice(from, to), side),
     },
     {
       keys: BOTH_WAYS.battery.keys,
       unit: 'kW',
       height: 8.5,
-      series: [{ ...BOTH_WAYS.battery.colors, values: inSignedKw(battery_power_w), ...shape }],
-      scaleOf: (from, to, { side }) => signedPowerScale(battery_power_w.slice(from, to), side),
+      series: [{ ...BOTH_WAYS.battery.colors, values: inSignedKw(battery), ...shape }],
+      scaleOf: (from, to, { side }) => signedPowerScale(battery.slice(from, to), side),
     },
     chargeOf(power),
   ];

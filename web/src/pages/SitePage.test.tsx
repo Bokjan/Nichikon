@@ -619,9 +619,9 @@ describe('the totals and curves of today', () => {
     ]);
     expect(grid?.series).toHaveLength(1);
     expect(grid?.series[0]).toMatchObject({
-      ...{ color: '--grid', above: '--sold', values: [-0.5, 1.1, null, 0] },
+      ...{ color: '--grid', below: '--sold', values: [0.5, -1.1, null, 0] },
     });
-    expect(section('今日の推移')).toContain('上が売電下が買電（kW）');
+    expect(section('今日の推移')).toContain('上が買電下が売電（kW）');
     expect(charge?.series[0]?.values).toEqual([40, 41, null, 42]);
     expect(new Set(drawn.map(({ ticks }) => ticks)).size).toBe(1);
     expect(drawn.map(({ stepMinutes }) => stepMinutes)).toEqual([1, 1, 1]);
@@ -639,10 +639,10 @@ describe('the totals and curves of today', () => {
     const said = slider.getAttribute('aria-valuetext');
     drawn.length = 0;
     fireEvent.click(key('消費'));
-    fireEvent.click(key('下が買電'));
+    fireEvent.click(key('上が買電'));
     expect(drawn.map(({ series, scale }) => [series.length, scale.min ?? 0, scale.max])).toEqual([
       [1, 0, 1.5],
-      [1, 0, 1.5],
+      [1, -1.5, 0],
     ]);
     expect(key('発電').getAttribute('aria-disabled')).toBe('true');
     expect(slider.getAttribute('aria-valuetext')).toBe(said);
