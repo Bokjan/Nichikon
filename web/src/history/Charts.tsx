@@ -17,7 +17,17 @@ import { partOf, type Span } from '../charts/span';
 import type { Switches } from '../charts/switches';
 import { useZoom, type Zoom } from '../charts/useZoom';
 import { ZoomBar } from '../charts/ZoomBar';
-import { BOTH_WAYS, inKw, inSignedKw, meaningsOf, rowsAt } from '../energy/curves';
+import {
+  BOTH_WAYS,
+  bothWaysChart,
+  type Drawn,
+  drawnOf,
+  inKw,
+  inSignedKw,
+  meaningsOf,
+  rowsAt,
+  writeKw,
+} from '../energy/curves';
 import {
   describePower,
   firstMeasured,
@@ -325,19 +335,18 @@ const COMPARED = [
     ...{ height: 8.5, of: (power) => power.house_power_w },
   },
   {
-    ...{ place: 'grid', ...BOTH_WAYS.grid, isSigned: true },
-    ...{ height: 8.5 },
+    ...{ place: 'grid', ...BOTH_WAYS.grid, way: 'grid', height: 8.5 },
   },
   {
-    ...{ place: 'battery', ...BOTH_WAYS.battery, isSigned: true },
-    ...{ height: 8.5 },
+    ...{ place: 'battery', ...BOTH_WAYS.battery, way: 'battery', height: 8.5 },
   },
 ] as const satisfies readonly {
   /** That of the other period. */
   place: Key['place'];
   keys: readonly Key[];
   colors: Colors;
-  isSigned?: boolean;
+  /** For what goes both ways. */
+  way?: keyof typeof BOTH_WAYS;
   /** In rem. */
   height: number;
   of: (power: Power) => readonly (number | null)[];
@@ -355,8 +364,11 @@ function comparedChartsOf(
 ): Chart[] {
   const [mine, theirs] = [meaningsOf(power), other && meaningsOf(other)];
   const stepMinutes = (other?.step_s ?? 0) / 60;
-  const behind = (colors: Colors, values: readonly (number | null)[] | null, meaning?: Meaning) =>
-    values && meaning ? [{ ...colors, values, meaning, isPale: true, stepMinutes }] : [];
+  const behind = (
+    line: Colors & Pick<Series, 'spikes'>,
+    values: readonly (number | null)[] | null,
+    meaning?: Meaning,
+  ) => (values && meaning ? [{ ...line, values, meaning, isPale: true, stepMinutes }] : []);
   /** The steps of the other period within some of this one. */
   const partOfOther = (values: readonly (number | null)[], from: number, to: number) => {
     const [first, last] = [from, to].map(
@@ -368,21 +380,30 @@ function comparedChartsOf(
   const paleOf = (place: Key['place']) => (name === null ? {} : { pale: { place, name } });
   const flows = COMPARED.map((one): Chart => {
     const { place, keys, colors, height, of } = one;
-    const isSigned = 'isSigned' in one;
-    const inUnit = isSigned ? inSignedKw : inKw;
-    const [values, others] = [of(power), other && of(other)];
+    const way = 'way' in one ? one.way : null;
+    const inUnit = way ? inSignedKw : inKw;
+    const drawn = (power: Power): Drawn =>
+      way ? drawnOf(power, way) : { values: of(power), spikes: [], counted: () => of(power) };
+    const [own, others] = [drawn(power), other && drawn(other)];
     return {
-      ...{ keys, ...paleOf(place), unit: 'kW', height },
+      ...{ keys, ...paleOf(place), unit: 'kW', height, write: writeKw },
       series: [
-        { ...colors, values: inUnit(values), isArea: true, meaning: mine.power },
-        ...behind(colors, others && inUnit(others), theirs?.power),
+        {
+          ...{ ...colors, values: inUnit(own.values), spikes: own.spikes },
+          ...{ isArea: true, meaning: mine.power },
+        },
+        ...behind(
+          { ...colors, spikes: others?.spikes ?? [] },
+          others && inUnit(others.values),
+          theirs?.power,
+        ),
       ],
-      scaleOf: (from, to, { has: [hasMine, hasOther], side }) => {
+      scaleOf: (from, to, { has: [hasMine, hasOther], side }, isClose) => {
         const all = [
-          hasMine ? values.slice(from, to) : [],
-          hasOther && others ? partOfOther(others, from, to) : [],
+          hasMine ? own.counted(isClose).slice(from, to) : [],
+          hasOther && others ? partOfOther(others.counted(isClose), from, to) : [],
         ];
-        return isSigned ? signedPowerScale(all.flat(), side) : powerScale(all);
+        return way ? signedPowerScale(all.flat(), side) : powerScale(all);
       },
     };
   });
@@ -423,8 +444,6 @@ function chargeOf(power: Power): Chart {
 function chartsOf(power: Power): Chart[] {
   const meaning = meaningsOf(power);
   const { pv_power_w, house_power_w } = power;
-  const [grid, battery] = [BOTH_WAYS.grid.of(power), BOTH_WAYS.battery.of(power)];
-  const shape = { isArea: true, meaning: meaning.power };
   return [
     {
       keys: [
@@ -434,7 +453,7 @@ function chartsOf(power: Power): Chart[] {
       unit: 'kW',
       height: 11,
       series: [
-        { color: '--solar', values: inKw(pv_power_w), ...shape },
+        { color: '--solar', values: inKw(pv_power_w), isArea: true, meaning: meaning.power },
         { color: '--house', values: inKw(house_power_w), meaning: meaning.power },
       ],
       scaleOf: (from, to, { has }) =>
@@ -444,20 +463,8 @@ function chartsOf(power: Power): Chart[] {
             .map((values) => values.slice(from, to)),
         ),
     },
-    {
-      keys: BOTH_WAYS.grid.keys,
-      unit: 'kW',
-      height: 8.5,
-      series: [{ ...BOTH_WAYS.grid.colors, values: inSignedKw(grid), ...shape }],
-      scaleOf: (from, to, { side }) => signedPowerScale(grid.slice(from, to), side),
-    },
-    {
-      keys: BOTH_WAYS.battery.keys,
-      unit: 'kW',
-      height: 8.5,
-      series: [{ ...BOTH_WAYS.battery.colors, values: inSignedKw(battery), ...shape }],
-      scaleOf: (from, to, { side }) => signedPowerScale(battery.slice(from, to), side),
-    },
+    bothWaysChart(power, 'grid', 8.5),
+    bothWaysChart(power, 'battery', 8.5),
     chargeOf(power),
   ];
 }

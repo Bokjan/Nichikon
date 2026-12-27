@@ -143,8 +143,11 @@ function upwards(most: number, intervals: readonly number[]): Scale {
   return { interval, max: Math.ceil(most / interval) * interval };
 }
 
+/** So many lines besides 0 have room in a chart that is not low. */
+const LINES = 5;
+
 /**
- * An axis for something that goes both ways, with 0 in between and at most five lines besides. There
+ * An axis for something that goes both ways, with 0 in between and only so many `lines` besides. There
  * is always something of both sides, so that one sees that nothing went the other way. Unless only one
  * `side` is wanted: then it ends at 0.
  */
@@ -153,11 +156,12 @@ function bothWays(
   down: number,
   intervals: readonly number[],
   side: Side | null,
+  lines = LINES,
 ): Scale & { min: number } {
   const steps = (value: number, interval: number) => Math.max(Math.ceil(value / interval), 1);
   const above = (interval: number) => (side === 'down' ? 0 : steps(up, interval));
   const below = (interval: number) => (side === 'up' ? 0 : steps(down, interval));
-  const interval = intervals.find((one) => above(one) + below(one) <= 5) ?? 100_000;
+  const interval = intervals.find((one) => above(one) + below(one) <= lines) ?? 100_000;
   // Not the other way around, which would give a 0 with a sign.
   return { interval, min: 0 - below(interval) * interval, max: above(interval) * interval };
 }
@@ -171,9 +175,10 @@ export function powerScale(series: readonly Values[]): Scale {
 export function signedPowerScale(
   values: Values,
   side: Side | null = null,
+  lines = LINES,
 ): Scale & { min: number } {
   const down = values.map((value) => value && -value);
-  return bothWays(most([values], 0), most([down], 0), INTERVALS_KW, side);
+  return bothWays(most([values], 0), most([down], 0), INTERVALS_KW, side, lines);
 }
 
 /** For energy in Wh, on an axis in kWh that goes up to at least 1. */

@@ -1,7 +1,9 @@
 import { lazy, Suspense, useMemo, useState } from 'react';
 import { isFlowing } from '../format';
 import type { Scale, Tick } from './axis';
-import { HOURS_HEIGHT, leftAt, NO_HOURS_HEIGHT, PLOT, topAt } from './geometry';
+import { CutOff } from './CutOff';
+import { type Cut, cutLines } from './cut';
+import { CUT_HEIGHT, HOURS_HEIGHT, leftAt, NO_HOURS_HEIGHT, PLOT, topAt } from './geometry';
 import { Lanes, lanesHeight, Marks } from './Marks';
 import type { Lane, Mark } from './markTypes';
 import { colorAt, PLACE } from './meaning';
@@ -22,7 +24,7 @@ import {
   roomFor,
 } from './parts';
 import styles from './Stack.module.css';
-import { partOf, type Span } from './span';
+import { lengthOf, partOf, type Span } from './span';
 import { type Switches, useOff, type Visible, visibleIn } from './switches';
 import type { Zoom } from './useZoom';
 
@@ -37,8 +39,13 @@ export interface Chart {
   /** In rem, with the hours below it if it is the last one. In a stack that fills something, the least. */
   readonly height: number;
   readonly series: readonly Series[];
-  /** The scale that fits what is visible of the steps from the first one up to the second one, which is not one. */
-  readonly scaleOf: (from: number, to: number, visible: Visible) => Scale;
+  /**
+   * The scale that fits what is visible of the steps from the first one up to the second one, which is not one.
+   * Without the spikes in it, unless `isClose` says that so little is visible that one wants to see them.
+   */
+  readonly scaleOf: (from: number, to: number, visible: Visible, isClose: boolean) => Scale;
+  /** For the value of a spike that is cut off. */
+  readonly write?: (value: number) => string;
 }
 
 interface Props {
@@ -182,6 +189,9 @@ export function Stack(props: Props) {
   );
 }
 
+/** Up to so many minutes, spikes are shown as high as they are. */
+const CLOSE = 60;
+
 /** An hour has 60 minutes, so with this, those of a day are not always the same ones of an hour. */
 const MOST_TIMES = 200;
 
@@ -217,17 +227,26 @@ interface OneProps {
 function One(props: OneProps) {
   const { chart, switches, view, settled, isMoving, offset, stepMinutes, isSpan } = props;
   const { ticks, hasTickLines, hasHours, isNamed, index, marks, present, isFilling } = props;
-  const { keys, pale, unit, height } = chart;
+  const { keys, pale, unit, height, write = String } = chart;
   const off = useOff(chart, switches);
   const visible = useMemo(() => visibleIn(chart, off), [chart, off]);
+  const { series, side } = visible;
+  /** What is cut off of it in a part of the axis. With only what is below 0, nothing above that is missing. */
+  const cutsIn = (view: Span, scale: Scale) =>
+    side === 'down' ? [] : cutLines({ series, scale, view, offset, stepMinutes });
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `cutsIn` follows from the others
   const fitting = useMemo(() => {
     const [from = 0, to = 0] = [settled.from, settled.to].map((at) => (at - offset) / stepMinutes);
     // A line also goes on to the next reading, which is outside. An average ends with its step.
     const end = Math.ceil(to) + (isSpan ? 0 : 1);
-    return chart.scaleOf(Math.max(Math.floor(from), 0), end, visible);
+    // A finger does not end at whole minutes.
+    const isClose = Math.round(lengthOf(settled)) <= CLOSE;
+    const scale = chart.scaleOf(Math.max(Math.floor(from), 0), end, visible, isClose);
+    // The chart stays as high as it is, and its plot makes room for the values.
+    return { scale, top: cutsIn(settled, scale).length > 0 ? CUT_HEIGHT : PLOT.top };
   }, [chart, visible, settled, offset, stepMinutes, isSpan]);
-  const scale = useHeld(fitting, isMoving);
-  const { series, side } = visible;
+  const { scale, top } = useHeld(fitting, isMoving);
+  const cuts = cutsIn(view, scale);
   const at = (part: number) =>
     index === null ? null : partOf(view, offset + (index + part) * stepMinutes);
   const minute = index === null ? null : offset + index * stepMinutes;
@@ -243,10 +262,10 @@ function One(props: OneProps) {
       />
       <Plot
         {...{ series, side, height, scale, index, hasHours, isNamed, at, minute, marks, view }}
-        {...{ present, isFilling }}
+        {...{ present, isFilling, top, cuts, write }}
       >
         <LineChart
-          {...{ series, scale, stepMinutes, offset, view, ticks, hasTickLines, hasHours }}
+          {...{ series, scale, stepMinutes, offset, view, ticks, hasTickLines, hasHours, top }}
         />
       </Plot>
     </div>
@@ -272,6 +291,10 @@ interface PlotProps {
   view: Span;
   present: number;
   isFilling: boolean | undefined;
+  /** Room above it, in rem. */
+  top: number;
+  cuts: readonly Cut[];
+  write: (value: number) => string;
   children: React.ReactNode;
 }
 
@@ -281,16 +304,24 @@ interface PlotProps {
  */
 function Plot(props: PlotProps) {
   const { series, side, height, scale, hasHours, isNamed, index, at, minute, marks } = props;
-  const { view, present, isFilling } = props;
+  const { view, present, isFilling, top, cuts, write } = props;
   const bottom = hasHours ? HOURS_HEIGHT : NO_HOURS_HEIGHT;
   const min = scale.min ?? 0;
   return (
     <div className={styles.plot} style={{ [isFilling ? 'minHeight' : 'height']: `${height}rem` }}>
-      <Marks {...{ marks, view, bottom }} isFirst={isNamed} />
+      <Marks {...{ marks, view, top, bottom }} isFirst={isNamed} />
       <div className={styles.picture}>
         <Suspense>{props.children}</Suspense>
       </div>
-      <PresentLine {...{ present, bottom, isNamed }} />
+      <PresentLine {...{ present, top, bottom, isNamed }} />
+      {cuts.length > 0 && (
+        <CutOff
+          {...{ cuts, view, top, bottom, write }}
+          above={scale.max / (scale.max - min)}
+          left={PLOT.left}
+          selected={minute}
+        />
+      )}
       {index !== null &&
         series.map((one) => {
           const { color, values, meaning = 'moment', isPale, stepMinutes } = one;
@@ -306,6 +337,8 @@ function Plot(props: PlotProps) {
           // Of the line on the side that is off, nothing is to be seen either.
           if (side !== null && isFlowing(value * 1000) && value > 0 !== (side === 'up'))
             return null;
+          // At the edge where the line is cut off, or has been moved beyond the scale.
+          const level = Math.min(Math.max((value - min) / (scale.max - min), 0), 1);
           return (
             <span
               key={`${color} ${isPale}`}
@@ -313,7 +346,7 @@ function Plot(props: PlotProps) {
               data-pale={isPale}
               style={{
                 left: leftAt(part),
-                top: topAt(1 - (value - min) / (scale.max - min), PLOT.top, bottom),
+                top: topAt(1 - level, top, bottom),
                 background: `var(${colorAt(one, value)})`,
               }}
             />

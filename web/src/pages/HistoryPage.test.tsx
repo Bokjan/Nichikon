@@ -1412,6 +1412,38 @@ describe('zooming', () => {
     expect(scales()[0]).toEqual([0, 6]);
   });
 
+  it('shows all of a short charge from the grid only within an hour', async () => {
+    /** 200 W from the battery, and from 1:00 on for a minute, 3 kW into it. */
+    const curves = (watts: number) => {
+      const [grid_power_w, battery_power_w] = [Array(1440).fill(0), Array(1440).fill(-200)];
+      grid_power_w[60] = -watts - 200;
+      battery_power_w[60] = watts;
+      return { pv_power_w: Array(1440).fill(0), grid_power_w, battery_power_w };
+    };
+    server.power = { ...POWER, ...curves(3000) };
+    const highest = () => drawn.slice(-4, -1).map(({ scale }) => scale.max);
+    const written = () => [...document.querySelectorAll('[class*=_number_][style]')].map(text);
+    await open('/sites/1/history/day/2026-12-20');
+    expect(highest().slice(1)).toEqual([0.5, 0.5]);
+    expect(written()).toEqual(['3.20', '3.00']);
+    zoomTo(0, 0.1);
+    expect(written()).toEqual(['3.20', '3.00']);
+    fireEvent.keyDown(screen.getByRole('slider'), { key: '0' });
+    zoomTo(0.03, 0.07);
+    expect(highest().slice(1)).toEqual([4, 3]);
+    expect(written()).toEqual([]);
+    cleanup();
+    // Beside another day, each by its own values.
+    server.curves = (from) => curves(from < '2026-12-19T15' ? 2500 : 3000);
+    await open('/sites/1/history/day/2026-12-20?compare=previous');
+    expect(written()).toEqual(['3.202.70', '3.002.50']);
+    fireEvent.keyDown(screen.getByRole('slider'), { key: 'Home' });
+    for (let i = 0; i < 6; i++) {
+      fireEvent.keyDown(screen.getByRole('slider'), { key: 'ArrowRight' });
+    }
+    expect(value()).toContain('買電 3.20 kW（前日 2.70 kW）、充電 3.00 kW（前日 2.50 kW）');
+  });
+
   it('fits them to the parts of the lines that lead out of it, but not to averages beside it', async () => {
     const pv_power_w = new Array(1440).fill(500);
     pv_power_w[720] = 5000;

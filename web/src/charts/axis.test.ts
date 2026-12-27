@@ -189,6 +189,11 @@ it('has something of both directions around 0', () => {
   expect(scale(-6000, 3000)).toEqual([-6, 4, 2]);
 });
 
+it('has fewer lines where a chart is low', () => {
+  expect(signedPowerScale([-3200, 30], null, 5)).toEqual({ min: -4, max: 1, interval: 1 });
+  expect(signedPowerScale([-3200, 30], null, 4)).toEqual({ min: -4, max: 2, interval: 2 });
+});
+
 it('ends at 0 if only one direction is wanted, and fits what is there', () => {
   const values = [-300, 4200, null];
   expect(signedPowerScale(values, 'down')).toEqual({ min: -0.5, max: 0, interval: 0.5 });

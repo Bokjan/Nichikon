@@ -1,12 +1,12 @@
 import { memo, useMemo } from 'react';
 import type { Power, Site } from '../api/client';
-import { PERCENT_SCALE, powerScale, signedPowerScale, visibleTicks } from '../charts/axis';
+import { PERCENT_SCALE, powerScale, visibleTicks } from '../charts/axis';
 import { NoCharts, stackHeight } from '../charts/parts';
 import { type Chart, Stack } from '../charts/Stack';
 import { type Switches, useSwitches } from '../charts/switches';
 import { useZoom, type Zoom } from '../charts/useZoom';
 import { ZoomBar } from '../charts/ZoomBar';
-import { BOTH_WAYS, inKw, inSignedKw, meaningsOf, rowsAt } from '../energy/curves';
+import { bothWaysChart, inKw, meaningsOf, rowsAt } from '../energy/curves';
 import {
   firstMeasured,
   lastMeasured,
@@ -128,7 +128,6 @@ function Charts(props: ChartsProps) {
   }, [start, end, timeZone, zoom.span, length, isFilling]);
   const charts = useMemo((): Chart[] => {
     const { pv_power_w, house_power_w, soc_percent } = power;
-    const grid = BOTH_WAYS.grid.of(power);
     const meaning = meaningsOf(power);
     return [
       {
@@ -149,18 +148,7 @@ function Charts(props: ChartsProps) {
               .map((values) => values.slice(from, to)),
           ),
       },
-      {
-        keys: BOTH_WAYS.grid.keys,
-        unit: 'kW',
-        height: heights[1],
-        series: [
-          {
-            ...BOTH_WAYS.grid.colors,
-            ...{ values: inSignedKw(grid), isArea: true, meaning: meaning.power },
-          },
-        ],
-        scaleOf: (from, to, { side }) => signedPowerScale(grid.slice(from, to), side),
-      },
+      bothWaysChart(power, 'grid', heights[1]),
       {
         keys: [{ place: 'battery', name: '蓄電池の残量' }],
         unit: '%',

@@ -88,6 +88,106 @@ it('ends the line at the selected step above the rows with the marks', async () 
   expect(cursor()).toBe('4rem');
 });
 
+/** That of the two hours below. */
+let zoom: ReturnType<typeof useZoom>;
+function Long({ chart }: { chart: Chart }) {
+  zoom = useZoom('day');
+  return (
+    <Stack
+      charts={[chart]}
+      switches={useSwitches()}
+      {...{ length: 120, zoom, stepMinutes: 1, ticks: TICKS, first: 0, last: 119 }}
+      {...{ timeOf: String, longestSpan: '', present: 500 }}
+      rowsAt={() => []}
+      spanText={() => ''}
+    />
+  );
+}
+
+describe('a spike', () => {
+  /** Two hours with 0.4 kW, with a minute of 3 kW after 30 minutes, or later. */
+  const spiked = (at = 30, change = {}): Chart => {
+    const values = Array.from({ length: 121 }, (_, index) => (index === at ? 3 : 0.4));
+    return {
+      keys: [
+        { place: 'grid', name: '買電', side: 'up' },
+        { place: 'sold', name: '売電', side: 'down' },
+      ],
+      ...{ unit: 'kW', height: 9, write: (value) => value.toFixed(2) },
+      series: [
+        { color: '--grid', below: '--sold', values, spikes: [{ from: at, to: at + 1 }], ...change },
+      ],
+      scaleOf: (from, to, { side }, isClose) =>
+        signedPowerScale(
+          values
+            .map((value, index) => (index === at && !isClose ? null : value * 1000))
+            .slice(from, to),
+          side,
+        ),
+    };
+  };
+  const open = (chart: Chart) =>
+    act(async () => {
+      render(<Long chart={chart} />);
+    });
+  const written = () =>
+    [...document.querySelectorAll('[class*=_number_]')].map(({ textContent }) => textContent);
+  const breaks = () => document.querySelectorAll('[class*=_break_]').length;
+  const last = () => [drawn.at(-1)?.scale.max, drawn.at(-1)?.top];
+
+  it('is cut off, with its value in the room that the plot makes for it', async () => {
+    await open(spiked());
+    expect(last()).toEqual([0.5, 1.25]);
+    expect([written(), breaks()]).toEqual([['3.00'], 1]);
+    // The line itself keeps its value.
+    expect(drawn.at(-1)?.series[0]?.values[30]).toBe(3);
+  });
+
+  it('has its dot at the edge and not beyond it, and its value is only beside that', async () => {
+    await open(spiked());
+    const slider = screen.getByRole('slider');
+    fireEvent.keyDown(slider, { key: 'Home' });
+    for (let i = 0; i < 3; i++) fireEvent.keyDown(slider, { key: 'PageUp' });
+    const dot = document.querySelector<HTMLElement>('[class*=_dot_]');
+    expect(dot?.style.top).toBe('calc(0% + 1.25rem)');
+    expect(document.querySelector('[class*=_number_][data-covered]')).not.toBeNull();
+  });
+
+  it('is shown as high as it is within an hour or less', async () => {
+    await open(spiked());
+    act(() => zoom.settle({ from: 0, to: 61 }));
+    expect([last(), written()]).toEqual([[0.5, 1.25], ['3.00']]);
+    act(() => zoom.settle({ from: 0, to: 60 }));
+    expect([last(), written(), breaks()]).toEqual([[3, 0.5], [], 0]);
+    // Without it, there is nothing to say.
+    act(() => zoom.settle({ from: 40, to: 120 }));
+    expect([last(), written(), breaks()]).toEqual([[0.5, 0.5], [], 0]);
+  });
+
+  it('changes neither the scale nor the room while a finger moves', async () => {
+    await open(spiked());
+    act(() => zoom.move({ from: 10, to: 50 }));
+    expect([last(), written()]).toEqual([[0.5, 1.25], ['3.00']]);
+    act(() => zoom.settle({ from: 10, to: 50 }));
+    expect(last()).toEqual([3, 0.5]);
+    act(() => zoom.settle({ from: 40, to: 110 }));
+    // Into sight, where its value has no room yet.
+    act(() => zoom.move({ from: 20, to: 90 }));
+    expect([last(), written(), breaks()]).toEqual([[0.5, 0.5], [], 1]);
+    act(() => zoom.settle({ from: 20, to: 90 }));
+    expect([last(), written()]).toEqual([[0.5, 1.25], ['3.00']]);
+  });
+
+  it('is not missing where only the other direction is shown', async () => {
+    await open(spiked());
+    fireEvent.click(screen.getByRole('button', { name: '買電を表示' }));
+    expect([last(), written(), breaks()]).toEqual([[0, 0.5], [], 0]);
+    fireEvent.click(screen.getByRole('button', { name: '買電を表示' }));
+    fireEvent.click(screen.getByRole('button', { name: '売電を表示' }));
+    expect([last(), written(), breaks()]).toEqual([[0.5, 1.25], ['3.00'], 1]);
+  });
+});
+
 describe('the keys of a legend', () => {
   const POWER: Chart = {
     keys: [

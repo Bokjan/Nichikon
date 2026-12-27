@@ -12,6 +12,12 @@ export type Option = ComposeOption<GridComponentOption | LineSeriesOption | BarS
 /** Name of a colour in tokens.css. It stands for the same thing everywhere. */
 export type Color = '--solar' | '--house' | '--grid' | '--sold' | '--battery' | '--discharged';
 
+/** From one step up to another one, which does not belong to it. */
+export interface Steps {
+  readonly from: number;
+  readonly to: number;
+}
+
 export interface Series {
   readonly color: Color;
   /** For something that goes both ways: the colour of what is above 0 or below it, if that is another one. */
@@ -26,6 +32,11 @@ export interface Series {
   readonly isPale?: boolean;
   /** How long its steps are, from the start of the axis on, if that is something of its own. */
   readonly stepMinutes?: number;
+  /**
+   * Steps above 0 that do not count for the scale. A line that goes beyond that there is cut off, and has its value
+   * written above it.
+   */
+  readonly spikes?: readonly Steps[];
 }
 
 export interface Lines {
@@ -42,6 +53,8 @@ export interface Lines {
   readonly hasHours: boolean;
   /** Whether there is a line at each of the ticks, from the top to the bottom. */
   readonly hasTickLines?: boolean;
+  /** Room above the plot, in rem. */
+  readonly top?: number;
 }
 
 /** What a chart takes from the style sheets. A canvas does not follow them by itself. */
@@ -59,7 +72,7 @@ export interface Theme {
 /** Describes lines over some time for ECharts. */
 export function lineOption(lines: Lines, theme: Theme): Option {
   const { series, stepMinutes, offset = 0, view, ticks, scale, hasHours } = lines;
-  const { hasTickLines = false } = lines;
+  const { hasTickLines = false, top } = lines;
   const bottom = hasHours ? HOURS_HEIGHT : NO_HOURS_HEIGHT;
   const text = textOf(theme);
   const line = { color: theme.color('--border'), width: 1 };
@@ -73,7 +86,7 @@ export function lineOption(lines: Lines, theme: Theme): Option {
   return {
     // Something new comes once a minute, and it is one point.
     animation: false,
-    grid: gridOf(theme, bottom),
+    grid: gridOf(theme, bottom, PLOT.left, top),
     xAxis: {
       type: 'value',
       min: view.from,
@@ -133,14 +146,14 @@ export function lineOption(lines: Lines, theme: Theme): Option {
  */
 function colorOf(
   { color, above, below }: Series,
-  { scale: { min = 0, max } }: Lines,
+  { scale: { min = 0, max }, top = PLOT.top }: Lines,
   theme: Theme,
   bottom: number,
   width: number,
 ) {
   if (!above && !below) return theme.color(color);
   const { rem, height: whole } = theme;
-  const zero = PLOT.top * rem + ((whole - (PLOT.top + bottom) * rem) * max) / (max - min);
+  const zero = top * rem + ((whole - (top + bottom) * rem) * max) / (max - min);
   const change = (zero + (above ? -width / 2 : width / 2)) / whole;
   const [upper, lower] = [theme.color(above ?? color), theme.color(below ?? color)];
   return {

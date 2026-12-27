@@ -632,6 +632,18 @@ describe('the totals and curves of today', () => {
     );
   });
 
+  it('leave a short charge from the grid out of the scale, and write its value', async () => {
+    server.power = {
+      ...server.power,
+      ...{ pv_power_w: [0, 0, 0], house_power_w: [200, 200, 200], soc_percent: [40, 41, 41] },
+      ...{ grid_power_w: [0, -3200, 0], battery_power_w: [-200, 3000, -200] },
+    };
+    await openConnected();
+    const [, grid] = drawn;
+    expect([grid?.scale.max, grid?.series[0]?.values]).toEqual([0.5, [0, 3.2, 0]]);
+    expect(document.querySelector('#curves')?.closest('section')?.textContent).toContain('3.20');
+  });
+
   it('have keys that hide a line, which stays so with new values', async () => {
     await openConnected();
     const key = (name: string) => screen.getByRole('button', { name: `${name}を表示` });

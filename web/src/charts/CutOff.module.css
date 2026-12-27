@@ -7,6 +7,32 @@
   transform: skewY(-12deg);
 }
 
+/* A line is thinner than a gap is high, so this has edges, and is a bit wider than the line. */
+.break[data-line] {
+  height: 0.5rem;
+  background: none;
+  transform: none;
+}
+
+.break > svg {
+  position: absolute;
+  left: -0.3125rem;
+  width: calc(100% + 0.625rem);
+  height: 100%;
+  overflow: visible;
+}
+
+.gap {
+  fill: var(--card);
+}
+
+.edges {
+  fill: none;
+  stroke: var(--text-muted);
+  stroke-width: var(--px);
+  vector-effect: non-scaling-stroke;
+}
+
 /* Its height is in rem as well, so that a change of the text size is noticed. */
 .numbers {
   position: absolute;
@@ -61,5 +87,9 @@
   .break {
     background: Canvas;
     forced-color-adjust: none;
+  }
+
+  .gap {
+    fill: Canvas;
   }
 }

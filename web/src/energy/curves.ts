@@ -1,9 +1,13 @@
 import type { Power } from '../api/client';
+import { signedPowerScale } from '../charts/axis';
+import { withoutSpikes } from '../charts/cut';
 import type { Meaning } from '../charts/meaning';
 import type { Series } from '../charts/option';
 import type { Key, Row } from '../charts/parts';
+import type { Chart } from '../charts/Stack';
 import { formatEnergy, formatPercent, formatPower, usedPower, withUnit } from '../format';
 import { isAveraged } from './power';
+import { shortCharges } from './shortCharge';
 import { batteryStream, gridStream } from './streams';
 
 /**
@@ -57,6 +61,40 @@ export const BOTH_WAYS = {
     of: (power: Power) => readonly (number | null)[];
   }
 >;
+
+/** Power in W, for a line in a chart and for its scale. */
+export interface Drawn {
+  readonly values: readonly (number | null)[];
+  /** Short charges from the grid. */
+  readonly spikes: NonNullable<Series['spikes']>;
+  /** Those that count for the scale. See `scaleOf` of a `Chart`. */
+  readonly counted: (isClose: boolean) => readonly (number | null)[];
+}
+
+export function drawnOf(power: Power, way: keyof typeof BOTH_WAYS): Drawn {
+  const [values, spikes] = [BOTH_WAYS[way].of(power), shortCharges(power)];
+  const others = withoutSpikes(values, spikes);
+  return { values, spikes, counted: (isClose) => (isClose ? values : others) };
+}
+
+/** What is written where a line in kW is cut off. */
+export const writeKw = (value: number) => formatPower(value * 1000);
+
+/** In rem. A chart that is lower has a line less, or its numbers and a line that is cut off would have no room. */
+const LOW = 7;
+
+/** The chart of what goes both ways. */
+export function bothWaysChart(power: Power, way: keyof typeof BOTH_WAYS, height: number): Chart {
+  const { keys, colors } = BOTH_WAYS[way];
+  const { values, spikes, counted } = drawnOf(power, way);
+  const meaning = meaningsOf(power).power;
+  return {
+    ...{ keys, unit: 'kW', height, write: writeKw },
+    series: [{ ...colors, values: inSignedKw(values), spikes, isArea: true, meaning }],
+    scaleOf: (from, to, { side }, isClose) =>
+      signedPowerScale(counted(isClose).slice(from, to), side, height < LOW ? 4 : 5),
+  };
+}
 
 /** From here on, the highest power within a minute is worth mentioning beside its average. */
 const LEAST_EXCESS_W = 200;

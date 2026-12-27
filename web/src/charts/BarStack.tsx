@@ -2,7 +2,7 @@ import { lazy, Suspense, useMemo } from 'react';
 import type { Scale } from './axis';
 import { BarProbe, type BarProbeProps } from './BarProbe';
 import styles from './BarStack.module.css';
-import { CutBars } from './CutBars';
+import { CutOff } from './CutOff';
 import { cutIn, partOf } from './cut';
 import { CUT_HEIGHT, leftAt, NO_HOURS_HEIGHT, PLOT, widthOf } from './geometry';
 import { Lanes, lanesHeight } from './Marks';
@@ -120,8 +120,10 @@ function Chart(props: ChartProps) {
           />
         )}
         {cuts.length > 0 && (
-          <CutBars
-            {...{ cuts, count, left, top, bottom, selected, write }}
+          <CutOff
+            {...{ cuts, left, top, bottom, write }}
+            view={{ from: 0, to: count }}
+            selected={selected === null ? null : selected + 0.5}
             hasKeys={series.some(({ side }) => side === undefined)}
           />
         )}

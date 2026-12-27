@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { cutIn, placed } from './cut';
+import { cutIn, cutLines, placed, withoutSpikes } from './cut';
+import type { Series } from './option';
 
 describe('what is cut off', () => {
   const [solar, house, grid] = ['--solar', '--house', '--grid'] as const;
@@ -11,15 +12,15 @@ describe('what is cut off', () => {
     ];
     expect(cutIn(series, { max: 4, interval: 1 })).toEqual([
       {
-        ...{ index: 1, side: 'up', from: 1, to: 2 },
+        ...{ at: 1.5, side: 'up', from: 1, to: 2 },
         values: [
           { color: solar, value: 9 },
           { color: house, value: 8 },
         ],
       },
       // Only the one on the left, and only the one on the right.
-      { index: 2, side: 'up', from: 2, to: 2.5, values: [{ color: solar, value: 9 }] },
-      { index: 3, side: 'up', from: 3.5, to: 4, values: [{ color: house, value: 7 }] },
+      { at: 2.5, side: 'up', from: 2, to: 2.5, values: [{ color: solar, value: 9 }] },
+      { at: 3.5, side: 'up', from: 3.5, to: 4, values: [{ color: house, value: 7 }] },
     ]);
   });
 
@@ -47,13 +48,64 @@ describe('what is cut off', () => {
       { color: grid, values: [2, 3, 3], side: 'down' as const },
     ];
     const cuts = cutIn(series, { min: -2, max: 4, interval: 1 });
-    expect(cuts.map(({ index, side, values }) => [index, side, values[0]?.value])).toEqual([
-      [0, 'up', 5],
-      [1, 'down', 3],
-      [2, 'up', 5],
-      [2, 'down', 3],
+    expect(cuts.map(({ at, side, values }) => [at, side, values[0]?.value])).toEqual([
+      [0.5, 'up', 5],
+      [1.5, 'down', 3],
+      [2.5, 'up', 5],
+      [2.5, 'down', 3],
     ]);
     expect(cuts.map(({ from, to }) => to - from)).toEqual([1, 1, 1, 1]);
+  });
+});
+
+describe('a line that is cut off', () => {
+  const line = (values: (number | null)[], spikes: Series['spikes'], change = {}): Series => ({
+    ...{ color: '--grid', values, ...change },
+    ...(spikes && { spikes }),
+  });
+  const cut = (series: Series[], view = { from: 0, to: 400 }, offset = 0) =>
+    cutLines({ series, scale: { min: -1, max: 1, interval: 1 }, view, stepMinutes: 1, offset });
+  const at = (step: number, values: number[]) => [...Array(step).fill(0), ...values, 0];
+
+  it('is one only at a spike that is higher than the scale, with its highest value', () => {
+    expect(cut([line(at(9, [2, 3, 0.5]), [{ from: 9, to: 12 }])])).toEqual([
+      // From where it leaves the scale to where it is back.
+      {
+        side: 'up',
+        at: (8.5 + 10.8) / 2,
+        from: 8.5,
+        to: 10.8,
+        values: [{ color: '--grid', value: 3 }],
+      },
+    ]);
+    expect(cut([line(at(9, [1]), [{ from: 9, to: 10 }])])).toEqual([]);
+    expect(cut([line(at(9, [3]), undefined)])).toEqual([]);
+    // Without anything beside it.
+    expect(cut([line([null, 3, null], [{ from: 1, to: 2 }])])[0]).toMatchObject({ from: 1, to: 1 });
+  });
+
+  it('has its sign only where that is visible', () => {
+    const series = [line(at(9, [3]), [{ from: 9, to: 10 }])];
+    expect(cut(series, { from: 20, to: 60 })).toEqual([]);
+    expect(cut(series, { from: 20, to: 60 }, 30)[0]?.at).toBeCloseTo(39);
+  });
+
+  it('has one sign together with that of the other period nearby, each with its value', () => {
+    const own = line(at(60, [3]), [{ from: 60, to: 61 }]);
+    const pale = (step: number) =>
+      line(at(step, [2, 4]), [{ from: step, to: step + 2 }], { isPale: true, stepMinutes: 1 });
+    expect(cut([pale(62), own]).map(({ values }) => values)).toEqual([
+      [
+        { color: '--grid', value: 3 },
+        { color: '--grid', value: 4, isPale: true },
+      ],
+    ]);
+    expect(cut([pale(200), own]).map(({ values }) => values.length)).toEqual([1, 1]);
+  });
+
+  it('does not count for the scale there, and all others do', () => {
+    expect(withoutSpikes([1, 9, 9, 2], [{ from: 1, to: 3 }])).toEqual([1, null, null, 2]);
+    expect(withoutSpikes([1, 9], [])).toEqual([1, 9]);
   });
 });
 

@@ -1,7 +1,7 @@
 import type { CSSProperties } from 'react';
 import type { Scale } from './axis';
 import { missingIn } from './BarStack';
-import { CutBars } from './CutBars';
+import { CutOff } from './CutOff';
 import { cutIn, limitOf } from './cut';
 import { CUT_HEIGHT, leftAt, NO_HOURS_HEIGHT, PLOT, topAt, widthOf } from './geometry';
 import { Missing } from './Missing';
@@ -93,8 +93,10 @@ export function PlainBars(props: Props) {
         </div>
       ))}
       {cuts.length > 0 && (
-        <CutBars
-          {...{ cuts, count, top, bottom, selected, write }}
+        <CutOff
+          {...{ cuts, top, bottom, write }}
+          view={{ from: 0, to: count }}
+          selected={selected === null ? null : selected + 0.5}
           left={PLOT.left}
           hasKeys={series.length > 1}
         />
