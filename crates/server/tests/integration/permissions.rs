@@ -78,6 +78,9 @@ POST    /sites/{id}/collectors                   login   hidden     hidden     n
 DELETE  /sites/{id}/collectors/{collector_id}    login   hidden     hidden     not_owner       204                 hidden  not_owner
 POST    /sites/{id}/devices                      login   hidden     hidden     not_owner       204                 hidden  not_owner
 DELETE  /sites/{id}/devices/{device_id}          login   hidden     hidden     not_owner       204                 hidden  not_owner
+GET     /sites/{id}/postal-code                  login   hidden     hidden     not_owner       200                 hidden  not_owner
+PUT     /sites/{id}/postal-code                  login   hidden     hidden     not_owner       204                 hidden  not_owner
+DELETE  /sites/{id}/postal-code                  login   hidden     hidden     not_owner       204                 hidden  not_owner
 GET     /sites/{id}/members                      login   hidden     hidden     not_owner       200                 hidden  not_owner
 DELETE  /sites/{id}/members/{user_id}            login   hidden     hidden     not_owner       204                 hidden  not_owner
 GET     /sites/{id}/invitations                  login   hidden     hidden     not_owner       200                 hidden  not_owner
@@ -418,6 +421,9 @@ struct World<'a> {
     day: String,
 }
 
+/// In Tokyo and in Sapporo.
+const POSTAL_CODES: [&str; 2] = ["1000001", "0600001"];
+
 /// The device of a home is this one, and its collector has found the one that has 2 more.
 const DEVICES: [u8; 2] = [1, 2];
 
@@ -580,6 +586,15 @@ impl<'a> World<'a> {
             .execute(&self.server.pool)
             .await
             .unwrap();
+        }
+        // The homes are far from each other.
+        for (home, code) in self.homes.iter().zip(POSTAL_CODES) {
+            sqlx::query("UPDATE sites SET postal_code = $2 WHERE id = $1")
+                .bind(home.of.site.0)
+                .bind(code)
+                .execute(&self.server.pool)
+                .await
+                .unwrap();
         }
         // Everybody wants something else of each home.
         for (home, wants) in self.homes.iter().zip([true, false]) {
@@ -783,6 +798,7 @@ impl<'a> World<'a> {
                 let now = Timestamp::now();
                 Some(json!({"events_at": now, "readings_at": now}))
             }
+            (_, "/sites/{id}/postal-code") => Some(json!({"postal_code": "4600001"})),
             (_, "/sites/{id}/collectors") => Some(json!({"name": "Another"})),
             (_, "/sites/{id}/devices") => {
                 let cookie = self.cookie(home.owner).await;
@@ -1029,6 +1045,8 @@ other serial A  alice: /sites/{id}/settings A
 other serial C  carol: /sites/{id}/settings C
 model A         alice: /sites/{id}/settings A
 model C         carol: /sites/{id}/settings C
+postal code A   alice: /sites/{id}/postal-code A
+postal code C   carol: /sites/{id}/postal-code C
 collector A     alice: /sites/{id}/settings A
 collector C     carol: /sites/{id}/settings C
 note A          alice: /sites/{id}/invitations A
@@ -1073,6 +1091,9 @@ async fn answers_contain_only_what_the_reader_may_know() {
         let [alices, carols] = &world.homes;
         let mut secrets = Vec::new();
         let mut marks: Vec<(String, String)> = Vec::new();
+        for (letter, code) in ["A", "C"].iter().zip(POSTAL_CODES) {
+            marks.push((format!("postal code {letter}"), code.to_owned()));
+        }
         for (letter, home, device) in [("A", alices, 1), ("C", carols, 2)] {
             let scope = Scope::Site(home.of.site);
             let note = format!("Note-{letter}");
@@ -1161,6 +1182,8 @@ async fn answers_contain_only_what_the_reader_may_know() {
         assert!(!log.is_empty());
         // Serial numbers are for the screen of the owner, and not for whoever reads the log.
         assert!(!log.contains("MADE-UP"));
+        // Nor is where they live.
+        assert!(POSTAL_CODES.iter().all(|code| !log.contains(code)));
         for text in [everything, log] {
             let text = text.to_lowercase();
             for secret in &secrets {

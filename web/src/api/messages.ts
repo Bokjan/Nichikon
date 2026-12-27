@@ -28,6 +28,9 @@ const MESSAGES: Record<ErrorCode | ClientErrorCode, string> = {
   owner_cannot_leave: '所有者は、共有から抜けられません。',
   invalid_name: `${withUnit('1～50', '文字')}で入力してください。改行や特殊な文字は使えません。`,
   invalid_timezone: 'このタイムゾーンは使えません。',
+  invalid_postal_code: `郵便番号は、数字${withUnit(7, '桁')}で入力してください。`,
+  unknown_postal_code:
+    'この郵便番号の場所が見つかりません。番号を確認するか、近くの郵便番号を入力してください。',
   name_taken: '同じ名前の住まいがすでにあります。別の名前にしてください。',
   too_many_sites: `追加できる住まいは${withUnit(10, 'か所')}までです。`,
   too_many_collectors: `認証情報は、一つの住まいにつき${withUnit(10, '件')}までです。使っていないものを失効させてください。`,

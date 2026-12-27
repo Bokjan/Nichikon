@@ -38,3 +38,4 @@ mod stream;
 mod summary;
 mod telling;
 mod upgrade;
+mod weather;

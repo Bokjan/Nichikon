@@ -48,6 +48,7 @@ pub mod rollup;
 mod server;
 mod subscriptions;
 mod token;
+mod weather;
 #[cfg(any(feature = "web", test))]
 mod web;
 

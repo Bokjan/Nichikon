@@ -3796,6 +3796,271 @@
         }
       }
     },
+    "/api/v1/sites/{id}/postal-code": {
+      "get": {
+        "summary": "The postal code of a home",
+        "description": "Only the owner can see it. It is only for the weather, and for where the sun and the moon are.",
+        "operationId": "get_postal_code",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Number of the site",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The postal code, if there is one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SitePostalCode"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`not_owner`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`, also if the user may not see the site",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`unavailable`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Say where a home is",
+        "description": "The weather is that of this place from then on. Nobody but the owner gets to see the postal code, and it\nnever leaves the server: the weather service only gets the middle of a square of about 5 km.",
+        "operationId": "put_postal_code",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Number of the site",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewPostalCode"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Stored"
+          },
+          "400": {
+            "description": "`invalid_postal_code` if it is not 7 digits, `unknown_postal_code` if the server does not know where that is, or `invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`not_owner` or `forbidden_origin`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`, also if the user may not see the site",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`request_too_large`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "`unsupported_media_type`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`unavailable`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Forget where a home is",
+        "description": "Also if that is not known.",
+        "operationId": "delete_postal_code",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Number of the site",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`not_owner` or `forbidden_origin`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`, also if the user may not see the site",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`unavailable`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/sites/{id}/power": {
       "get": {
         "summary": "Power and charge over time",
@@ -4645,6 +4910,8 @@
           "owner_cannot_leave",
           "invalid_name",
           "invalid_timezone",
+          "invalid_postal_code",
+          "unknown_postal_code",
           "name_taken",
           "too_many_sites",
           "too_many_collectors",
@@ -5200,6 +5467,23 @@
             ],
             "description": "To remember for whom it is. One line. The one who is invited never gets to see it.",
             "maxLength": 50
+          }
+        }
+      },
+      "NewPostalCode": {
+        "type": "object",
+        "description": "Where a home is from now on.",
+        "required": [
+          "postal_code"
+        ],
+        "properties": {
+          "postal_code": {
+            "type": "string",
+            "description": "7 digits, in half width and without the hyphen.",
+            "example": "1000001",
+            "maxLength": 7,
+            "minLength": 7,
+            "pattern": "^[0-9]{7}$"
           }
         }
       },
@@ -5981,6 +6265,24 @@
           "islanded": {
             "type": "boolean",
             "description": "The house is supplied without the grid."
+          }
+        }
+      },
+      "SitePostalCode": {
+        "type": "object",
+        "description": "Where a home is. Does not implement `Debug`, because only the owner may know.",
+        "required": [
+          "postal_code"
+        ],
+        "properties": {
+          "postal_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "7 digits without the hyphen. `null` if there is none.",
+            "example": "1000001",
+            "pattern": "^[0-9]{7}$"
           }
         }
       },

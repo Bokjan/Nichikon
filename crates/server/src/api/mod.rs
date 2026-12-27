@@ -45,6 +45,7 @@ mod sites;
 mod streams;
 mod summary;
 mod tier;
+mod weather;
 
 use axum::{
     Router,
@@ -138,6 +139,11 @@ fn endpoints() -> OpenApiRouter<AppState> {
         .routes(routes!(sites::list_sites, sites::create_site))
         .routes(routes!(sites::rename_site))
         .routes(routes!(settings::get_settings))
+        .routes(routes!(
+            weather::get_postal_code,
+            weather::put_postal_code,
+            weather::delete_postal_code
+        ))
         .routes(routes!(settings::issue_credential))
         .routes(routes!(settings::revoke_credential))
         .routes(routes!(settings::register_device))

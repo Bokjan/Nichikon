@@ -61,6 +61,10 @@ pub enum ErrorCode {
     InvalidName,
     /// Not the IANA name of a time zone that the server knows.
     InvalidTimezone,
+    /// Not 7 digits.
+    InvalidPostalCode,
+    /// The server does not know where this postal code is. It may be new, or there is none.
+    UnknownPostalCode,
     /// The user already has a home with this name.
     NameTaken,
     /// The user has as many homes as are allowed.
@@ -117,6 +121,8 @@ impl ErrorCode {
             | Self::InvalidUsername
             | Self::NoPushService
             | Self::UnknownPushService
+            | Self::InvalidPostalCode
+            | Self::UnknownPostalCode
             | Self::InvalidTimezone => StatusCode::BAD_REQUEST,
             Self::Unauthenticated | Self::InvalidCredentials => StatusCode::UNAUTHORIZED,
             // Not 401, which says that nobody is logged in.

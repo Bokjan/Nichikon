@@ -628,3 +628,52 @@ async fn what_is_told_has_a_place_after_the_upgrade() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn homes_from_before_have_no_postal_code_and_a_new_one_has_seven_digits() {
+    with_database_url(async |url| {
+        let mut before = PgConnection::connect(&url).await.unwrap();
+        migrate_to(10, &mut before).await;
+        sqlx::raw_sql("INSERT INTO sites (name) VALUES ('Home'), ('Cabin')")
+            .execute(&mut before)
+            .await
+            .unwrap();
+        before.close().await.unwrap();
+
+        let pool = db::connect(&url).await.unwrap();
+        let sites = async || {
+            sqlx::query_as::<_, (String, Option<String>)>(
+                "SELECT name, postal_code FROM sites ORDER BY id",
+            )
+            .fetch_all(&pool)
+            .await
+            .unwrap()
+        };
+        let named = |name: &str, code: Option<&str>| (name.to_owned(), code.map(str::to_owned));
+        assert_eq!(sites().await, [named("Home", None), named("Cabin", None)]);
+
+        let set = async |code: &str| {
+            sqlx::query("UPDATE sites SET postal_code = $1 WHERE name = 'Home'")
+                .bind(code)
+                .execute(&pool)
+                .await
+        };
+        for wrong in [
+            "",
+            "100000",
+            "10000001",
+            "100-0001",
+            "1000001\n",
+            "\n1000001",
+            "100000x",
+            "１０００００１",
+        ] {
+            assert!(set(wrong).await.is_err(), "{wrong:?}");
+        }
+        set("0600001").await.unwrap();
+        let expected = [named("Home", Some("0600001")), named("Cabin", None)];
+        assert_eq!(sites().await, expected);
+        pool.close().await;
+    })
+    .await;
+}

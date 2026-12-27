@@ -8,7 +8,7 @@ Permission is given for each home. There are no groups such as a family.
 
 | Role | May |
 |---|---|
-| Owner (`owner`) | See the home, change its settings, issue and revoke credentials of collectors, register and release the device, invite others and stop sharing |
+| Owner (`owner`) | See the home, change its settings, say where it is, issue and revoke credentials of collectors, register and release the device, invite others and stop sharing |
 | Viewer (`viewer`) | See the present, the history and what has happened, and leave the home |
 | Administrator | Invite users to the server, list the users, issue links for a new password. **Does not see anybody's home** |
 
@@ -108,6 +108,14 @@ UPDATE users SET username = '<new name>' WHERE username = '<present name>';
 - **Whoever sees the lock screen sees the name of the home and what has happened.**
 
 The browser keeps who has turned notifications on there, as a salted hash of the name, so that they come back with the next login of the same user, and not for anybody else. A logout also removes the subscription in the browser and closes what is still shown.
+
+## Where a home is
+
+The owner can enter the postal code, all 7 digits, for the weather and for where the sun and the moon are. It says nearly where somebody lives, so:
+
+- **Only the owner can read or change it** (`/sites/{id}/postal-code`). It is not part of what is told about a home, not even to its owner, so that no other answer can show it by accident.
+- It is never in logs, errors or addresses. The log says only that it was changed. The types for it and for its place show nothing when they are printed.
+- The database has only the code, and so do the backups. The place is looked up in a [table that the server has built in](../crates/server/data/SOURCES.md), so nobody is asked for it.
 
 ## Links for invitations and new passwords
 

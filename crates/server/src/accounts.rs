@@ -14,7 +14,7 @@ use serde::Serialize;
 use sqlx::{PgConnection, PgExecutor, PgPool};
 use utoipa::ToSchema;
 
-use crate::{CollectorId, SiteId, Token, UserId};
+use crate::{CollectorId, SiteId, Token, UserId, weather::PostalCode};
 
 /// Channel on which the server hears that a token has been revoked, or that a site has lost its device,
 /// also by another process. For a device, the message is the number of the site; for a token, it is empty.
@@ -581,6 +581,30 @@ pub(crate) async fn rename_site(
         role: Role::Owner,
         shared_by: None,
     })
+}
+
+/// The postal code of a site. Only for its owner, and to look up the weather.
+pub(crate) async fn postal_code(pool: &PgPool, site: SiteId) -> sqlx::Result<Option<PostalCode>> {
+    let code = sqlx::query_scalar!("SELECT postal_code FROM sites WHERE id = $1", site.0)
+        .fetch_optional(pool)
+        .await?;
+    Ok(code.flatten().and_then(|code| PostalCode::parse(&code)))
+}
+
+/// Changes the postal code of a site, or removes it.
+pub(crate) async fn set_postal_code(
+    pool: &PgPool,
+    site: SiteId,
+    code: Option<PostalCode>,
+) -> sqlx::Result<()> {
+    sqlx::query!(
+        "UPDATE sites SET postal_code = $2 WHERE id = $1",
+        site.0,
+        code.map(PostalCode::expose)
+    )
+    .execute(pool)
+    .await?;
+    Ok(())
 }
 
 /// Number and name of the sites that belong to a user. Until the end of the transaction, nobody else can
