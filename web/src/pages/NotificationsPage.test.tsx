@@ -61,7 +61,7 @@ describe('this device', () => {
     // Only on request.
     expect(browser.calls).toEqual([]);
     await user.click(element);
-    await waitForText('登録されています');
+    await waitForText('この端末に送る設定になっています');
     expect(isOn(element)).toBe(true);
     expect(element.textContent).toContain('オン');
     expect(server.pushAddresses).toEqual([browser.subscription?.address]);
@@ -91,7 +91,7 @@ describe('this device', () => {
     act(() => element.click());
     expect(browser.calls).toEqual(['ask']);
     await act(async () => decide('granted'));
-    await waitForText('登録されています');
+    await waitForText('この端末に送る設定になっています');
   });
 
   it('says what has become of the question', async () => {
@@ -127,13 +127,13 @@ describe('this device', () => {
     browser.permission = 'granted';
     await remember('alice');
     await open();
-    await waitForText('登録されています');
+    await waitForText('この端末に送る設定になっています');
     cleanup();
     server.pushAddresses = [];
     browser.onSubscribe = () => Promise.reject(new Error('blocked'));
     await open();
     await waitForText('今は通知を受け取れません');
-    expect(trouble()).toContain('登録できませんでした');
+    expect(trouble()).toContain('通知サービスを使えなかった');
     expect(isOn(await deviceSwitch())).toBe(false);
   });
 
@@ -239,7 +239,7 @@ describe('a test', () => {
     server.testResult = 'ended';
     const { user } = await open();
     await press(user);
-    await waitFor(() => expect(result()).toContain('登録し直しました'));
+    await waitFor(() => expect(result()).toContain('設定し直しました'));
     expect(server.pushAddresses).toHaveLength(1);
     expect(server.pushAddresses).not.toContain(old);
     expect(isOn(await deviceSwitch())).toBe(true);
@@ -384,7 +384,7 @@ describe('the way there', () => {
     await user.click(row());
     await heading('通知');
     await user.click(await deviceSwitch());
-    await waitForText('登録されています');
+    await waitForText('この端末に送る設定になっています');
     await user.click(within(screen.getByRole('main')).getByRole('link', { name: 'アカウント' }));
     await waitFor(() => expect(row().textContent).toBe('通知 この端末：オン'));
     server.overrides.set(STATE, () => failure(503, 'unavailable'));

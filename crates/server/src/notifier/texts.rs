@@ -46,7 +46,7 @@ fn title(kind: Kind, is_end: bool) -> &'static str {
     match (kind, is_end) {
         (Kind::Fault, false) => "機器に異常が発生しました",
         // The device shows only one at a time, and does not say that it was put right.
-        (Kind::Fault, true) => "機器の異常は報告されなくなりました",
+        (Kind::Fault, true) => "機器の異常報告がなくなりました",
         (Kind::Islanded, false) => "自立運転に切り替わりました",
         (Kind::Islanded, true) => "自立運転が終わりました",
         (Kind::CollectorOffline, false) => "コレクターと通信できなくなりました",
@@ -60,7 +60,9 @@ fn when(facts: &Facts, zone: &TimeZone) -> String {
     let at = moment(facts.event_at, zone);
     let state = match (facts.kind, facts.is_end) {
         (Kind::Fault | Kind::Islanded, _) => return format!("{at}の測定で確認しました。"),
-        (_, true) => return format!("{at}に確認しました。"),
+        // Says what was seen, or it would read as if somebody had taken note of it.
+        (Kind::CollectorOffline, true) => return format!("{at}に通信を確認しました。"),
+        (Kind::DeviceNotFound, true) => return format!("{at}に応答を確認しました。"),
         (Kind::CollectorOffline, false) => "通信できず",
         (Kind::DeviceNotFound, false) => "応答がなく",
     };
@@ -140,7 +142,7 @@ mod tests {
                     "「自宅」：12月27日（日） 15:02の測定で確認しました。",
                 ],
                 [
-                    "機器の異常は報告されなくなりました",
+                    "機器の異常報告がなくなりました",
                     "「自宅」：12月27日（日） 15:02の測定で確認しました。",
                 ],
                 [
@@ -157,7 +159,7 @@ mod tests {
                 ],
                 [
                     "コレクターと通信できるようになりました",
-                    "「自宅」：12月27日（日） 15:02に確認しました。",
+                    "「自宅」：12月27日（日） 15:02に通信を確認しました。",
                 ],
                 [
                     "蓄電システムが応答しなくなりました",
@@ -165,7 +167,7 @@ mod tests {
                 ],
                 [
                     "蓄電システムが応答するようになりました",
-                    "「自宅」：12月27日（日） 15:02に確認しました。",
+                    "「自宅」：12月27日（日） 15:02に応答を確認しました。",
                 ],
             ]
         );

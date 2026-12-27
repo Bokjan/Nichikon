@@ -15,13 +15,17 @@ import { useWishes } from './useWishes';
 const KINDS: readonly {
   readonly key: keyof SiteNotifications;
   readonly label: string;
-  readonly remark?: string;
+  readonly remark: string;
 }[] = [
-  { key: 'fault', label: '機器に異常が発生したとき' },
+  {
+    key: 'fault',
+    label: '機器に異常が発生したとき',
+    remark: '蓄電システムが異常を報告した場合に通知します',
+  },
   {
     key: 'islanded',
     label: '自立運転に切り替わったとき',
-    remark: '停電などのときに、電力会社からの電気を使わない運転になります',
+    remark: '停電などのときの、電力会社からの電気を使わない運転です',
   },
   {
     key: 'collector_offline',

@@ -337,7 +337,7 @@ fn moment(ts: Timestamp, zone: &str) -> String {
 }
 
 const FAULT: &str = "機器に異常が発生しました（コード101）";
-const FAULT_OVER: &str = "機器の異常は報告されなくなりました";
+const FAULT_OVER: &str = "機器の異常報告がなくなりました";
 const ISLANDED: &str = "自立運転に切り替わりました";
 const ISLANDED_OVER: &str = "自立運転が終わりました";
 const OFFLINE: &str = "コレクターと通信できなくなりました";
