@@ -117,33 +117,27 @@
   }
 }
 
-/* With large text, or beside the name and the mode, there is no room for it. */
-@container (max-width: 16.49rem) {
-  .card > .head > .credit {
-    grid-area: 3 / 1 / auto / -1;
-    justify-self: start;
-  }
-}
-
+/* Together in one line below the name, where there is one, so that the credit has room in the line of the button. */
 @media (min-width: 60em) {
+  .card[data-behind] .mode {
+    grid-area: 2 / 1;
+  }
+
+  .card[data-behind] .schedule {
+    grid-area: 2 / 2 / auto / -1;
+    align-content: center;
+    align-items: center;
+  }
+
+  /* The times are one below the other then. The line is as high without them. */
   @container (max-width: 22.99rem) {
-    .card > .head > .credit {
-      grid-area: 3 / 1 / auto / -1;
-      justify-self: start;
-    }
-  }
-}
-
-/* Together in one line below the name, where there is one and they have room. */
-@media (min-width: 60em) {
-  @container (min-width: 23rem) {
     .card[data-behind] .mode {
-      grid-area: 2 / 1;
+      line-height: 2rem;
     }
 
     .card[data-behind] .schedule {
-      grid-area: 2 / 2 / auto / -1;
-      align-items: center;
+      min-height: 2rem;
+      line-height: 1rem;
     }
   }
 }
@@ -166,6 +160,30 @@
   .schedule {
     justify-content: flex-start;
     font-size: var(--type-tiny);
+  }
+}
+
+/*
+ * With large text on a phone, the line of the button has no room for the credit. So there is always one for it below the
+ * times, or in their place if there are none: nothing moves when it comes or goes.
+ */
+@media (max-width: 59.99em) {
+  @container (max-width: 16.49rem) {
+    .card[data-behind] .schedule {
+      grid-row: 2;
+      padding-bottom: 1.75rem;
+    }
+
+    .card[data-behind] .schedule:empty {
+      min-height: 1.75rem;
+      padding-bottom: 0;
+    }
+
+    .card > .head > .credit {
+      grid-area: 2 / 1 / auto / -1;
+      align-self: end;
+      justify-self: start;
+    }
   }
 }
 
