@@ -47,6 +47,18 @@ it('has every class that is used, and none that is not', () => {
   expect(classes.size, 'it has looked at them').toBeGreaterThan(20);
 });
 
+/** All that have something for the menu or for the heading line beside it. */
+const USUAL = [
+  ...['layout/Sidebar', 'layout/Links', 'layout/Initial', 'ui/ui', 'ui/icons'],
+  ...['pages/SitePage', 'present/Clock', 'present/FullViewButtons', 'history/report/ReportLinks'],
+];
+
+// On a large screen, a plain one grows with the dashboard, and the menu would jump. See `data-usual` in tokens.css.
+it.each(USUAL)('counts in var(--rem) and not in rem in %s', (name) => {
+  const css = readFileSync(join(SOURCES, `${name}.module.css`), 'utf8');
+  expect(css.replace(/\/\*[\s\S]*?\*\//g, '').match(/.*\drem\b.*/g)).toBeNull();
+});
+
 // Those of the screens say more about the same elements, and with equal weight the later rule wins.
 it('has the shared style sheet before all others', () => {
   const main = readFileSync(join(SOURCES, 'main.tsx'), 'utf8');

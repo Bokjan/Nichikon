@@ -107,7 +107,7 @@
   justify-items: center;
   align-content: center;
   gap: 1px;
-  width: min(100%, 4.5rem);
+  width: min(100%, 4.5 * var(--rem));
   min-height: calc(50 * var(--px));
   margin-inline: auto;
   padding-block: calc(6 * var(--px));

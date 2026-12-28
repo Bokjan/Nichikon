@@ -16,6 +16,16 @@
   initial-value: 1px;
 }
 
+/*
+ * How much of the text size of the page is the usual one, see `--usual`. With a type, so that it is worked out where it
+ * is set. That of a number and not of a length: Safari would enlarge a length in rem or em twice when somebody zooms.
+ */
+@property --share {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 1;
+}
+
 :root {
   color-scheme: light;
 
@@ -83,28 +93,16 @@
     system-ui, -apple-system, "Hiragino Sans", "Yu Gothic UI", "Meiryo", "Noto Sans JP",
     "Noto Sans CJK JP", sans-serif;
 
-  /* All the sizes of text there are, but for the few numbers that are meant to be seen from afar. */
-  --type-tiny: 0.75rem;
-  --type-small: 0.8125rem;
-  --type-medium: 0.875rem;
-  --type-body: 1rem;
-  --type-large: 1.125rem;
-  --type-title: 1.5rem;
-
   /*
    * A pixel for distances and small shapes. They do not follow the text size of the user, but they grow with
    * everything else on a dashboard, so everything that can be on that one counts in these.
    */
   --px: 1px;
+  /* The same for what follows the text size. Only what can be in `data-usual` needs it instead of a plain rem. */
+  --rem: 1rem;
+  /* A rem that has not grown, see below. */
+  --usual: 1rem;
 
-  /* Large enough for a finger. */
-  --target: calc(44 * var(--px));
-  /* Of fields and of buttons with words, which are often below or beside each other. */
-  --control: calc(48 * var(--px));
-  /* Of a card, of what is in it, and of what is in that. */
-  --radius-card: calc(14 * var(--px));
-  --radius: calc(10 * var(--px));
-  --radius-small: calc(7 * var(--px));
   /* Beside the cards, between them, and within them. */
   --gutter: calc(12 * var(--px));
   --gap: calc(12 * var(--px));
@@ -125,6 +123,37 @@
   --safe-right: env(safe-area-inset-right, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
+}
+
+/*
+ * The menu, and the heading line beside it. They are as large on a dashboard that has grown as on every other screen,
+ * so that the menu does not jump when one goes from one to another.
+ */
+[data-usual] {
+  --px: 1px;
+  --rem: calc(1rem * var(--share));
+  font-size: var(--rem);
+}
+
+/* What follows from these two. It is worked out where it is set, so it has to be set in there again. */
+:root,
+[data-usual] {
+  /* All the sizes of text there are, but for the few numbers that are meant to be seen from afar. */
+  --type-tiny: calc(0.75 * var(--rem));
+  --type-small: calc(0.8125 * var(--rem));
+  --type-medium: calc(0.875 * var(--rem));
+  --type-body: var(--rem);
+  --type-large: calc(1.125 * var(--rem));
+  --type-title: calc(1.5 * var(--rem));
+
+  /* Large enough for a finger. */
+  --target: calc(44 * var(--px));
+  /* Of fields and of buttons with words, which are often below or beside each other. */
+  --control: calc(48 * var(--px));
+  /* Of a card, of what is in it, and of what is in that. */
+  --radius-card: calc(14 * var(--px));
+  --radius: calc(10 * var(--px));
+  --radius-small: calc(7 * var(--px));
 }
 
 /* Chosen here or by the system, see `appearance.ts`. Not on paper, whatever the screen has. */
@@ -194,15 +223,31 @@
 }
 
 /*
- * 「現在」 as a dashboard, see `present/layout.ts`. On a screen that is larger than 1920 x 1080, everything grows with
- * it, to be read from as far away as it is meant for. Nothing ever becomes smaller, and larger text that somebody has
- * chosen stays. Both go by the window alone, and not by anything that these sizes change.
+ * 「現在」 as a dashboard, see `present/layout.ts`. On a screen that is larger than 1920 x 1080, everything but what is
+ * `data-usual` grows with it, to be read from as far away as it is meant for. Nothing ever becomes smaller, and larger
+ * text that somebody has chosen stays. Both go by the window alone, and not by anything that these sizes change.
  */
 :root[data-dashboard] {
   --px: max(1px, min(100vw / 1920, 100vh / 1080));
   --pad: 1.25rem;
   --gap: 1rem;
   font-size: max(100%, min(100vw / 120, 100vh / 67.5));
+}
+
+/*
+ * The text size that the user has chosen: no unit gives it once that of `:root` has grown, but this word does. The
+ * tangent of the angle is a division of two lengths, which not every browser has.
+ */
+@media screen {
+  :root[data-dashboard] body {
+    --share: tan(atan2(1em, 1rem));
+    --usual: calc(1rem * var(--share));
+    font-size: medium;
+  }
+
+  :root[data-dashboard] body > * {
+    font-size: 1rem;
+  }
 }
 
 /* Where there is less height, more of it is for what is in the cards. */

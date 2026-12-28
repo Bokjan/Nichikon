@@ -32,6 +32,7 @@ export function Sidebar({ sites, site, hasNew }: Props) {
     <div
       ref={menu}
       className={styles.sidebar}
+      data-usual
       data-collapsed={isCollapsed || undefined}
       onPointerOver={place}
       onFocus={place}

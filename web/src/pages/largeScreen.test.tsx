@@ -770,6 +770,16 @@ describe('the full view', () => {
     expect(document.activeElement).toBe(button('全画面で表示'));
   });
 
+  // It is read from afar. What the attribute does is in tokens.css.
+  it('lets the heading line grow, which is as large as usual only beside the menu', async () => {
+    const isUsual = () =>
+      screen.getByRole('heading', { level: 1 }).closest('[data-usual]') !== null;
+    await open();
+    expect(isUsual()).toBe(true);
+    await press('全画面で表示');
+    expect(isUsual()).toBe(false);
+  });
+
   it('brings the menu back as it was, and is offered in the same windows', async () => {
     size = { width: 84, height: 50 };
     await open();

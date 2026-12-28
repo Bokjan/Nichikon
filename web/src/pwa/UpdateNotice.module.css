@@ -12,7 +12,8 @@
 
 @media (min-height: 35em) and (min-width: 60em) {
   .place {
-    bottom: calc(24 * var(--px) + var(--safe-bottom));
+    /* Not higher than the end of the page, whose distance does not grow beside the menu. */
+    bottom: calc(clamp(24px, 1.5 * var(--usual), 24 * var(--px)) + var(--safe-bottom));
   }
 }
 

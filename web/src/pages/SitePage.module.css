@@ -18,7 +18,7 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 0 calc(12 * var(--px));
-  min-height: 1.5rem;
+  min-height: calc(1.5 * var(--rem));
   color: var(--text-muted);
   font-size: var(--type-small);
   font-variant-numeric: tabular-nums;
@@ -82,8 +82,8 @@
 
 @media (min-width: 60em) {
   .head {
-    min-height: 2.75rem;
-    margin-bottom: 1rem;
+    min-height: calc(2.75 * var(--rem));
+    margin-bottom: var(--rem);
   }
 
   .status {
@@ -112,13 +112,13 @@
 /* One line, with the clock at the other end. */
 :root[data-dashboard] .head {
   flex-wrap: nowrap;
-  gap: 0.25rem 1rem;
+  gap: calc(0.25 * var(--rem)) var(--rem);
   padding: 0;
 }
 
 /* All of a long name would push the buttons onto another line, and the page would have to be scrolled. */
 :root[data-dashboard] .title {
-  min-width: 6rem;
+  min-width: calc(6 * var(--rem));
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

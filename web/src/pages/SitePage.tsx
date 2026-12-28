@@ -91,7 +91,8 @@ function Screen({ site, live }: { site: Site; live: LiveSnapshot }) {
   const columns = <Columns {...shown} date={date} hasStrip={isStrip && hasBand} />;
   return (
     <>
-      <div className={styles.head}>
+      {/* Level with the menu, if there is one. See tokens.css. */}
+      <div className={styles.head} data-usual={!isFull || undefined}>
         <Heading title={site.name} className={styles.title}>
           {/* On a dashboard, the end of a long one is cut off. */}
           <span title={site.name}>{site.name}</span>

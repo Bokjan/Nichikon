@@ -55,31 +55,35 @@
 
 /*
  * Beside the menu, whose cards have the same distances: their upper edge is that of what comes below the heading, which
- * has a line of 2.75rem. All of it is in rem, as is the least room for a dashboard. See `present/layout.ts`.
+ * has a line of 2.75rem. All of it is in rem, as is the least room for a dashboard. See `present/layout.ts`. A
+ * dashboard that grows does not change these distances or the menu, so here it is a usual rem.
  * Paper that lies on its side is as wide, but has no menu.
  */
 @media screen and (min-width: 60em) {
   .layout {
     display: grid;
-    grid-template-columns: calc(15rem + var(--safe-left)) minmax(0, 1fr);
+    grid-template-columns: calc(15 * var(--usual) + var(--safe-left)) minmax(0, 1fr);
   }
 
   .layout[data-menu="collapsed"] {
-    grid-template-columns: calc(5.5rem + var(--safe-left)) minmax(0, 1fr);
+    grid-template-columns: calc(5.5 * var(--usual) + var(--safe-left)) minmax(0, 1fr);
   }
 
-  /* 「現在」 in the full view. */
+  /* 「現在」 in the full view. Without the menu, nothing has to stay as it is on the other screens. */
   .layout[data-menu="none"] {
+    --usual: 1rem;
+
     grid-template-columns: minmax(0, 1fr);
   }
 
   .main {
     max-width: calc(78rem + var(--safe-right));
-    padding: 1rem calc(1.5rem + var(--safe-right)) calc(1.5rem + var(--safe-bottom)) 1.5rem;
+    padding: var(--usual) calc(1.5 * var(--usual) + var(--safe-right))
+      calc(1.5 * var(--usual) + var(--safe-bottom)) calc(1.5 * var(--usual));
   }
 
   .layout[data-menu="none"] > .main {
-    padding-left: calc(1.5rem + var(--safe-left));
+    padding-left: calc(1.5 * var(--usual) + var(--safe-left));
   }
 }
 

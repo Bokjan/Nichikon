@@ -75,7 +75,8 @@ On a PC, 「現在」 shows everything at once, as high as the window, so that i
 - The outer columns are equally wide, so that the charts are in the middle.
 - **The choice follows only from the window and the menu**, never from what is shown. Otherwise, a layout could change what it depends on and flip back and forth.
 - With less height than 62 em, or with a band, everything is closer together. If that is still not enough, the page scrolls and nothing is cut off.
-- Beyond 1920 × 1080 everything grows with the window, through the font size of the page and `--px` (`tokens.css`). So sizes on this screen are in `rem` or `--px`, never in `px`. Nothing becomes smaller than usual.
+- Beyond 1920 × 1080 the cards grow with the window, through the font size of the page and `--px` (`tokens.css`). So sizes on this screen are in `rem` or `--px`, never in `px`. Nothing becomes smaller than usual.
+- **The menu does not grow with them**, or it would jump when one goes to another screen. To stay level with it, the heading line and the distances around the dashboard do not either. What is in the menu or in that line (`data-usual`) counts in `var(--rem)` instead of `rem`. In the full view there is no menu, and everything grows.
 - **Numbers that change must not move anything else.** Their places are as wide as the longest value.
 - A long name of a home is cut with 「…」 only here, and is complete as a title and for screen readers.
 
